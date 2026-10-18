@@ -2,8 +2,8 @@
 skill_id: creating-skills
 name: Creating skills for the admin
 description: >-
-  Dùng khi admin muốn tạo skill mới hoặc sửa một skill có sẵn cho agent ("dạy A02 cách làm báo cáo sạc theo tuần", "biến
-  quy trình này thành skill", "A03 không dùng skill X"). Hỏi ngắn bằng thẻ trắc nghiệm, viết skill theo quy ước, đề xuất
+  Dùng khi admin muốn tạo skill mới hoặc sửa một skill có sẵn cho agent ("dạy agent X cách làm báo cáo tuần", "biến
+  quy trình này thành skill", "agent Y không dùng skill Z"). Hỏi ngắn bằng thẻ trắc nghiệm, viết skill theo quy ước, đề xuất
   bằng một template_update (tạo hoặc sửa file skill).
 required_tools: [template_read, template_update]
 ---

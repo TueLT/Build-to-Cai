@@ -1,7 +1,7 @@
 # Luật định dạng và công thức cho file Excel
 
 Phỏng theo skill `spreadsheet` của github.com/openai/skills (Apache-2.0), đã sửa đổi: bỏ phần cài package, render bằng
-LibreOffice/Poppler và quy ước thư mục của bản gốc; thêm quy ước của Template (tiếng Việt, "Nguồn và giả định", tên file).
+LibreOffice/Poppler và quy ước thư mục của bản gốc; thêm quy ước của Template (ngôn ngữ của Template, "Nguồn và giả định", tên file).
 
 ## Công cụ
 
@@ -28,7 +28,7 @@ LibreOffice/Poppler và quy ước thư mục của bản gốc; thêm quy ướ
 - Số dùng number format phù hợp: số nguyên `#,##0`, số thập phân `#,##0.0`, tỉ lệ `0.0%` (ô chứa 0.25 = 25%).
 - Ngày là `datetime.date`/`datetime.datetime` với `number_format = "dd/mm/yyyy"` (hoặc `"dd/mm/yyyy hh:mm"`), không
   phải chuỗi.
-- Mã (biển số, mã trạm) là chữ: ghi dạng chuỗi để Excel không bỏ số 0 đầu.
+- Mã (mã sản phẩm, mã khu vực, số điện thoại…) là chữ: ghi dạng chuỗi để Excel không bỏ số 0 đầu.
 - Header khác biệt với dữ liệu (đậm, nền nhạt); cột số căn phải, cột chữ căn trái.
 - Freeze dòng header (`ws.freeze_panes = "A2"` hoặc dưới tiêu đề), bật filter (`ws.auto_filter.ref = ws.dimensions`).
 - Độ rộng cột vừa nội dung (ước theo độ dài chữ dài nhất, giới hạn khoảng 10–50); chữ dài thì `wrap_text`.
@@ -49,6 +49,6 @@ LibreOffice/Poppler và quy ước thư mục của bản gốc; thêm quy ướ
 ## Nguồn và trích dẫn
 
 - Sheet cuối "Nguồn và giả định" (hai cột: Mục, Nội dung): Mốc dữ liệu, Nguồn đã dùng, Giả định, Phần chưa xác minh,
-  Trạng thái (Dự thảo/Đã xác nhận).
+  Trạng thái (mặc định Dự thảo; hoặc nhãn theo quy ước của requester).
 - Bảng gồm nhiều mục từ nhiều nguồn: thêm cột "Nguồn" ở mỗi dòng (tên nguồn đọc được, không phải ID nội bộ).
 - Số nhập tay/giả định quan trọng: ghi nguồn bằng comment của ô (`openpyxl.comments.Comment`).

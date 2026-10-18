@@ -21,7 +21,7 @@ required_tools: [sandbox_run, files_save]
 import sys; sys.path.insert(0, "/work/skills/filling-document-templates/scripts")
 from fill_template import list_placeholders, fill_docx, fill_xlsx
 print(list_placeholders("/work/<mau>.docx"))
-report = fill_docx("/work/<mau>.docx", "/work/<Loai>_<pham-vi>_<tu-ngay>_<den-ngay>.docx", values)
+report = fill_docx("/work/<mau>.docx", "/work/<Loai>_<pham-vi>[_<tu-ngay>_<den-ngay>].docx", values)
 print(report)   # replaced / missing / leftover
 ```
 
@@ -31,8 +31,8 @@ Excel: `fill_xlsx(src, dst, values, cells={"Kết quả!B3": 12})` — ô chỉ 
 - Không mạng, không `pip install`; chỉ ghi được `/work` và `/tmp`. Không bao giờ ghi đè file mẫu.
 - Đọc đúng mục requester chỉ: tên sheet/bảng, thứ tự và tên cột, định dạng, dòng tổng, chữ ký; giữ style của mẫu.
 - Trường thiếu để trống và ghi lý do. Ô số là số, ngày đúng kiểu. Mẫu mơ hồ: ghi lựa chọn vào phần giả định.
-- Thêm "Nguồn và giả định" (cuối Word hoặc sheet riêng) nếu mẫu không cấm: mốc dữ liệu, nguồn, giả định, phần chưa xác minh, trạng thái Dự thảo/Đã xác nhận.
-- Không ID nội bộ, handle nguồn trong chữ. Tên file ASCII `<Loai>_<pham-vi>_<tu-ngay>_<den-ngay>.<ext>`.
+- Thêm "Nguồn và giả định" (cuối Word hoặc sheet riêng) nếu mẫu không cấm: mốc dữ liệu, nguồn, giả định, phần chưa xác minh, trạng thái bản (mặc định Dự thảo).
+- Không ID nội bộ, handle nguồn trong chữ. Tên file ASCII `<Loai>_<pham-vi>_<tu-ngay>_<den-ngay>.<ext>` (bỏ phần ngày nếu không có kỳ).
 
 ## Kết quả
 - `missing`/`leftover` phải rỗng (hoặc giải thích được); mở lại file trong cùng code, in sheet/bảng, số dòng, phần lệch mẫu.

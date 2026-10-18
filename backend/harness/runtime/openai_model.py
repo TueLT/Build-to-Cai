@@ -60,9 +60,20 @@ from harness.runtime.sandbox.runtime import SandboxRuntime, SandboxTurn
 from harness.runtime.skills import shared_block, skill_block, skill_list_block
 from harness.runtime.guardrails import PLATFORM_GUARDRAILS, PLATFORM_GUARDRAIL_CHECK
 from domain.sources import sandbox_source_id
+from runtime_config import ConfigurationError, org_timezone
 from template.validate import agent_skills_max_tokens
 
 logger = logging.getLogger("cai.model")
+
+
+def timezone_line() -> str:
+    """Múi giờ của org cho model (`CAI_MEETING_TIMEZONE`): skill/Template không ghi cứng múi giờ; tool cần IANA timezone
+    (lịch họp, lịch chạy) dùng giá trị này. Ổn định theo deployment nên vẫn nằm trong prefix của prompt cache."""
+    try:
+        return (f"Múi giờ của org: {org_timezone()} (giờ viết cho bạn theo múi giờ này; đối số timezone của tool dùng "
+                "giá trị này trừ khi requester nói khác).\n")
+    except ConfigurationError:
+        return ""
 
 
 class UsageSink(Protocol):
@@ -877,6 +888,7 @@ class OpenAIModelPort:
             "knowledge_search, knowledge_read, files_read, memory: không có trong danh sách thì bạn không dùng được, "
             "không gọi và không xin duyệt để dùng). Quyền nguồn/tool vẫn do harness kiểm.\n"
             f"Agent được phép giao việc: {delegates}.\n"
+            f"{timezone_line()}"
             "Bước hiện tại và chỉ dẫn của bước nằm ở message developer cuối input.\n"
         )
         if self._protocol == "native":  # Spec 043: quy tắc theo function thay cho envelope outcome

@@ -1,15 +1,15 @@
 # Checklist viết skill
 
 ## Front matter
-- `skill_id`: tiếng Anh, chữ thường nối bằng gạch ngang, bắt đầu bằng động từ dạng -ing (`reporting-weekly-charging`),
+- `skill_id`: tiếng Anh, chữ thường nối bằng gạch ngang, bắt đầu bằng động từ dạng -ing (`reporting-weekly-status`),
   tối đa 63 ký tự, không trùng skill có sẵn.
-- `name`: tiếng Anh, ngắn, nói việc skill làm ("Reporting weekly charging").
+- `name`: tiếng Anh, ngắn, nói việc skill làm ("Reporting weekly status").
 - `description`: một hoặc hai câu nói skill làm gì và **khi nào** dùng, kèm vài cụm từ người dùng hay nói (trong ngoặc
   kép). Không chồng với mô tả skill khác của cùng agent; chồng một phần thì ghi rõ ranh giới ("không dùng cho …").
 - `required_tools`: đúng id các tool mà các bước gọi. Agent được gắn skill phải có đủ các tool này.
 
 ## Thân (`instructions`)
-- Viết theo ngôn ngữ của Template (Template này: tiếng Việt), giữ nguyên id tool và thuật ngữ kỹ thuật.
+- Viết theo ngôn ngữ của Template, giữ nguyên id tool và thuật ngữ kỹ thuật.
 - Mở đầu bằng một câu: skill giúp làm việc gì.
 - `## Cách làm`: các bước đánh số, mỗi bước một việc; gọi tool bằng đúng id; nói cần hỏi người dùng gì và khi nào hỏi lại.
 - `## Luật`: vài dòng về điều không làm, kèm lý do ngắn thay vì viết hoa "PHẢI".

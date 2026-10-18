@@ -69,6 +69,9 @@ chỉ dẫn (không phải cơ chế quyền), nên ngắn; quy trình theo tác
 
 ## Thay đổi GSM
 
+> **Sửa 18/10/2026 (owner yêu cầu trong thread):** `AGENTS.md` của GSM chỉ còn quy ước chung thật sự (thời gian, số liệu, chữ cho người đọc, ranh giới miền, tài liệu, ranh giới hành động), không danh sách agent, không tên tool, không thuật ngữ dữ liệu đội xe — vì file vào prompt của mọi agent, kể cả trợ lý quản trị (không có tool dữ liệu) và agent admin tạo sau. Quy tắc dữ liệu đội xe (`sim_now`, describe từng view, export bị cắt, view tổng hợp, danh mục trên Drive, nhãn trạng thái) chuyển sang skill `analyzing-data` (A01–A04; A02–A04 đọc trước lần describe/export đầu tiên) và `evaluating-shift-alerts` (A05); cách dùng Drive/Sheets chuyển sang `description` của binding trong `tools.yaml`; quy tắc sửa Sheet sang `description` của tool ghi `sheets_*` (từ Spec 091 bind như tool). Giờ Việt Nam bỏ: múi giờ của org là cấu hình (`CAI_MEETING_TIMEZONE`). Bảng dưới là số đo của bản 26/09.
+
+
 Đo bằng `len(instructions)` (ký tự) trước/sau; `AGENTS.md` ≈ 4 100 ký tự (~1 370 token ước lượng, dưới cap 2000).
 
 | Agent | Instructions trước | Instructions sau | Prompt sau (sau + AGENTS.md) |

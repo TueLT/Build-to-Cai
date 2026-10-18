@@ -13,7 +13,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-OUT = "/work/Bao-cao_doi-xe_2026-09-01_2026-09-07.xlsx"   # tên ASCII theo quy ước
+OUT = "/work/Bao-cao_khu-vuc-1.xlsx"   # tên ASCII theo quy ước
 HEADER_FILL = PatternFill("solid", fgColor="DDEBF7")
 
 wb = Workbook()
@@ -21,13 +21,13 @@ ws = wb.active
 ws.title = "Kết quả"
 
 # Dòng 1: kết luận trước; dòng 3: header; dữ liệu từ dòng 4.
-ws["A1"] = "Tổng quãng đường tuần tăng 8% so với tuần trước; XE-002 cần kiểm tra pin."
+ws["A1"] = "Tổng số lượng tuần tăng 8% so với tuần trước; mục A-02 thấp nhất."
 ws["A1"].font = Font(bold=True)
-header = ["Mã xe", "Ngày", "Quãng đường (km)", "Tỉ lệ sẵn sàng"]
+header = ["Mã", "Ngày", "Số lượng (đơn vị)", "Tỉ lệ đạt"]
 rows = [
-    ("XE-001", date(2026, 9, 1), 182.5, 0.96),
-    ("XE-002", date(2026, 9, 1), 97.0, 0.81),
-    ("XE-003", date(2026, 9, 1), 150.25, 0.92),
+    ("A-01", date(2026, 1, 5), 182.5, 0.96),      # dữ liệu ví dụ
+    ("A-02", date(2026, 1, 5), 97.0, 0.81),
+    ("A-03", date(2026, 1, 5), 150.25, 0.92),
 ]
 HEADER_ROW = 3
 for col, title in enumerate(header, start=1):
@@ -65,10 +65,10 @@ notes.append(["Mục", "Nội dung"])
 for cell in notes[1]:
     cell.font = Font(bold=True)
     cell.fill = HEADER_FILL
-notes.append(["Mốc dữ liệu", "06:10 ngày 08/09/2026"])
-notes.append(["Nguồn đã dùng", "Báo cáo vận hành tuần (tool chỉ số đội xe)"])
+notes.append(["Mốc dữ liệu", "<mốc dữ liệu>"])
+notes.append(["Nguồn đã dùng", "<tên nguồn đọc được, vd tên tool hoặc tên file>"])
 notes.append(["Giả định", "Ngày thiếu dữ liệu không tính vào trung bình"])
-notes.append(["Phần chưa xác minh", "Quãng đường XE-002 ngày 01/09"])
+notes.append(["Phần chưa xác minh", "Mục A-02 ngày đầu kỳ"])
 notes.append(["Trạng thái", "Dự thảo"])
 notes.column_dimensions["A"].width = 22
 notes.column_dimensions["B"].width = 70
@@ -122,7 +122,7 @@ for cell in ws["B"][1:]:
 from openpyxl.chart import BarChart, Reference
 
 chart = BarChart()
-chart.title = "Quãng đường theo xe (km)"
+chart.title = "Số lượng theo mã (đơn vị)"
 data = Reference(ws, min_col=3, min_row=HEADER_ROW, max_row=last)       # gồm header làm tên series
 cats = Reference(ws, min_col=1, min_row=HEADER_ROW + 1, max_row=last)
 chart.add_data(data, titles_from_data=True)

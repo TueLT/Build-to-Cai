@@ -10,18 +10,22 @@ Nạp: `import sys; sys.path.insert(0, "/work/skills/creating-docx/scripts")` r�
 
 | Hàm | Việc |
 |---|---|
-| `new_document(title=None, font="Calibri", size_pt=11)` | Tài liệu mới, font thống nhất (kể cả heading); `title` thành tiêu đề (style Title) |
+| `new_document(title=None, font="Calibri", size_pt=11, paper="A4", margin_cm=2.0)` | Tài liệu mới, font thống nhất (kể cả heading), giấy dọc `paper` (A3/A4/A5/Letter/Legal) và lề `margin_cm`; `title` thành tiêu đề (style Title) |
 | `add_heading(doc, text, level=1)` | Heading cấp 1–3 |
 | `add_paragraph(doc, text, bold=False, italic=False, align=None)` | Đoạn văn; `align`: left/center/right/justify |
 | `add_bullets(doc, items, numbered=False)` | Danh sách; mục là chuỗi hoặc `(chuỗi, cấp)` với cấp 0–2 |
-| `add_table(doc, header, rows, numeric_cols=None, decimals=None, style="Table Grid", caption=None)` | Bảng; cột số tự nhận (mọi ô có giá trị là số) hoặc khai theo chỉ số 0; cột số căn phải, định dạng `1.234,5`; ngày `dd/mm/yyyy`; header đậm, lặp khi sang trang |
-| `add_sources_section(doc, data_as_of, sources, assumptions=(), unverified=(), status="Dự thảo")` | Phần "Nguồn và giả định"; từ chối "Đã xác nhận" khi còn phần chưa xác minh |
-| `format_number(value, decimals=None)` | Số → chuỗi kiểu Việt Nam (`1.234,5`) |
-| `file_name(kind, scope, start, end, ext="docx")` | `<Loai>_<pham-vi>_<tu-ngay>_<den-ngay>.docx`, bỏ dấu, ngày yyyy-mm-dd |
+| `add_table(doc, header, rows, numeric_cols=None, decimals=None, style="Table Grid", caption=None, locale="vi")` | Bảng; cột số tự nhận (mọi ô có giá trị là số) hoặc khai theo chỉ số 0; cột số căn phải; số và ngày theo `locale` (`vi`: `1.234,5`, `dd/mm/yyyy`; `en`: `1,234.5`, `mm/dd/yyyy`); header đậm, lặp khi sang trang |
+| `add_sources_section(doc, data_as_of, sources, assumptions=(), unverified=(), status="Dự thảo", title="Nguồn và giả định")` | Phần nguồn và giả định; `status` là chữ bất kỳ không rỗng; từ chối "Đã xác nhận" khi còn phần chưa xác minh |
+| `format_number(value, decimals=None, locale="vi")` | Số → chuỗi theo locale (`vi`: `1.234,5`) |
+| `format_date(value, locale="vi")` | Ngày/giờ → chuỗi theo locale (`vi`: `dd/mm/yyyy`) |
+| `file_name(kind, scope, start=None, end=None, ext="docx")` | `<Loai>_<pham-vi>_<tu-ngay>_<den-ngay>.docx`, bỏ dấu, ngày yyyy-mm-dd; không truyền ngày thì `<Loai>_<pham-vi>.docx` |
 | `save(doc, name_or_path)` | Lưu vào `/work/<ten-file>.docx`; từ chối tên không ASCII/có khoảng trắng |
-| `summarize(path)` | Mở lại file: heading, số đoạn, kích thước bảng, có phần nguồn, placeholder sót |
+| `summarize(path, sources_title=...)` | Mở lại file: khổ giấy và lề, heading, số đoạn, kích thước bảng, có phần nguồn (truyền `sources_title` nếu đã đổi `title=`), placeholder sót |
 
-Cần định dạng khác (căn lề trang, ngắt trang, ảnh) thì dùng thẳng python-docx trên `doc`:
+`locale` là tên trong `LOCALES` (`"vi"` mặc định, `"en"`) hoặc dict ghi đè từng khóa (`thousands`, `decimal`, `date`,
+`datetime`). Font mặc định trung tính; theo font/brand của requester hoặc file mẫu khi có.
+
+Cần định dạng khác (hướng giấy ngang, ngắt trang, ảnh) thì dùng thẳng python-docx trên `doc`:
 `doc.add_page_break()`, `doc.add_picture("/work/bieu-do.png", width=docx.shared.Cm(15))` (ảnh biểu đồ vẽ bằng
 matplotlib, lưu PNG vào `/work` trước, `dpi=200`).
 
@@ -30,7 +34,7 @@ matplotlib, lưu PNG vào `/work` trước, `dpi=200`).
 - Tài liệu sẵn sàng gửi: font, cỡ chữ, khoảng cách và lề nhất quán; phân cấp heading rõ; không dùng style mặc định lộn xộn.
 - Không lỗi trình bày: bảng vỡ cột, chữ chồng nhau, ký tự không đọc được, bảng quá rộng (> 7 cột thì tách bảng hoặc
   bỏ cột phụ).
-- Bảng và biểu đồ đọc được, căn đúng: cột số căn phải, đơn vị ở header ("Quãng đường (km)").
+- Bảng và biểu đồ đọc được, căn đúng: cột số căn phải, đơn vị ở header ("Số lượng (đơn vị)").
 - Chỉ dùng dấu gạch nối ASCII `-`; tránh U+2011 (non-breaking hyphen) và các loại gạch Unicode khác trong mã/tên file.
 - Trích dẫn đọc được bằng người: tên nguồn, không để token của tool, ID nội bộ hay chuỗi placeholder.
 

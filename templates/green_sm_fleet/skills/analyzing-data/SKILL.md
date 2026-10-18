@@ -18,29 +18,10 @@ Lọc/tính trên file của yêu cầu bằng `sandbox_run` (phân tích thăm 
 2. Gọi `sandbox_run` với code Python (pandas, numpy, openpyxl, matplotlib, python-docx, python-pptx có sẵn — có thể tạo file Word/PowerPoint). File của run nằm ở `/work`, tên như trong danh sách; đọc bằng đường dẫn `/work/<tên file>`.
 3. File trung gian/kết quả ghi vào `/work` — platform tự harvest thành file của yêu cầu; lượt sau thấy trong danh sách. Không ghi ra chỗ khác: rootfs chỉ đọc được `/work` và `/tmp`. Kết quả cuối cần cho các yêu cầu sau thì giữ bằng `files_save` với `file_id` (file trung gian thì không).
 
-### Đọc file export trong sandbox (dùng chung cho mọi skill chỉ số)
+### Đọc file export trong sandbox
 
-- **Chọn file theo lời gọi, không theo thứ tự `glob`.** Danh sách file trong sandbox ghi lời gọi đã sinh ra mỗi file (`<tool>(args…)` / `export_…(view=…, time_from=…, time_to=…)`); cạnh mỗi file có `<tên>.meta.json` (tool, args, meta, source_id). Lấy file theo `args`/`meta` (mốc `as_of`, khung `time_from`/`time_to`), in mốc/khung của từng file và `assert` khớp mốc/khung được giao trước khi tính. Hai mốc = hai file khác tên.
-- Helper dùng chung (đọc meta, kiểm mốc/khung, đọc CSV) — dùng file này thay vì tự viết lại:
-
-```python
-import glob, json, pandas as pd
-def meta(name):
-    return json.load(open(glob.glob(f"/work/*{name}.meta.json")[0], encoding="utf-8"))
-def f(name, moc=None, khung=None):
-    """`moc` (ISO +07:00) → kiểm cột `as_of`; `khung` = (time_from, time_to) → kiểm cột khung của view có khung."""
-    df = pd.read_csv(glob.glob(f"/work/*{name}")[0])
-    m = meta(name)
-    print(name, m["args"], "as_of:", m["meta"].get("as_of"), "time_filter:", m["meta"].get("time_filter"),
-          "sim_now:", m["meta"].get("sim_now"))
-    if moc is not None:
-        assert set(df.as_of) == {moc} == {m["meta"]["as_of"]}, (name, set(df.as_of), moc)
-    if khung is not None and {"time_from", "time_to"} <= set(df.columns):
-        assert set(zip(df.time_from.fillna(""), df.time_to.fillna(""))) <= {khung}, (name, khung)
-    return df
-```
-
-- Một lần chạy một đoạn code: đọc mọi file đã export, tính hết chỉ số, in kết quả gọn (tử số, mẫu số, bảng tổng hợp); không in nguyên DataFrame hay `head()`, không chạy đoạn riêng để xem cột — cột và ý nghĩa đã có trong tóm tắt export hoặc từ điển dữ liệu (`fleet_describe_*`). Thêm đoạn chỉ khi đoạn trước lỗi.
+- **Chọn file theo lời gọi, không theo thứ tự `glob`.** Danh sách file trong sandbox ghi lời gọi đã sinh ra mỗi file (`<tool>(args…)`); cạnh mỗi file có `<tên>.meta.json` (tool, args, meta, source_id). Lấy file theo `args`/`meta` (mốc, khung thời gian), in mốc/khung của từng file và kiểm khớp việc được giao trước khi tính. Hai mốc = hai file khác tên. Skill của nguồn dữ liệu có thể có helper kiểm sẵn — dùng helper đó.
+- Một lần chạy một đoạn code: đọc mọi file đã export, tính hết chỉ số, in kết quả gọn (tử số, mẫu số, bảng tổng hợp); không in nguyên DataFrame hay `head()`, không chạy đoạn riêng để xem cột — cột và ý nghĩa đã có trong tóm tắt export hoặc mô tả dữ liệu của nguồn. Thêm đoạn chỉ khi đoạn trước lỗi.
 
 ## Luật
 - Số liệu chính thức vẫn lấy từ tool được Template chỉ định — sandbox chỉ dùng cho **phân tích thăm dò**.

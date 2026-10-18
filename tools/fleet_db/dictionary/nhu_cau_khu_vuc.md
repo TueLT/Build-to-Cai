@@ -4,6 +4,8 @@ team AI tinh chỉnh; tool fleet_describe_demand trả cùng thông tin từ DB 
 
 # Từ điển dữ liệu — miền nhu cầu khu vực (tool fleet_export_demand)
 
+Quy ước tính toán (ca, ngưỡng, trạng thái sẵn sàng, phút miễn trừ…) nằm ở `quy_uoc` của kết quả describe, không lặp lại trong skill.
+
 Quy ước chung: ngày/giờ/ca theo giờ Việt Nam; ca sang 06–14, chieu 14–22, dem 22–06 hôm sau (ca đêm thuộc ngày bắt đầu
 ca). Ô trống = chưa biết (không phải 0). Dữ liệu tài xế chỉ là số tổng, không có thông tin cá nhân. Ngày tương lai (so với
 `sim_now`) có sẵn số dự báo, số tài xế đăng ký và số xe cần; số thực tế hiện dần khi giờ/ca kết thúc.

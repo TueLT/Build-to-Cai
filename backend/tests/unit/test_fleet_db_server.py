@@ -384,6 +384,37 @@ def test_shift_hours_follow_the_dictionary():
     assert server_module._p90([5.0, 1.0, 9.0, 3.0]) == 9.0 and server_module._p90([]) is None
 
 
+def test_conventions_come_from_the_server_constants():
+    """`quy_uoc` của describe (cần PostgreSQL nên kiểm `conventions()` trực tiếp): sinh từ hằng số, không chép số."""
+    sm = server_module
+    common = sm.conventions("nhu_cau_khu_vuc")
+    assert set(common) == {"mui_gio_du_lieu", "ca", "gio_moi_ca"}  # miền nhu cầu: không thêm quy tắc nghiệp vụ
+    assert common["mui_gio_du_lieu"] == "Asia/Ho_Chi_Minh" and sm.VN.utcoffset(None) == timedelta(hours=7)
+    assert common["ca"] == [
+        {"ca": name, "bat_dau": f"{begin % 24:02d}:00", "ket_thuc": f"{end % 24:02d}:00", "sang_ngay_hom_sau": end > 24}
+        for name, (begin, end) in sm.SHIFTS.items()]
+    assert [shift["ca"] for shift in common["ca"]] == ["sang", "chieu", "dem"]
+    assert common["ca"][-1] == {"ca": "dem", "bat_dau": "22:00", "ket_thuc": "06:00", "sang_ngay_hom_sau": True}
+    assert common["gio_moi_ca"] == 8 and all(end - begin == common["gio_moi_ca"] for begin, end in sm.SHIFTS.values())
+
+    for key in DOMAINS:  # mọi miền có phần chung
+        assert {k: sm.conventions(key)[k] for k in common} == common
+    assert sm.conventions("tinh_trang_xe")["trang_thai_san_sang"] == list(sm.READY_STATUSES)
+    charging = sm.conventions("ha_tang_sac")
+    assert charging["nghen"] == {"lap_day_toi_thieu_pct": sm.CONGESTED_FILL, "can_co_xe_cho": True}
+    assert charging["phut_mien_tru_do_qua_gio"] == sm.OVERSTAY_GRACE_MINUTES == 10 and charging["p90"] == "nearest-rank"
+    assert sm.conventions("kpi")["gio_snapshot"] == ["06:00", "14:00", "22:00"]
+    assert sm.conventions("kpi")["gio_snapshot"] == [f"{begin % 24:02d}:00" for begin, _ in sm.SHIFTS.values()]
+    json.dumps({key: sm.conventions(key) for key in DOMAINS})  # tuần tự hóa được
+
+
+def test_shift_texts_are_generated_from_shifts():
+    sm = server_module
+    assert sm.shift_hours_text() == "sang 06–14, chieu 14–22, dem 22–06 hôm sau"
+    assert sm.shift_ends_text("dem") == "06:00 hôm sau" and sm.shift_starts_text() == "06:00, 14:00, 22:00"
+    assert sm.DOMAINS["kpi"].views[0].release.endswith("(snapshot đầu mỗi ca: 06:00, 14:00, 22:00).")
+
+
 # --- Tool dashboard (Spec 067 §2, Spec 068 §8.2) ---
 
 

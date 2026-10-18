@@ -16,13 +16,13 @@ Dựng deck trình bày 16:9.
 ```python
 import sys; sys.path.insert(0, "/work/skills/creating-pptx/scripts")
 from deck import Deck, file_name, summarize
-deck = Deck()                                   # 16:9, font thống nhất
-deck.title_slide("Tình hình đội xe tuần 36", "Dữ liệu đến 06:10 ngày 08/09/2026")
-deck.bullets_slide("Tỉ lệ xe sẵn sàng giảm 4 điểm do chờ phụ tùng", ["Ý chính", ("Dòng phụ", 1)])
-deck.table_slide("XE-002 chạy ít nhất tuần", header, rows)       # ô số là số Python
-deck.chart_slide("Quãng đường tăng đều", "/work/quang-duong.png")  # PNG từ matplotlib
+deck = Deck()                                   # 16:9, font/màu trung tính; theo brand requester khi có
+deck.title_slide("Báo cáo tuần", "<mốc dữ liệu>")
+deck.bullets_slide("Kết luận của slide", ["Ý chính", ("Dòng phụ", 1)])
+deck.table_slide("Mục A cao nhất tuần này", header, rows)         # ô số là số Python
+deck.chart_slide("Thông điệp của biểu đồ", "/work/bieu-do.png")   # PNG từ matplotlib
 deck.sources_slide(data_as_of="...", sources=[...], unverified=[...], status="Dự thảo")
-path = deck.save(file_name("Trinh-bay", "doi-xe", "2026-09-01", "2026-09-07"))
+path = deck.save(file_name("Trinh-bay", "khu-vuc-1", start, end))   # ngày yyyy-mm-dd, bỏ nếu không có kỳ
 print(deck.warnings, summarize(path))
 ```
 
@@ -31,9 +31,9 @@ print(deck.warnings, summarize(path))
 - Mở bằng slide tiêu đề; slide thứ hai tóm tắt kết luận.
 - Mỗi slide một ý; tiêu đề nói kết luận, không chỉ nêu chủ đề. Tối đa 6 dòng ngắn; giải thích dài để trong `notes`.
 - So sánh dùng biểu đồ (bar nhóm, line theo thời gian); bảng chi tiết ≤ 8 cột, ≤ 12 dòng.
-- Slide cuối "Nguồn và giả định"; còn phần chưa xác minh thì là Dự thảo.
+- Slide cuối "Nguồn và giả định"; trạng thái mặc định Dự thảo, còn phần chưa xác minh thì không là Đã xác nhận.
 - Không ID nội bộ, handle nguồn hay placeholder; thời điểm dạng "HH:MM ngày DD/MM/YYYY" (theo data_as_of).
-- Tên file ASCII `<Loai>_<pham-vi>_<tu-ngay>_<den-ngay>.pptx` (`file_name(...)`).
+- Tên file ASCII `<Loai>_<pham-vi>_<tu-ngay>_<den-ngay>.pptx` (`file_name(...)`; bỏ phần ngày nếu không có kỳ).
 
 ## Kết quả
 - Cùng đoạn code, `summarize(path)` mở lại file: số slide, tiêu đề, số dòng, shape tràn khung. Có `deck.warnings` hoặc `out_of_bounds` thì rút gọn/tách slide rồi chạy lại trước khi trả lời.

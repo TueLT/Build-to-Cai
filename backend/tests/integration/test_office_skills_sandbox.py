@@ -153,7 +153,7 @@ def test_creating_xlsx_reference_code_runs(sandbox, tmp_path):
             "sheets": _wb.sheetnames,
             "rows": {n: _wb[n].max_row for n in _wb.sheetnames},
             "header": [c.value for c in _res[HEADER_ROW]],
-            "km_type": type(_res.cell(row=HEADER_ROW + 1, column=3).value).__name__,
+            "qty_type": type(_res.cell(row=HEADER_ROW + 1, column=3).value).__name__,
             "date_is_date": _res.cell(row=HEADER_ROW + 1, column=2).is_date,
             "date_format": _res.cell(row=HEADER_ROW + 1, column=2).number_format,
             "pct_format": _res.cell(row=HEADER_ROW + 1, column=4).number_format,
@@ -165,11 +165,11 @@ def test_creating_xlsx_reference_code_runs(sandbox, tmp_path):
         print("SUMMARY:" + _json.dumps(_summary))
     ''')
     summary = run_in_sandbox(tmp_path, "creating-xlsx", driver)
-    assert summary["file"] == "Bao-cao_doi-xe_2026-09-01_2026-09-07.xlsx"
+    assert summary["file"] == "Bao-cao_khu-vuc-1.xlsx"
     assert summary["sheets"] == ["Kết quả", "Nguồn và giả định"]
     assert summary["rows"] == {"Kết quả": 7, "Nguồn và giả định": 6}
-    assert summary["header"] == ["Mã xe", "Ngày", "Quãng đường (km)", "Tỉ lệ sẵn sàng"]
-    assert summary["km_type"] == "float" and summary["date_is_date"] is True
+    assert summary["header"] == ["Mã", "Ngày", "Số lượng (đơn vị)", "Tỉ lệ đạt"]
+    assert summary["qty_type"] == "float" and summary["date_is_date"] is True
     assert summary["date_format"] == "dd/mm/yyyy" and summary["pct_format"] == "0.0%"
     assert summary["total"] == "=SUM(C4:C6)"
     assert summary["freeze"] == "A4" and summary["filter"] == "A3:D6"
@@ -183,16 +183,17 @@ sys.path.insert(0, "/work/skills/creating-docx/scripts")
 from datetime import date
 from docx_helpers import *
 
-doc = new_document("Báo cáo tuần đội xe")
-add_paragraph(doc, "Kết luận: tổng quãng đường tăng 8%; XE-002 cần kiểm tra pin.", bold=True)
-add_heading(doc, "Số liệu chính", level=1)
-add_table(doc, ["Mã xe", "Ngày", "Quãng đường (km)"],
-          [["XE-001", date(2026, 9, 1), 1182.5], ["XE-002", date(2026, 9, 1), 97], ["XE-003", None, 150.25]])
+doc = new_document("Báo cáo tuần")
+add_paragraph(doc, "Kết luận: tổng số lượng tăng 8%; mục A-02 thấp nhất.", bold=True)
+add_heading(doc, "Mục A", level=1)
+add_table(doc, ["Mã", "Ngày", "Số lượng (đơn vị)"],
+          [["A-01", date(2026, 1, 5), 1182.5], ["A-02", date(2026, 1, 5), 97], ["A-03", None, 150.25]])
+add_table(doc, ["Code", "Date", "Qty"], [["A-01", date(2026, 1, 5), 1182.5]], locale="en")
 add_heading(doc, "Việc cần làm", level=1)
-add_bullets(doc, ["Kiểm tra pin XE-002", ("Đặt lịch xưởng", 1)])
+add_bullets(doc, ["Kiểm tra mục A-02", ("Đặt lịch xử lý", 1)])
 add_bullets(doc, ["Bước một", "Bước hai"], numbered=True)
-add_sources_section(doc, data_as_of="06:10 ngày 08/09/2026", sources=["Báo cáo vận hành tuần"],
-                    assumptions=["Ngày thiếu dữ liệu không tính"], unverified=["Quãng đường XE-003"])
+add_sources_section(doc, data_as_of="<mốc dữ liệu>", sources=["Báo cáo tuần"],
+                    assumptions=["Ngày thiếu dữ liệu không tính"], unverified=["Số lượng A-03"])
 try:
     add_sources_section(doc, data_as_of="x", sources=["y"], unverified=["z"], status="Đã xác nhận")
     rejected_confirmed = False
@@ -203,7 +204,8 @@ try:
     rejected_name = False
 except ValueError:
     rejected_name = True
-name = file_name("Báo cáo", "Đội xe", "2026-09-01", "2026-09-07")
+add_sources_section(doc, data_as_of="x", sources=["y"], status="Bản chính thức", title="Sources")
+name = file_name("Báo cáo", "Khu vực 1", "2026-01-05", "2026-01-11")
 path = save(doc, name)
 
 from docx import Document
@@ -212,6 +214,10 @@ table = reopened.tables[0]
 summary = summarize(path)
 summary.update({
     "cells": [[c.text for c in row.cells] for row in table.rows],
+    "en_cells": [c.text for c in reopened.tables[1].rows[1].cells],
+    "status_texts": [p.text for p in reopened.paragraphs if p.text.startswith("Trạng thái")],
+    "no_dates_name": file_name("Báo cáo", "Khu vực 1"),
+    "sources_title_found": summarize(path, sources_title="Sources")["has_sources_section"],
     "num_align": [int(table.rows[1].cells[i].paragraphs[0].alignment or 0) for i in range(3)],
     "styles": sorted({p.style.name for p in reopened.paragraphs if p.style.name.startswith("List")}),
     "rejected_confirmed": rejected_confirmed,
@@ -223,41 +229,52 @@ print("SUMMARY:" + json.dumps(summary))
 
 def test_creating_docx_helpers(sandbox, tmp_path):
     summary = run_in_sandbox(tmp_path, "creating-docx", DOCX_DRIVER)
-    assert summary["file"] == "Bao-cao_doi-xe_2026-09-01_2026-09-07.docx"
-    assert summary["headings"] == ["Title: Báo cáo tuần đội xe", "Heading 1: Số liệu chính",
-                                   "Heading 1: Việc cần làm", "Heading 1: Nguồn và giả định"]
-    assert summary["has_sources_section"] is True and summary["leftover_placeholders"] == []
-    assert summary["tables"] == [{"rows": 4, "cols": 3}]
-    assert summary["cells"][1:] == [["XE-001", "01/09/2026", "1.182,5"], ["XE-002", "01/09/2026", "97"],
-                                    ["XE-003", "", "150,25"]]
+    assert summary["file"] == "Bao-cao_khu-vuc-1_2026-01-05_2026-01-11.docx"
+    assert summary["no_dates_name"] == "Bao-cao_khu-vuc-1.docx"
+    assert summary["headings"] == ["Title: Báo cáo tuần", "Heading 1: Mục A", "Heading 1: Việc cần làm",
+                                   "Heading 1: Nguồn và giả định", "Heading 1: Sources"]
+    assert summary["has_sources_section"] is True and summary["sources_title_found"] is True
+    assert summary["leftover_placeholders"] == []
+    assert summary["page_cm"] == [21.0, 29.7] and summary["margins_cm"] == [2.0, 2.0, 2.0, 2.0]  # A4 dọc, lề 2 cm
+    assert summary["tables"] == [{"rows": 4, "cols": 3}, {"rows": 2, "cols": 3}]
+    assert summary["cells"][1:] == [["A-01", "05/01/2026", "1.182,5"], ["A-02", "05/01/2026", "97"],
+                                    ["A-03", "", "150,25"]]
+    assert summary["en_cells"] == ["A-01", "01/05/2026", "1,182.5"]  # locale="en"
+    assert summary["status_texts"][-1] == "Trạng thái: Bản chính thức"  # nhãn trạng thái tùy ý
     assert summary["num_align"] == [0, 0, 2]  # chỉ cột số căn phải (WD_ALIGN_PARAGRAPH.RIGHT = 2)
     assert {"List Bullet", "List Bullet 2", "List Number"} <= set(summary["styles"])
     assert summary["rejected_confirmed"] is True and summary["rejected_name"] is True
     assert_zip(tmp_path, summary["file"])
 
 
-PPTX_DRIVER_TAIL = '''
+PPTX_DRIVER_HEAD = '''
 import json, sys
 sys.path.insert(0, "/work/skills/creating-pptx/scripts")
 from datetime import date
 from deck import Deck, file_name, summarize
+'''
 
-deck = Deck()
-deck.title_slide("Tình hình đội xe tuần 36", "Dữ liệu đến 06:10 ngày 08/09/2026")
-deck.bullets_slide("Tỉ lệ xe sẵn sàng giảm 4 điểm do chờ phụ tùng",
-                   ["Ba xe chờ phụ tùng quá 5 ngày", ("XE-002 chờ pin", 1), "Quãng đường tăng 8%"],
+PPTX_DRIVER_TAIL = '''
+deck.title_slide("Báo cáo tuần", "<mốc dữ liệu>")
+deck.bullets_slide("Số lượng giảm 4 điểm do mục A-02",
+                   ["Ba mục chờ xử lý quá 5 ngày", ("A-02 chờ phản hồi", 1), "Tổng số lượng tăng 8%"],
                    notes="Giải thích chi tiết để trong notes.")
-deck.table_slide("XE-002 chạy ít nhất tuần", ["Mã xe", "Ngày", "Quãng đường (km)"],
-                 [["XE-001", date(2026, 9, 1), 1182.5], ["XE-002", date(2026, 9, 1), 97.0]])
-deck.chart_slide("Quãng đường theo xe", "/work/quang-duong.png", caption="Nguồn: báo cáo vận hành tuần")
-deck.sources_slide(data_as_of="06:10 ngày 08/09/2026", sources=["Báo cáo vận hành tuần"],
-                   unverified=["Quãng đường XE-003"])
+deck.table_slide("A-02 thấp nhất tuần", ["Mã", "Ngày", "Số lượng (đơn vị)"],
+                 [["A-01", date(2026, 1, 5), 1182.5], ["A-02", date(2026, 1, 5), 97.0]])
+deck.chart_slide("Số lượng theo mã", "/work/bieu-do.png", caption="Nguồn: báo cáo tuần")
+deck.sources_slide(data_as_of="<mốc dữ liệu>", sources=["Báo cáo tuần"], unverified=["Số lượng A-03"])
+custom = Deck(locale="en")
+custom.sources_slide(data_as_of="x", sources=["y"], status="Bản chính thức", title="Sources")
+custom.table_slide("T", ["Code", "Date", "Qty"], [["A-01", date(2026, 1, 5), 1182.5]])
 try:
     deck.bullets_slide("Quá nhiều dòng", [f"dòng {i}" for i in range(7)])
     rejected_bullets = False
 except ValueError:
     rejected_bullets = True
-path = deck.save(file_name("Trình bày", "Đội xe", "2026-09-01", "2026-09-07"))
+path = deck.save(file_name("Trình bày", "Khu vực 1", "2026-01-05", "2026-01-11"))
+no_dates_name = file_name("Trình bày", "Khu vực 1")
+en_cells = [custom.prs.slides[1].shapes[1].table.cell(1, c).text for c in range(3)]
+custom_status = custom.prs.slides[0].shapes[1].text_frame.text
 
 from pptx import Presentation
 prs = Presentation(path)
@@ -265,6 +282,7 @@ summary = summarize(path)
 table = [s for s in prs.slides[2].shapes if s.has_table][0].table
 summary.update({
     "warnings": deck.warnings,
+    "no_dates_name": no_dates_name, "en_cells": en_cells, "custom_status": custom_status,
     "rejected_bullets": rejected_bullets,
     "table_cells": [[table.cell(r, c).text for c in range(3)] for r in range(3)],
     "notes": prs.slides[1].notes_slide.notes_text_frame.text,
@@ -276,21 +294,26 @@ print("SUMMARY:" + json.dumps(summary))
 def test_creating_pptx_deck(sandbox, tmp_path):
     """Biểu đồ vẽ bằng đúng khối matplotlib của references/deck-api.md, rồi dựng deck bằng scripts/deck.py."""
     chart_block = python_blocks(SKILLS_DIR / "creating-pptx" / "references" / "deck-api.md")[0]
-    summary = run_in_sandbox(tmp_path, "creating-pptx", chart_block + PPTX_DRIVER_TAIL)
-    assert summary["file"] == "Trinh-bay_doi-xe_2026-09-01_2026-09-07.pptx"
+    # Khối biểu đồ lấy màu nhấn từ `deck` (tài liệu tham chiếu chạy sau bước dựng `deck = Deck()`).
+    deck_setup = PPTX_DRIVER_HEAD + "deck = Deck()\n"
+    summary = run_in_sandbox(tmp_path, "creating-pptx", deck_setup + chart_block + PPTX_DRIVER_TAIL)
+    assert summary["file"] == "Trinh-bay_khu-vuc-1_2026-01-05_2026-01-11.pptx"
+    assert summary["no_dates_name"] == "Trinh-bay_khu-vuc-1.pptx"
     assert summary["aspect"] == pytest.approx(16 / 9, abs=0.01)
     assert summary["slide_count"] == 5
     assert [s["title"] for s in summary["slides"]] == [
-        "Tình hình đội xe tuần 36", "Tỉ lệ xe sẵn sàng giảm 4 điểm do chờ phụ tùng", "XE-002 chạy ít nhất tuần",
-        "Quãng đường theo xe", "Nguồn và giả định"]
+        "Báo cáo tuần", "Số lượng giảm 4 điểm do mục A-02", "A-02 thấp nhất tuần", "Số lượng theo mã",
+        "Nguồn và giả định"]
     assert summary["slides"][1]["text_lines"] == 3
     assert summary["slides"][2]["kinds"] == ["table"] and summary["slides"][3]["kinds"] == ["picture"]
     assert summary["out_of_bounds"] == [] and summary["warnings"] == []
     assert summary["rejected_bullets"] is True
-    assert summary["table_cells"][1] == ["XE-001", "01/09/2026", "1.182,5"]
+    assert summary["table_cells"][1] == ["A-01", "05/01/2026", "1.182,5"]
+    assert summary["en_cells"] == ["A-01", "01/05/2026", "1,182.5"]  # Deck(locale="en")
+    assert "Trạng thái: Bản chính thức" in summary["custom_status"]  # nhãn trạng thái tùy ý
     assert summary["notes"] == "Giải thích chi tiết để trong notes."
     assert_zip(tmp_path, summary["file"])
-    assert (tmp_path / "work" / "quang-duong.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+    assert (tmp_path / "work" / "bieu-do.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
 
 
 FILL_DRIVER = '''
@@ -309,8 +332,8 @@ bold = p.add_run("{{ky_")
 bold.bold = True
 p.add_run("bao_cao}} - lập bởi {{nguoi_lap}}")
 table = doc.add_table(rows=2, cols=2)
-table.cell(0, 0).text = "Tổng quãng đường (km)"
-table.cell(0, 1).text = "{{tong_km}}"
+table.cell(0, 0).text = "Tổng số lượng"
+table.cell(0, 1).text = "{{tong}}"
 table.cell(1, 0).text = "Ghi chú"
 table.cell(1, 1).text = "{{ghi_chu}}"
 doc.save("/work/Mau_bao-cao.docx")
@@ -322,8 +345,8 @@ from openpyxl.workbook.defined_name import DefinedName
 wb = Workbook()
 ws = wb.active
 ws.title = "Kết quả"
-ws["A1"] = "Báo cáo đội xe kỳ {{ky_bao_cao}}"
-ws["A3"], ws["B3"] = "Tổng quãng đường (km)", "{{tong_km}}"
+ws["A1"] = "Báo cáo kỳ {{ky_bao_cao}}"
+ws["A3"], ws["B3"] = "Tổng số lượng", "{{tong}}"
 ws["B3"].number_format = "#,##0.0"
 ws["B3"].font = Font(bold=True, color="1F4E79")
 ws["A4"], ws["B4"] = "Ngày chốt", "{{ngay_chot}}"
@@ -332,19 +355,21 @@ wb.defined_names["nguoi_lap"] = DefinedName("nguoi_lap", attr_text="'Kết quả
 wb.save("/work/Mau_bao-cao.xlsx")
 
 before_docx = list_placeholders("/work/Mau_bao-cao.docx")["placeholders"]
-values = {"ky_bao_cao": "01/09/2026 - 07/09/2026", "nguoi_lap": "Điều phối viên A", "don_vi": "Đội xe Miền Bắc",
-          "tong_km": "1.429,75", "ghi_chu": "Dự thảo", "khong_co": "x"}
-docx_report = fill_docx("/work/Mau_bao-cao.docx", "/work/Bao-cao_doi-xe_2026-09-01_2026-09-07.docx", values)
+values = {"ky_bao_cao": "01/09/2026 - 07/09/2026", "nguoi_lap": "Điều phối viên A", "don_vi": "Đơn vị Một",
+          "tong": "1.429,75", "ghi_chu": "Dự thảo", "khong_co": "x"}
+docx_report = fill_docx("/work/Mau_bao-cao.docx", "/work/Bao-cao_khu-vuc-1_2026-01-05_2026-01-11.docx", values)
 try:
     fill_docx("/work/Mau_bao-cao.docx", "/work/Mau_bao-cao.docx", values)
     refused_overwrite = False
 except ValueError:
     refused_overwrite = True
 
-xvalues = {"ky_bao_cao": "01/09/2026 - 07/09/2026", "tong_km": 1429.75, "ngay_chot": date(2026, 9, 7),
+xvalues = {"ky_bao_cao": "01/09/2026 - 07/09/2026", "tong": 1429.75, "ngay_chot": date(2026, 9, 7),
            "nguoi_lap": "Điều phối viên A"}
-xlsx_report = fill_xlsx("/work/Mau_bao-cao.xlsx", "/work/Bao-cao_doi-xe_2026-09-01_2026-09-07.xlsx", xvalues,
+xlsx_report = fill_xlsx("/work/Mau_bao-cao.xlsx", "/work/Bao-cao_khu-vuc-1_2026-01-05_2026-01-11.xlsx", xvalues,
                         cells={"Kết quả!C3": "đã đối chiếu"})
+en_report = fill_xlsx("/work/Mau_bao-cao.xlsx", "/work/Bao-cao_en.xlsx", {"ngay_chot": date(2026, 9, 7)}, locale="en")
+en_b4 = load_workbook(en_report["output"])["Kết quả"]["B4"]
 
 filled = Document(docx_report["output"])
 para = filled.paragraphs[0]
@@ -364,6 +389,7 @@ summary = {
     "a1": xws["A1"].value,
     "b3": [type(xws["B3"].value).__name__, xws["B3"].value, xws["B3"].number_format, xws["B3"].font.b],
     "b4": [xws["B4"].is_date, xws["B4"].number_format],
+    "en_b4": [en_b4.is_date, en_b4.number_format],
     "b5": xws["B5"].value,
     "c3": xws["C3"].value,
 }
@@ -373,24 +399,25 @@ print("SUMMARY:" + json.dumps(summary, default=str))
 
 def test_filling_document_templates(sandbox, tmp_path):
     summary = run_in_sandbox(tmp_path, "filling-document-templates", FILL_DRIVER)
-    assert summary["before_docx"] == ["don_vi", "ghi_chu", "ky_bao_cao", "nguoi_lap", "tong_km"]
+    assert summary["before_docx"] == ["don_vi", "ghi_chu", "ky_bao_cao", "nguoi_lap", "tong"]
     report = summary["docx_report"]
     assert report["missing"] == ["khong_co"] and report["leftover"] == []
-    assert set(report["replaced"]) == {"don_vi", "ghi_chu", "ky_bao_cao", "nguoi_lap", "tong_km"}
+    assert set(report["replaced"]) == {"don_vi", "ghi_chu", "ky_bao_cao", "nguoi_lap", "tong"}
     assert summary["refused_overwrite"] is True
     assert summary["template_docx_still"] == summary["before_docx"]  # mẫu không bị ghi đè
     assert summary["paragraph"] == "Kỳ báo cáo: 01/09/2026 - 07/09/2026 - lập bởi Điều phối viên A"
     assert summary["bold_run"] == ["01/09/2026 - 07/09/2026"]  # chữ thay thế giữ style run đầu của placeholder
-    assert summary["header"] == "Đơn vị: Đội xe Miền Bắc"
-    assert summary["cells"] == [["Tổng quãng đường (km)", "1.429,75"], ["Ghi chú", "Dự thảo"]]
+    assert summary["header"] == "Đơn vị: Đơn vị Một"
+    assert summary["cells"] == [["Tổng số lượng", "1.429,75"], ["Ghi chú", "Dự thảo"]]
     xreport = summary["xlsx_report"]
     assert xreport["missing"] == [] and xreport["leftover"] == [] and xreport["sheets_with_drawings"] == []
-    assert summary["template_xlsx_still"] == ["ky_bao_cao", "ngay_chot", "tong_km"]
-    assert summary["a1"] == "Báo cáo đội xe kỳ 01/09/2026 - 07/09/2026"
+    assert summary["template_xlsx_still"] == ["ky_bao_cao", "ngay_chot", "tong"]
+    assert summary["a1"] == "Báo cáo kỳ 01/09/2026 - 07/09/2026"
     assert summary["b3"] == ["float", 1429.75, "#,##0.0", True]  # ô số là số, giữ định dạng và style
     assert summary["b4"] == [True, "dd/mm/yyyy"]
+    assert summary["en_b4"] == [True, "mm/dd/yyyy"]  # locale="en"
     assert summary["b5"] == "Điều phối viên A" and summary["c3"] == "đã đối chiếu"
-    for name in ("Bao-cao_doi-xe_2026-09-01_2026-09-07.docx", "Bao-cao_doi-xe_2026-09-01_2026-09-07.xlsx",
+    for name in ("Bao-cao_khu-vuc-1_2026-01-05_2026-01-11.docx", "Bao-cao_khu-vuc-1_2026-01-05_2026-01-11.xlsx",
                  "Mau_bao-cao.docx", "Mau_bao-cao.xlsx"):
         assert_zip(tmp_path, name)
 

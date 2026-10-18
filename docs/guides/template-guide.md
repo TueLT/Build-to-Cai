@@ -600,7 +600,7 @@ lần ở `AGENTS.md` (Markdown thường, không front matter), thay vì chép 
 # Quy ước chung — kho mẫu
 
 - Số liệu chỉ lấy từ kết quả tool hoặc kết quả agent khác, kèm nguồn; không tự tính nhẩm hay đoán.
-- Ngày giờ theo giờ Việt Nam (UTC+7); khoảng ngày không rõ thì hỏi lại người giao việc.
+- Khoảng ngày không rõ thì hỏi lại người giao việc; mốc thời gian trong kết quả ghi tuyệt đối.
 ```
 
 - Platform đặt quy ước chung **đầu** system instructions của mọi agent (kể cả agent tạo mới trên UI), trước `instructions`
@@ -610,8 +610,12 @@ lần ở `AGENTS.md` (Markdown thường, không front matter), thay vì chép 
   2.000 token ước lượng, ~3 ký tự/token). File rỗng hoặc chứa secret bị từ chối.
 - Thứ chỉ một agent cần (miền dữ liệu, tool, thư mục đọc/ghi, quy trình điều phối) để ở `instructions` của agent đó; quy
   trình theo tác vụ để ở skill.
+- Không liệt kê agent hay tool: platform đã đưa cho từng agent danh sách tool và agent được giao việc của nó ở mỗi run,
+  và danh sách sẽ cũ khi admin thêm agent. Cách dùng một tool connector viết ở `description` của binding trong
+  `tools.yaml`, cách dùng một effect ở `description` trong `effects.yaml`: chỉ agent có tool/effect đó thấy. Quy tắc của
+  một nguồn dữ liệu riêng (ví dụ đồng hồ dữ liệu mô phỏng) để ở skill của các agent đọc nguồn đó.
 - Màn tạo/sửa agent hiện quy ước chung **chỉ đọc**. Sửa = sửa file rồi seed version mới; run đang chạy giữ bản đã pin.
-- Ví dụ: `backend/tests/fixtures/templates/_sample/AGENTS.md` (ngắn), `templates/green_sm_fleet/AGENTS.md` (quy ước dùng chung của 5 agent).
+- Ví dụ: `backend/tests/fixtures/templates/_sample/AGENTS.md` (ngắn), `templates/green_sm_fleet/AGENTS.md` (quy ước dùng chung, không gắn tool hay agent cụ thể).
 
 ### 4.7. `rules.yaml` — luật chơi
 

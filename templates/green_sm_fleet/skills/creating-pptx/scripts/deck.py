@@ -3,14 +3,17 @@
 Dùng:
     import sys; sys.path.insert(0, "/work/skills/creating-pptx/scripts")
     from deck import Deck, file_name, summarize
-    deck = Deck()
-    deck.title_slide("Tình hình đội xe tuần 36", "Dữ liệu đến 06:10 ngày 08/09/2026")
-    deck.bullets_slide("Tỉ lệ xe sẵn sàng giảm 4 điểm do chờ phụ tùng", ["...", ("dòng phụ", 1)])
-    deck.table_slide("XE-002 chạy ít nhất tuần", ["Mã xe", "Quãng đường (km)"], rows)
-    deck.chart_slide("Quãng đường tăng đều trong tuần", "/work/quang-duong.png")
-    deck.sources_slide(data_as_of="06:10 ngày 08/09/2026", sources=["..."], status="Dự thảo")
-    path = deck.save(file_name("Trinh-bay", "doi-xe", "2026-09-01", "2026-09-07"))
+    deck = Deck()                       # font/accent trung tính; theo brand/mẫu của requester khi có: Deck(font=..., accent=...)
+    deck.title_slide("Báo cáo tuần", "<mốc dữ liệu>")
+    deck.bullets_slide("Kết luận chính của slide", ["...", ("dòng phụ", 1)])
+    deck.table_slide("Mục A cao nhất tuần này", ["Mã", "Số lượng (đơn vị)"], rows)
+    deck.chart_slide("Thông điệp của biểu đồ", "/work/bieu-do.png")
+    deck.sources_slide(data_as_of="<mốc dữ liệu>", sources=["..."], status="Dự thảo")
+    path = deck.save(file_name("Trinh-bay", "khu-vuc-1", start, end))   # start/end yyyy-mm-dd; bỏ cả hai nếu không cần
     print(deck.warnings, summarize(path))
+
+Định dạng số/ngày trong bảng theo `Deck(locale=...)`: tên trong `LOCALES` ("vi" mặc định: 1.234,5 và dd/mm/yyyy;
+"en": 1,234.5 và mm/dd/yyyy) hoặc dict ghi đè từng khóa (`thousands`, `decimal`, `date`, `datetime`).
 """
 
 from __future__ import annotations
@@ -28,13 +31,20 @@ from pptx.dml.color import RGBColor
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.util import Emu, Inches, Pt
 
-__all__ = ["Deck", "file_name", "summarize", "MAX_BULLETS", "MAX_TABLE_COLS", "MAX_TABLE_ROWS"]
+__all__ = ["Deck", "file_name", "summarize", "get_locale", "LOCALES", "MAX_BULLETS", "MAX_TABLE_COLS",
+           "MAX_TABLE_ROWS"]
 
 MAX_BULLETS = 6
 MAX_TABLE_COLS = 8
 MAX_TABLE_ROWS = 12
 MAX_BULLET_CHARS = 110
 SOURCES_TITLE = "Nguồn và giả định"
+DEFAULT_STATUS = "Dự thảo"
+CONFIRMED_STATUS = "Đã xác nhận"
+LOCALES: dict[str, dict[str, str]] = {
+    "vi": {"thousands": ".", "decimal": ",", "date": "%d/%m/%Y", "datetime": "%H:%M %d/%m/%Y"},
+    "en": {"thousands": ",", "decimal": ".", "date": "%m/%d/%Y", "datetime": "%m/%d/%Y %H:%M"},
+}
 
 SLIDE_W = Inches(13.333)
 SLIDE_H = Inches(7.5)
@@ -50,17 +60,27 @@ LAYOUT_TITLE, LAYOUT_CONTENT, LAYOUT_TITLE_ONLY = 0, 1, 5
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\.pptx$")
 
 
-def _format_cell(value: Any) -> str:
+def get_locale(locale: str | dict[str, str] = "vi") -> dict[str, str]:
+    """Tên locale trong `LOCALES`, hoặc dict ghi đè từng khóa trên nền "vi"; trả về dict đủ 4 khóa."""
+    if isinstance(locale, str):
+        if locale not in LOCALES:
+            raise ValueError(f"locale không có: {locale!r} (có {sorted(LOCALES)}; hoặc truyền dict)")
+        return LOCALES[locale]
+    return {**LOCALES["vi"], **locale}
+
+
+def _format_cell(value: Any, locale: str | dict[str, str] = "vi") -> str:
+    loc = get_locale(locale)
     if isinstance(value, datetime):
-        return value.strftime("%H:%M %d/%m/%Y")
+        return value.strftime(loc["datetime"])
     if isinstance(value, date):
-        return value.strftime("%d/%m/%Y")
+        return value.strftime(loc["date"])
     if isinstance(value, numbers.Number) and not isinstance(value, bool):
         decimals = 0 if float(value).is_integer() else 2
         text = f"{float(value):,.{decimals}f}"
         if "." in text:
             text = text.rstrip("0").rstrip(".")
-        return text.replace(",", "\0").replace(".", ",").replace("\0", ".")
+        return text.replace(",", "\0").replace(".", loc["decimal"]).replace("\0", loc["thousands"])
     return "" if value is None else str(value)
 
 
@@ -71,7 +91,11 @@ def _is_number(value: Any) -> bool:
 class Deck:
     """Deck 16:9, font thống nhất. Mỗi hàm thêm một slide và trả về slide đó; cảnh báo bố cục gom vào `warnings`."""
 
-    def __init__(self, *, font: str = "Calibri", accent: str = "1F4E79") -> None:
+    def __init__(self, *, font: str = "Calibri", accent: str = "1F4E79",
+                 locale: str | dict[str, str] = "vi") -> None:
+        """`font`, `accent` (hex không `#`) là style trung tính mặc định; theo brand/mẫu của requester khi có.
+        `locale` quyết định định dạng số/ngày trong bảng."""
+        self.locale = get_locale(locale)
         self.prs = Presentation()
         self.prs.slide_width = SLIDE_W
         self.prs.slide_height = SLIDE_H
@@ -179,7 +203,7 @@ class Deck:
         for r, row in enumerate(rows, start=1):
             for c, value in enumerate(row):
                 cell = table.cell(r, c)
-                cell.text = _format_cell(value)
+                cell.text = _format_cell(value, self.locale)
                 self._style_frame(cell.text_frame, font_size)
                 cell.text_frame.paragraphs[0].alignment = PP_ALIGN.RIGHT if c in numeric else PP_ALIGN.LEFT
         self._notes(slide, notes)
@@ -210,16 +234,18 @@ class Deck:
         return slide
 
     def sources_slide(self, *, data_as_of: str, sources: Sequence[str], assumptions: Sequence[str] = (),
-                      unverified: Sequence[str] = (), status: str = "Dự thảo") -> Any:
-        """Slide cuối "Nguồn và giả định": mốc dữ liệu, nguồn, giả định, phần chưa xác minh, trạng thái bản."""
-        if status not in ("Dự thảo", "Đã xác nhận"):
-            raise ValueError('status phải là "Dự thảo" hoặc "Đã xác nhận"')
-        if unverified and status == "Đã xác nhận":
-            raise ValueError("còn phần chưa xác minh thì trạng thái phải là Dự thảo")
+                      unverified: Sequence[str] = (), status: str = DEFAULT_STATUS,
+                      title: str = SOURCES_TITLE) -> Any:
+        """Slide cuối (mặc định "Nguồn và giả định"): mốc dữ liệu, nguồn, giả định, phần chưa xác minh, trạng thái bản.
+        `status` là chữ bất kỳ không rỗng (mặc định "Dự thảo"); riêng "Đã xác nhận" bị từ chối khi còn phần chưa xác minh."""
+        if not status or not status.strip():
+            raise ValueError("status không được rỗng")
+        if unverified and status == CONFIRMED_STATUS:
+            raise ValueError("còn phần chưa xác minh thì trạng thái không thể là Đã xác nhận")
         if not sources:
             raise ValueError("cần ít nhất một nguồn đã dùng")
         slide = self.prs.slides.add_slide(self.prs.slide_layouts[LAYOUT_TITLE_ONLY])
-        self._place_title(slide, SOURCES_TITLE)
+        self._place_title(slide, title)
         box = slide.shapes.add_textbox(MARGIN, BODY_TOP, CONTENT_W, BODY_H)
         frame = box.text_frame
         frame.word_wrap = True
@@ -257,12 +283,19 @@ def _ascii_slug(text: str) -> str:
     return re.sub(r"-{2,}", "-", text)
 
 
-def file_name(kind: str, scope: str, start: str, end: str, ext: str = "pptx") -> str:
-    """Tên file ASCII theo quy ước `<Loai>_<pham-vi>_<tu-ngay>_<den-ngay>.<ext>` (ngày yyyy-mm-dd)."""
+def file_name(kind: str, scope: str, start: str | None = None, end: str | None = None, ext: str = "pptx") -> str:
+    """Tên file ASCII `<Loai>_<pham-vi>_<tu-ngay>_<den-ngay>.<ext>` (ngày yyyy-mm-dd); không truyền ngày (cả `start`
+    và `end`) thì `<Loai>_<pham-vi>.<ext>`."""
+    if (start is None) != (end is None):
+        raise ValueError("truyền cả start và end, hoặc bỏ cả hai")
+    parts = [_ascii_slug(kind), _ascii_slug(scope).lower()]
     for value in (start, end):
+        if value is None:
+            continue
         if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
             raise ValueError(f"ngày phải dạng yyyy-mm-dd: {value!r}")
-    return f"{_ascii_slug(kind)}_{_ascii_slug(scope).lower()}_{start}_{end}.{ext.lstrip('.')}"
+        parts.append(value)
+    return f"{'_'.join(parts)}.{ext.lstrip('.')}"
 
 
 def summarize(path: str) -> dict[str, Any]:

@@ -4,7 +4,7 @@ name: Handling tickets for the admin
 description: >-
   Dùng khi admin nhờ xem/xử lý một ticket ("xem T-3"). Đọc ticket, Template liên quan và trace; đề xuất thay đổi nhỏ nhất
   bằng template_update, rồi (admin đồng ý) bình luận và đổi trạng thái.
-required_tools: [ticket_read, ticket_comment, ticket_update_status, template_read, template_update]
+required_tools: [ticket_read, ticket_comment, ticket_update_status, template_read, template_update, trace_read]
 ---
 # Xử lý ticket cho admin
 

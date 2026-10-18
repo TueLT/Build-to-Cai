@@ -193,12 +193,12 @@ tools:
   # `connector_scopes.google-workspace.read|write` trong agents/*.yaml; platform tính phạm vi hiệu lực mỗi lần gọi (tool
   # đọc RX dùng `read`, tool ghi W/X dùng `write`) và gửi trong header `X-Cai-Allowed-Folders`.
   - tool_id: drive_search
-    description: Tìm file (tên/nội dung) trong thư mục Drive agent được phép đọc
+    description: Tìm file (tên/nội dung) trong thư mục Drive agent được phép đọc. Drive sắp theo phòng ban, Doc quy định nằm cạnh Sheet nó giải thích; tìm file theo tên, không đoán id file
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: drive_search, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX}
     source: {kind: lookup, title: "Tìm file trên Drive"}
   - tool_id: drive_list
-    description: Liệt kê file trong thư mục Drive agent được phép đọc
+    description: Liệt kê file trong thư mục Drive agent được phép đọc (Drive sắp theo phòng ban; không đoán id file)
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: drive_list, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX}
     source: {kind: lookup, title: "Danh sách file trên Drive"}
@@ -208,13 +208,13 @@ tools:
     params: {server_ref: "directory:google-workspace", remote_tool: drive_read, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX}
     source: {kind: document, title: "Tài liệu trên Drive"}
   - tool_id: sheets_describe
-    description: Bố cục Sheet (tab, khối bảng, header nhiều dòng, ô gộp, hàng ẩn, công thức, ghi chú)
+    description: Bố cục Sheet (tab, khối bảng, header nhiều dòng, ô gộp, hàng ẩn, công thức, ghi chú); gọi trước sheets_read để đọc đúng vùng cần
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_describe, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX}
     source: {kind: lookup, title: "Bố cục bảng tính trên Drive"}
   # Spec 063: tool_id `sheets_read`; tên ở server giữ `sheets_read_rendered` vì server đã có `sheets_read` (giá trị ô thô).
   - tool_id: sheets_read
-    description: Đọc một vùng Sheet thành bảng HTML giữ bố cục (ô gộp, màu, ghi chú, công thức)
+    description: Đọc một vùng Sheet thành bảng HTML giữ bố cục (ô gộp, màu, ghi chú, công thức); gọi sheets_describe trước, đọc đúng vùng cần, nói rõ khi dùng hàng/cột ẩn hoặc ô công thức
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_read_rendered, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX}
     source: {title: "Bảng tính trên Drive", scope_args: [range]}
@@ -224,27 +224,27 @@ tools:
   # ở chế độ Tự động). Thư mục ghi theo `connector_scopes.google-workspace.write` của agent đề xuất; thẻ duyệt có diff
   # trước → sau; ô công thức không bị ghi đè/xóa trừ khi đối số khai allow_formula_overwrite: true.
   - tool_id: sheets_update_cells
-    description: Ghi đè giá trị ô (không ghi đè công thức trừ khi cho phép) trên Sheet trong thư mục agent được ghi
+    description: Ghi đè giá trị ô (không ghi đè/xóa ô công thức trừ khi requester yêu cầu rõ, allow_formula_overwrite = true) trên Sheet trong thư mục agent được ghi; chỉ dùng khi requester yêu cầu sửa Sheet và nêu rõ sửa gì
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_update_cells, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN"}
   - tool_id: sheets_append_rows
-    description: Thêm dòng vào cuối bảng trên Sheet trong thư mục agent được ghi
+    description: Thêm dòng vào cuối bảng trên Sheet trong thư mục agent được ghi; chỉ dùng khi requester yêu cầu sửa Sheet và nêu rõ sửa gì
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_append_rows, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN"}
   - tool_id: sheets_insert_rows
-    description: Chèn dòng (kế thừa định dạng dòng trên) trên Sheet trong thư mục agent được ghi
+    description: Chèn dòng (kế thừa định dạng dòng trên) trên Sheet trong thư mục agent được ghi; chỉ dùng khi requester yêu cầu sửa Sheet và nêu rõ sửa gì
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_insert_rows, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN"}
   - tool_id: sheets_delete_rows
-    description: Xóa dòng (trả dữ liệu hoàn tác) trên Sheet trong thư mục agent được ghi
+    description: Xóa dòng (trả dữ liệu hoàn tác) trên Sheet trong thư mục agent được ghi; chỉ dùng khi requester yêu cầu sửa Sheet và nêu rõ sửa gì
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_delete_rows, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN"}
   - tool_id: sheets_format_cells
-    description: Đổi màu nền / đậm / định dạng số trên Sheet trong thư mục agent được ghi
+    description: Đổi màu nền / đậm / định dạng số trên Sheet trong thư mục agent được ghi; chỉ dùng khi requester yêu cầu sửa Sheet và nêu rõ sửa gì
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_format_cells, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN"}
   - tool_id: sheets_set_note
-    description: Đặt/xóa ghi chú ô trên Sheet trong thư mục agent được ghi
+    description: Đặt/xóa ghi chú ô trên Sheet trong thư mục agent được ghi; chỉ dùng khi requester yêu cầu sửa Sheet và nêu rõ sửa gì
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_set_note, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN"}
 

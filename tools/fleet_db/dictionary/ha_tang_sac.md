@@ -4,6 +4,8 @@ AI tinh chỉnh; tool fleet_describe_charging trả cùng thông tin từ DB lú
 
 # Từ điển dữ liệu — miền hạ tầng sạc (tool fleet_export_charging)
 
+Quy ước tính toán (ca, ngưỡng, trạng thái sẵn sàng, phút miễn trừ…) nằm ở `quy_uoc` của kết quả describe, không lặp lại trong skill.
+
 Quy ước chung: thời gian xuất CSV dạng ISO giờ Việt Nam; ngày/giờ theo giờ Việt Nam. View chỉ trả dữ liệu đã biết tới
 `sim_now`. Ô trống = chưa biết.
 
