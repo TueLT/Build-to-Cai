@@ -462,4 +462,11 @@ export const EN: Record<string, string> = {
   "Không đọc được file.": "Could not read the file.",
   "File nhị phân, không xem được dạng chữ.": "Binary file; it cannot be shown as text.",
   "scripts/ và assets/ có sẵn (chỉ đọc) trong sandbox ở /work/skills/<mã kỹ năng>/. Sửa trong thư mục Template rồi seed lại.": "scripts/ and assets/ are available read-only in the sandbox at /work/skills/<skill id>/. Edit them in the Template folder and re-seed.",
+  "Org đang dùng": "In use by this org",
+  "{{n}} space đang dùng": "Used by {{n}} spaces",
+  "Chưa space nào dùng": "No space uses it yet",
+  "Lưu hoặc hủy thay đổi trước khi đổi Template.": "Save or discard your changes before switching Template.",
+  "Chọn Template để sửa": "Choose a Template to edit",
+  "Org không dùng Template này; nó dùng để mở space. Lưu tạo version định nghĩa mới, space đang dùng chỉ đổi khi bạn nâng version ở tab Spaces.": "This org does not use this Template; it is for opening spaces. Saving creates a new definition version; spaces using it change only when you upgrade them in the Spaces tab.",
+  "Slot (mỗi space điền giá trị riêng; ở đây là giá trị giả):": "Slots (each space fills its own value; placeholders shown here):",
 };

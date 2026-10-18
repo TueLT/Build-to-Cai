@@ -24,6 +24,8 @@ from persistence.schema import audit_events, corpus_states, notifications, orgs,
 from task_services.connectors import ConnectorServices
 from task_services.platform import Conflict, PlatformServices
 from task_services.template_update import problem_of
+from template.cli import main
+from template.definition import probe_values
 from template.loader import load_definition_dir
 from template.people import MemberProfile
 from template.repository import current_pin, load_template, policy_repository
@@ -34,6 +36,7 @@ REPO = Path(__file__).resolve().parents[3]
 ADMIN, TEACHER_A, TEACHER_B, OUTSIDER = "user-sp-admin", "user-sp-teacher-a", "user-sp-teacher-b", "user-sp-outsider"
 ANALYST = "stock-analyst"
 V1 = "/api/v1/admin/spaces"
+CONFIG = "/api/v1/admin/template-config"
 CORPUS = "tai-lieu-lop"
 CORPUS_YAML = f"""
   - corpus_id: {CORPUS}
@@ -248,6 +251,11 @@ def test_space_cannot_write_the_template(two_spaces, engine):
     assert config.status_code == 200
     root_config = client.get("/api/v1/admin/template-config", headers=h(ADMIN, org)).json()
     assert config.json()["managed_by"] and root_config["managed_by"] is None
+    # Bộ chọn Template của space chỉ có Template của chính nó; định nghĩa khác của org cha không đọc được.
+    assert [item["in_use"] for item in config.json()["templates"]] == [True]
+    other = client.get("/api/v1/admin/template-config", headers=h(TEACHER_A, a["org_id"]),
+                       params={"template_id": "khac"})
+    assert other.status_code == 404
     agents = config.json()["content"]["agents"]
     agents[0]["display_name"] = "Đổi tên trong space"
     saved = client.put("/api/v1/admin/template-config", headers=h(TEACHER_A, a["org_id"]), json={
@@ -376,3 +384,108 @@ def test_space_uses_the_root_org_connection_and_refreshes_its_corpus(two_spaces,
     assert (template.org_id, gateway._connection_org) == (a["org_id"], org)
     services = PlatformServices(engine, policies=policy_repository(engine))
     assert ConnectorServices(services)._connection_org(a["org_id"]) == org
+
+
+def unused_definition(tmp_path: Path):
+    """Template thứ hai org gốc sở hữu mà không dùng (Spec 087 §5): `_sample_b` có slot `so_tay` ở phạm vi đọc Drive của
+    kb-researcher."""
+    directory = tmp_path / "_sample_b"
+    shutil.copytree(FIXTURE_TEMPLATES / "_sample_b", directory)
+    for name, change in (("template.yaml", lambda d: d.update(slots={"so_tay": {"type": "drive_folder",
+                                                                              "description": "Sổ tay của lớp"}})),
+                         ("agents/kb-researcher.yaml",
+                          lambda d: d.update(connector_scopes={"google-workspace": {"read": ["slot:so_tay"]}}))):
+        data = yaml.safe_load((directory / name).read_text(encoding="utf-8"))
+        change(data)
+        (directory / name).write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    # Byte của skill (kho blob của org sở hữu) đi theo định nghĩa không dùng.
+    (directory / "skills" / "ticket-triage" / "scripts").mkdir()
+    (directory / "skills" / "ticket-triage" / "scripts" / "dem.py").write_text("print('dem ticket')\n", encoding="utf-8")
+    return directory
+
+
+def test_cli_adds_a_template_the_root_does_not_use_and_exports_it(root, engine, database_url, tmp_path, monkeypatch):
+    """`template:seed --definition-only` ghi định nghĩa mà không ghim hay dựng; seed lại cùng nội dung không ghi gì;
+    Template org đang dùng bị từ chối; `template:export --template` ghi lại đúng định nghĩa."""
+    _, org = root
+    monkeypatch.setenv("CAI_DATABASE_URL", database_url)
+    monkeypatch.delenv("INIT_CWD", raising=False)
+    directory = unused_definition(tmp_path)
+    with engine.connect() as conn:
+        before = current_pin(conn, org)
+    assert main(["seed", str(directory), "--org", org, "--definition-only"]) == 0
+    assert main(["seed", str(directory), "--org", org, "--definition-only"]) == 0
+    assert main(["seed", str(tmp_path / "_sample"), "--org", org, "--definition-only"]) == 1  # Template org đang dùng
+    with engine.connect() as conn:
+        assert current_pin(conn, org) == before and template_id(engine, org) == "_sample"
+        versions = conn.execute(select(template_defs.c.version, template_defs.c.content).where(
+            template_defs.c.owner_org_id == org, template_defs.c.template_id == "_sample_b")).all()
+    assert [row.version for row in versions] == [1]
+    researcher = next(a for a in versions[0].content["agents"] if a["member_id"] == "kb-researcher")
+    assert researcher["connector_scopes"]["google-workspace"]["read"] == ["slot:so_tay"]
+    assert main(["export", "--org", org, "--template", "_sample_b", str(tmp_path / "out")]) == 0
+    assert load_definition_dir(tmp_path / "out").digest == load_definition_dir(directory).digest
+
+
+def test_template_picker_edits_a_template_the_root_does_not_use(root, engine, tmp_path):
+    """Bộ chọn Template (§5): editor liệt kê Template org đang dùng và định nghĩa org sở hữu; sửa định nghĩa không dùng
+    tạo version định nghĩa mới (slot giữ `slot:NAME`), không đổi Template của org; space mở từ version đó."""
+    client, org = root
+    definition = load_definition_dir(unused_definition(tmp_path))
+    TemplateStore(engine).add_definition(definition.render(org, probe_values(definition.slots)), definition,
+                                         created_by="test")
+    config = client.get(CONFIG, headers=h(ADMIN, org)).json()
+    assert config["in_use"] is True and config["template_id"] == "_sample"
+    assert [(item["template_id"], item["in_use"], item["spaces"]) for item in config["templates"]] == [
+        ("_sample", True, 0), ("_sample_b", False, 0)]
+    assert [(slot["name"], slot["value"]) for slot in config["slots"]] == [("kho", "folder-root")]
+
+    other = client.get(CONFIG, headers=h(ADMIN, org), params={"template_id": "_sample_b"})
+    assert other.status_code == 200, other.text
+    view = other.json()
+    assert (view["in_use"], view["template_version"], view["content"]["people"]) == (
+        False, 1, {"people": [], "supervisors": []})
+    assert [(slot["name"], slot["value"]) for slot in view["slots"]] == [("so_tay", "cai-slot-so_tay")]
+    agents = view["content"]["agents"]
+    researcher = next(a for a in agents if a["member_id"] == "kb-researcher")
+    assert researcher["connector_scopes"]["google-workspace"]["read"] == ["cai-slot-so_tay"]
+    assert client.get(CONFIG, headers=h(ADMIN, org), params={"template_id": "khong-co"}).status_code == 404
+    skill = client.get(f"{CONFIG}/skill-file", headers=h(ADMIN, org),
+                       params={"template_id": "_sample_b", "skill_id": "ticket-triage", "path": "scripts/dem.py"})
+    assert skill.status_code == 200 and skill.json()["text"] == "print('dem ticket')\n", skill.text
+
+    researcher["display_name"] = "Tra cứu sổ tay (sửa)"
+    with engine.connect() as conn:
+        pin = current_pin(conn, org)
+    saved = client.put(CONFIG, headers=h(ADMIN, org), json={
+        "template_id": "_sample_b", "expected_template_version": 1, "note": "Đổi tên agent", "agents": agents})
+    assert saved.status_code == 200, saved.text
+    assert (saved.json()["template_version"], saved.json()["changed_sections"]) == (2, ["agents"])
+    stale = client.put(CONFIG, headers=h(ADMIN, org), json={
+        "template_id": "_sample_b", "expected_template_version": 1, "agents": agents})
+    assert stale.status_code == 409
+    people = client.put(CONFIG, headers=h(ADMIN, org), json={
+        "template_id": "_sample_b", "expected_template_version": 2,
+        "people": {"people": [], "supervisors": []}})
+    assert people.status_code == 422 and people.json()["code"] == "invalid_configuration"
+    with engine.connect() as conn:
+        assert current_pin(conn, org) == pin and template_id(engine, org) == "_sample"
+        content = conn.execute(select(template_defs.c.content).where(
+            template_defs.c.owner_org_id == org, template_defs.c.template_id == "_sample_b",
+            template_defs.c.version == 2)).scalar_one()
+        events = conn.execute(select(audit_events.c.event, audit_events.c.resource_id).where(
+            audit_events.c.org_id == org, audit_events.c.event == "template_definition.saved")).all()
+    saved_agent = next(a for a in content["agents"] if a["member_id"] == "kb-researcher")
+    assert saved_agent["display_name"] == "Tra cứu sổ tay (sửa)" and "org_id" not in content
+    assert saved_agent["connector_scopes"]["google-workspace"]["read"] == ["slot:so_tay"]
+    assert [tuple(row) for row in events] == [("template_definition.saved", "_sample_b")]
+
+    opened = client.post(V1, headers=h(ADMIN, org), json={
+        "name": "Bàn dịch vụ", "template_id": "_sample_b", "slot_values": {"so_tay": "folder-desk"},
+        "members": [{"member_id": TEACHER_B, "role_ids": []}]})
+    assert opened.status_code == 201, opened.text
+    with engine.connect() as conn:
+        space = load_template(conn, opened.json()["org_id"], current_pin(conn, opened.json()["org_id"]).version)
+    assert next(a for a in space.agents if a.member_id == "kb-researcher").display_name == "Tra cứu sổ tay (sửa)"
+    choices = client.get(CONFIG, headers=h(ADMIN, org)).json()["templates"]
+    assert [(item["template_id"], item["spaces"]) for item in choices] == [("_sample", 0), ("_sample_b", 1)]

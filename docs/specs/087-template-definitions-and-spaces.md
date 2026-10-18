@@ -3,11 +3,13 @@
 - Trạng thái: **Approved** 16/10/2026, cùng [ADR 016](../decisions/016-template-definitions-and-child-orgs.md) (thay mục
   "Một cấp" của [ADR 009 §2](../decisions/009-platform-first-scope-reset.md)). Owner đã trả lời mọi câu hỏi thiết kế (mục
   [Đã chốt](#đã-chốt-với-owner-16102026)). Giai đoạn 1 đã merge (PR #209); giai đoạn 2: bước 1 (danh tính nhiều org) và
-  bước 2 (Spaces) đã merge (PR #213), bước 3 (kết nối, ticket, làm mới corpus của space) đã làm. Bộ chọn Template trong
-  trình sửa (§5) chưa làm: hiện mỗi org chỉ sở hữu Template mà chính nó ghim. Bổ sung 17/10/2026 (owner yêu cầu trong
-  thread): GSM khai slot thư mục Drive và có space "Ban Quản lý đội xe" mở sẵn ở dev local (§11).
+  bước 2 (Spaces) đã merge (PR #213), bước 3 (kết nối, ticket, làm mới corpus của space) đã merge (PR #214). Bổ sung
+  17/10/2026 (owner yêu cầu trong thread): GSM khai slot thư mục Drive và có space "Ban Quản lý đội xe" mở sẵn ở dev local
+  (§11). Bộ chọn Template trong trình sửa (§5): owner yêu cầu làm ngày 18/10/2026, đã làm (kèm `template:seed
+  --definition-only` để org gốc sở hữu Template nó không dùng).
 - Issue/PR: PR #209 (spec + ADR + code giai đoạn 1, migration 0071); giai đoạn 2: PR #213 cho danh tính nhiều org (§7,
-  migration 0073) và Spaces (§6), một PR sau cho kết nối và ticket (§8–§9, migration 0074)
+  migration 0073) và Spaces (§6), PR #214 cho kết nối và ticket (§8–§9, migration 0074); một PR sau cho bộ chọn
+  Template (§5)
 - Owner và nhóm phối hợp: BE + FE + AI/Template
 - Người/ngày phê duyệt: owner (Hoang Phong), cũng là Project Lead, 16/10/2026 (trong thread)
 - Bước trong Scope: bước 4 (Template, member, assignment). Theo AGENTS.md, bước này cần spec được duyệt trước khi code.
@@ -266,6 +268,25 @@ flowchart LR
 - **Validate Template mà chính org không dùng:** dựng thử với giá trị giả đúng kiểu cho từng slot.
 - **Org con:** mọi đường ghi định nghĩa trả `409 template_managed_by_parent`; editor ở chế độ chỉ đọc, ghi "Do <tên org
   cha> quản lý".
+- **Đã làm (bộ chọn Template, 18/10/2026):**
+  - Org gốc có Template nó không dùng bằng `template:seed -- <dir> --org <org> --definition-only`: ghi `template_defs` (và
+    byte skill/artifact vào kho blob của org), không ghim, không dựng, không cần people/slot; seed lại cùng nội dung không
+    ghi gì; Template org đang dùng bị từ chối (seed lại bằng `--force-new-version`). `template:export -- --org <org>
+    --template <id> <dir>` ghi định nghĩa đó. Không có nút tạo Template trên UI (Spec 071/073 không lấy).
+  - `GET /admin/template-config` trả `templates` (Template org đang dùng, rồi các định nghĩa org sở hữu; kèm số space đang
+    hoạt động ghim từng cái), `in_use` và `slots` (tên, kiểu, giá trị đang hiện ở chỗ dùng slot). `GET` (và
+    `/skill-file`) nhận `template_id`; `PUT` nhận `template_id` trong body. Space chỉ có Template của chính nó; `template_id`
+    khác → 404.
+  - Template org không dùng: màn sửa nhận bản dựng thử cho org sở hữu (`org:self` → org, slot → `cai-slot-<tên>`);
+    `template_version` là version định nghĩa (`expected_template_version` so với version định nghĩa mới nhất, lệch → 409).
+    Lưu dựng lại định nghĩa từ bản dựng thử (giá trị giả → `slot:NAME`, org → `org:self`), validate như đường sửa hiện có
+    (`check_template`, `definition_issues`, khóa agent/tool như Spec 061), ghi version định nghĩa mới, audit
+    `template_definition.saved` (resource `template`, id là `template_id`); không ghim, không dựng, space chỉ đổi khi admin
+    nâng version. Không có mục người (`people` → 422). Sửa agent chỉ cần `role.manage`: agent của Template đó không chạy ở
+    org sở hữu, nên không có grant `agent.configure` theo agent.
+  - Web: bộ chọn ở đầu màn Template (tên Template, "Org đang dùng" / "N space đang dùng"), khóa khi còn thay đổi chưa lưu.
+    Template org không dùng có băng ghi chú kèm danh sách slot và giá trị giả; ẩn mục người, "Thêm agent", vùng bật/tắt
+    agent và số liệu 24 giờ. Mở mục từ chỗ khác (chip skill, ma trận Policy) quay về Template org đang dùng.
 
 ### 6. Org con và màn Spaces của org cha (giai đoạn 2)
 
@@ -320,7 +341,7 @@ flowchart LR
     (§8), chỉ trả tóm tắt từng corpus (số tài liệu, mã lỗi), audit `space.corpora_refreshed` ở cả hai org. Nút "Làm mới
     corpus" ở mỗi dòng của tab Spaces. Mở hoặc nâng space không tự làm mới corpus (bản dựng ghi trong lock org, không gọi
     mạng trong lock); corpus của space ở `pending` tới khi admin bấm làm mới.
-  - Chưa làm: bộ chọn Template trong trình sửa (§5).
+  - Bộ chọn Template trong trình sửa: xem "Đã làm" ở §5.
 
 ### 7. Danh tính (giai đoạn 2)
 
