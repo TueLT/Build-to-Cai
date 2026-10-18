@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 import pytest
 from sqlalchemy import select, update
 
+from api.schemas.configuration import CreateRoutineCommand
 from harness.coordination import runner
 from harness.runtime.routine_effects import routine_proposal
 from harness.runtime.types import (
@@ -54,6 +55,7 @@ class ScriptModel:
     """kb-researcher làm theo từ khóa trong objective; dữ liệu tổng hợp."""
 
     memory_blocks: dict[str, str] = {}
+    routine_results: dict[str, object] = {}
 
     def __init__(self, client=None, registry=None, **settings):
         pass
@@ -65,7 +67,9 @@ class ScriptModel:
             type(self).memory_blocks[c.run_id] = c.memory_block
             return FinalOutcome(summary="Đã xem.")
         if "ROUTINE" in objective:
-            if any(result.tool_id == "routine_create" for result in results):
+            created = [result for result in results if result.tool_id == "routine_create"]
+            if created:
+                type(self).routine_results[c.run_id] = created[-1]
                 return FinalOutcome(summary="Đã tạo lịch chạy.")
             if not results:
                 return ToolRequestOutcome(tool="routine_list", routine_query=RoutineListQuery())
@@ -186,6 +190,36 @@ def test_routine_create_needs_approval_then_runs_only_on_weekdays(flow, engine):
     services.delete(DESK_HEAD, routine["routine_id"], uuid.uuid4().hex)
     assert routine["routine_id"] not in {item["routine_id"] for item in client.get(
         "/api/v1/routines", headers=headers(DESK_HEAD)).json()["items"]}
+
+
+def test_a_routine_run_does_not_create_routines(flow, engine):
+    """Persona test 18/10: task_content viết kiểu "Mỗi sáng, tổng hợp…" làm lần chạy routine ("Chạy ngay" hoặc theo lịch)
+    đề xuất tạo routine mới. Dù đề xuất được duyệt, lần chạy của routine không tạo thêm routine (không nhân đôi lịch)."""
+    client, headers, worker = flow
+    services = RoutineServices(PlatformServices(engine, policies=policy_repository(engine)))
+    routine = services.create(DESK_HEAD, CreateRoutineCommand(
+        agent_id=KB_RESEARCHER, task_content="ROUTINE mỗi sáng 7h báo ticket quá hạn", schedule="07:00",
+        timezone="Asia/Ho_Chi_Minh", enabled=False), uuid.uuid4().hex)
+
+    def mine():
+        with engine.connect() as conn:
+            return set(conn.execute(select(routines.c.routine_id).where(
+                routines.c.org_id == ORG_B, routines.c.creator_id == DESK_HEAD)).scalars())
+
+    before = mine()
+    try:
+        services.trigger(DESK_HEAD, routine.routine_id, uuid.uuid4().hex)
+        processed = worker.poll_once()
+        assert processed.status == "waiting_human", processed
+        run = client.get(f"/api/v1/runs/{processed.run_id}", headers=headers(DESK_HEAD)).json()
+        approve(client, headers, DESK_HEAD, run["proposal_id"])
+        (done,) = worker.resume_decided_runs()
+        assert done.status == "succeeded", done
+        result = ScriptModel.routine_results[processed.run_id]
+        assert (result.status, result.error.code) == ("error", "not_allowed")
+        assert mine() == before
+    finally:
+        services.delete(DESK_HEAD, routine.routine_id, uuid.uuid4().hex)
 
 
 def test_user_memory_is_private_to_its_owner(flow, engine):

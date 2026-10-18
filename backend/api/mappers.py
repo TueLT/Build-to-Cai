@@ -31,7 +31,7 @@ TITLE_SEPARATOR = " · "
 _LEADING_NOISE = re.compile(
     r"^(?:"
     r"(?:sáng|trưa|chiều|tối|đêm)\s+(?:nay|qua|mai)|hôm\s+(?:nay|qua|kia)|ngày\s+(?:mai|kia)|bây\s+giờ"
-    r"|hiện\s+(?:tại|giờ|nay)|(?:tuần|tháng|năm|quý|ca)\s+(?:này|trước|sau|tới)|(?:đầu|cuối|giữa)\s+ca"
+    r"|hiện\s+(?:tại|giờ|nay)|(?:tuần|tháng|năm|quý|ca)\s+(?:này|trước|sau|tới)|(?:đầu|cuối|giữa)\s+ca(?:\s+(?:sáng|trưa|chiều|tối|đêm))?"
     r"|(?:vào\s+|lúc\s+)?(?:ngày\s+)?\d{1,2}/\d{1,2}(?:/\d{2,4})?|(?:vào\s+|lúc\s+)?\d{1,2}(?::|h)\d{2}"
     r"|cho\s+(?:tôi|mình|em)\s+(?:biết|hỏi|xem)|giúp\s+(?:tôi|mình|em)|làm\s+ơn|hãy|bạn\s+ơi|chào\s+bạn"
     r"|@\S+|[,;:.\-–—]"
