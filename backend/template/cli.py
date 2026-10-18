@@ -12,7 +12,9 @@ Trực tiếp: `uv run --directory backend python -m template.cli seed ...`.
 
 Spec 087: thư mục là định nghĩa (định dạng 3, không có `org_id`); seed dựng định nghĩa cho `--org` với giá trị slot từ
 `--slots` (file YAML `tên_slot: giá trị`, bắt buộc khi Template khai slot bắt buộc) và ghi cả định nghĩa lẫn bản dựng.
-Export ghi định nghĩa org đang ghim.
+Export ghi định nghĩa org đang ghim (`--template <id>`: định nghĩa org sở hữu mà không dùng). `--definition-only` thêm
+định nghĩa cho org gốc sở hữu mà không dùng (Template để mở space, sửa ở màn Template bằng bộ chọn Template): không ghim,
+không dựng, không cần `--people`/`--slots`.
 
 Spec 089: `npm run org:create -- --org <org_id> --name "<tên>" --admin <principal_id> --admin-name "<tên admin>"
 [--admin-email <email>] [--template <dir>] [--skip-existing]` tạo org mới từ Template khởi đầu (`templates/starter`): thay
@@ -44,7 +46,7 @@ from template.loader import load_definition_dir, read_yaml
 from template.people import PeopleFile, Person, bind_people, load_people_file
 from template.repository import current_pin
 from template.store import (
-    NoCurrentTemplate, PrincipalConflict, TemplateAlreadySeeded, TemplateManagedByParent, TemplateStore,
+    NoCurrentTemplate, PrincipalConflict, TemplateAlreadySeeded, TemplateInUse, TemplateManagedByParent, TemplateStore,
 )
 from template.validate import template_warnings
 
@@ -78,7 +80,27 @@ def _print_warnings(template) -> None:
         print(f"Cảnh báo: {issue}")
 
 
+def _seed_definition(args) -> int:
+    """Spec 087 §5: thêm định nghĩa org gốc sở hữu nhưng không dùng (Template cho space); không cần people/slot."""
+    definition = load_definition_dir(_path(args.directory))
+    template = definition.render(args.org, probe_values(definition.slots))
+    _print_warnings(template)
+    engine = create_engine_from_env()
+    try:
+        result = TemplateStore(engine).add_definition(template, definition, created_by=args.actor)
+    finally:
+        engine.dispose()
+    if result.created:
+        print(f"Đã thêm định nghĩa {result.template_id} v{result.version} cho org {result.org_id} (org không dùng; "
+              f"mở space từ nó ở tab Spaces), digest {result.digest}")
+    else:
+        print(f"Định nghĩa {result.template_id} không đổi (v{result.version}), không ghi gì")
+    return 0
+
+
 def _seed(args) -> int:
+    if args.definition_only:
+        return _seed_definition(args)
     people_arg = args.people or os.environ.get(PEOPLE_FILE_ENV)
     if not people_arg:
         print(f"Cần --people hoặc {PEOPLE_FILE_ENV} để gắn người vào role", file=sys.stderr)
@@ -197,10 +219,13 @@ def _validate(args) -> int:
 def _export(args) -> int:
     engine = create_engine_from_env()
     try:
-        stored = TemplateStore(engine).export(args.org, _path(args.directory))
+        stored = TemplateStore(engine).export(args.org, _path(args.directory), args.template)
     finally:
         engine.dispose()
-    print(f"Đã export org {stored.org_id} version {stored.version} (digest {stored.digest}) ra {args.directory}")
+    if args.template and args.template != stored.template.template_id:
+        print(f"Đã export định nghĩa {args.template} (version mới nhất) của org {stored.org_id} ra {args.directory}")
+    else:
+        print(f"Đã export org {stored.org_id} version {stored.version} (digest {stored.digest}) ra {args.directory}")
     return 0
 
 
@@ -219,6 +244,8 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--force-new-version", action="store_true")
     mode.add_argument("--skip-existing", action="store_true",
                       help="org đã có Template thì bỏ qua (exit 0), không tạo version mới")
+    mode.add_argument("--definition-only", action="store_true",
+                      help="chỉ thêm định nghĩa cho org gốc sở hữu mà không dùng (Template cho space, Spec 087 §5)")
     seed.add_argument("--actor", default="template-cli", help="ghi vào template_versions.created_by")
     create = commands.add_parser("create-org", help="tạo org mới từ Template khởi đầu, kèm admin đầu tiên (Spec 089)")
     create.add_argument("--org", required=True)
@@ -234,13 +261,14 @@ def main(argv: list[str] | None = None) -> int:
     validate.add_argument("directory")
     export = commands.add_parser("export", help="ghi định nghĩa org đang ghim ra thư mục rỗng")
     export.add_argument("--org", required=True)
+    export.add_argument("--template", help="Template org sở hữu mà không dùng (mặc định Template org đang ghim)")
     export.add_argument("directory")
     args = parser.parse_args(argv)
     try:
         return {"seed": _seed, "create-org": _create_org, "validate": _validate, "export": _export}[args.command](args)
     except TemplateError as exc:
         print(f"Template không hợp lệ:\n{exc}", file=sys.stderr)
-    except (TemplateAlreadySeeded, PrincipalConflict, NoCurrentTemplate, TemplateManagedByParent,
+    except (TemplateAlreadySeeded, PrincipalConflict, NoCurrentTemplate, TemplateManagedByParent, TemplateInUse,
             FileExistsError, OrgCreateError) as exc:
         print(str(exc), file=sys.stderr)
     return 1

@@ -19,7 +19,9 @@ nguyên như version gốc, profile agent cập nhật theo nội dung mới.
 Spec 087 §2–§5: mỗi lần ghi version cũng ghi định nghĩa mà version đó dựng từ (`template_defs` của org sở hữu, bản ghi
 `orgs` ghim định nghĩa + giá trị slot). Seed dùng định nghĩa đọc từ thư mục; đường sửa (config editor, Role config, tạo
 agent, `template_update`…) chuyển bản dựng ngược về định nghĩa theo slot của định nghĩa đang ghim. Định nghĩa trùng digest
-version mới nhất thì dùng lại version đó. Org con không sửa được định nghĩa (`TemplateManagedByParent`).
+version mới nhất thì dùng lại version đó. Org con không sửa được định nghĩa (`TemplateManagedByParent`). Org gốc còn sở
+hữu được định nghĩa nó không dùng (Template cho space, §5): `add_definition` (CLI `--definition-only`) và màn Template
+(`template_id`) ghi `template_defs` mà không ghim, không dựng.
 
 Spec 063 §3 (C1) + Spec 068 §2: mọi lần ghi version (`_insert_version`) đưa byte `scripts/`/`assets/` của skill và file thẻ
 `artifacts/` vào kho blob của org (blob trước, dòng DB sau — như Spec 064) và ghi `template_blobs` để GC giữ các blob đó. Template dựng từ DB (màn Template)
@@ -175,29 +177,54 @@ def record_definition(conn: Connection, template: Template, content: dict, *, cr
         body = definition_from_rendered(content, slots=parse_slots((pinned or {}).get("slots")), slot_values=values)
     if content_digest(render_content(body, org_id, values)) != content_digest(content):
         raise TemplateError([Issue("template.yaml", "", "bản dựng không khớp định nghĩa và giá trị slot của org")])
-    digest = definition_digest(body)
-    latest = conn.execute(
-        select(template_defs.c.version, template_defs.c.digest)
-        .where(template_defs.c.owner_org_id == org_id, template_defs.c.template_id == template.template_id)
-        .order_by(template_defs.c.version.desc()).limit(1)
-    ).one_or_none()
-    if latest is not None and latest.digest == digest:
-        version = latest.version
-    else:
-        version = (latest.version if latest is not None else 0) + 1
-        conn.execute(insert(template_defs).values(
-            owner_org_id=org_id, template_id=template.template_id, version=version, content=body, digest=digest,
-            created_by=created_by, note=note))
-        blob_digests = sorted(template.blob_digests())
-        if blob_digests:
-            conn.execute(insert(template_def_blobs), [
-                {"owner_org_id": org_id, "template_id": template.template_id, "version": version, "digest": item}
-                for item in blob_digests])
+    version, _, _ = append_definition(conn, org_id, template, body, created_by=created_by, note=note)
     pin = (org_id, template.template_id, version, values)
     if pin != (org["template_owner_org_id"], org["template_id"], org["template_version"], dict(org["slot_values"] or {})):
         conn.execute(update(orgs).where(orgs.c.org_id == org_id).values(
             template_owner_org_id=org_id, template_id=template.template_id, template_version=version,
             slot_values=values, version=orgs.c.version + 1, updated_at=func.now()))
+
+
+def latest_definition(conn: Connection, owner_org_id: str, template_id: str, version: int | None = None):
+    """Dòng `template_defs` (version, content, digest) ở `version`, hoặc version mới nhất; None khi không có."""
+    query = select(template_defs.c.version, template_defs.c.content, template_defs.c.digest).where(
+        template_defs.c.owner_org_id == owner_org_id, template_defs.c.template_id == template_id)
+    query = (query.where(template_defs.c.version == version) if version is not None
+             else query.order_by(template_defs.c.version.desc()).limit(1))
+    return conn.execute(query).one_or_none()
+
+
+def append_definition(conn: Connection, owner_org_id: str, template: Template, body: dict, *, created_by: str,
+                      note: str | None) -> tuple[int, str, bool]:
+    """Version định nghĩa mới của `template.template_id` (org sở hữu `owner_org_id`); cùng digest version mới nhất thì dùng
+    lại version đó. Byte skill/artifact phải đã ở kho blob của org sở hữu. Trả (version, digest, có tạo mới)."""
+    digest = definition_digest(body)
+    latest = latest_definition(conn, owner_org_id, template.template_id)
+    if latest is not None and latest.digest == digest:
+        return latest.version, digest, False
+    version = (latest.version if latest is not None else 0) + 1
+    conn.execute(insert(template_defs).values(
+        owner_org_id=owner_org_id, template_id=template.template_id, version=version, content=body, digest=digest,
+        created_by=created_by, note=note))
+    blob_digests = sorted(template.blob_digests())
+    if blob_digests:
+        conn.execute(insert(template_def_blobs), [
+            {"owner_org_id": owner_org_id, "template_id": template.template_id, "version": version, "digest": item}
+            for item in blob_digests])
+    return version, digest, True
+
+
+class TemplateInUse(RuntimeError):
+    """Thêm định nghĩa không ghim (Spec 087 §5) cho đúng Template org đang dùng: phải seed lại để org dựng theo."""
+
+
+@dataclass(frozen=True)
+class DefinitionResult:
+    org_id: str
+    template_id: str
+    version: int
+    digest: str
+    created: bool
 
 
 def copy_owner_blobs(template: Template, owner_org_id: str, store: BlobStore | None = None) -> None:
@@ -558,13 +585,40 @@ class TemplateStore:
             trigger for trigger in template.triggers if trigger.target in supervised)}), supervised)
         return TemplatePin(org_id=org_id, version=version, digest=digest)
 
-    def current_definition(self, org_id: str) -> TemplateDefinition:
-        """Định nghĩa org đang ghim (Spec 087 §11: export)."""
+    def add_definition(self, template: Template, definition: TemplateDefinition, *, created_by: str,
+                       note: str | None = None) -> DefinitionResult:
+        """Thêm định nghĩa mà org gốc `template.org_id` sở hữu nhưng không dùng (Spec 087 §5: Template cho space): ghi
+        `template_defs` (và byte vào kho blob của org), không ghim, không dựng. `template` là bản dựng thử của
+        `definition` cho org (giá trị giả cho slot) để có byte skill/artifact."""
+        org_id = template.org_id
+        with self._engine.begin() as conn:
+            lock_org(conn, org_id)
+            org = conn.execute(select(orgs).where(orgs.c.org_id == org_id)).mappings().one_or_none()
+            if org is None or org["template_id"] is None:
+                raise NoCurrentTemplate(f"Org {org_id} chưa có Template; seed Template org dùng trước")
+            if org["parent_org_id"] is not None:
+                raise TemplateManagedByParent(org_id, org["parent_org_id"])
+            if org["template_id"] == template.template_id:
+                raise TemplateInUse(f"Org {org_id} đang dùng Template {template.template_id}; seed lại với "
+                                    "--force-new-version để org dựng theo định nghĩa mới")
+            store_template_blobs(template)
+            version, digest, created = append_definition(conn, org_id, template, definition.content,
+                                                         created_by=created_by, note=note)
+        return DefinitionResult(org_id, template.template_id, version, digest, created)
+
+    def current_definition(self, org_id: str, template_id: str | None = None) -> TemplateDefinition:
+        """Định nghĩa org đang ghim (Spec 087 §11: export); `template_id` khác Template đang ghim: version mới nhất của
+        định nghĩa org sở hữu."""
         with self._engine.connect() as conn:
             org = conn.execute(select(orgs).where(orgs.c.org_id == org_id)).mappings().one_or_none()
             if org is None or org["template_id"] is None:
                 raise NoCurrentTemplate(f"Org {org_id} chưa có Template")
-            return TemplateDefinition(_pinned_definition(conn, org))
+            if template_id is None or template_id == org["template_id"]:
+                return TemplateDefinition(_pinned_definition(conn, org))
+            row = latest_definition(conn, org_id, template_id)
+            if row is None:
+                raise NoCurrentTemplate(f"Org {org_id} không sở hữu Template {template_id}")
+            return TemplateDefinition(row.content)
 
     def current(self, org_id: str) -> StoredTemplate:
         with self._engine.connect() as conn:
@@ -578,12 +632,15 @@ class TemplateStore:
             raise NoCurrentTemplate(f"Org {org_id} chưa có Template")
         return StoredTemplate(org_id, row.version, row.digest, template_from_content(row.content))
 
-    def export(self, org_id: str, directory: Path) -> StoredTemplate:
-        """Ghi định nghĩa org đang ghim ra thư mục (định dạng 3, Spec 087 §11); byte lấy từ kho của org sở hữu."""
+    def export(self, org_id: str, directory: Path, template_id: str | None = None) -> StoredTemplate:
+        """Ghi định nghĩa org đang ghim (hoặc định nghĩa `template_id` org sở hữu) ra thư mục (định dạng 3, Spec 087
+        §11); byte lấy từ kho của org sở hữu."""
         stored = self.current(org_id)
-        definition = self.current_definition(org_id)
+        definition = self.current_definition(org_id, template_id)
         with self._engine.connect() as conn:
             owner = conn.execute(select(orgs.c.template_owner_org_id).where(orgs.c.org_id == org_id)).scalar_one()
+        if definition.template_id != stored.template.template_id:
+            owner = org_id
         store = default_blob_store()
         export_definition_dir(definition, directory, blob=lambda digest: store.get(owner, digest))
         return stored

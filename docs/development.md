@@ -39,6 +39,12 @@ Sau đó `dev:all` mở space "Ban Quản lý đội xe" (`org-green-sm-ban-quan
 npm run template:export -- --org org-green-sm out/green-sm
 ```
 
+Org gốc còn sở hữu được Template mà chính nó không dùng, để mở space (Spec 087 §5): `npm run template:seed -- <dir> --org
+org-green-sm --definition-only` chỉ ghi định nghĩa (không ghim, không dựng, không cần `--people`/`--slots`); tab Spaces
+chọn được nó khi mở space, và màn Template sửa nó qua bộ chọn Template ở đầu trang (lưu = version định nghĩa mới, space
+đang dùng chỉ đổi khi admin nâng version). Export định nghĩa đó: `npm run template:export -- --org org-green-sm --template
+<template_id> <dir>`.
+
 ### Org mới từ Template khởi đầu (Spec 089)
 
 Org mới bắt đầu từ `templates/starter`: chỉ có role `org-admin`, admin đầu tiên và trợ lý quản trị (`admin-assistant`, skill
