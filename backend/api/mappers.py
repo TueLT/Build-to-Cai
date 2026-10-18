@@ -65,8 +65,9 @@ def _word(token: str) -> str:
 
 
 def _entity_span(tokens: list[str]) -> tuple[int, int] | None:
-    """Đối tượng của câu: cụm tên riêng (≥ 2 từ viết hoa liền nhau, hoặc 1 từ viết hoa không đứng đầu câu), không có thì
-    mã định danh đầu tiên. Trả (đầu, cuối) theo chỉ số token."""
+    """Đối tượng của câu: cụm tên riêng (≥ 2 từ viết hoa liền nhau), không có thì mã định danh đầu tiên. Trả (đầu, cuối)
+    theo chỉ số token. Một từ viết hoa lẻ không tính (persona test 18/10): đó thường là đầu câu thứ hai ("…trước? Cho
+    tôi…") hoặc chữ đầu của tên vai trò viết kiểu câu ("Quản lý phụ trách đội xe", "Trưởng xưởng kỹ thuật")."""
     def capitalized(token: str) -> bool:
         word = _word(token)
         return len(word) > 1 and word[0].isupper() and not _CODE.match(word) and not word.isupper()
@@ -77,7 +78,7 @@ def _entity_span(tokens: list[str]) -> tuple[int, int] | None:
             end = index + 1
             while end < len(tokens) and capitalized(tokens[end]) and _word(tokens[end - 1]) == tokens[end - 1]:
                 end += 1
-            if end - index >= 2 or index > 0:
+            if end - index >= 2:
                 return index, end
             index = end
             continue

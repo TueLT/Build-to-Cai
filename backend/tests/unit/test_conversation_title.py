@@ -41,6 +41,19 @@ def test_title_leads_with_subject_and_drops_leading_time_words(text, title):
     assert conversation_title(text) == title
 
 
+# Persona test 18/10: một từ viết hoa lẻ (đầu câu thứ hai, chữ đầu của tên vai trò) không thành "đối tượng".
+@pytest.mark.parametrize(("text", "title"), [
+    ("Sáng nay xe nào cần ưu tiên đưa vào xưởng trước? Cho tôi 5 xe và lý do.",
+     "Xe nào cần ưu tiên đưa vào xưởng…"),
+    ("Đặt lịch họp 30 phút với Quản lý phụ trách đội xe lúc 15:00 chiều mai",
+     "Đặt lịch họp 30 phút với Quản lý phụ…"),
+    ("Giao cho Trưởng xưởng kỹ thuật kiểm tra lại 5 xe", "Giao cho Trưởng xưởng kỹ thuật kiểm…"),
+    ("Phân tích lỗi gần đây, có nên chỉnh gì ở Template không?", "Phân tích lỗi gần đây, có nên chỉnh gì…"),
+])
+def test_single_capitalized_word_is_not_a_subject(text, title):
+    assert conversation_title(text) == title
+
+
 def test_near_duplicate_questions_get_distinct_titles():
     first = conversation_title("Sáng nay tỷ lệ sẵn sàng của Ba Đình thế nào?")
     second = conversation_title("Sáng nay tỷ lệ sẵn sàng của Cầu Giấy thế nào?")
