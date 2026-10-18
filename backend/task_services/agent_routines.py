@@ -6,6 +6,7 @@
   duyệt, `routine_effect_caller` gọi `RoutineServices.create`/`update`/`delete` dưới danh tính requester — chỉ routine của
   chính requester, cần đúng quyền của `POST/PATCH /routines` (`routine.configure`, `agent.execute`, đọc/ghi hội thoại), có
   audit. Idempotency key = `effect_key` (gọi lại không tạo routine thứ hai). Agent đích mặc định là agent gọi.
+  Lần chạy của một routine (theo lịch hoặc "Chạy ngay") không tạo/sửa/xóa routine: lỗi `not_allowed` cho model.
 - `notify` (`NotifyToolPort`): thông báo chuông `agent.message` cho **đúng** requester của run (`runs.initiator_id`: run con
   giữ initiator của run gốc; run của routine có initiator là người tạo routine). Không có đối số người nhận nên không gửi
   được cho ai khác; không cần duyệt; trần `CAI_NOTIFY_MAX_PER_RUN` (mặc định 3) thông báo mỗi run; audit `agent.notify`.
@@ -26,7 +27,7 @@ from harness.runtime.types import NOTIFY_TOOL_ID, ROUTINE_LIST_TOOL_ID, ToolCall
 from persistence.audit import append_audit
 from persistence.notifications import next_notification_sequence
 from persistence.outbox import append_event
-from persistence.schema import notifications, principals, runs
+from persistence.schema import notifications, principals, routine_occurrences, runs
 from task_services.platform import Conflict, Denied, NotFound
 from task_services.routines import RoutineServices
 
@@ -50,6 +51,21 @@ def _run_row(engine, run_id: str, scope_ref: str | None = None):
         query = query.where(runs.c.execution_scope_ref == scope_ref)
     with engine.connect() as conn:
         return conn.execute(query).one_or_none()
+
+
+def _from_routine(engine, run_id: str) -> bool:
+    """Run (hoặc run gốc của nó, khi là run con) mở từ một lần chạy routine, theo lịch hoặc "Chạy ngay"."""
+    query = select(runs.c.org_id, runs.c.request_id, runs.c.parent_run_id)
+    with engine.connect() as conn:
+        row, seen = conn.execute(query.where(runs.c.run_id == run_id)).one_or_none(), {run_id}
+        while row is not None and row.parent_run_id is not None and row.parent_run_id not in seen:
+            seen.add(row.parent_run_id)
+            row = conn.execute(query.where(runs.c.run_id == row.parent_run_id)).one_or_none()
+        if row is None or row.request_id is None:
+            return False
+        return conn.execute(select(routine_occurrences.c.occurrence_id).where(
+            routine_occurrences.c.org_id == row.org_id,
+            routine_occurrences.c.request_id == row.request_id)).first() is not None
 
 
 def _error(tool_id: str, call_id: str, code: str, message: str, args: dict | None = None) -> ToolCallResult:
@@ -110,6 +126,11 @@ def routine_effect_caller(services):
         run = _run_row(services.engine, request.run_id)
         if run is None:
             return failed("not_allowed", "Không tìm thấy run của effect.")
+        # Persona test 18/10: task_content viết kiểu "Mỗi sáng, tổng hợp…" làm lần chạy routine tạo thêm routine (mỗi lần
+        # chạy lại nhân đôi lịch). Lần chạy routine không ai theo dõi nên không tạo/sửa/xóa routine; người dùng sửa ở chat.
+        if _from_routine(services.engine, request.run_id):
+            return failed("not_allowed", "Đang chạy một routine: lần chạy này không tạo, sửa hay xóa routine. Làm ngay "
+                                         "việc trong tin nhắn và báo kết quả bằng notify nếu cần.")
         routines = RoutineServices(services)
         user = run.initiator_id
         try:

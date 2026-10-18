@@ -103,7 +103,8 @@ function useNow(active: boolean): number {
   const [now, setNow] = React.useState(() => Date.now());
   React.useEffect(() => {
     if (!active) return;
-    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    // Mỗi giây: thời lượng hiện tới giây, nhịp 30 s làm thẻ đứng ở "0 giây" nửa phút đầu (persona test 18/10).
+    const timer = setInterval(() => setNow(Date.now()), 1_000);
     return () => clearInterval(timer);
   }, [active]);
   return now;
@@ -156,7 +157,8 @@ function PinnedTaskCard({ task, runs, viewer, onSelect, extras }: {
   const running = !!root && !TERMINAL_RUN_STATUSES.includes(root.status);
   const now = useNow(running);
   const started = task.opening ? Date.parse(task.opening.created_at) : NaN;
-  const duration = Number.isNaN(started) ? '' : formatElapsed((running ? now : Date.parse(task.opening!.created_at)) - started);
+  // Run gốc đã kết thúc: không có mốc kết thúc nên không hiện thời lượng (trước đây luôn là "0 giây").
+  const duration = running && !Number.isNaN(started) ? formatElapsed(now - started) : '';
   const needsYou = task.state === 'asking' || task.state === 'approval';
   const action = extras?.action;
   return (

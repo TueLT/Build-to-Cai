@@ -2344,6 +2344,20 @@ describe('Spec 062 §5–6: #n, thẻ việc ghim, phòng không tự trả lờ
     expect(screen.queryByTestId('pinned-task')).toBeNull();
   });
 
+  it('18/10: thời lượng trên thẻ chạy theo giây; việc xong thì bỏ thời lượng, không hiện "0 giây"', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-09-25T00:00:03Z'));  // tin mở việc lúc 00:00:00
+    const history = [opening(1, 'Lập lịch ca sáng')];
+    const { update } = view({ history, requests: [numbered(1)], runs: { 'run-1': run({ run_id: 'run-1' }) } });
+    expect(screen.getByTestId('pinned-task')).toHaveTextContent('· 3 giây');
+    act(() => { vi.advanceTimersByTime(5000); });
+    expect(screen.getByTestId('pinned-task')).toHaveTextContent('· 8 giây');
+    update({ history, requests: [numbered(1, { status: 'finished' })],
+      runs: { 'run-1': run({ run_id: 'run-1', status: 'succeeded' }) } });
+    expect(screen.getByTestId('pinned-task-status')).toHaveTextContent('Xong');
+    expect(screen.getByTestId('pinned-task')).not.toHaveTextContent('giây');
+  });
+
   it('F3 12/10: request đã gửi vào việc khác (task_join) không có thẻ ghim', () => {
     const joined = message({ message_id: 'msg:run-2:joined', author_ref: AGENT, kind: 'joined', run_id: 'run-2',
       request_id: 'req-2', sequence: 3, text: '→ Đã gửi vào #1 Lập lịch ca sáng' });
