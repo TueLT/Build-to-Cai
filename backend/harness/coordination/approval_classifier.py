@@ -7,7 +7,8 @@ proposal effect, **trước** khi run chuyển `waiting_human` (duyệt được
 
 - **Được xét:** proposal effect của Template (không phải duyệt một bước `step.approval`, duyệt kế hoạch `plan.approval`
   hay duyệt giao việc cho người `assignment.human_task` — các approval rule của Template/ADR 009 luôn về người), request ở
-  chế độ `auto`, effect không đánh dấu `always_ask_human`, request chưa chạm ngưỡng chặn.
+  chế độ `auto`, đường duyệt của effect là `auto` (Spec 091 §3: suy ra từ annotation tool / người nhận, Template ghi
+  đè bằng `approval`), request chưa chạm ngưỡng chặn.
 - **Đầu vào (chống prompt injection, Q19):** tin nhắn requester đã gửi trong hội thoại, thẻ effect như người duyệt thấy
   (hành động, người nhận kèm tên hiển thị, title/summary/field của payload, diff xem trước của effect tool) và một câu lý do
   của agent (câu đầu của `summary`). **Không** có kết quả tool, nội dung tài liệu, observation/giả thuyết/nguồn của payload.
@@ -61,16 +62,17 @@ def limit_reason(consecutive_blocks: int, total_blocks: int) -> str | None:
     return None
 
 
-def review_route(proposal: Mapping[str, Any] | None, *, mode: str | None, always_ask_human: bool | None,
+def review_route(proposal: Mapping[str, Any] | None, *, mode: str | None, approval: str | None,
                  consecutive_blocks: int = 0, total_blocks: int = 0) -> Literal["human", "limit", "classify"]:
-    """Đường của một proposal khi graph dừng chờ duyệt (Spec 054 §1, §7):
+    """Đường của một proposal khi graph dừng chờ duyệt (Spec 054 §1, §7; Spec 091 §3):
 
     - `human`: không qua bộ duyệt — không phải effect của Template (duyệt bước/kế hoạch/giao việc cho người), request không
-      ở `auto` (`plan_first`, hoặc không biết chế độ), effect không có trong Template đã pin (`None`) hoặc `always_ask_human`;
+      ở `auto` (`plan_first`, hoặc không biết chế độ), effect không có trong Template đã pin (`approval` None) hoặc đường
+      duyệt của effect là `human` (`template.effects.approval_route`);
     - `limit`: request đã chạm ngưỡng chặn → về requester kèm lý do;
     - `classify`: gọi bộ duyệt tự động.
     """
-    if not is_effect_proposal(proposal) or mode != "auto" or always_ask_human is None or always_ask_human:
+    if not is_effect_proposal(proposal) or mode != "auto" or approval != "auto":
         return "human"
     if limit_reason(consecutive_blocks, total_blocks) is not None:
         return "limit"

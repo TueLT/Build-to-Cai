@@ -292,6 +292,8 @@ export function ToolsForm() {
   const items = tools.map((t, i) => {
     const p = `${lp}.${i}`, hasParams = t.params && Object.keys(t.params).length > 0;
     const src = t.source;
+    // Spec 091 §5: tool ghi (tier W/X) — ai duyệt (mặc định suy ra từ máy chủ) và tham số email người được mời.
+    const writes = t.connector === 'mcp' && (t.params?.risk_tier === 'W' || t.params?.risk_tier === 'X');
     return (
       <Item key={i} e={e} lp={lp} i={i} title={t.tool_id || tr('(chưa có mã)')} sub={t.description || ''} removable={false} hidden={!match(t)}>
         <Txt e={e} p={`${p}.tool_id`} label={tr('Mã công cụ')} ro mono />
@@ -301,6 +303,12 @@ export function ToolsForm() {
             <Callout kind="info">{tr('Kết nối của công cụ quản lý ở tab Kết nối (MCP) trong Quản trị. Ở đây chỉ sửa mô tả, cách trả kết quả và cách hiện nguồn.')}</Callout>
             <Txt e={e} p={`${p}.connector`} label={tr('Loại kết nối')} ro mono />
             {hasParams ? <ParamsGrid e={e} base={`${p}.params`} readOnly /> : null}
+            {writes ? (
+              <Grid2>
+                <Sel e={e} p={`${p}.approval`} label={tr('Ai duyệt khi agent ghi')} opts={APPROVAL_OPTS} allowEmpty emptyLabel={tr('Mặc định (theo máy chủ)')} />
+                <Txt e={e} p={`${p}.attendee_field`} label={tr('Tham số chứa email người được mời')} mono optional />
+              </Grid2>
+            ) : null}
           </>
         ) : <Callout kind="info">{tr('Công cụ có sẵn của platform, không khai connector. Chỉ có mô tả để agent biết khi nào dùng.')}</Callout>}
         <Sel e={e} p={`${p}.result`} label={tr('Cách trả kết quả')} opts={[['file', tr('Lưu thành file cho sandbox')]]} allowEmpty emptyLabel={tr('Trả về nội dung trực tiếp')} />
@@ -334,6 +342,8 @@ export function ToolsForm() {
     </Section>
   );
 }
+
+const APPROVAL_OPTS: Opt[] = [['human', 'Người duyệt'], ['auto', 'Bộ duyệt tự động (chế độ Tự động)']];
 
 export function EffectsForm() {
   const e = 'effects', lp = 'effects';
@@ -369,8 +379,16 @@ export function EffectsForm() {
           {isTool ? <Sel e={e} p={`${p}.tool`} label={tr('Công cụ ghi')} opts={tools} /> : <Sel e={e} p={`${p}.recipient_role`} label={tr('Người nhận đề xuất')} opts={roles} />}
         </Grid3>
         <Grid2>
-          <Sw e={e} p={`${p}.requires_approval`} label={tr('Cần con người duyệt')} locked />
-          <Sw e={e} p={`${p}.always_ask_human`} label={tr('Luôn hỏi người duyệt')} />
+          <Field e={e} p={`${p}.approval`} label={tr('Ai duyệt')}>
+            {/* Spec 091 §5: `always_ask_human: true` (cũ) hiện là "Người duyệt"; chọn lại thì ghi `approval`. */}
+            <Dropdown id={fid(e, `${p}.approval`)} width="full" aria-label={tr('Ai duyệt')}
+              value={f.always_ask_human ? 'human' : (f.approval ?? '')}
+              options={[{ value: '', label: tr('Mặc định (theo người nhận / máy chủ)') }, ...APPROVAL_OPTS.map(([value, label]) => ({ value, label: tr(label) }))]}
+              onChange={(next) => update(e, (doc) => {
+                const cleared = delPath(doc, `${p}.always_ask_human`);
+                return next ? setPath(cleared, `${p}.approval`, next) : delPath(cleared, `${p}.approval`);
+              })} />
+          </Field>
           {isTool ? null : <Sw e={e} p={`${p}.wake_agent_on_result`} label={tr('Báo lại agent khi người nhận gửi kết quả')} />}
         </Grid2>
         <Txt e={e} p={`${p}.description`} label={tr('Mô tả')} multi rows={2} />
@@ -381,9 +399,9 @@ export function EffectsForm() {
   });
   return (
     <Section title={tr('Hành động cần duyệt')}>
-      <p className="help">{tr('Hành động có tác động tới người, ví dụ gửi cảnh báo hoặc ghi Sheet. Mọi hành động đều cần người duyệt trước khi chạy.')}</p>
+      <p className="help">{tr('Hành động có tác động tới người, ví dụ gửi cảnh báo hoặc giao việc. Mọi hành động đều cần duyệt trước khi chạy. Công cụ ghi (ghi Sheet, đặt lịch) không cần khai ở đây: gắn công cụ cho agent là đủ.')}</p>
       <div className="items">{items}</div>
-      <AddBtn e={e} lp={lp} label={tr('Thêm hành động')} make={() => ({ effect_type: freeId('hanh_dong_moi', arr(draft[e], lp).map((x) => x.effect_type)).replace(/-/g, '_'), recipient_role: L.roleIds()[0] || '', requires_approval: true, description: '', payload_schema: { type: 'object', required: ['title', 'summary'], properties: { title: { type: 'string' }, summary: { type: 'string' } } } })} />
+      <AddBtn e={e} lp={lp} label={tr('Thêm hành động')} make={() => ({ effect_type: freeId('hanh_dong_moi', arr(draft[e], lp).map((x) => x.effect_type)).replace(/-/g, '_'), recipient_role: L.roleIds()[0] || '', description: '', payload_schema: { type: 'object', required: ['title', 'summary'], properties: { title: { type: 'string' }, summary: { type: 'string' } } } })} />
     </Section>
   );
 }

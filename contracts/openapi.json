@@ -5032,6 +5032,21 @@
       "ConnectorPreviewTool": {
         "additionalProperties": false,
         "properties": {
+          "approval": {
+            "anyOf": [
+              {
+                "enum": [
+                  "auto",
+                  "human"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval"
+          },
           "bindable": {
             "title": "Bindable",
             "type": "boolean"
@@ -5072,6 +5087,23 @@
           "remote_tool": {
             "title": "Remote Tool",
             "type": "string"
+          },
+          "risk_tier": {
+            "anyOf": [
+              {
+                "enum": [
+                  "R",
+                  "RX",
+                  "W",
+                  "X"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Tier"
           },
           "tool_id": {
             "title": "Tool Id",

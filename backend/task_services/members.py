@@ -24,6 +24,7 @@ from persistence.google_identities import GoogleIdentity, identities_of
 from persistence.schema import member_profiles
 from task_services.pagination import paginate_authorized
 from task_services.platform import Denied, NotFound, PlatformServices
+from template.effects import agent_effect_types, implicit_effect
 from template.errors import TemplateNotConfigured
 from template.model import AgentMember, Template
 from template.repository import DirectoryEntry, current_pin, load_directory_entries, load_template
@@ -91,13 +92,18 @@ class MemberServices:
             if allowed(Action.AGENT_EXECUTE, ResourceType.AGENT, agent.member_id)
             or allowed(Action.AGENT_READ, ResourceType.AGENT, agent.member_id)
         }
+        # Spec 091 §2: effect khai báo và effect ngầm của tool ghi gắn cho agent thấy được.
+        bound = {effect_type for agent in template.agents if agent.member_id in visible_agents
+                 for effect_type in agent_effect_types(template, agent)}
+        declared = {effect.effect_type for effect in template.effects}
+        listed = [*template.effects, *(effect for effect_type in sorted(bound - declared)
+                                       if (effect := implicit_effect(template, effect_type)) is not None)]
         effects = [
             {"effect_type": effect.effect_type, "description": effect.description,
              "recipient_role": effect.recipient_role, "requires_approval": effect.requires_approval,
              "kind": effect.kind, "tool_id": effect.tool}
-            for effect in template.effects
-            if effect.recipient_role in role_ids
-            or any(effect.effect_type in agent.effects for agent in template.agents if agent.member_id in visible_agents)
+            for effect in listed
+            if effect.recipient_role in role_ids or effect.effect_type in bound
         ]
         return {
             "template_id": template.template_id, "org_id": template.org_id, "name": template.name,

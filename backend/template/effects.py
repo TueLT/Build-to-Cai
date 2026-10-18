@@ -12,6 +12,10 @@ gate recipient từ chối.
 Effect `kind: tool` (Spec 022): spec lấy `input_schema` của manifest đã pin làm `payload_schema`, tier từ binding;
 không có ứng viên người nhận. `tool_permits(run_id, tool_id)` (nếu có) là quyền dùng tool hiện hành của run
 (`tool.execute` + `source.read`); không được thì effect nằm trong `denied` (model không thấy, không đề xuất được).
+
+Spec 091 §2: tool ghi (W/X) bind trong `tools` của agent là effect `kind: tool` ngầm (`effect_type` = `tool_id`,
+`implicit_effect`); mục khai trong `effects.yaml` (Template cũ) thắng effect ngầm cùng `effect_type`. §3: đường duyệt
+(`approval_route`) suy ra từ annotation của tool / người nhận, Template ghi đè bằng `approval`.
 """
 
 from collections.abc import Callable
@@ -27,8 +31,8 @@ from harness.runtime.evidence_rules import EvidenceRuleSpec, Requirement
 from persistence.google_identities import invitees as org_invitees
 from persistence.run_configs import MissingRunConfiguration, load_snapshot
 from persistence.schema import member_profiles, principals, role_memberships, runs
-from template.connectors import McpParams
-from template.model import Effect, Template
+from template.connectors import McpParams, outward
+from template.model import ApprovalRoute, Effect, Template, ToolBinding, ToolManifest
 from template.repository import current_pin, load_template
 
 _TEMPLATES: dict[tuple[str, int], Template] = {}
@@ -79,26 +83,75 @@ def effect_spec(effect: Effect, template: Template | None = None) -> EffectSpec 
     if effect.kind == "task":
         return EffectSpec(effect_type=effect.effect_type, recipient_role=effect.recipient_role or "",
                           payload_schema=effect.payload_schema or {}, description=effect.description)
-    tool = tool_of(template, effect) if template is not None else None
+    tool = write_tool(template, effect.tool or "") if template is not None else None
     if tool is None:
         return None
-    params, manifest = tool
+    binding, params, manifest = tool
     return EffectSpec(effect_type=effect.effect_type, recipient_role="", payload_schema=manifest.input_schema,
                       description=effect.description, kind="tool", tool_id=effect.tool, risk_tier=params.risk_tier,
-                      attendee_field=effect.attendee_field)
+                      attendee_field=effect.attendee_field or binding.attendee_field)
 
 
-def tool_of(template: Template, effect: Effect):
-    """(tham số binding, manifest đã pin) của tool ghi mà effect `kind: tool` trỏ tới; None nếu thiếu/không hợp lệ."""
-    binding = next((tool for tool in template.tools if tool.tool_id == effect.tool and tool.connector == "mcp"), None)
-    manifest = next((item for item in template.tool_manifests if item.tool_id == effect.tool), None)
+def write_tool(template: Template, tool_id: str) -> tuple[ToolBinding, McpParams, ToolManifest] | None:
+    """(binding, tham số, manifest đã pin) của tool ghi `mcp`; None nếu thiếu, không hợp lệ hoặc là tool đọc."""
+    binding = next((tool for tool in template.tools if tool.tool_id == tool_id and tool.connector == "mcp"), None)
+    manifest = next((item for item in template.tool_manifests if item.tool_id == tool_id), None)
     if binding is None or manifest is None:
         return None
     try:
         params = McpParams.model_validate(binding.params)
     except ValueError:
         return None
-    return (params, manifest) if params.writes else None
+    return (binding, params, manifest) if params.writes else None
+
+
+def tool_of(template: Template, effect: Effect):
+    """(tham số binding, manifest đã pin) của tool ghi mà effect `kind: tool` trỏ tới; None nếu thiếu/không hợp lệ."""
+    tool = write_tool(template, effect.tool or "")
+    return (tool[1], tool[2]) if tool is not None else None
+
+
+def implicit_effect(template: Template, tool_id: str) -> Effect | None:
+    """Spec 091 §2: effect `kind: tool` ngầm của tool ghi `tool_id` (mô tả, `approval`, `attendee_field` lấy từ binding)."""
+    tool = write_tool(template, tool_id)
+    if tool is None:
+        return None
+    binding, _, manifest = tool
+    return Effect(effect_type=tool_id, kind="tool", tool=tool_id, description=binding.description or manifest.description,
+                  approval=binding.approval, attendee_field=binding.attendee_field)
+
+
+def template_effect(template: Template, effect_type: str) -> Effect | None:
+    """Effect khai trong `effects.yaml`, không có thì effect ngầm của tool ghi cùng tên."""
+    declared = next((item for item in template.effects if item.effect_type == effect_type), None)
+    return declared or implicit_effect(template, effect_type)
+
+
+def agent_effect_types(template: Template, agent) -> list[str]:
+    """Effect agent đề xuất được: `effects` của agent rồi tool ghi trong `tools` của agent (Spec 091 §2)."""
+    types = list(agent.effects)
+    types += [tool for tool in agent.tools if tool not in types and write_tool(template, tool) is not None]
+    return types
+
+
+def approval_route(template: Template | None, effect: Effect, *, recipient_ref: str | None,
+                   requester_id: str | None) -> ApprovalRoute:
+    """Đường duyệt của effect (Spec 091 §3, ADR 017): `human` luôn chờ người; `auto` qua bộ duyệt tự động ở chế độ Tự
+    động. Thứ tự: `always_ask_human` (cũ) → `approval` của effect → `approval` của binding tool ghi → effect tool theo
+    `openWorldHint` (ra ngoài hoặc không khai → `human`) → effect task: người nhận là requester → `auto`, khác → `human`."""
+    if effect.always_ask_human:
+        return "human"
+    if effect.approval is not None:
+        return effect.approval
+    if effect.kind == "tool":
+        tool = write_tool(template, effect.tool or "") if template is not None else None
+        if tool is None:
+            return "human"
+        binding, _, manifest = tool
+        if binding.approval is not None:
+            return binding.approval
+        return "human" if outward(manifest.annotations) else "auto"
+    return "auto" if recipient_ref and recipient_ref == requester_id else "human"
 
 
 def builtin_effect(template: Template, effect_type: str) -> Effect | None:
@@ -110,7 +163,7 @@ def builtin_effect(template: Template, effect_type: str) -> Effect | None:
     if effect_type == TEMPLATE_UPDATE_TOOL_ID:
         return Effect(effect_type=effect_type, kind="tool", tool=effect_type, requires_approval=True,
                       always_ask_human=True, description=TEMPLATE_UPDATE_DESCRIPTION)
-    return Effect(effect_type=effect_type, kind="tool", tool=effect_type, requires_approval=True,
+    return Effect(effect_type=effect_type, kind="tool", tool=effect_type, requires_approval=True, approval="auto",
                   description=routine_effect_spec(effect_type).description)
 
 
@@ -120,8 +173,7 @@ def pinned_effect(conn: Connection, run_id: str, effect_type: str) -> tuple[Temp
         template = pinned_template(conn, run_id)
     except MissingRunConfiguration:
         return None
-    effect = (next((item for item in template.effects if item.effect_type == effect_type), None)
-              or builtin_effect(template, effect_type))
+    effect = template_effect(template, effect_type) or builtin_effect(template, effect_type)
     return (template, effect) if effect is not None else None
 
 
@@ -137,9 +189,11 @@ def catalog_view(conn: Connection, run_id: str, agent_id: str,
         return EffectCatalogView(requester_id="", known_effect_types=frozenset(), effects={})
     requester_id = conn.execute(select(runs.c.initiator_id).where(runs.c.run_id == run_id)).scalar_one()
     agent = next((member for member in template.agents if member.member_id == agent_id), None)
-    bound = set(agent.effects) if agent is not None else set()
-    effects = {effect.effect_type: spec for effect in template.effects
-               if effect.effect_type in bound and (spec := effect_spec(effect, template)) is not None}
+    bound = agent_effect_types(template, agent) if agent is not None else []
+    # Spec 091 §2: effect khai báo hoặc effect ngầm của tool ghi trong `tools` của agent.
+    effects = {effect.effect_type: spec for effect_type in bound
+               if (effect := template_effect(template, effect_type)) is not None
+               and (spec := effect_spec(effect, template)) is not None}
     # Spec 063 §3 (C4): routine do agent đề xuất — có khi agent bind built-in; quyền kiểm lúc thực thi (service routine).
     routine_tools = sorted(PLATFORM_EFFECT_TOOL_IDS.intersection(agent.tools)) if agent is not None else []
     effects |= {tool_id: routine_effect_spec(tool_id) for tool_id in routine_tools if tool_id in ROUTINE_WRITE_TOOL_IDS}
@@ -167,7 +221,8 @@ def catalog_view(conn: Connection, run_id: str, agent_id: str,
                 if any(spec.attendee_field for spec in effects.values()) else None)
     return EffectCatalogView(
         requester_id=requester_id,
-        known_effect_types=frozenset(effect.effect_type for effect in template.effects) | frozenset(routine_tools),
+        known_effect_types=(frozenset(effect.effect_type for effect in template.effects) | frozenset(routine_tools)
+                            | frozenset(t.tool_id for t in template.tools if write_tool(template, t.tool_id))),
         effects=effects,
         invitees=invitees,
         candidates={

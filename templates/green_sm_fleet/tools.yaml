@@ -19,8 +19,8 @@
 #   liệu của miền, vào context) và fleet_export_<miền> (CSV, `result: file`: lưu thành file của run cho sandbox, model chỉ thấy tóm tắt + metadata
 #   sim_now/data_as_of/rows/truncated). Server kết nối DB bằng user của role miền đó, nên cô lập theo agent do PostgreSQL
 #   bảo đảm (A02 không đọc được view của A03…).
-# - Tool Google đọc (RX) agent gọi trực tiếp; tool ghi Sheet (W/X) chỉ chạy qua effect `kind: tool` trong effects.yaml
-#   sau khi con người duyệt (thẻ duyệt có diff trước → sau theo ô, Spec 032 §3).
+# - Tool Google đọc (RX) agent gọi trực tiếp; tool ghi Sheet/Calendar (W/X, tier suy ra từ annotation của server, Spec 091)
+#   agent chỉ đề xuất, chạy sau khi duyệt (thẻ duyệt có diff trước → sau theo ô, Spec 032 §3).
 # - Mỗi agent chỉ bind tool của miền mình (agents/*.yaml).
 # - sandbox_run cần CAI_SANDBOX_BACKEND bật (mặc định ở CAI_ENV=local: backend docker, không ràng buộc provider model;
 #   backend hosted openai_code_interpreter mới chỉ cho agent model OpenAI). files_* không cần sandbox.
@@ -219,36 +219,41 @@ tools:
     params: {server_ref: "directory:google-workspace", remote_tool: sheets_read_rendered, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX}
     source: {title: "Bảng tính trên Drive", scope_args: [range]}
 
-  # Tool ghi Sheet (W/X): chỉ qua effect `kind: tool` trong effects.yaml sau khi con người duyệt; thư mục ghi theo
-  # `connector_scopes.google-workspace.write` của agent đề xuất effect.
+  # Tool ghi Sheet (Spec 091): agent liệt kê trong `tools` thì đề xuất được (effect ngầm, effect_type = tool_id), không
+  # gọi thẳng; chạy sau khi duyệt. Tier và đường duyệt suy ra từ annotation của server (ghi trong org → bộ duyệt tự động
+  # ở chế độ Tự động). Thư mục ghi theo `connector_scopes.google-workspace.write` của agent đề xuất; thẻ duyệt có diff
+  # trước → sau; ô công thức không bị ghi đè/xóa trừ khi đối số khai allow_formula_overwrite: true.
   - tool_id: sheets_update_cells
-    description: Ghi đè giá trị ô (không ghi đè công thức trừ khi cho phép)
+    description: Ghi đè giá trị ô (không ghi đè công thức trừ khi cho phép) trên Sheet trong thư mục agent được ghi
     connector: mcp
-    params: {server_ref: "directory:google-workspace", remote_tool: sheets_update_cells, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: X}
+    params: {server_ref: "directory:google-workspace", remote_tool: sheets_update_cells, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN"}
   - tool_id: sheets_append_rows
-    description: Thêm dòng vào cuối bảng
+    description: Thêm dòng vào cuối bảng trên Sheet trong thư mục agent được ghi
     connector: mcp
-    params: {server_ref: "directory:google-workspace", remote_tool: sheets_append_rows, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: W}
+    params: {server_ref: "directory:google-workspace", remote_tool: sheets_append_rows, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN"}
   - tool_id: sheets_insert_rows
-    description: Chèn dòng (kế thừa định dạng dòng trên)
+    description: Chèn dòng (kế thừa định dạng dòng trên) trên Sheet trong thư mục agent được ghi
     connector: mcp
-    params: {server_ref: "directory:google-workspace", remote_tool: sheets_insert_rows, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: W}
+    params: {server_ref: "directory:google-workspace", remote_tool: sheets_insert_rows, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN"}
   - tool_id: sheets_delete_rows
-    description: Xóa dòng (trả dữ liệu hoàn tác)
+    description: Xóa dòng (trả dữ liệu hoàn tác) trên Sheet trong thư mục agent được ghi
     connector: mcp
-    params: {server_ref: "directory:google-workspace", remote_tool: sheets_delete_rows, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: X}
+    params: {server_ref: "directory:google-workspace", remote_tool: sheets_delete_rows, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN"}
   - tool_id: sheets_format_cells
-    description: Đổi màu nền / đậm / định dạng số
+    description: Đổi màu nền / đậm / định dạng số trên Sheet trong thư mục agent được ghi
     connector: mcp
-    params: {server_ref: "directory:google-workspace", remote_tool: sheets_format_cells, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: W}
+    params: {server_ref: "directory:google-workspace", remote_tool: sheets_format_cells, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN"}
   - tool_id: sheets_set_note
-    description: Đặt/xóa ghi chú ô
+    description: Đặt/xóa ghi chú ô trên Sheet trong thư mục agent được ghi
     connector: mcp
-    params: {server_ref: "directory:google-workspace", remote_tool: sheets_set_note, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: W}
+    params: {server_ref: "directory:google-workspace", remote_tool: sheets_set_note, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN"}
 
   # Lịch họp (Spec 057): tài khoản Google CÁ NHÂN của người yêu cầu (connector `google-personal`, Spec 032, `account: user`
   # — cAI gửi principal của requester, server dùng token của chính người đó; chưa kết nối → user_account_not_connected).
-  # Mỗi người tự kết nối ở Cài đặt › Kết nối › "Tài khoản Google của bạn". Ghi lịch chỉ qua effect calendar_*_event (duyệt).
+  # Mỗi người tự kết nối ở Cài đặt › Kết nối › "Tài khoản Google của bạn". Ghi lịch (calendar_*_event) là tool ghi như
+  # Sheet; server khai openWorldHint (Google gửi email cho người được mời) nên luôn chờ người yêu cầu duyệt (Spec 091 §3).
+  # Chỉ mời người trong org có email Google đã liên kết (`attendee_field`, platform kiểm khi đề xuất và trước khi gọi →
+  # attendee_not_in_org); dời/hủy chỉ sự kiện do người yêu cầu tổ chức (not_organizer).
 # Spec 063: tool_id `calendar_*`; tên ở server giữ họ `personal_calendar_*` (họ org `calendar_*` cùng server dùng tài
 # khoản của org, Spec 032).
   # calendar_find_free_slots là tool của platform: hỏi khối bận (không nội dung) của requester và người được mời đã cho phép
@@ -264,12 +269,14 @@ tools:
   - tool_id: calendar_create_event
     description: Tạo sự kiện họp trên lịch chính của người yêu cầu (mời đồng nghiệp, link Meet, Google gửi lời mời)
     connector: mcp
-    params: {server_ref: "directory:google-personal", remote_tool: personal_calendar_create_event, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: W, account: user}
+    params: {server_ref: "directory:google-personal", remote_tool: personal_calendar_create_event, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", account: user}
+    attendee_field: attendees
   - tool_id: calendar_update_event
     description: Dời/sửa sự kiện do người yêu cầu tổ chức (Google gửi cập nhật cho người được mời)
     connector: mcp
-    params: {server_ref: "directory:google-personal", remote_tool: personal_calendar_update_event, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: X, account: user}
+    params: {server_ref: "directory:google-personal", remote_tool: personal_calendar_update_event, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", account: user}
+    attendee_field: attendees
   - tool_id: calendar_delete_event
     description: Hủy sự kiện do người yêu cầu tổ chức (Google gửi thông báo hủy)
     connector: mcp
-    params: {server_ref: "directory:google-personal", remote_tool: personal_calendar_delete_event, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: X, account: user}
+    params: {server_ref: "directory:google-personal", remote_tool: personal_calendar_delete_event, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", account: user}

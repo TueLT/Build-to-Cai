@@ -50,6 +50,9 @@ chặn liên tiếp hoặc 20 lần tổng thì quay lại hỏi người; khôn
 5. **Chặn hoặc không có kết luận → effect về thẻ duyệt của con người**, không âm thầm từ chối. Trong một request, 3 lần chặn
    liên tiếp hoặc tổng 20 lần chặn → mọi effect còn lại của request đó chờ con người.
 6. **Phạm vi bộ duyệt:**
+   - *Sửa đổi 18/10/2026 ([ADR 017](017-derived-effect-approval.md)):* "luôn cần người duyệt" nay suy ra (tool ghi ra
+     ngoài hoặc không khai `openWorldHint`; effect task gửi người khác requester), Template khai ngoại lệ
+     `approval: human | auto`; `always_ask_human` cũ vẫn nghĩa là `human`.
    - Effect Template đánh dấu luôn cần người duyệt ("effect luôn cần người duyệt", ví dụ `always_ask_human: true`) chờ con
      người ở mọi chế độ. `requires_approval` còn lại nghĩa là "người hoặc bộ duyệt, tùy chế độ".
    - Approval rule của Template (corpus nhạy cảm, giao việc cho role — ADR 009) giữ nguyên ở mọi chế độ.

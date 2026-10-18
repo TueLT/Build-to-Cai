@@ -1103,7 +1103,7 @@ class Coordinator:
                     raise InvalidRunState("coordinator không ghi được proposal của run con")
                 if (self._auto_approver is not None and wait.get("wait_reason") == "approval"
                         and wait.get("proposal")):
-                    # Spec 054 §7: request `auto` + effect không `always_ask_human` → bộ duyệt tự động xét trước. Duyệt
+                    # Spec 054 §7, Spec 091 §3: request `auto` + đường duyệt `auto` → bộ duyệt tự động xét trước. Duyệt
                     # → resume như requester duyệt (cùng decision/effect), không có phiếu; chặn/không kết luận → phiếu
                     # cho requester kèm lý do (bộ duyệt đã ghi proposal, bước ghi dưới đây không ghi lại).
                     review = self._auto_approver.review(self._runs.get(run_id), wait["proposal"])

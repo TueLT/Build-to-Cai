@@ -43,9 +43,10 @@ Thêm một dòng vào danh sách YAML: `old_str` là dòng cuối của danh s�
 | Cách làm một việc cụ thể | `skills/<id>/SKILL.md` (frontmatter + thân), file tham khảo trong `skills/<id>/references/` |
 | Ai được làm gì | `roles.yaml`: quyền là cặp `action` + `resource`, đổi quyền là đổi **ai** làm được gì |
 | Người dùng, vai trò, người giám sát agent | `people.yaml` (`people`, `supervisors`) |
-| Phòng chat, quy tắc, lịch chạy, tài liệu, hành động cần duyệt | `rooms.yaml`, `rules.yaml`, `triggers.yaml`, `corpora.yaml`, `effects.yaml` |
+| Phòng chat, quy tắc, lịch chạy, tài liệu, giao việc cho role | `rooms.yaml`, `rules.yaml`, `triggers.yaml`, `corpora.yaml`, `effects.yaml` |
+| Cho agent ghi (Sheet, lịch) bằng tool ghi có sẵn; đổi ai duyệt | thêm tool vào `tools` của agent (chạy sau khi duyệt); `approval: human`/`auto` trên binding ở `tools.yaml` |
 
-Giá trị `org:self` (org này) và `slot:NAME` (giá trị riêng của org, vd thư mục Drive) giữ nguyên như khi đọc. File đánh dấu `*` trong danh sách chỉ đọc (file byte của skill, `eval/`, `fixtures/`); `tools.yaml` sửa được mô tả nhưng không thêm, bớt hay đổi kết nối tool.
+Giá trị `org:self` (org này) và `slot:NAME` (giá trị riêng của org, vd thư mục Drive) giữ nguyên như khi đọc. File đánh dấu `*` trong danh sách chỉ đọc (file byte của skill, `eval/`, `fixtures/`); `tools.yaml` sửa được mô tả và `approval` nhưng không thêm, bớt hay đổi kết nối tool.
 
 ### Vòng đời agent
 
