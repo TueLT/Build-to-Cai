@@ -12,27 +12,38 @@
   transaction có `lock_org`. Khi đổi `roles` hoặc `people`, hồ sơ người được dựng lại bằng `bind_people` (role tồn tại,
   không vòng báo cáo, người giám sát giữ đúng role) và ghi cùng version (`TemplateStore.append_people_version`); không thì
   `append_edited_version`. Routine sinh từ `triggers` được đồng bộ.
+- **Bộ chọn Template (Spec 087 §5):** đọc và lưu nhận `template_id` (mặc định Template org đang dùng). Org gốc sở hữu được
+  Template nó không dùng (Template cho space, thêm bằng `template:seed --definition-only`): màn sửa nhận bản dựng thử (org
+  là org sở hữu, mỗi slot một giá trị giả `cai-slot-<tên>`), lưu = version định nghĩa mới (`template_defs`), không ghim,
+  không dựng, space đang dùng chỉ đổi khi admin nâng version. `template_version` của Template đó là version định nghĩa. Không
+  có mục `people` (người thuộc org); sửa agent chỉ cần `role.manage` vì agent của Template đó không chạy ở org sở hữu.
 """
 
 from dataclasses import dataclass
 from typing import Any
 
 from pydantic import ValidationError
-from sqlalchemy import insert, select, update
+from sqlalchemy import func, insert, select, update
 
 from api.errors import ApiError
+from domain.canonical import content_digest
 from governance.auth.actions import Action, ResourceType
-from persistence.schema import member_profiles, orgs, principals, role_memberships, template_versions
+from persistence.schema import member_profiles, orgs, principals, role_memberships, template_defs, template_versions
 from task_services import template_writes as writes
 from task_services.agent_lifecycle import with_agent_links
 from task_services.member_admin import ensure_admin_remains, load_people_state, reactivate_or_reject
 from task_services.platform import Conflict, NotFound
+from template.definition import (
+    definition_from_rendered, definition_issues, parse_slots, probe_values, render_content,
+)
 from template.errors import TemplateError, TemplateNotConfigured
-from template.loader import load_model_refs
+from template.loader import load_model_refs, template_content, template_from_content
 from template.model import BUILTIN_TOOLS, Template
 from template.people import PeopleFile, Person, SupervisorAssignment, bind_people
 from template.repository import current_pin
-from template.store import TemplateStore, lock_org
+from template.store import (
+    TemplateStore, append_definition, latest_definition, lock_org, pinned_definition, store_template_blobs,
+)
 
 SCALAR_SECTIONS = ("name", "description", "shared_instructions")
 LIST_SECTIONS = ("agents", "skills", "corpora", "tools", "effects", "roles", "rooms", "triggers")
@@ -62,14 +73,20 @@ class TemplateConfigServices:
 
     # --- Đọc ---
 
-    def view(self, caller: str, version: int | None = None) -> dict[str, Any]:
-        """Nội dung Template hiện hành, hoặc của một version cũ (`version`) để nạp vào màn sửa; không ghi gì cả."""
+    def view(self, caller: str, version: int | None = None, template_id: str | None = None) -> dict[str, Any]:
+        """Nội dung Template hiện hành, hoặc của một version cũ (`version`) để nạp vào màn sửa; không ghi gì cả.
+        `template_id` khác Template org đang dùng: định nghĩa org sở hữu (Spec 087 §5), `version` là version định nghĩa."""
         context = self._manage(caller, writes.digest_of({"operation": "template_config.read"}))
         org = context.org_id
         with self.engine.connect() as conn:
             pin = current_pin(conn, org)
             if pin is None:
                 raise TemplateNotConfigured(org)
+            row = conn.execute(select(orgs).where(orgs.c.org_id == org)).mappings().one()
+            choices = template_choices(conn, org, row)
+            if template_id is not None and template_id != row["template_id"]:
+                return self._definition_view(conn, row, template_id, version, choices)
+            pinned = pinned_definition(conn, org)
             target = pin.version if version is None else version
             digest = pin.digest if target == pin.version else conn.execute(select(template_versions.c.digest).where(
                 template_versions.c.org_id == org, template_versions.c.version == target)).scalar_one_or_none()
@@ -77,18 +94,35 @@ class TemplateConfigServices:
                 raise NotFound(f"template_version:{target}")
             template, users, supervisors = load_people_state(conn, org, target)
             managed_by = managing_org_name(conn, org)
+        definition, values = pinned if pinned is not None else ({}, {})
         return {
-            "org_id": org, "template_id": template.template_id, "template_version": target, "managed_by": managed_by,
-            "digest": digest, "content": content_of(template) | {"people": people_view(context.org_id, users, supervisors)},
-            "options": {
-                "model_refs": sorted(load_model_refs()), "builtin_tools": sorted(BUILTIN_TOOLS),
-                "roles": [{"role_id": role.role_id, "title": role.title} for role in template.roles],
-            },
+            "org_id": org, "template_id": template.template_id, "template_version": target, "in_use": True,
+            "managed_by": managed_by, "digest": digest,
+            "content": content_of(template) | {"people": people_view(context.org_id, users, supervisors)},
+            "options": _options(template), "templates": choices, "slots": slot_views(definition, values),
         }
 
-    def skill_file(self, caller: str, skill_id: str, path: str, version: int | None = None) -> dict[str, Any]:
+    def _definition_view(self, conn, row, template_id: str, version: int | None,
+                         choices: list[dict[str, Any]]) -> dict[str, Any]:
+        """Template org gốc sở hữu mà không dùng (Spec 087 §5): bản dựng thử cho org sở hữu, giá trị giả cho slot."""
+        org = row["org_id"]
+        definition = latest_definition(conn, org, template_id, version) if row["parent_org_id"] is None else None
+        if definition is None:
+            raise NotFound(f"template:{template_id}" + (f"@{version}" if version is not None else ""))
+        template = _probe_template(definition.content, org)
+        return {
+            "org_id": org, "template_id": template_id, "template_version": definition.version, "in_use": False,
+            "managed_by": None, "digest": definition.digest,
+            "content": content_of(template) | {"people": people_view(org, {}, {})},
+            "options": _options(template), "templates": choices,
+            "slots": slot_views(definition.content, probe_values(parse_slots(definition.content.get("slots")))),
+        }
+
+    def skill_file(self, caller: str, skill_id: str, path: str, version: int | None = None,
+                   template_id: str | None = None) -> dict[str, Any]:
         """Spec 063 §3: một file của thư mục skill (version hiện hành hoặc `version`): text của `references/…`, hoặc byte
-        `scripts/`/`assets/` từ kho blob (text UTF-8 thì trả chữ, nhị phân thì `text = None`)."""
+        `scripts/`/`assets/` từ kho blob (text UTF-8 thì trả chữ, nhị phân thì `text = None`). `template_id` khác Template
+        org đang dùng: skill của định nghĩa org sở hữu (Spec 087 §5; byte ở kho của chính org)."""
         from sqlalchemy.exc import NoResultFound
 
         from persistence.blobs import BlobNotFound, default_blob_store
@@ -100,10 +134,17 @@ class TemplateConfigServices:
             pin = current_pin(conn, org)
             if pin is None:
                 raise TemplateNotConfigured(org)
-            try:
-                template = load_template(conn, org, version or pin.version)
-            except NoResultFound as exc:
-                raise NotFound(f"template_version:{version}") from exc
+            row = conn.execute(select(orgs).where(orgs.c.org_id == org)).mappings().one()
+            if template_id is not None and template_id != row["template_id"]:
+                definition = latest_definition(conn, org, template_id, version) if row["parent_org_id"] is None else None
+                if definition is None:
+                    raise NotFound(f"template:{template_id}")
+                template = _probe_template(definition.content, org)
+            else:
+                try:
+                    template = load_template(conn, org, version or pin.version)
+                except NoResultFound as exc:
+                    raise NotFound(f"template_version:{version}") from exc
         skill = next((item for item in template.skills if item.skill_id == skill_id), None)
         if skill is None:
             raise NotFound(f"skill:{skill_id}")
@@ -131,10 +172,14 @@ class TemplateConfigServices:
         giám sát là caller; bật/tắt cần `agent.configure`. Lỗi bất kỳ → không ghi gì."""
         agents = agents or AgentChanges()
         sections = {name: value for name, value in body.model_dump(
-            mode="json", exclude={"expected_template_version", "note"}, exclude_unset=True).items() if value is not None}
+            mode="json", exclude={"expected_template_version", "note", "template_id"}, exclude_unset=True).items()
+            if value is not None}
         note = (body.note or "").strip() or None
+        template_id = getattr(body, "template_id", None)
         payload = {"operation": "template_config.save", "sections": sections, "note": note,
                    "expected_template_version": body.expected_template_version}
+        if template_id is not None:
+            payload["template_id"] = template_id
         if agents.created or agents.toggled:
             payload["agents"] = {"created": list(agents.created), "toggled": list(agents.toggled)}
         digest = writes.digest_of(payload)
@@ -147,6 +192,17 @@ class TemplateConfigServices:
             replay = writes.find_replay(conn, org, caller, "template_config.save", idempotency_key, digest)
             if replay is not None:
                 return replay
+            pinned_id = conn.execute(select(orgs.c.template_id).where(orgs.c.org_id == org)).scalar_one_or_none()
+            if template_id is not None and template_id != pinned_id:
+                if agents.created or agents.toggled:
+                    raise ApiError(422, "invalid_configuration",
+                                   "Thêm hoặc bật/tắt agent chỉ áp cho Template org đang dùng.")
+                response = self._save_definition(conn, org, caller, template_id, body.expected_template_version,
+                                                 sections, people_in, note)
+                writes.remember(conn, org, caller, "template_config.save", idempotency_key, digest, response)
+                writes.audit(conn, org, caller, "template_definition.saved", "template", template_id,
+                             response["template_version"], digest)
+                return response
             version = writes.check_version(conn, org, body.expected_template_version)
             base, users, supervisors = load_people_state(conn, org, version)
             new_users, new_supervisors = (users, supervisors) if people_in is None else parse_people(org, people_in)
@@ -193,6 +249,38 @@ class TemplateConfigServices:
                 writes.audit(conn, org, caller, "agent.disabled" if item["disabled"] else "agent.enabled", "agent",
                              item["agent_id"], pin.version, digest)
         return response
+
+    @staticmethod
+    def _save_definition(conn, org: str, caller: str, template_id: str, expected: int, sections: dict[str, Any],
+                         people_in: dict[str, Any] | None, note: str | None) -> dict[str, Any]:
+        """Version định nghĩa mới của Template org gốc sở hữu mà không dùng (Spec 087 §5); caller đã `lock_org`. Không
+        ghim, không dựng: space đang dùng Template này chỉ đổi khi admin nâng version ở tab Spaces."""
+        parent = conn.execute(select(orgs.c.parent_org_id).where(orgs.c.org_id == org)).scalar_one_or_none()
+        latest = latest_definition(conn, org, template_id) if parent is None else None
+        if latest is None:
+            raise NotFound(f"template:{template_id}")
+        if people_in is not None:
+            raise ApiError(422, "invalid_configuration",
+                           "Template org không dùng không có người: người thuộc org, sửa ở Template org đang dùng.")
+        if expected != latest.version:
+            raise Conflict("Template đã có version mới. Tải lại trước khi lưu để tránh ghi đè.")
+        probes = probe_values(parse_slots(latest.content.get("slots")))
+        base = _probe_template(latest.content, org)
+        updated = writes.template_from_dump(base, sections)
+        changed = [name for name in sections if _section(updated, name) != _section(base, name)]
+        if not changed:
+            raise ApiError(422, "no_changes", "Không có thay đổi nào so với Template hiện hành.")
+        _guard_locked(base, updated)
+        updated = writes.validated(updated)
+        content = template_content(updated)
+        body = definition_from_rendered(content, slots=parse_slots(latest.content.get("slots")), slot_values=probes)
+        issues = definition_issues(body)
+        if issues or content_digest(render_content(body, org, probes)) != content_digest(content):
+            raise ApiError(422, "invalid_configuration", str(TemplateError(issues)) if issues else
+                           "Bản dựng không khớp định nghĩa và giá trị giả của slot.")
+        store_template_blobs(updated)
+        version, digest, _ = append_definition(conn, org, updated, body, created_by=caller, note=note)
+        return {"template_version": version, "digest": digest, "changed_sections": changed}
 
     def _creation_grant(self, context, agents: AgentChanges) -> dict[str, Any] | None:
         """Thứ caller được gắn cho agent mới (Spec 014), tính trên Template hiện hành trước transaction như màn Agents."""
@@ -426,6 +514,44 @@ def _check_supervisor_roles(conn, org: str, version: int, base: Template, update
         if not holds:
             raise Conflict(f"Người giám sát '{supervisor}' của agent '{agent.member_id}' không giữ role "
                            f"'{agent.supervisor_role}'. Đổi người giám sát ở Thành viên trước.")
+
+
+def _options(template: Template) -> dict[str, Any]:
+    return {"model_refs": sorted(load_model_refs()), "builtin_tools": sorted(BUILTIN_TOOLS),
+            "roles": [{"role_id": role.role_id, "title": role.title} for role in template.roles]}
+
+
+def _probe_template(definition: dict[str, Any], org: str) -> Template:
+    """Bản dựng thử của một định nghĩa cho org sở hữu: `org:self` → org, mỗi slot một giá trị giả `cai-slot-<tên>`."""
+    return template_from_content(render_content(definition, org, probe_values(parse_slots(definition.get("slots")))))
+
+
+def slot_views(definition: dict[str, Any], values: dict[str, str]) -> list[dict[str, Any]]:
+    """Slot của định nghĩa + giá trị đang hiện ở chỗ dùng slot trong màn sửa (giá trị của org, hoặc giá trị giả)."""
+    return [{"name": name, "type": slot.type, "required": slot.required, "description": slot.description,
+             "value": values.get(name)} for name, slot in sorted(parse_slots(definition.get("slots")).items())]
+
+
+def template_choices(conn, org: str, row) -> list[dict[str, Any]]:
+    """Bộ chọn Template (Spec 087 §5): Template org đang dùng, rồi các định nghĩa org gốc sở hữu mà không dùng; kèm số
+    space đang hoạt động ghim từng Template. Space chỉ có Template của chính nó (định nghĩa thuộc org cha)."""
+    pinned = row["template_id"]
+    if row["parent_org_id"] is not None:
+        name = conn.execute(select(template_defs.c.content["name"].astext).where(
+            template_defs.c.owner_org_id == row["template_owner_org_id"], template_defs.c.template_id == pinned,
+            template_defs.c.version == row["template_version"])).scalar_one_or_none()
+        return [{"template_id": pinned, "name": name or pinned, "in_use": True, "spaces": 0}]
+    names: dict[str, str] = {}
+    for template_id, name in conn.execute(
+            select(template_defs.c.template_id, template_defs.c.content["name"].astext)
+            .where(template_defs.c.owner_org_id == org)
+            .order_by(template_defs.c.template_id, template_defs.c.version.desc())):
+        names.setdefault(template_id, name or template_id)
+    spaces = dict(conn.execute(select(orgs.c.template_id, func.count()).where(
+        orgs.c.parent_org_id == org, orgs.c.status == "active").group_by(orgs.c.template_id)).all())
+    order = sorted(names, key=lambda item: (item != pinned, names[item].lower(), item))
+    return [{"template_id": item, "name": names[item], "in_use": item == pinned, "spaces": spaces.get(item, 0)}
+            for item in order]
 
 
 def managing_org_name(conn, org: str) -> str | None:

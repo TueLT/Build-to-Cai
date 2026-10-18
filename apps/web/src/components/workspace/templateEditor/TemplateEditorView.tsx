@@ -9,6 +9,7 @@ import {
 } from '../../../api/client';
 import { ChevronDown, ChevronRight, Search, X } from 'lucide';
 import { CaiMascot } from '../../common/CaiMascot';
+import { Dropdown, type DropdownOption } from '../../common/Dropdown';
 import { MorphIcon } from '../../common/MorphIcon';
 import { Modal } from '../../common/Modal';
 import { toast, toastApiError, toastSuccess } from '../../common/Toaster';
@@ -96,6 +97,8 @@ export function TemplateEditorView({ devUser, focus }: { devUser: string; focus?
   const [confirm, setConfirm] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<ApiError | null>(null);
+  // Bộ chọn Template (Spec 087 §5): null = Template org đang dùng; id khác = định nghĩa org gốc sở hữu mà không dùng.
+  const [templateId, setTemplateId] = useState<string | null>(null);
   const editorRef = useRef<HTMLDivElement>(null);
 
   // Thông báo kết quả dùng toast chung (common/Toaster): 5 giây, góc trên bên phải; mặc định là thao tác hợp lệ.
@@ -104,27 +107,30 @@ export function TemplateEditorView({ devUser, focus }: { devUser: string; focus?
   const fetchView = useCallback(async () => {
     setLoad({ state: 'loading' });
     try {
-      const view = await getTemplateConfig({ devUser });
+      const view = await getTemplateConfig({ devUser, template_id: templateId ?? undefined });
       const next = modelFrom(view.content as unknown as ApiContent, {
         templateId: view.template_id, orgId: view.org_id, modelRefs: view.options.model_refs, builtinTools: view.options.builtin_tools,
       });
       setModel(next);
       setBase(next.docs);
       setDraft(clone(next.docs));
-      setSel((cur) => (cur in next.docs ? cur : 'template'));
+      // Template org không dùng không có mục người (người thuộc org).
+      setSel((cur) => (cur in next.docs && (view.in_use !== false || cur !== 'people') ? cur : 'template'));
       setStaleVersion(null);
       setLoad({ state: 'ready', view });
     } catch (cause) {
       const error = asApiError(cause);
       setLoad(error.kind === 'forbidden' ? { state: 'forbidden' } : { state: 'error', error });
     }
-  }, [devUser]);
+  }, [devUser, templateId]);
   useEffect(() => { void fetchView(); }, [fetchView]);
 
   const ready = load.state === 'ready' && model !== null;
   const version = load.state === 'ready' ? load.view.template_version : 0;
   // Space (org con, Spec 087 §5): Template do org cha quản lý, trình sửa chỉ để xem.
   const managedBy = load.state === 'ready' ? load.view.managed_by ?? null : null;
+  // Template org gốc sở hữu mà không dùng (Spec 087 §5): lưu = version định nghĩa; không có người, không bật/tắt/thêm agent.
+  const inUse = load.state !== 'ready' || load.view.in_use !== false;
   const ids = useMemo(() => (model ? Object.keys(model.docs) : []), [model]);
   const v = useMemo(() => (model ? validate(model, base, draft, ACTIONS) : { map: new Map<string, string>(), list: [] }), [model, base, draft]);
   const changes = useMemo(() => (model ? changeList(ids, base, draft) : []), [model, ids, base, draft]);
@@ -169,6 +175,8 @@ export function TemplateEditorView({ devUser, focus }: { devUser: string; focus?
 
   // Mở mục được yêu cầu một lần cho mỗi `nonce`, khi Template đã nạp; nạp lại sau khi lưu không kéo người dùng về mục đó.
   const focusedNonce = useRef<number | null>(null);
+  // Mục được mở từ chỗ khác (chip skill, ma trận Policy) thuộc Template org đang dùng: quay về Template đó.
+  useEffect(() => { if (focus) setTemplateId(null); }, [focus?.nonce]);
   useEffect(() => {
     if (!focus || !ready || focusedNonce.current === focus.nonce || !(focus.id in draft)) return;
     focusedNonce.current = focus.nonce;
@@ -189,7 +197,7 @@ export function TemplateEditorView({ devUser, focus }: { devUser: string; focus?
   const idle = dirtyCount === 0 && errCount === 0 && !saveError && staleVersion === null && !confirm;
   // Màn khác vừa lưu Template version mới: không có thay đổi chưa lưu thì tải lại luôn, có thì báo (không tự bỏ nháp).
   useTemplateVersionUpdates('template-editor', (next) => {
-    if (next <= version) return;
+    if (!inUse || next <= version) return;
     if (dirtyCount === 0) void fetchView();
     else setStaleVersion(next);
   });
@@ -241,12 +249,14 @@ export function TemplateEditorView({ devUser, focus }: { devUser: string; focus?
     setSaveError(null);
     try {
       const patch = patchOf(model, base, draft);
-      const receipt = await saveTemplateConfig({ expected_template_version: version, note: note.trim(), ...patch } as SaveTemplateConfigCommand, { devUser });
+      const target = inUse ? {} : { template_id: model.templateId };
+      const receipt = await saveTemplateConfig({ expected_template_version: version, note: note.trim(), ...target, ...patch } as SaveTemplateConfigCommand, { devUser });
       setDrawerOpen(false);
       setNote('');
       setConfirm(false);
       setEditingAgent(null);
       toastSuccess(tr('Đã lưu thành v{{v}}.', { v: receipt.template_version }));
+      // Tab Spaces nghe để cập nhật "version mới nhất" của Template này.
       announceTemplateVersion(receipt.template_version, 'template-editor');
       await fetchView();
     } catch (cause) {
@@ -277,11 +287,11 @@ export function TemplateEditorView({ devUser, focus }: { devUser: string; focus?
       </div></div></div>
     );
   }
-  if (!ready || !model) return null;
+  if (!ready || !model || load.state !== 'ready') return null;
 
   const groups: { title: string; ids: string[] }[] = [
     { title: 'Template', ids: ['template', 'agents-md'] },
-    { title: tr('Người dùng'), ids: ['people'] },
+    ...(inUse ? [{ title: tr('Người dùng'), ids: ['people'] }] : []),
     // Chỉ sắp thứ tự hiển thị theo tên (A01 → A05); thứ tự trong template.yaml giữ nguyên.
     { title: 'Agent', ids: model.agentIds.map((f) => `agent:${f}`)
       .sort((a, b) => titleOf(a).localeCompare(titleOf(b), undefined, { numeric: true })) },
@@ -303,18 +313,57 @@ export function TemplateEditorView({ devUser, focus }: { devUser: string; focus?
   const groupFolded = (g: { title: string; ids: string[] }) => !query
     && !(revealId !== null && g.ids.includes(revealId) && navFold[g.title] === undefined) && (navFold[g.title] ?? true);
   const isAgent = sel.startsWith('agent:');
-  const agentStat = isAgent && !agentStats.loading && !agentStats.failed ? (agentStats.byAgent[sel.slice(6)] ?? EMPTY_STAT(sel.slice(6))) : null;
+  const agentStat = isAgent && inUse && !agentStats.loading && !agentStats.failed ? (agentStats.byAgent[sel.slice(6)] ?? EMPTY_STAT(sel.slice(6))) : null;
+  const view = load.view;
+  const choices = view.templates ?? [];
+  const usage = (item: (typeof choices)[number]) => (item.in_use ? tr('Org đang dùng')
+    : item.spaces ? tr('{{n}} space đang dùng', { n: item.spaces }) : tr('Chưa space nào dùng'));
+  const templateOptions: DropdownOption<string>[] = choices.map((item) => ({
+    value: item.template_id, label: item.name, sublabel: usage(item), triggerLabel: item.name,
+  }));
+  const current = choices.find((item) => item.template_id === view.template_id);
+  const pickTemplate = (id: string) => {
+    if (id === view.template_id) return;
+    setCreating(false);
+    setEditingAgent(null);
+    setNote('');
+    setConfirm(false);
+    setSaveError(null);
+    setTemplateId(choices.find((item) => item.template_id === id)?.in_use ? null : id);
+  };
+  const slotsShown = !inUse ? (view.slots ?? []) : [];
   return (
     <Ctx.Provider value={ctx}>
       <div className="tpl">
         {/* Đầu trang: tên Template (nút đóng/mở thanh bên ở đầu sidebar / viên nang góc trên trái của app). */}
         <header className="tp-topbar">
           <div className="tb-left">
-            <strong className="tb-title">{String(draft.template?.name || 'Template')}</strong>
+            {!managedBy && choices.length ? (
+              // Bộ chọn Template (Spec 087 §5): Template org đang dùng và Template org sở hữu để mở space.
+              <span className="tp-picker" title={dirtyCount > 0 ? tr('Lưu hoặc hủy thay đổi trước khi đổi Template.') : undefined}>
+                <Dropdown<string> options={templateOptions} value={view.template_id} onChange={pickTemplate} size="sm"
+                  disabled={dirtyCount > 0} aria-label={tr('Chọn Template để sửa')} />
+              </span>
+            ) : (
+              <strong className="tb-title">{String(draft.template?.name || 'Template')}</strong>
+            )}
+            {!managedBy && current ? <span className="muted tp-picker-usage">{usage(current)}</span> : null}
           </div>
         </header>
         {managedBy ? (
           <p className="tp-managed" role="note">{tr('Do {{name}} quản lý. Bạn chỉ xem được cấu hình này; thay đổi do org cha thực hiện.', { name: managedBy })}</p>
+        ) : null}
+        {!inUse ? (
+          <div className="tp-managed" role="note">
+            <p>{tr('Org không dùng Template này; nó dùng để mở space. Lưu tạo version định nghĩa mới, space đang dùng chỉ đổi khi bạn nâng version ở tab Spaces.')}</p>
+            {slotsShown.length ? (
+              <p className="tp-slots">{tr('Slot (mỗi space điền giá trị riêng; ở đây là giá trị giả):')}{' '}
+                {slotsShown.map((slot, i) => (
+                  <React.Fragment key={slot.name}>{i ? ', ' : ''}<code>{slot.value}</code>{` → ${slot.name}${slot.description ? ` (${slot.description})` : ''}`}</React.Fragment>
+                ))}
+              </p>
+            ) : null}
+          </div>
         ) : null}
         <div className="layout">
           <nav className="tp-nav" id="tp-nav" aria-label={tr('Các mục cấu hình')}>
@@ -344,7 +393,7 @@ export function TemplateEditorView({ devUser, focus }: { devUser: string; focus?
                       </button>
                     );
                   }) : null}
-                  {g.title === 'Agent' && !folded && !query && !managedBy ? (
+                  {g.title === 'Agent' && !folded && !query && !managedBy && inUse ? (
                     <button type="button" className="tp-nav-item tp-nav-add" onClick={() => void openCreate()}
                       disabled={dirtyCount > 0} title={dirtyCount > 0 ? tr('Lưu hoặc hủy thay đổi trước khi thêm agent.') : undefined}>
                       + {tr('Thêm agent')}{hasAgentDraft(`${devUser}:${model.templateId}`) ? ` · ${tr('bản nháp')}` : ''}
@@ -407,7 +456,7 @@ export function TemplateEditorView({ devUser, focus }: { devUser: string; focus?
               ) : isAgent && editingAgent !== sel ? (
                 <fieldset disabled aria-label={tr('Nội dung agent (đang khóa)')} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}><FormFor id={sel} /></fieldset>
               ) : <FormFor id={sel} />}
-              {sel.startsWith('agent:') && !managedBy ? (
+              {sel.startsWith('agent:') && !managedBy && inUse ? (
                 <section className="tp-danger" aria-label={tr('Vùng nguy hiểm')}>
                   <h2>{tr('Vùng nguy hiểm')}</h2>
                   <div className="tp-danger-box">
