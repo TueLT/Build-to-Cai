@@ -8,7 +8,7 @@ import pytest
 from task_services.template_files import (
     PEOPLE_FILE, FileEditError, apply_edits, file_tree, is_editable, people_text, rebuild,
 )
-from template.loader import export_definition_dir, load_definition_dir
+from template.loader import TemplateDefinition, export_definition_dir, load_definition_dir
 from tests.template_fixtures import FIXTURE_TEMPLATES
 
 SAMPLE = FIXTURE_TEMPLATES / "_sample"
@@ -136,3 +136,23 @@ def test_slots_stay_refs_in_files_and_render_with_the_org_values(tmp_path: Path)
     with pytest.raises(FileEditError, match="slot 'khac' chưa khai"):
         files, changed = apply_edits(tree, [{"path": ANALYST, "old_str": "- slot:kho", "new_str": "- slot:khac"}])
         rebuild(definition, files, changed, ORG, {"kho": "folderA"})
+
+
+def test_diff_card_has_only_the_edited_file_when_slots_come_back_in_jsonb_order(tmp_path: Path):
+    """Spec 090 §4: định nghĩa đọc từ DB có `slots` theo thứ tự key của jsonb (key ngắn trước, không theo tên); sửa riêng
+    roles.yaml thì thẻ duyệt chỉ có roles.yaml, không có diff giả ở template.yaml vì thứ tự slot."""
+    from task_services.template_update import _State, _file_items, _people, _tree
+    from tests.unit.test_template_definitions import with_slots
+
+    loaded = load_definition_dir(with_slots(tmp_path, ["slot:kho", "slot:bao_cao"], kho={"type": "drive_folder"},
+                                            bao_cao={"type": "drive_folder"}))
+    jsonb = sorted(loaded.content["slots"], key=lambda name: (len(name), name))
+    definition = TemplateDefinition({**loaded.content, "slots": {name: loaded.content["slots"][name] for name in jsonb}})
+    assert list(definition.slots) == ["kho", "bao_cao"]
+    values = {"kho": "folderA", "bao_cao": "folderB"}
+    state = _State(1, None, {}, {}, definition, values)
+    files, changed = apply_edits(_tree(state, ORG), [
+        {"path": "roles.yaml", "old_str": "title: Giám đốc khu vực", "new_str": "title: Giám đốc vùng"}])
+    candidate, _ = rebuild(definition, files, changed, ORG, values)
+    items = _file_items(state, ORG, candidate, _people(ORG, {}, {}), [], {})
+    assert [(item["path"], item["change"]) for item in items] == [("roles.yaml", "update")]

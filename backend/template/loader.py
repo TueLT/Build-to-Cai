@@ -698,8 +698,10 @@ def definition_files(definition: TemplateDefinition) -> list[DefinitionFile]:
     def data(relative: str, value: Any) -> None:
         text(relative, _dump(unprobe(value, slots)))
 
+    # Slot ghi theo tên: định nghĩa đọc từ DB giữ thứ tự key của jsonb, bản dựng lại xếp theo tên; cùng định nghĩa thì
+    # cùng template.yaml (thẻ template_update không có diff giả, export tất định).
     meta = DefinitionMeta(format_version=DEFINITION_FORMAT_VERSION, template_id=template.template_id, name=template.name,
-                          description=template.description, slots=slots)
+                          description=template.description, slots=dict(sorted(slots.items())))
     text(TEMPLATE_FILE, _dump(meta.model_dump(mode="json", exclude_defaults=True)))
     for name, (model, field_name) in SECTION_FILES.items():
         if name in OMIT_WHEN_EMPTY and not getattr(template, field_name):
