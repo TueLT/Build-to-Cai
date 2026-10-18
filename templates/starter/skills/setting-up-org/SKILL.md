@@ -44,7 +44,7 @@ Org mới chỉ có bạn, role `org-admin` và admin. Bạn dựng phần còn 
    - Skill cho từng agent theo skill `creating-skills` (`create` `skills/<id>/SKILL.md`, ghi `skill_id` vào `skills` của
      agent); `rooms.yaml` khi cần.
    Platform kiểm cả bản cuối nên role, phòng và skill trỏ tới agent mới qua được trong cùng đề xuất. Tool có trong
-   `tools.yaml` mà bạn không có (vd `sandbox_run`, `knowledge_search`): gửi thêm một đề xuất sau khi agent đã tạo, sửa dòng
+   `tools.yaml` mà bạn không có: gửi thêm một đề xuất sau khi agent đã tạo, sửa dòng
    `tools` trong file agent. Lỗi kiểm thì sửa đúng edit theo mã và path rồi gửi lại; bị từ chối thì hỏi admin muốn sửa thế
    nào.
 6. **Kết quả:** báo version đã áp, rồi việc admin còn làm tay:

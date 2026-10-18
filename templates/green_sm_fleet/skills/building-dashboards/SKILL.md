@@ -24,10 +24,10 @@ creating-docx / creating-xlsx.
 
 ## Cách làm
 
-1. `fleet_get_dashboard` một lần. `ngay` (YYYY-MM-DD) chỉ khi requester nêu ngày; để trống thì lấy snapshot 06:00 mới nhất
+1. `fleet_get_dashboard` một lần. `ngay` (YYYY-MM-DD) chỉ khi requester nêu ngày; để trống thì lấy snapshot mới nhất
    (Làm mới sau này cũng ra mốc mới nhất). Kết quả là JSON vào context: `data_as_of` (mốc snapshot), `moc` và `so_sanh`
    (toàn đội hôm nay và hôm qua), `dap_ung`, `khu_vuc`, `ly_do`, `xu_huong`, `limitations`.
 2. `artifact_render` với `artifact_key: "dashboard-doi-xe"` và `data: [{"key": "dashboard", "source_id": "<nguồn mcp:… của
    kết quả bước 1>"}]`; `html` và `title` để null (thẻ lấy tiêu đề "Dashboard đội xe").
-3. Câu trả lời 3–5 dòng lấy số từ JSON của bước 1: điều đáng chú ý nhất kèm số và mốc ("số liệu tính đến 06:00 ngày …"),
+3. Câu trả lời 3–5 dòng lấy số từ JSON của bước 1: điều đáng chú ý nhất kèm số và mốc ("số liệu tính đến <giờ của `data_as_of`> ngày …"),
    chênh lệch so với hôm trước; `limitations` chỉ khi làm đổi cách đọc. Thẻ hiện bên dưới, không chép lại bảng.

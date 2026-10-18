@@ -19,14 +19,14 @@ Dựng file Word mới.
 ```python
 import sys; sys.path.insert(0, "/work/skills/creating-docx/scripts")
 from docx_helpers import *
-doc = new_document("Báo cáo tuần đội xe")
+doc = new_document("Báo cáo tuần")                    # A4, lề 2 cm; theo requester khi có
 add_paragraph(doc, "Kết luận: ...", bold=True)
-add_heading(doc, "Số liệu chính", level=1)
-add_table(doc, ["Mã xe", "Quãng đường (km)"], rows)   # ô số là số Python
+add_heading(doc, "Mục A", level=1)
+add_table(doc, ["Mã", "Số lượng (đơn vị)"], rows)     # ô số là số Python
 add_bullets(doc, ["Việc cần làm 1", "Việc cần làm 2"])
-add_sources_section(doc, data_as_of="06:10 ngày 08/09/2026", sources=[...], assumptions=[...],
+add_sources_section(doc, data_as_of="<mốc dữ liệu>", sources=[...], assumptions=[...],
                     unverified=[...], status="Dự thảo")
-path = save(doc, file_name("Bao-cao", "doi-xe", "2026-09-01", "2026-09-07"))
+path = save(doc, file_name("Bao-cao", "khu-vuc-1", start, end))   # ngày yyyy-mm-dd
 print(summarize(path))
 ```
 
@@ -34,9 +34,9 @@ print(summarize(path))
 - Không mạng, không `pip install`, không LibreOffice; chỉ ghi được `/work` và `/tmp`.
 - Mở bằng đoạn tóm tắt kết luận; rồi heading cấp 1–2 theo phần, bảng cho số liệu, danh sách cho việc cần làm.
 - Trường thiếu để trống và ghi lý do.
-- Cuối có phần "Nguồn và giả định" (`add_sources_section`); còn phần chưa xác minh thì trạng thái là Dự thảo.
-- Không ID nội bộ, handle nguồn hay placeholder trong chữ; thời điểm dạng "HH:MM ngày DD/MM/YYYY" (theo data_as_of).
-- Tên file ASCII `<Loai>_<pham-vi>_<tu-ngay>_<den-ngay>.docx` (`file_name(...)` dựng sẵn).
+- Cuối có phần "Nguồn và giả định" (`add_sources_section`); trạng thái mặc định Dự thảo, còn phần chưa xác minh thì không là Đã xác nhận.
+- Không ID nội bộ, handle nguồn hay placeholder; thời điểm dạng "HH:MM ngày DD/MM/YYYY" (theo data_as_of).
+- Tên file ASCII `<Loai>_<pham-vi>_<tu-ngay>_<den-ngay>.docx` (`file_name(...)`; không có kỳ thì bỏ ngày).
 
 ## Kết quả
 - Cùng đoạn code, `summarize(path)` mở lại file, in heading, số bảng, phần nguồn, placeholder sót; sửa rồi chạy lại trước khi trả lời.

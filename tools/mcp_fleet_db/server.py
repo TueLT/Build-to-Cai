@@ -98,6 +98,33 @@ STATEMENT_TIMEOUT_MS = 25_000
 MAX_FILTER_KEYS = 20
 MAX_FILTER_VALUES = 500
 VN = timezone(timedelta(hours=7))
+VN_IANA = "Asia/Ho_Chi_Minh"   # tên IANA của VN (UTC+7, không đổi giờ mùa hè); `quy_uoc.mui_gio_du_lieu`
+# Ca: giờ bắt đầu/kết thúc tính từ 0:00 của ngày ca (ca đêm thuộc ngày bắt đầu ca, kết thúc 06:00 hôm sau).
+SHIFTS = {"sang": (6, 14), "chieu": (14, 22), "dem": (22, 30)}
+
+
+def _hhmm(hour: int) -> str:
+    """Giờ tính từ 0:00 của ngày ca (có thể > 24 với ca đêm) → "HH:MM" trong ngày."""
+    return f"{hour % 24:02d}:00"
+
+
+def shift_starts_text() -> str:
+    """Giờ bắt đầu từng ca, sinh từ SHIFTS (vd. "06:00, 14:00, 22:00")."""
+    return ", ".join(_hhmm(begin) for begin, _ in SHIFTS.values())
+
+
+def shift_ends_text(name: str) -> str:
+    """Giờ kết thúc của ca `name` ("06:00 hôm sau" nếu qua nửa đêm)."""
+    end = SHIFTS[name][1]
+    return _hhmm(end) + (" hôm sau" if end > 24 else "")
+
+
+def shift_hours_text() -> str:
+    """Các ca dạng văn bản, sinh từ SHIFTS (vd. "sang 06–14, chieu 14–22, dem 22–06 hôm sau")."""
+    return ", ".join(f"{name} {begin % 24:02d}–{end % 24:02d}" + (" hôm sau" if end > 24 else "")
+                     for name, (begin, end) in SHIFTS.items())
+
+
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
 TRUNCATION_HINT = ("Kết quả bị cắt: thu hẹp time_from/time_to, thêm filters (ví dụ theo điểm hoặc khu vực) hoặc chọn ít "
                    "cột hơn rồi xuất lại.")
@@ -195,7 +222,8 @@ DOMAINS: dict[str, Domain] = {domain.key: domain for domain in (
             "Dự báo luôn thấy (cả ngày tương lai); so_chuyen_thuc_te, so_yeu_cau_that_bai chỉ có khi giờ đã kết thúc "
             "(trống = chưa biết, không phải 0).")),
         ViewSpec("api_nhu_cau_khu_vuc.tai_xe_san_sang", "ngay", date_column=True, window_required=True, release=(
-            "Số đăng ký luôn thấy; so_tai_xe_thuc_te chỉ có khi ca đã kết thúc (ca đêm kết thúc 06:00 hôm sau).")),
+            f"Số đăng ký luôn thấy; so_tai_xe_thuc_te chỉ có khi ca đã kết thúc (ca đêm kết thúc {shift_ends_text('dem')})."
+        )),
         ViewSpec("api_nhu_cau_khu_vuc.ke_hoach_phan_bo"),
         ViewSpec("api_nhu_cau_khu_vuc.summary_cung_cau_ngay", "ngay", date_column=True, window_required=True,
                  release=("so_xe_can luôn thấy (cả ngày tương lai); so_tai_xe, so_chuyen, so_yeu_cau_that_bai, "
@@ -203,7 +231,7 @@ DOMAINS: dict[str, Domain] = {domain.key: domain for domain in (
     )),
     Domain("kpi", "A05 NOTI_BOT", "fleet_tool_a05", "CAI_FLEET_DB_URL_A05", (
         ViewSpec("api_noti_bot.kpi_snapshot", "ts", window_required=True,
-                 release="Chỉ snapshot có ts ≤ sim_now (snapshot đầu mỗi ca: 06:00, 14:00, 22:00)."),
+                 release=f"Chỉ snapshot có ts ≤ sim_now (snapshot đầu mỗi ca: {shift_starts_text()})."),
     )),
 )}
 
@@ -620,7 +648,7 @@ def describe(db: Database, domain: Domain, view: str = "") -> dict[str, Any]:
             if domain.as_of_views else ""))
     dictionary = domain_dictionary(domain.key)
     return {"connector": "fleet-db", "domain": domain.key, **clock.meta(), "quality_flag": quality,
-            "limitations": limitations, "dataset": clock.dataset, "views": items,
+            "limitations": limitations, "dataset": clock.dataset, "quy_uoc": conventions(domain.key), "views": items,
             **({"hint": hint} if hint else {}), **({"dictionary": dictionary} if dictionary else {})}
 
 
@@ -825,14 +853,16 @@ def export_as_of(db: Database, domain: Domain, spec: AsOfSpec, time_from: str = 
 # trùng skill computing-*-metrics của Template; mỗi tool chạy bằng role PostgreSQL của miền (cô lập như export) và chỉ đọc view api_*
 # (quy tắc nhả dữ liệu theo sim_now do PostgreSQL áp). Câu hỏi ngoài các chỉ số này vẫn dùng export + sandbox.
 READY_STATUSES = ("SAN_SANG", "DANG_CHAY", "DANG_SAC")
-# Ca: giờ bắt đầu/kết thúc tính từ 0:00 của ngày ca (ca đêm thuộc ngày bắt đầu ca, kết thúc 06:00 hôm sau).
-SHIFTS = {"sang": (6, 14), "chieu": (14, 22), "dem": (22, 30)}
+# SHIFTS (ca) khai báo cạnh VN ở đầu file: view release và định nghĩa tool sinh text từ đó.
 MAX_GROUPS = 20
 AUTO_DETAIL = 30            # tổng số xe ≤ ngưỡng này → luôn kèm chi tiết từng xe
 MAX_VEHICLE_DETAIL = 60     # trần chi tiết từng xe trong một kết quả
 PORT_LOOKBACK = timedelta(days=30)   # cổng ↔ trạm suy từ phiên sạc trong khoảng này trước mốc
 QUEUE_LOOKBACK = timedelta(hours=24)  # phiên đến trước mốc quá khoảng này không tính là đang chờ/đang sạc
 CONGESTED_FILL = 90.0
+# Phút miễn trừ trước khi tính đỗ quá giờ tại trạm sạc: phut_do_qua_gio = max(0, ts_roi_tram − ts_ket_thuc − 10 phút).
+# Quy định vận hành trạm sạc (dữ liệu tổng hợp), chỉ công bố qua `quy_uoc` của describe — không tool nào tính từ đây.
+OVERSTAY_GRACE_MINUTES = 10
 ID_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{1,40}$")
 SKIP_VALUES = {"khong", "không", "none", "-"}
 
@@ -846,6 +876,32 @@ READINESS_DEFINITION = {
     "phan_ra_chua_san_sang": "theo (trang_thai, trang_thai_con); ty_trong = so_xe / so_xe_chua_san_sang × 100, 1 chữ số "
                              "(làm tròn theo phần dư lớn nhất để tổng đúng 100); nhan = tên đọc được của nhóm",
 }
+
+
+def conventions(domain: str) -> dict[str, Any]:
+    """`quy_uoc` của describe: quy ước tính toán (ca, ngưỡng, trạng thái sẵn sàng, phút miễn trừ…) sinh từ các hằng số của
+    server — nguồn duy nhất, skill không chép lại số. `domain` là khóa miền (Domain.key)."""
+    out: dict[str, Any] = {
+        "mui_gio_du_lieu": VN_IANA,
+        "ca": [{"ca": name, "bat_dau": _hhmm(begin), "ket_thuc": _hhmm(end), "sang_ngay_hom_sau": end > 24}
+               for name, (begin, end) in SHIFTS.items()],
+    }
+    lengths = {end - begin for begin, end in SHIFTS.values()}
+    if len(lengths) == 1:
+        out["gio_moi_ca"] = lengths.pop()
+    if domain == "tinh_trang_xe":
+        out["trang_thai_san_sang"] = list(READY_STATUSES)
+    elif domain == "ha_tang_sac":
+        # Giờ nghẽn = lấp đầy ≥ CONGESTED_FILL% và so_xe_cho > 0 (như `gio_nghen` của fleet_get_station_metrics).
+        out["nghen"] = {"lap_day_toi_thieu_pct": CONGESTED_FILL, "can_co_xe_cho": True}
+        out["phut_mien_tru_do_qua_gio"] = OVERSTAY_GRACE_MINUTES
+        out["p90"] = "nearest-rank"
+    elif domain == "kpi":
+        # Snapshot KPI là snapshot đầu mỗi ca (view release): giờ bắt đầu của các ca.
+        out["gio_snapshot"] = [_hhmm(begin) for begin, _ in SHIFTS.values()]
+    return out
+
+
 # Tên đọc được của nhóm xe chưa sẵn sàng (`nhan`): artifact hiện thẳng trường này thay vì mã trạng thái (Spec 068 §8.0).
 STATUS_LABELS = {"SUA_CHUA": "Sửa chữa", "CHO_SAC": "Chờ sạc", "KHOA_PHAP_LY": "Khóa pháp lý", "BAO_DUONG": "Bảo dưỡng"}
 SUB_LABELS = {"dang_sua": "đang sửa", "cho_phu_tung": "chờ phụ tùng", "cho_ban_giao": "chờ bàn giao",
@@ -1398,7 +1454,7 @@ def fleet_get_demand_fulfillment(db: Database, ngay: str = "", ca: Any = "", die
             "data_as_of": _latest(datetime.combine(row["ngay"], datetime.min.time(), VN) + timedelta(hours=row["gio"] + 1)
                                   for rows in hourly.values() for row in rows if row["co_thuc_te"]),
             "dinh_nghia": {
-                "ca": "sang 06–14, chieu 14–22, dem 22–06 hôm sau (ca đêm thuộc ngày bắt đầu ca)",
+                "ca": f"{shift_hours_text()} (ca đêm thuộc ngày bắt đầu ca)",
                 "ty_le_dap_ung": "Σ chuyen_thuc_te / Σ (chuyen_thuc_te + yeu_cau_that_bai) × 100 (1 chữ số), chỉ trên giờ "
                                  "đã có số thực tế (gio_da_co_thuc_te / gio_cua_ca); nhóm tính lại từ tử số, mẫu số",
                 "ty_le_dap_ung_summary": "cùng công thức trên so_chuyen, so_yeu_cau_that_bai của summary_cung_cau_ngay, chỉ "

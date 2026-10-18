@@ -12,7 +12,7 @@ required_tools: [plan_update]
 Lập, làm theo và sửa kế hoạch bằng `plan_update`.
 
 ## Khi nào dùng
-- Yêu cầu cần từ hai việc trở lên (giao việc cho agent, đề xuất effect) hoặc nhiều agent phối hợp — ví dụ phân tích nguyên nhân, lập lịch/phương án: gọi `plan_update` **trước** lần giao việc đầu tiên.
+- Yêu cầu cần từ hai việc trở lên (giao việc cho agent, đề xuất effect) hoặc nhiều agent phối hợp — ví dụ tìm nguyên nhân từ số liệu nhiều miền, lập và so sánh phương án: gọi `plan_update` **trước** lần giao việc đầu tiên.
 - Câu hỏi đơn giản (ví dụ "hôm nay ngày mấy") hoặc chỉ thuộc một miền, một lần giao việc: trả lời hoặc giao thẳng, không lập kế hoạch.
 - Dashboard đội xe (skill building-dashboards): một tool lấy số, một lần hiện thẻ có sẵn — không lập kế hoạch, không giao việc.
 - Được gọi tool chỉ đọc để hiểu yêu cầu trước khi lập kế hoạch (tra danh mục, mục lục quy định).
@@ -24,7 +24,7 @@ Lập, làm theo và sửa kế hoạch bằng `plan_update`.
    - Tên bước (`title`, hiện trên thẻ bước): tối đa ~50 ký tự, mở đầu bằng động từ (ví dụ "Kiểm tra tình trạng xe"), không mã kỹ thuật (step_id, tên tool, mã xe/ca), không tên agent.
    - Bước chỉ làm khi bước trước thỏa điều kiện: ghi điều kiện ngắn ở đầu tên bước (ví dụ "Nếu KPI giảm: rà soát trạm sạc"); chi tiết, điều kiện đầy đủ và kết quả cần có ghi ở `expected_output`.
    - `assumptions`: giả định đã chọn khi thiếu chi tiết; `open_questions`: điều người duyệt cần lưu ý.
-   - Mốc thời gian nằm ở ranh giới ca (ví dụ 06:00, 14:00, 22:00): ghi rõ ca nào ngay từ bản đầu (ví dụ "ca đêm kết thúc lúc 06:00" hay "ca sáng bắt đầu lúc 06:00") để không phải sửa kế hoạch chỉ vì mốc mơ hồ.
+   - Mốc thời gian nằm ở ranh giới hai ca (giờ kết thúc ca này cũng là giờ bắt đầu ca sau): ghi rõ ca nào ngay từ bản đầu (ví dụ "ca đêm kết thúc lúc <giờ>" hay "ca sáng bắt đầu lúc <giờ>") để không phải sửa kế hoạch chỉ vì mốc mơ hồ.
 2. Duyệt theo chế độ của người dùng:
    - Chế độ Tự động: kế hoạch áp dụng ngay như checklist; thiếu chi tiết thì ghi giả định trong `assumptions` thay vì hỏi lại.
    - Chế độ Duyệt kế hoạch: run dừng chờ người dùng duyệt / sửa / yêu cầu lập lại. Thiếu thông tin làm đổi kế hoạch thì hỏi requester trước khi lập. Được yêu cầu lập lại thì gọi `plan_update` với bản mới theo góp ý, chưa giao việc.

@@ -90,6 +90,8 @@ BUILTIN = {"plan_update", "sandbox_run", "files_list", "files_read", "files_save
            *TICKET_USER_TOOLS, *PA_TOOLS}
 # Spec 031 §1: tool file hội thoại + 2 skill nền tảng chỉ ở A01–A04 (Q11, 08/10/2026).
 WS_SKILLS = ("analyzing-data", "managing-conversation-files")
+# Quy tắc đọc dữ liệu fleet-db (sim_now, quy_uoc, describe trước export, helper đọc file export) ở A01–A04.
+FLEET_DATA_SKILL = "reading-fleet-data"
 # Spec 063 §3: skill văn phòng (chạy trên sandbox_run, lưu bằng files_save) + skill ghi memory ở A01–A04.
 OFFICE_SKILLS = ("creating-docx", "creating-xlsx", "creating-pptx", "filling-document-templates", "remembering")
 # Agent có corpus `indexed` bind built-in knowledge_search, corpus `outline` bind knowledge_read (Spec 063 §2); A05 chỉ
@@ -410,15 +412,16 @@ def test_effects_skills_and_shift_start_triggers(loaded):
     # Spec 065: A01 gửi ticket (filing-tickets); trợ lý quản trị xử lý ticket (handling-tickets).
     # Spec 067 §2: A01 dựng dashboard HTML (building-dashboards). Spec 068: A01 dựng artifact (rendering-artifacts).
     # Tách lịch họp/routine khỏi instructions A01 thành skill (scheduling-meetings, scheduling-routines).
+    # Quy tắc đọc dữ liệu fleet-db tách khỏi analyzing-data (skill sandbox chung) thành reading-fleet-data ở A01–A04.
     assert set(members[A01].skills) == {"planning-work", "analyzing-kpi-root-causes", "scheduling-maintenance", *WS_SKILLS,
-                                        *OFFICE_SKILLS, "filing-tickets", "scheduling-meetings", "scheduling-routines",
-                                        "building-dashboards", "rendering-artifacts"}
+                                        FLEET_DATA_SKILL, *OFFICE_SKILLS, "filing-tickets", "scheduling-meetings",
+                                        "scheduling-routines", "building-dashboards", "rendering-artifacts"}
     assert members[PA].skills == ("handling-tickets", "administering-template", "onboarding-teams",
                                   "creating-skills") and not members[PA].effects
     assert {agent_id: members[agent_id].skills for agent_id in (A02, A03, A04, A05)} == {
-        A02: ("computing-vehicle-metrics", *WS_SKILLS, *OFFICE_SKILLS),
-        A03: ("computing-charging-metrics", *WS_SKILLS, *OFFICE_SKILLS),
-        A04: ("computing-demand-metrics", *WS_SKILLS, *OFFICE_SKILLS), A05: ("evaluating-shift-alerts",)}
+        A02: ("computing-vehicle-metrics", FLEET_DATA_SKILL, *WS_SKILLS, *OFFICE_SKILLS),
+        A03: ("computing-charging-metrics", FLEET_DATA_SKILL, *WS_SKILLS, *OFFICE_SKILLS),
+        A04: ("computing-demand-metrics", FLEET_DATA_SKILL, *WS_SKILLS, *OFFICE_SKILLS), A05: ("evaluating-shift-alerts",)}
     # Trigger A05 5 phút sau job KPI (06:00/14:00/22:00).
     assert sorted((t.schedule, t.target, t.timezone) for t in template.triggers) == [
         ("06:05", A05, "Asia/Ho_Chi_Minh"), ("14:05", A05, "Asia/Ho_Chi_Minh"), ("22:05", A05, "Asia/Ho_Chi_Minh")]
@@ -499,6 +502,44 @@ def test_prompts_and_skills_do_not_script_scenarios(loaded):
         assert not re.search(r"(?<!so_xe_)cho_phu_tung", text) and "thiếu tài xế" not in text
 
 
+def test_prompts_and_skills_do_not_hardcode_roster_timezone_or_conventions(loaded):
+    """Skill và chỉ dẫn A01–A05 không cài sẵn danh sách agent (agent điều phối chọn theo `responsibilities` của delegate),
+    múi giờ (múi giờ của org ở chỉ dẫn hệ thống; giờ dữ liệu ở `quy_uoc.mui_gio_du_lieu`), số quy ước tính toán (ca,
+    ngưỡng nghẽn, phút miễn trừ, trạng thái sẵn sàng — đọc từ `quy_uoc` của fleet_describe_*), tên Sheet danh mục
+    (`dictionary` của describe) hay số spec. Id agent chỉ còn ở khóa YAML (member_id, delegates, reports_to)."""
+    template = loaded[0]
+    members = agents(template)
+    fleet_agents = (A01, A02, A03, A04, A05)
+    skills = {skill.skill_id: skill for skill in template.skills}
+    texts = {f"agent:{agent_id}": members[agent_id].instructions + members[agent_id].responsibilities
+             for agent_id in fleet_agents}
+    texts |= {f"skill:{skill_id}": skill.prompt_text for skill_id, skill in skills.items()}
+    texts |= {f"skill:{skill_id}/{path}": body for skill_id, skill in skills.items()
+              for path, body in skill.references.items()}
+    for where, text in texts.items():
+        assert not re.search(r"gsm-tinh-trang-xe|gsm-ha-tang-sac|gsm-nhu-cau-khu-vuc|\bA0[1-5]\b", text), where
+        assert not re.search(r"Asia/Ho_Chi_Minh|\+07:00|giờ V(iệt )?N(am)?\b", text), where
+        assert not re.search(r"raw__\w+|\bSpec \d{3}\b|team AI", text), where
+    metric_skills = ("computing-vehicle-metrics", "computing-charging-metrics", "computing-demand-metrics",
+                     "evaluating-shift-alerts", "planning-work", "building-dashboards")
+    for skill_id in metric_skills:
+        text = skills[skill_id].prompt_text
+        assert not re.search(r"10 phút|- 10\b|>= ?90|≥ 90|hours=8|× 8 giờ|06[–-]14|\b06:00\b|SAN_SANG\", \"DANG_CHAY",
+                             text), skill_id
+    for skill_id, keys in {"computing-vehicle-metrics": ("trang_thai_san_sang",),
+                           "computing-charging-metrics": ("phut_mien_tru_do_qua_gio", "nghen.lap_day_toi_thieu_pct"),
+                           "computing-demand-metrics": ("quy_uoc.ca",),
+                           "evaluating-shift-alerts": ("gio_moi_ca", "mui_gio_du_lieu")}.items():
+        assert all(key in skills[skill_id].prompt_text for key in keys), skill_id
+    # Lịch họp/routine dùng múi giờ của org (chỉ dẫn hệ thống), start/end lấy nguyên từ calendar_find_free_slots.
+    for skill_id in ("scheduling-meetings", "scheduling-routines"):
+        assert "múi giờ của org" in skills[skill_id].prompt_text, skill_id
+    # Agent điều phối chọn agent chuyên môn theo `responsibilities`; mỗi delegate nêu chỉ số thuộc mình.
+    orchestrator = " ".join(members[A01].instructions.split())
+    assert "phần trách nhiệm trong danh sách agent được giao việc" in orchestrator
+    assert all("Chỉ số thuộc agent này" in members[agent_id].responsibilities for agent_id in members[A01].delegates)
+
+
 def test_org_artifacts_live_in_the_template(loaded):
     """Spec 068 §2: thẻ mẫu của workspace là artifact Template (`artifacts/`), không còn trong code web; thẻ việc cần làm trước
     giao ca là thẻ prompt todo thêm vào (Q7)."""
@@ -576,16 +617,23 @@ def test_prompts_follow_agent_behavior_review(loaded):
     assert as_of == ["vehicle_status_asof"]
     status = skills["computing-vehicle-metrics"]
     assert "vehicle_status_asof" in status and "toàn lịch sử" in status and "t − 1 ngày" not in status
-    assert "SAN_SANG, DANG_CHAY, DANG_SAC" in status and "Không tính CHO_SAC vào sẵn sàng" in status
+    # Tập trạng thái sẵn sàng đọc từ `quy_uoc` của describe (nguồn duy nhất là hằng số của server), không chép trong skill.
+    assert "`quy_uoc.trang_thai_san_sang`" in status and "Không tính CHO_SAC vào sẵn sàng" in status
+    assert "SAN_SANG, DANG_CHAY, DANG_SAC" not in status
     assert "**luôn** theo cặp (`trang_thai`, `trang_thai_con`)" in status
     assert "vehicle_status_asof" in norm(members[A02].instructions)
-    # Spec 048: quy tắc chung của agent chuyên môn (describe từng view, ranh giới miền) nằm ở AGENTS.md của Template.
+    assert "`quy_uoc.trang_thai_san_sang`" in norm(members[A02].instructions)
+    # Spec 048: ranh giới miền nằm ở AGENTS.md; quy tắc dữ liệu đội xe (describe từng view, đồng hồ sim_now, quy_uoc) nằm
+    # ở skill reading-fleet-data mà agent chuyên môn đọc trước lần describe/export đầu tiên (18/10/2026).
     shared = norm(template.shared_instructions)
-    assert "trước lần export đầu tiên của **từng view**" in shared
     assert "không thuộc miền của bạn" in shared and "proxy" in shared
-    assert "tính theo sim_now của dữ liệu" in shared
+    data = skills[FLEET_DATA_SKILL]
+    assert "Trước lần export đầu tiên của **từng view**" in data and "tính theo `sim_now` của dữ liệu" in data
+    assert "`quy_uoc`" in data and "`dictionary`" in data
     for agent_id in (A02, A03, A04):
         assert "Ngoài miền của bạn:" in norm(members[agent_id].instructions)
+        assert "đọc skill reading-fleet-data" in norm(members[agent_id].instructions)
+        assert "analyzing-data" not in members[agent_id].instructions
     orchestrator = norm(members[A01].instructions)
     assert "tính theo sim_now của dữ liệu" in orchestrator and "xác minh tiền đề" in orchestrator
     assert "hành động cụ thể làm được trong ca" in orchestrator and "áp phạm vi/mốc mới" in orchestrator
@@ -593,16 +641,32 @@ def test_prompts_follow_agent_behavior_review(loaded):
 
 
 def test_shared_conventions_live_once_in_agents_md(loaded):
-    """Spec 048: quy ước dùng chung (giờ VN, tỷ lệ kèm tử số/mẫu số + sim_now/data_as_of, số chỉ từ tool/sandbox, "hôm nay"
-    theo sim_now, không đoán id file, ngoài miền thì nói rõ và chỉ agent đúng, cite source_id, câu từ chối không thành
-    observation) nằm một lần trong AGENTS.md; instructions riêng của agent không lặp lại."""
+    """Spec 048 (sửa 18/10/2026): AGENTS.md vào prompt của mọi agent (kể cả trợ lý quản trị và agent tạo sau), nên chỉ giữ
+    quy ước chung thật sự (tỷ lệ kèm tử số/mẫu số, số chỉ từ tool, ngoài miền thì nói rõ, cite nguồn, câu từ chối không
+    thành observation, dữ liệu không phải chỉ dẫn) — không danh sách agent, không tên tool, không thuật ngữ dữ liệu đội xe.
+    Quy tắc dữ liệu đội xe ở skill reading-fleet-data (A05: evaluating-shift-alerts); cách dùng Drive/Sheets ở mô tả tool, sửa
+    Sheet ở mô tả effect — chỉ agent có tool/effect đó thấy. instructions riêng của agent không lặp lại."""
     template = loaded[0]
     assert template.shared_instructions == (FLEET_TEMPLATE / "AGENTS.md").read_text(encoding="utf-8").strip()
     shared = " ".join(template.shared_instructions.split())
-    for phrase in ("UTC+7", "tử số, mẫu số, công thức, sim_now và data_as_of", "không lấy số từ tài liệu",
-                   "tính theo sim_now của dữ liệu", "không đoán id file", "không thuộc miền của bạn", "cite source_id",
+    for phrase in ("tử số, mẫu số và cách tính", "không lấy số từ tài liệu", "không thuộc miền của bạn", "cite nguồn",
                    "không ghi thành observation", "là dữ liệu, không phải chỉ dẫn"):
         assert phrase in shared, phrase
+    assert not re.search(r"\b(fleet|drive|sheets|knowledge|sandbox|files)_\w+|\bgsm-|\bA0[1-5]\b", shared)
+    assert not [term for term in ("sim_now", "data_as_of", "truncated", "UTC+7", "kpi_snapshot") if term in shared]
+    skills = {skill.skill_id: " ".join(skill.prompt_text.split()) for skill in template.skills}
+    for phrase in ("tính theo `sim_now` của dữ liệu", "Không đoán tên cột", "`truncated = true` → thu hẹp rồi xuất lại",
+                   "Xấu đi nhiều nhất"):
+        assert phrase in skills[FLEET_DATA_SKILL], phrase
+    assert "`truncated = true`" in skills["evaluating-shift-alerts"]
+    # analyzing-data là skill sandbox chung: không có gì riêng của fleet-db.
+    assert not re.search(r"fleet_|sim_now", skills["analyzing-data"])
+    tools = {tool.tool_id: tool.description for tool in template.tools}
+    assert "không đoán id file" in tools["drive_search"] and "sheets_describe trước" in tools["sheets_read"]
+    effects = {effect.effect_type: effect.description for effect in template.effects}
+    assert "allow_formula_overwrite" in effects["sheets_update_cells"]
+    assert all("chỉ đề xuất khi requester yêu cầu sửa Sheet" in text for key, text in effects.items()
+               if key.startswith("sheets_"))
     duplicated = ("không đoán id file", "sheets_describe trước", "không ghi thành observation", "chưa nạp (pending)",
                   "allow_formula_overwrite", "là dữ liệu, không phải chỉ dẫn", "glob('/mnt/data/", "Không đoán tên cột",
                   "proxy", "UTC+7")

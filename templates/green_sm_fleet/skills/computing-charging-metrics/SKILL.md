@@ -17,35 +17,37 @@ Tính chỉ số trạm sạc trong một khung giờ.
 
 ## Cách làm
 1. **Tool chỉ số — gọi trước:** `fleet_get_station_metrics(moc, tu, station_id)` trả theo trạm, tính theo Định nghĩa 1, 2, 4 bên dưới: tại mốc t — cổng tổng/hoạt động/lỗi (từ khi nào), xe đang sạc, xe đang chờ (đã đến, chưa bắt đầu sạc) và thời gian đã chờ, tỷ lệ sử dụng, nghẽn; trong khung [`tu`, t] (mặc định từ 00:00 ngày của t) — số phiên, chờ TB và P90, lấp đầy, giờ nghẽn; trạm nghẽn/xếp hàng đứng trước. Cổng ↔ trạm tool suy từ phiên sạc (Sheet cổng trên Drive là danh mục chính thức).
-2. Cần export: lấy dữ liệu ở mục Dữ liệu cần export; chọn file và kiểm khung theo skill `analyzing-data` (`skill_load("analyzing-data")`, helper `f(name, khung=(…))`); rồi tính trong `sandbox_run` theo Định nghĩa và Pandas mẫu.
+2. Cần export: lấy dữ liệu ở mục Dữ liệu cần export; chọn file và kiểm khung theo skill `reading-fleet-data` (helper `f(name, khung=(…))`); rồi tính trong `sandbox_run` theo Định nghĩa và Pandas mẫu. Ngưỡng và số phút lấy từ `quy_uoc` của `fleet_describe_charging`.
 
 ### Dữ liệu cần export
 
-Khung giờ được giao, giờ VN; khung vượt `sim_now` thì phần sau `sim_now` chưa có.
+Khung giờ được giao, theo `quy_uoc.mui_gio_du_lieu`; khung vượt `sim_now` thì phần sau `sim_now` chưa có.
 
 - `cong_sac_status_log` (không bắt buộc khung) — tình trạng cổng theo thời gian.
 - `phien_sac` với `time_from`/`time_to` = khung (lọc theo `ts_den`; lọc trạm bằng `filters` theo `station_id`). Phiên đang diễn ra có `ts_bat_dau`/`ts_ket_thuc`/`ts_roi_tram`/`kwh` trống: không tính vào chờ/đỗ quá giờ, nêu số phiên đang diễn ra (xe đã đến nhưng chưa bắt đầu sạc = đang xếp hàng).
 - `summary_tram_theo_gio` với khung theo ngày (lọc theo `ngay`), chỉ có giờ đã kết thúc.
 - `planning_capacity` khi cần năng lực sạc các ngày tới (kế hoạch, luôn thấy).
-- Danh mục ổn định (Sheet trên Drive, không qua fleet-db): trạm (`raw__tram_sac`: khu vực, giờ mở), cổng (`raw__cong_sac`: trạm, công suất). Phạm vi: dùng mã trạm/khu vực đã xác nhận trong objective; chỉ khi objective thiếu mã trạm thì lấy trạm theo `khu_vuc_id` của Sheet trạm. Nội dung đọc từ Drive nằm trong context, không phải file trong sandbox: chép vào code đúng phần cần.
+- Danh mục ổn định nêu trong `dictionary` của `fleet_describe_charging` (Sheet trên Drive, không qua fleet-db: trạm với khu vực, giờ mở; cổng với trạm, công suất). Phạm vi: dùng mã trạm/khu vực đã xác nhận trong objective; chỉ khi objective thiếu mã trạm thì lấy trạm theo khu vực của Sheet trạm. Nội dung đọc từ Drive nằm trong context, không phải file trong sandbox: chép vào code đúng phần cần.
 
 ### Định nghĩa
 
-Theo quy định vận hành trạm sạc trong thư mục trạm sạc trên Drive; team AI chốt lại nếu khác.
+Theo quy định vận hành trạm sạc (corpus của miền); số ngưỡng, số phút lấy từ `quy_uoc` của `fleet_describe_charging`.
 
 1. Tình trạng cổng tại t = dòng `cong_sac_status_log` gần nhất có `ts` ≤ t; cổng chưa có dòng nào = hoạt động. Cổng `loi` không tính vào năng lực.
-2. `phut_cho` = `ts_bat_dau` − `ts_den`; trung bình và P90 (nearest-rank) theo trạm.
-3. `phut_do_qua_gio` = max(0, `ts_roi_tram` − `ts_ket_thuc` − 10 phút).
-4. Lấp đầy theo giờ: `ty_le_lap_day` của `summary_tram_theo_gio`. Giờ nghẽn = lấp đầy ≥ 90% và `so_xe_cho` > 0.
+2. `phut_cho` = `ts_bat_dau` − `ts_den`; trung bình và P90 (cách tính theo `quy_uoc.p90`) theo trạm.
+3. `phut_do_qua_gio` = max(0, `ts_roi_tram` − `ts_ket_thuc` − `quy_uoc.phut_mien_tru_do_qua_gio` phút).
+4. Lấp đầy theo giờ: `ty_le_lap_day` của `summary_tram_theo_gio`. Giờ nghẽn = lấp đầy ≥ `quy_uoc.nghen.lap_day_toi_thieu_pct` và, khi `quy_uoc.nghen.can_co_xe_cho` đúng, `so_xe_cho` > 0.
 5. Trạm thiếu dòng summary của giờ trước = dữ liệu cũ (không coi là năng lực chắc chắn).
 
 ### Pandas mẫu
 
-Tên file lấy từ danh sách file / tóm tắt kết quả export: `export-ha-tang-sac-<mã>.csv`; `f()` từ skill analyzing-data.
+Tên file lấy từ danh sách file / tóm tắt kết quả export; `f()` từ skill reading-fleet-data.
 
 ```python
 import math, pandas as pd
-t = pd.Timestamp("<cuối khung ISO +07:00>")
+t = pd.Timestamp("<cuối khung, ISO có offset>")
+MIEN_TRU = ...      # quy_uoc.phut_mien_tru_do_qua_gio của fleet_describe_charging
+NGHEN = ...         # quy_uoc.nghen.lap_day_toi_thieu_pct (nghen.can_co_xe_cho sai → bỏ điều kiện so_xe_cho > 0)
 tram = ["<mã trạm>"]                      # trạm của phạm vi (từ objective; thiếu thì Sheet trạm)
 log = f("<file cong_sac_status_log>"); ps = f("<file phien_sac>", khung=("<from>", "<to>"))
 log["ts"] = pd.to_datetime(log.ts, utc=True)
@@ -56,14 +58,14 @@ ps = ps[ps.station_id.isin(tram)]
 print("đang xếp hàng (đã đến, chưa bắt đầu sạc):", ps.ts_bat_dau.isna().groupby(ps.station_id).sum().to_dict())
 xong = ps.dropna(subset=["ts_bat_dau"]).copy()
 xong["phut_cho"] = (xong.ts_bat_dau - xong.ts_den).dt.total_seconds() / 60
-def p90(s):
+def p90(s):  # nearest-rank, đúng quy_uoc.p90
     s = s.sort_values().tolist(); return s[math.ceil(0.9 * len(s)) - 1] if s else None
 print(xong.groupby("station_id").phut_cho.agg(["count", "mean", p90]))
 roi = xong.dropna(subset=["ts_roi_tram"])
-qua = ((roi.ts_roi_tram - roi.ts_ket_thuc).dt.total_seconds() / 60 - 10).clip(lower=0)
+qua = ((roi.ts_roi_tram - roi.ts_ket_thuc).dt.total_seconds() / 60 - MIEN_TRU).clip(lower=0)
 print("đỗ quá giờ TB (phút):", round(qua.mean(), 1))
 sm = f("<file summary_tram_theo_gio>")
-print(sm[(sm.ty_le_lap_day >= 90) & (sm.so_xe_cho > 0)][["station_id", "ngay", "gio", "ty_le_lap_day"]])
+print(sm[(sm.ty_le_lap_day >= NGHEN) & (sm.so_xe_cho > 0)][["station_id", "ngay", "gio", "ty_le_lap_day"]])
 ```
 
 ## Luật

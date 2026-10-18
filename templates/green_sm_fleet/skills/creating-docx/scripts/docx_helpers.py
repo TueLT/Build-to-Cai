@@ -5,13 +5,16 @@ Phỏng theo hướng dẫn của skill `doc` trong github.com/openai/skills (Ap
 Dùng:
     import sys; sys.path.insert(0, "/work/skills/creating-docx/scripts")
     from docx_helpers import *
-    doc = new_document("Báo cáo tuần đội xe")
+    doc = new_document("Báo cáo tuần")             # A4 dọc, lề 2 cm; đổi bằng paper=, margin_cm=
     add_paragraph(doc, "Kết luận: ...", bold=True)
-    add_heading(doc, "1. Số liệu chính", level=1)
-    add_table(doc, ["Mã xe", "Quãng đường (km)"], [["XE-001", 182.5]])
-    add_sources_section(doc, data_as_of="06:10 ngày 08/09/2026", sources=["..."], status="Dự thảo")
-    path = save(doc, file_name("Bao-cao", "doi-xe", "2026-09-01", "2026-09-07", "docx"))
+    add_heading(doc, "1. Mục A", level=1)
+    add_table(doc, ["Mã", "Số lượng (đơn vị)"], [["A-01", 182.5]])     # locale="vi" (mặc định) hoặc "en"
+    add_sources_section(doc, data_as_of="<mốc dữ liệu>", sources=["..."], status="Dự thảo")
+    path = save(doc, file_name("Bao-cao", "khu-vuc-1", start, end))   # start/end yyyy-mm-dd; bỏ cả hai nếu không cần
     print(summarize(path))
+
+Định dạng số/ngày theo `locale`: tên trong `LOCALES` ("vi" mặc định: 1.234,5 và dd/mm/yyyy; "en": 1,234.5 và mm/dd/yyyy)
+hoặc dict ghi đè từng khóa (`thousands`, `decimal`, `date`, `datetime`).
 """
 
 from __future__ import annotations
@@ -29,20 +32,46 @@ from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from docx.shared import Pt, RGBColor
+from docx.shared import Cm, Pt, RGBColor
 
 __all__ = [
     "new_document", "add_heading", "add_paragraph", "add_bullets", "add_table", "add_sources_section",
-    "format_number", "file_name", "save", "summarize",
+    "format_number", "format_date", "get_locale", "file_name", "save", "summarize", "LOCALES", "PAPER_SIZES_CM",
 ]
 
 SOURCES_HEADING = "Nguồn và giả định"
+DEFAULT_STATUS = "Dự thảo"
+CONFIRMED_STATUS = "Đã xác nhận"
+LOCALES: dict[str, dict[str, str]] = {
+    "vi": {"thousands": ".", "decimal": ",", "date": "%d/%m/%Y", "datetime": "%H:%M %d/%m/%Y"},
+    "en": {"thousands": ",", "decimal": ".", "date": "%m/%d/%Y", "datetime": "%m/%d/%Y %H:%M"},
+}
+PAPER_SIZES_CM: dict[str, tuple[float, float]] = {
+    "A3": (29.7, 42.0), "A4": (21.0, 29.7), "A5": (14.8, 21.0), "Letter": (21.59, 27.94), "Legal": (21.59, 35.56),
+}
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\.docx$")
 
 
-def new_document(title: str | None = None, *, font: str = "Calibri", size_pt: float = 11) -> Any:
-    """Tài liệu mới với font thống nhất cho thân bài và heading; `title` (nếu có) là heading cấp 0 (style Title)."""
+def get_locale(locale: str | dict[str, str] = "vi") -> dict[str, str]:
+    """Tên locale trong `LOCALES`, hoặc dict ghi đè từng khóa trên nền "vi"; trả về dict đủ 4 khóa."""
+    if isinstance(locale, str):
+        if locale not in LOCALES:
+            raise ValueError(f"locale không có: {locale!r} (có {sorted(LOCALES)}; hoặc truyền dict)")
+        return LOCALES[locale]
+    return {**LOCALES["vi"], **locale}
+
+
+def new_document(title: str | None = None, *, font: str = "Calibri", size_pt: float = 11,
+                 paper: str = "A4", margin_cm: float = 2.0) -> Any:
+    """Tài liệu mới với font thống nhất cho thân bài và heading; `title` (nếu có) là heading cấp 0 (style Title).
+    Khổ giấy dọc `paper` (A3/A4/A5/Letter/Legal; mặc định A4) và lề `margin_cm` bốn phía (mặc định 2 cm)."""
+    if paper not in PAPER_SIZES_CM:
+        raise ValueError(f"paper không có: {paper!r} (có {sorted(PAPER_SIZES_CM)})")
     doc = Document()
+    width_cm, height_cm = PAPER_SIZES_CM[paper]
+    for section in doc.sections:
+        section.page_width, section.page_height = Cm(width_cm), Cm(height_cm)
+        section.left_margin = section.right_margin = section.top_margin = section.bottom_margin = Cm(margin_cm)
     for style_name in ("Normal", "List Bullet", "List Number", "Title", "Heading 1", "Heading 2", "Heading 3"):
         style = doc.styles[style_name]
         style.font.name = font
@@ -93,10 +122,15 @@ def add_bullets(doc: Any, items: Iterable[str | tuple[str, int]], *, numbered: b
     return paragraphs
 
 
-def format_number(value: Any, decimals: int | None = None, *, thousands: str = ".", decimal: str = ",") -> str:
-    """Số → chuỗi kiểu Việt Nam (1.234,5). `decimals=None`: số nguyên giữ nguyên, số thực tối đa 2 chữ số lẻ."""
+def format_number(value: Any, decimals: int | None = None, *, thousands: str | None = None,
+                  decimal: str | None = None, locale: str | dict[str, str] = "vi") -> str:
+    """Số → chuỗi theo `locale` (mặc định "vi": 1.234,5). `thousands`/`decimal` nếu truyền thì ghi đè locale.
+    `decimals=None`: số nguyên giữ nguyên, số thực tối đa 2 chữ số lẻ."""
     if isinstance(value, bool) or not isinstance(value, numbers.Number):
         return "" if value is None else str(value)
+    loc = get_locale(locale)
+    thousands = loc["thousands"] if thousands is None else thousands
+    decimal = loc["decimal"] if decimal is None else decimal
     trim = decimals is None
     if decimals is None:
         decimals = 0 if isinstance(value, numbers.Integral) or float(value).is_integer() else 2
@@ -106,13 +140,17 @@ def format_number(value: Any, decimals: int | None = None, *, thousands: str = "
     return text.replace(",", "\0").replace(".", decimal).replace("\0", thousands)
 
 
-def _cell_text(value: Any, decimals: int | None) -> str:
-    if isinstance(value, datetime):
-        return value.strftime("%H:%M %d/%m/%Y")
-    if isinstance(value, date):
-        return value.strftime("%d/%m/%Y")
+def format_date(value: date | datetime, locale: str | dict[str, str] = "vi") -> str:
+    """Ngày/giờ → chuỗi theo `locale` (mặc định "vi": dd/mm/yyyy, giờ thì HH:MM dd/mm/yyyy)."""
+    loc = get_locale(locale)
+    return value.strftime(loc["datetime"] if isinstance(value, datetime) else loc["date"])
+
+
+def _cell_text(value: Any, decimals: int | None, locale: str | dict[str, str] = "vi") -> str:
+    if isinstance(value, (datetime, date)):
+        return format_date(value, locale)
     if isinstance(value, numbers.Number) and not isinstance(value, bool):
-        return format_number(value, decimals)
+        return format_number(value, decimals, locale=locale)
     return "" if value is None else str(value)
 
 
@@ -125,9 +163,12 @@ def _repeat_header(row: Any) -> None:
 
 def add_table(doc: Any, header: Sequence[str], rows: Sequence[Sequence[Any]], *,
               numeric_cols: Iterable[int] | None = None, decimals: int | None = None,
-              style: str = "Table Grid", caption: str | None = None) -> Any:
+              style: str = "Table Grid", caption: str | None = None,
+              locale: str | dict[str, str] = "vi") -> Any:
     """Bảng từ header + rows. Cột số (tự nhận khi mọi ô có giá trị là số, hoặc khai `numeric_cols` theo chỉ số 0)
-    căn phải và định dạng kiểu Việt Nam; ngày thành dd/mm/yyyy. Header đậm, lặp lại khi bảng sang trang."""
+    căn phải; số và ngày định dạng theo `locale` (mặc định "vi": 1.234,5 và dd/mm/yyyy). Header đậm, lặp lại khi
+    bảng sang trang."""
+    get_locale(locale)  # sai locale thì báo ngay
     width = len(header)
     for index, row in enumerate(rows):
         if len(row) != width:
@@ -156,7 +197,7 @@ def add_table(doc: Any, header: Sequence[str], rows: Sequence[Sequence[Any]], *,
     for row in rows:
         cells = table.add_row().cells
         for col, value in enumerate(row):
-            cells[col].text = _cell_text(value, decimals)
+            cells[col].text = _cell_text(value, decimals, locale)
             if col in numeric:
                 cells[col].paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.RIGHT
     doc.add_paragraph()
@@ -164,15 +205,17 @@ def add_table(doc: Any, header: Sequence[str], rows: Sequence[Sequence[Any]], *,
 
 
 def add_sources_section(doc: Any, *, data_as_of: str, sources: Sequence[str], assumptions: Sequence[str] = (),
-                        unverified: Sequence[str] = (), status: str = "Dự thảo") -> None:
-    """Phần cuối "Nguồn và giả định": mốc dữ liệu, nguồn, giả định, phần chưa xác minh, trạng thái bản."""
-    if status not in ("Dự thảo", "Đã xác nhận"):
-        raise ValueError('status phải là "Dự thảo" hoặc "Đã xác nhận"')
-    if unverified and status == "Đã xác nhận":
-        raise ValueError("còn phần chưa xác minh thì trạng thái phải là Dự thảo")
+                        unverified: Sequence[str] = (), status: str = DEFAULT_STATUS,
+                        title: str = SOURCES_HEADING) -> None:
+    """Phần cuối (mặc định "Nguồn và giả định"): mốc dữ liệu, nguồn, giả định, phần chưa xác minh, trạng thái bản.
+    `status` là chữ bất kỳ không rỗng (mặc định "Dự thảo"); riêng "Đã xác nhận" bị từ chối khi còn phần chưa xác minh."""
+    if not status or not status.strip():
+        raise ValueError("status không được rỗng")
+    if unverified and status == CONFIRMED_STATUS:
+        raise ValueError("còn phần chưa xác minh thì trạng thái không thể là Đã xác nhận")
     if not sources:
         raise ValueError("cần ít nhất một nguồn đã dùng")
-    add_heading(doc, SOURCES_HEADING, level=1)
+    add_heading(doc, title, level=1)
     for label, values in (("Nguồn đã dùng", sources), ("Giả định", assumptions),
                           ("Phần chưa xác minh", unverified)):
         paragraph = doc.add_paragraph()
@@ -182,7 +225,7 @@ def add_sources_section(doc: Any, *, data_as_of: str, sources: Sequence[str], as
         paragraph = doc.add_paragraph()
         paragraph.add_run(f"{label}: ").bold = True
         run = paragraph.add_run(value)
-        if label == "Trạng thái" and status == "Dự thảo":
+        if label == "Trạng thái" and status == DEFAULT_STATUS:
             run.font.color.rgb = RGBColor(0xC0, 0x50, 0x00)
 
 
@@ -193,12 +236,19 @@ def _ascii_slug(text: str) -> str:
     return re.sub(r"-{2,}", "-", text)
 
 
-def file_name(kind: str, scope: str, start: str, end: str, ext: str = "docx") -> str:
-    """Tên file ASCII theo quy ước `<Loai>_<pham-vi>_<tu-ngay>_<den-ngay>.<ext>` (ngày yyyy-mm-dd)."""
+def file_name(kind: str, scope: str, start: str | None = None, end: str | None = None, ext: str = "docx") -> str:
+    """Tên file ASCII `<Loai>_<pham-vi>_<tu-ngay>_<den-ngay>.<ext>` (ngày yyyy-mm-dd); không truyền ngày (cả `start`
+    và `end`) thì `<Loai>_<pham-vi>.<ext>`."""
+    if (start is None) != (end is None):
+        raise ValueError("truyền cả start và end, hoặc bỏ cả hai")
+    parts = [_ascii_slug(kind), _ascii_slug(scope).lower()]
     for value in (start, end):
+        if value is None:
+            continue
         if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
             raise ValueError(f"ngày phải dạng yyyy-mm-dd: {value!r}")
-    return f"{_ascii_slug(kind)}_{_ascii_slug(scope).lower()}_{start}_{end}.{ext.lstrip('.')}"
+        parts.append(value)
+    return f"{'_'.join(parts)}.{ext.lstrip('.')}"
 
 
 def save(doc: Any, name_or_path: str, *, directory: str = "/work") -> str:
@@ -211,9 +261,9 @@ def save(doc: Any, name_or_path: str, *, directory: str = "/work") -> str:
     return path
 
 
-def summarize(path: str) -> dict[str, Any]:
-    """Mở lại file để kiểm tra: heading theo thứ tự, số đoạn, số bảng và kích thước, có phần nguồn hay không,
-    placeholder sót (`{{...}}`, `TODO`, `xxx`)."""
+def summarize(path: str, *, sources_title: str = SOURCES_HEADING) -> dict[str, Any]:
+    """Mở lại file để kiểm tra: khổ giấy và lề, heading theo thứ tự, số đoạn, số bảng và kích thước, có phần nguồn
+    (heading `sources_title`) hay không, placeholder sót (`{{...}}`, `TODO`, `xxx`)."""
     doc = Document(path)
     headings = [(p.style.name, p.text) for p in doc.paragraphs
                 if p.style is not None and (p.style.name.startswith("Heading") or p.style.name == "Title")]
@@ -225,9 +275,12 @@ def summarize(path: str) -> dict[str, Any]:
     return {
         "file": os.path.basename(path),
         "headings": [f"{style}: {title}" for style, title in headings],
+        "page_cm": [round(doc.sections[0].page_width.cm, 1), round(doc.sections[0].page_height.cm, 1)],
+        "margins_cm": [round(getattr(doc.sections[0], f"{side}_margin").cm, 1)
+                       for side in ("top", "right", "bottom", "left")],
         "paragraphs": len(doc.paragraphs),
         "tables": [{"rows": len(t.rows), "cols": len(t.columns)} for t in doc.tables],
-        "has_sources_section": any(title == SOURCES_HEADING for _, title in headings),
+        "has_sources_section": any(title == sources_title for _, title in headings),
         "leftover_placeholders": leftovers,
     }
 

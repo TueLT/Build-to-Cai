@@ -48,32 +48,32 @@ effects:
     kind: tool
     tool: sheets_update_cells
     requires_approval: true
-    description: Ghi đè giá trị ô (không ghi đè công thức trừ khi cho phép) trên Sheet trong thư mục agent được ghi (diff trước/sau trên thẻ duyệt)
+    description: Ghi đè giá trị ô (không ghi đè/xóa ô công thức trừ khi requester yêu cầu rõ, allow_formula_overwrite = true) trên Sheet trong thư mục agent được ghi (diff trước/sau trên thẻ duyệt); chỉ đề xuất khi requester yêu cầu sửa Sheet và nêu rõ sửa gì
   - effect_type: sheets_append_rows
     kind: tool
     tool: sheets_append_rows
     requires_approval: true
-    description: Thêm dòng vào cuối bảng trên Sheet trong thư mục agent được ghi (diff trước/sau trên thẻ duyệt)
+    description: Thêm dòng vào cuối bảng trên Sheet trong thư mục agent được ghi (diff trước/sau trên thẻ duyệt); chỉ đề xuất khi requester yêu cầu sửa Sheet và nêu rõ sửa gì
   - effect_type: sheets_insert_rows
     kind: tool
     tool: sheets_insert_rows
     requires_approval: true
-    description: Chèn dòng (kế thừa định dạng dòng trên) trên Sheet trong thư mục agent được ghi (diff trước/sau trên thẻ duyệt)
+    description: Chèn dòng (kế thừa định dạng dòng trên) trên Sheet trong thư mục agent được ghi (diff trước/sau trên thẻ duyệt); chỉ đề xuất khi requester yêu cầu sửa Sheet và nêu rõ sửa gì
   - effect_type: sheets_delete_rows
     kind: tool
     tool: sheets_delete_rows
     requires_approval: true
-    description: Xóa dòng (trả dữ liệu hoàn tác) trên Sheet trong thư mục agent được ghi (diff trước/sau trên thẻ duyệt)
+    description: Xóa dòng (trả dữ liệu hoàn tác) trên Sheet trong thư mục agent được ghi (diff trước/sau trên thẻ duyệt); chỉ đề xuất khi requester yêu cầu sửa Sheet và nêu rõ sửa gì
   - effect_type: sheets_format_cells
     kind: tool
     tool: sheets_format_cells
     requires_approval: true
-    description: Đổi màu nền / đậm / định dạng số trên Sheet trong thư mục agent được ghi (diff trước/sau trên thẻ duyệt)
+    description: Đổi màu nền / đậm / định dạng số trên Sheet trong thư mục agent được ghi (diff trước/sau trên thẻ duyệt); chỉ đề xuất khi requester yêu cầu sửa Sheet và nêu rõ sửa gì
   - effect_type: sheets_set_note
     kind: tool
     tool: sheets_set_note
     requires_approval: true
-    description: Đặt/xóa ghi chú ô trên Sheet trong thư mục agent được ghi (diff trước/sau trên thẻ duyệt)
+    description: Đặt/xóa ghi chú ô trên Sheet trong thư mục agent được ghi (diff trước/sau trên thẻ duyệt); chỉ đề xuất khi requester yêu cầu sửa Sheet và nêu rõ sửa gì
 
   # Lịch họp (Spec 057 §5): ghi lên Google Calendar của chính người yêu cầu (tài khoản cá nhân). Người yêu cầu luôn tự duyệt
   # (Q5, không để bộ duyệt tự động quyết); chỉ mời người trong org có email Google đã liên kết (`attendee_field`, platform

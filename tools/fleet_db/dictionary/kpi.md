@@ -3,6 +3,8 @@ tools/fleet_db/schema/001_schema.sql. Dữ liệu tổng hợp. Bản nháp đ�
 
 # Từ điển dữ liệu — bảng KPI chung (tool fleet_export_kpi)
 
+Quy ước tính toán (ca, ngưỡng, trạng thái sẵn sàng, phút miễn trừ…) nằm ở `quy_uoc` của kết quả describe, không lặp lại trong skill.
+
 `kpi_snapshot` (view `api_noti_bot.kpi_snapshot`): snapshot đầu mỗi ca lúc 06:00, 14:00 và 22:00 (giờ Việt Nam) mỗi ngày,
 cấp điểm và cấp khu vực. Chỉ snapshot có `ts` ≤ `sim_now` được trả. Bắt buộc khung thời gian (`ts`). Tỷ lệ theo % (0–100).
 

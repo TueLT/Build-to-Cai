@@ -44,11 +44,11 @@ Thẻ số liệu dựng bằng component có sẵn; không viết CSS hay scrip
    nhãn và `bind` theo JSON thật của tool: `mau-chi-so-so-sanh` (chỉ số + so sánh các mục), `mau-chi-so-phan-ra` (chỉ số +
    phân rã), `mau-chi-so-bang` (chỉ số + bảng ngắn), `mau-chi-so-xu-huong` (chỉ số + xu hướng). Một dòng chỉ số rồi tối
    đa hai khối. Dashboard cả đội: skill building-dashboards, không tự dựng.
-2. Số lấy trong **chính lượt này** từ tool chỉ số trả JSON (A01 giao A02–A04), gắn `data: [{key, source_id}]` rồi `bind`
+2. Số lấy trong **chính lượt này** từ tool chỉ số trả JSON (của bạn hoặc của agent bạn giao việc), gắn `data: [{key, source_id}]` rồi `bind`
    theo `key`; không lấy số từ câu trả lời trước, export CSV hay `sandbox_run`. Để trống tham số mốc khi muốn Làm mới ra
-   mốc mới nhất (GSM: `moc` rỗng); hỏi đúng một mốc cũ thì giữ mốc đó. Chi tiết: `references/live-data.md`.
+   mốc mới nhất (ví dụ tham số `moc` rỗng); hỏi đúng một mốc cũ thì giữ mốc đó. Chi tiết: `references/live-data.md`.
 3. Chữ ít: `title` 2–6 từ; nhãn không lặp đơn vị ("Sửa chữa", không "Xe sửa chữa"); tiêu đề phần không lặp tiêu đề thẻ
-   ("Theo khu vực"); một nhãn so sánh cho cả thẻ ("hôm qua"); tổng đặt cạnh số bằng `of`, không viết "trên 400 xe".
+   ("Theo khu vực"); một nhãn so sánh cho cả thẻ ("hôm qua"); tổng đặt cạnh số bằng `of`, không viết "trên <tổng> xe".
 4. Thẻ gồm: con số chính, so sánh, danh sách hoặc bảng ngắn, mốc dữ liệu. **Không** ghi chú khuyên việc (`.k-note`),
    **không** nút giao việc (`data-cai-action`), trừ khi người dùng yêu cầu rõ; kết luận và đề xuất viết ở câu trả lời.
    Thiếu số liệu thì ghi "chưa có số liệu" ngay ô đó (`<span class="k-hint">`), câu trả lời nói rõ thiếu gì.

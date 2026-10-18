@@ -4,11 +4,15 @@ Không bao giờ ghi đè file mẫu: luôn đọc `src` và ghi ra `dst` khác.
 
 Dùng:
     import sys; sys.path.insert(0, "/work/skills/filling-document-templates/scripts")
+    from datetime import date
     from fill_template import list_placeholders, fill_docx, fill_xlsx
     print(list_placeholders("/work/Mau_bao-cao.docx"))
-    report = fill_docx("/work/Mau_bao-cao.docx", "/work/Bao-cao_doi-xe_2026-09-01_2026-09-07.docx",
-                       {"ky_bao_cao": "01/09/2026 - 07/09/2026", "tong_km": "1.234,5"})
+    report = fill_docx("/work/Mau_bao-cao.docx", "/work/Bao-cao_khu-vuc-1.docx",
+                       {"ky_bao_cao": "<kỳ báo cáo>", "tong": "1.234,5", "ngay": date(2026, 1, 31)})
     print(report)   # {"replaced": {...}, "missing": [...], "leftover": [...]}
+
+Ngày/giờ Python trong `values` thành chữ theo `locale` ("vi" mặc định: dd/mm/yyyy; "en": mm/dd/yyyy; hoặc dict ghi đè
+từng khóa `date`, `datetime`, `xl_date`, `xl_datetime`). Số và chuỗi giữ nguyên như truyền vào.
 """
 
 from __future__ import annotations
@@ -19,9 +23,13 @@ import re
 from datetime import date, datetime
 from typing import Any, Iterator
 
-__all__ = ["list_placeholders", "fill_docx", "fill_xlsx", "PLACEHOLDER"]
+__all__ = ["list_placeholders", "fill_docx", "fill_xlsx", "get_locale", "LOCALES", "PLACEHOLDER"]
 
 PLACEHOLDER = re.compile(r"\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}")
+LOCALES: dict[str, dict[str, str]] = {
+    "vi": {"date": "%d/%m/%Y", "datetime": "%H:%M %d/%m/%Y", "xl_date": "dd/mm/yyyy", "xl_datetime": "dd/mm/yyyy hh:mm"},
+    "en": {"date": "%m/%d/%Y", "datetime": "%m/%d/%Y %H:%M", "xl_date": "mm/dd/yyyy", "xl_datetime": "mm/dd/yyyy hh:mm"},
+}
 
 
 def _check_paths(src: str, dst: str, ext: str) -> None:
@@ -33,11 +41,21 @@ def _check_paths(src: str, dst: str, ext: str) -> None:
         raise ValueError("dst trùng file mẫu: không ghi đè mẫu, đặt tên file mới cho bản đã điền")
 
 
-def _text(value: Any) -> str:
+def get_locale(locale: str | dict[str, str] = "vi") -> dict[str, str]:
+    """Tên locale trong `LOCALES`, hoặc dict ghi đè từng khóa trên nền "vi"; trả về dict đủ khóa."""
+    if isinstance(locale, str):
+        if locale not in LOCALES:
+            raise ValueError(f"locale không có: {locale!r} (có {sorted(LOCALES)}; hoặc truyền dict)")
+        return LOCALES[locale]
+    return {**LOCALES["vi"], **locale}
+
+
+def _text(value: Any, locale: str | dict[str, str] = "vi") -> str:
+    loc = get_locale(locale)
     if isinstance(value, datetime):
-        return value.strftime("%H:%M %d/%m/%Y")
+        return value.strftime(loc["datetime"])
     if isinstance(value, date):
-        return value.strftime("%d/%m/%Y")
+        return value.strftime(loc["date"])
     return "" if value is None else str(value)
 
 
@@ -65,7 +83,8 @@ def _docx_paragraphs(container: Any) -> Iterator[Any]:
                 yield from _docx_paragraphs(cell)
 
 
-def _replace_in_paragraph(paragraph: Any, values: dict[str, Any], counts: dict[str, int]) -> None:
+def _replace_in_paragraph(paragraph: Any, values: dict[str, Any], counts: dict[str, int],
+                          locale: str | dict[str, str] = "vi") -> None:
     runs = list(paragraph.runs)
     if not runs:
         return
@@ -85,7 +104,7 @@ def _replace_in_paragraph(paragraph: Any, values: dict[str, Any], counts: dict[s
     texts = [run.text for run in runs]
     for match in reversed(matches):
         start, end = match.span()
-        replacement = _text(values[match.group(1)])
+        replacement = _text(values[match.group(1)], locale)
         placed = False
         for index, (run_start, run_end) in enumerate(bounds):
             lo, hi = max(start, run_start) - run_start, min(end, run_end) - run_start
@@ -99,17 +118,19 @@ def _replace_in_paragraph(paragraph: Any, values: dict[str, Any], counts: dict[s
             run.text = text
 
 
-def fill_docx(src: str, dst: str, values: dict[str, Any]) -> dict[str, Any]:
+def fill_docx(src: str, dst: str, values: dict[str, Any], *, locale: str | dict[str, str] = "vi") -> dict[str, Any]:
     """Thay `{{key}}` trong đoạn văn, bảng (kể cả bảng lồng), header/footer; giữ style của run chứa placeholder.
+    Ngày/giờ trong `values` thành chữ theo `locale`.
     Trả về số lần thay mỗi key, key không thấy trong mẫu (`missing`) và placeholder còn sót (`leftover`)."""
     from docx import Document
 
+    get_locale(locale)
     _check_paths(src, dst, ".docx")
     doc = Document(src)
     counts: dict[str, int] = {}
     for container in _docx_containers(doc):
         for paragraph in _docx_paragraphs(container):
-            _replace_in_paragraph(paragraph, values, counts)
+            _replace_in_paragraph(paragraph, values, counts, locale)
     doc.save(dst)
     return {
         "output": dst,
@@ -147,16 +168,19 @@ def _defined_name_cells(wb: Any) -> dict[str, list[tuple[str, str]]]:
     return names
 
 
-def fill_xlsx(src: str, dst: str, values: dict[str, Any], *, cells: dict[str, Any] | None = None) -> dict[str, Any]:
+def fill_xlsx(src: str, dst: str, values: dict[str, Any], *, cells: dict[str, Any] | None = None,
+              locale: str | dict[str, str] = "vi") -> dict[str, Any]:
     """Điền bản sao file Excel, giữ style ô:
     - key trùng tên vùng (named range) → ghi giá trị vào ô đầu của vùng đó;
     - ô chỉ chứa `{{key}}` → ghi giá trị giữ kiểu (số là số, ngày là ngày);
     - ô có `{{key}}` lẫn chữ → thay trong chuỗi;
     - `cells={"Tên sheet!B3": giá trị}` → ghi thẳng vào ô chỉ định.
+    Ngày ở ô General nhận định dạng ô và chữ theo `locale` (mặc định "vi": dd/mm/yyyy).
     openpyxl ghi lại biểu đồ/ảnh của mẫu (có thể mất định dạng) và bỏ shape/text box/macro: sheet có biểu đồ/ảnh
     nằm trong `sheets_with_drawings` của kết quả — báo requester kiểm tra các sheet đó."""
     from openpyxl import load_workbook
 
+    loc = get_locale(locale)
     _check_paths(src, dst, ".xlsx")
     wb = load_workbook(src)
     counts: dict[str, int] = {}
@@ -166,7 +190,7 @@ def fill_xlsx(src: str, dst: str, values: dict[str, Any], *, cells: dict[str, An
         cell.value = value
         if isinstance(value, (date, datetime)) and cell.number_format in ("General", "yyyy-mm-dd h:mm:ss",
                                                                           "yyyy-mm-dd"):
-            cell.number_format = "dd/mm/yyyy hh:mm" if isinstance(value, datetime) else "dd/mm/yyyy"
+            cell.number_format = loc["xl_datetime"] if isinstance(value, datetime) else loc["xl_date"]
 
     named = _defined_name_cells(wb)
     for key, value in values.items():
@@ -192,7 +216,7 @@ def fill_xlsx(src: str, dst: str, values: dict[str, Any], *, cells: dict[str, An
                     if key not in values:
                         return match.group(0)
                     counts[key] = counts.get(key, 0) + 1
-                    return _text(values[key])
+                    return _text(values[key], loc)
 
                 cell.value = PLACEHOLDER.sub(substitute, cell.value)
 

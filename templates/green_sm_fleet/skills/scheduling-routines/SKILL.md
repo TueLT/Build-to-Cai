@@ -10,7 +10,7 @@ required_tools: [routine_list, routine_create, routine_update, routine_delete, n
 Tạo/sửa/xóa routine lặp lại; báo kết quả bằng `notify`.
 
 ## Cách làm
-1. Tạo: `routine_create` với task_content viết như tin nhắn đủ phạm vi (vd "Liệt kê xe chưa sẵn sàng toàn đội tại mốc mới nhất; gửi kết quả cho tôi bằng notify"), schedule HH:MM, timezone Asia/Ho_Chi_Minh, weekdays theo lời requester (thứ 2–6 = [1,2,3,4,5]).
+1. Tạo: `routine_create` với task_content viết như tin nhắn đủ phạm vi (vd "Tóm tắt <chỉ số> của <phạm vi> tại mốc mới nhất; gửi kết quả cho tôi bằng notify"), schedule HH:MM, timezone = múi giờ của org (ghi ở chỉ dẫn hệ thống; requester nêu múi khác thì theo requester), weekdays theo lời requester (thứ 2–6 = [1,2,3,4,5]).
 2. Sửa/xóa: `routine_list` lấy routine_id rồi `routine_update` / `routine_delete`.
 3. Khi chính bạn đang chạy một routine: có kết quả requester cần biết (theo task_content) thì gọi `notify`; không có gì đáng báo thì không gọi.
 

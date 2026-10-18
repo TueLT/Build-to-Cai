@@ -7,11 +7,13 @@ Nạp: `import sys; sys.path.insert(0, "/work/skills/filling-document-templates/
 | Hàm | Việc |
 |---|---|
 | `list_placeholders(path)` | Xem mẫu: placeholder `{{key}}`; `.docx` thêm heading và kích thước bảng; `.xlsx` thêm tên vùng (named range), sheet, số dòng/cột, dòng 1 |
-| `fill_docx(src, dst, values)` | Thay `{{key}}` trong đoạn văn, bảng (kể cả bảng lồng, ô gộp), header/footer. Chữ thay thế mang style của run chứa ký tự đầu của placeholder; `\n` trong giá trị thành xuống dòng |
-| `fill_xlsx(src, dst, values, cells=None)` | Ghi vào tên vùng trùng key, ô chỉ chứa `{{key}}` (giữ kiểu số/ngày), ô có `{{key}}` lẫn chữ (thay trong chuỗi), và ô chỉ định `cells={"Sheet!B3": v}`; style ô giữ nguyên, ngày ở ô General thành `dd/mm/yyyy` |
+| `fill_docx(src, dst, values, locale="vi")` | Thay `{{key}}` trong đoạn văn, bảng (kể cả bảng lồng, ô gộp), header/footer. Chữ thay thế mang style của run chứa ký tự đầu của placeholder; `\n` trong giá trị thành xuống dòng |
+| `fill_xlsx(src, dst, values, cells=None, locale="vi")` | Ghi vào tên vùng trùng key, ô chỉ chứa `{{key}}` (giữ kiểu số/ngày), ô có `{{key}}` lẫn chữ (thay trong chuỗi), và ô chỉ định `cells={"Sheet!B3": v}`; style ô giữ nguyên, ngày ở ô General nhận định dạng ngày của `locale` (`vi`: `dd/mm/yyyy`) |
 
 Cả hai `fill_*` từ chối `dst` trùng `src` và trả `{"output", "replaced", "missing", "leftover"}`
-(`fill_xlsx` thêm `sheets_with_drawings`). Giá trị ngày/giờ Python thành chữ `dd/mm/yyyy` (Word) hoặc ô kiểu ngày (Excel).
+(`fill_xlsx` thêm `sheets_with_drawings`). Giá trị ngày/giờ Python thành chữ theo `locale` (Word; `vi`: `dd/mm/yyyy`) hoặc ô kiểu ngày (Excel). `locale` là tên
+trong `LOCALES` (`"vi"` mặc định, `"en"`) hoặc dict ghi đè `date`, `datetime`, `xl_date`, `xl_datetime`. Số và chuỗi giữ
+nguyên như truyền vào: tự định dạng số trước khi đưa vào `values` nếu mẫu cần.
 
 ## Mẫu không có placeholder
 
@@ -20,7 +22,7 @@ Mẫu thường là bảng trống hoặc biểu mẫu có ô để điền. Cop
 ```python
 import shutil
 from openpyxl import load_workbook
-dst = "/work/Bao-cao_doi-xe_2026-09-01_2026-09-07.xlsx"
+dst = "/work/Bao-cao_khu-vuc-1.xlsx"
 shutil.copyfile("/work/<mau>.xlsx", dst)          # mẫu giữ nguyên
 wb = load_workbook(dst)
 ws = wb["<sheet trong mẫu>"]

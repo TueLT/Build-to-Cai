@@ -1,6 +1,6 @@
 <!-- Mẫu đã duyệt "chỉ số + bảng" (Trạm sạc): một dòng chỉ số, rồi vài dòng nhiều trường (tối đa 6 dòng, 5 cột).
      Chép nguyên (bỏ chú thích này), chỉ đổi nhãn và bind theo JSON thật của tool; gọi artifact_render với
-     data: [{"key": "stations", "source_id": "<nguồn mcp:fleet_get_station_metrics:… của A03>"}], title "Trạm sạc".
+     data: [{"key": "stations", "source_id": "<nguồn mcp:fleet_get_station_metrics:… do agent chuyên môn cite>"}], title "Trạm sạc".
      Cột chip: chips tô màu theo giá trị thô, names đổi giá trị thô thành chữ hiện (mã, true/false). -->
 <k-stats>
   <k-stat label="Trạm nghẽn" bind="stations.tong.tram_nghen.length" of="stations.tong.so_tram" unit="trạm" better="down"></k-stat>

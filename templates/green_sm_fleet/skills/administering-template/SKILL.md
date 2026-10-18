@@ -2,10 +2,10 @@
 skill_id: administering-template
 name: Administering the Template for the admin
 description: >-
-  Dùng khi admin nhờ xem hoặc sửa cấu hình của org không qua ticket ("đổi cách A02 trả lời", "thêm agent mới", "tắt agent
-  này", "cho role truong-xuong xem thêm agent", "ai đang có quyền gì", "hệ thống đang thế nào"). Đề xuất thay đổi nhỏ nhất
+  Dùng khi admin nhờ xem hoặc sửa cấu hình của org không qua ticket ("đổi cách agent X trả lời", "thêm agent mới", "tắt agent
+  này", "cho role Y xem thêm agent", "ai đang có quyền gì", "hệ thống đang thế nào"). Đề xuất thay đổi nhỏ nhất
   bằng template_update (sửa file Template).
-required_tools: [template_read, template_update, admin_overview, run_list, approval_list, connector_status, audit_search]
+required_tools: [template_read, template_update, trace_read, admin_overview, run_list, approval_list, connector_status, audit_search]
 ---
 # Quản trị Template cho admin
 

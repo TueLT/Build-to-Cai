@@ -495,7 +495,8 @@ class RoutineCreateArgs(_Model):
 
     task_content: str = Field(min_length=1, max_length=4000, description="Việc agent làm mỗi lần chạy (như một tin nhắn)")
     schedule: str = Field(pattern=_HHMM, description="Giờ chạy HH:MM (24 giờ)")
-    timezone: str = Field(min_length=1, max_length=64, description="IANA timezone, vd Asia/Ho_Chi_Minh")
+    timezone: str = Field(min_length=1, max_length=64,
+                          description="IANA timezone; mặc định múi giờ của org (ghi ở chỉ dẫn hệ thống)")
     weekdays: list[int] | None = Field(default=None, description="Ngày trong tuần (1 = thứ Hai … 7 = Chủ nhật); null/rỗng "
                                                                  "= mọi ngày")
     agent_id: str | None = Field(default=None, max_length=63, description="Agent chạy routine; null = chính agent này")

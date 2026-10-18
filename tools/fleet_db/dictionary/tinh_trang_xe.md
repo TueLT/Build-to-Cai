@@ -4,6 +4,8 @@ AI tinh chỉnh; tool fleet_describe_vehicles trả cùng thông tin từ DB lú
 
 # Từ điển dữ liệu — miền tình trạng xe (tool fleet_export_vehicles)
 
+Quy ước tính toán (ca, ngưỡng, trạng thái sẵn sàng, phút miễn trừ…) nằm ở `quy_uoc` của kết quả describe, không lặp lại trong skill.
+
 Quy ước chung: thời gian xuất CSV dạng ISO giờ Việt Nam (`YYYY-MM-DDTHH:MM:SS+07:00`); ngày, giờ, ca hiểu theo giờ Việt
 Nam. `sim_now` = giờ của đồng hồ mô phỏng; view chỉ trả dữ liệu hệ thống đã biết tới `sim_now`. Ô trống = không có giá
 trị / chưa biết (không phải 0). Chỉ có taxi điện.
