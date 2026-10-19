@@ -47,6 +47,7 @@ from harness.runtime.source_handles import (
 )
 from harness.runtime.transcript import (
     begin_turn, drop_references, finish_with_response, has_references, input_items, publish_transcript, source_ids,
+    strip_breakpoints,
 )
 from harness.runtime.budget import report_usage
 from harness.runtime.planning import approval_mode_rule, plan_approval_text
@@ -512,6 +513,8 @@ class OpenAIModelPort:
         self._no_reasoning: set[str] = set()
         # AB-19: model đã từ chối `reasoning.effort`: không gửi lại.
         self._no_effort: set[str] = set()
+        # Spec 046 §7: model đã từ chối `prompt_cache_breakpoint`: không gửi lại.
+        self._no_breakpoints: set[str] = set()
         # Spec 051: retry trong lượt, bucket TPM dùng chung, span cho mỗi lần thử lỗi.
         self._transient = transient or TransientPolicy()
         self._limiter = rate_limiter
@@ -520,11 +523,18 @@ class OpenAIModelPort:
     def _call(self, request: dict[str, Any], sink: AnswerSink | None,
               reasoning: ReasoningCapture | None = None) -> Any:
         """Gọi provider; tham số `reasoning` bị từ chối thì bỏ đúng phần bị từ chối (effort — AB-19, hoặc tóm tắt —
-        Spec 025), nhớ theo model, gọi lại (tối đa hai lần)."""
-        for _ in range(3):
+        Spec 025), nhớ theo model, gọi lại (tối đa hai lần). Breakpoint cache tường minh bị từ chối (Spec 046 §7): bỏ
+        khỏi input, nhớ theo model, gọi lại."""
+        for _ in range(4):
             try:
                 return self._invoke(request, sink, reasoning)
             except Exception as exc:
+                if _breakpoint_rejected(exc) and request["model"] not in self._no_breakpoints:
+                    self._no_breakpoints.add(request["model"])
+                    logger.info("model %s không nhận prompt_cache_breakpoint; gọi lại không có tham số này",
+                                request["model"])
+                    request["input"] = strip_breakpoints(request["input"])
+                    continue
                 params = request.get("reasoning") or {}
                 if not params or not _reasoning_rejected(exc):
                     raise
@@ -605,7 +615,7 @@ class OpenAIModelPort:
         # Spec 046: input = input lượt trước của run (transcript trong context) + phần mới; chỉ nối thêm.
         transcript = begin_turn(context, protocol=self._protocol, model=binding.model, step=step)
         try:
-            model_input = self._input(transcript)
+            model_input = self._input(transcript, binding.model not in self._no_breakpoints)
         except Exception as exc:  # không đọc được ảnh đính kèm: không gọi model thiếu input người dùng đã gửi
             logger.warning("run %s: không đọc được ảnh đính kèm (%s)", context.run_id, type(exc).__name__)
             return FailureOutcome(code="attachment_unavailable", message=type(exc).__name__)
@@ -679,16 +689,16 @@ class OpenAIModelPort:
             calls=nativep.pending_calls(calls, handled=outcome.outcome_kind not in ("tool_batch", "failure"))))
         return outcome
 
-    def _input(self, transcript: dict[str, Any]) -> list[dict[str, Any]]:
+    def _input(self, transcript: dict[str, Any], breakpoints: bool = True) -> list[dict[str, Any]]:
         """Input của request từ transcript; ảnh đính kèm (Spec 026) đọc lúc gửi, không lưu trong state."""
         if self._attachment_content is None:
-            return input_items(transcript)
+            return input_items(transcript, breakpoints=breakpoints)
 
         def image(file_id: str, mime: str) -> str:
             encoded = base64.b64encode(self._attachment_content(file_id)).decode("ascii")
             return f"data:{mime};base64,{encoded}"
 
-        return input_items(transcript, image)
+        return input_items(transcript, image, breakpoints=breakpoints)
 
     def _execute(self, context: ModelContext, model: str, request: dict[str, Any], turn: SandboxTurn | None,
                  transcript: dict[str, Any]) -> tuple[Any, dict[str, str], dict[str, Any]] | FailureOutcome:
@@ -713,7 +723,7 @@ class OpenAIModelPort:
                 logger.warning("run %s: provider không tham chiếu được output đã lưu; gửi lại không dùng tham chiếu",
                                context.run_id)
                 transcript = drop_references(transcript)
-                request["input"] = self._input(transcript)
+                request["input"] = self._input(transcript, model not in self._no_breakpoints)
                 measured = None  # input đã đổi (bỏ tham chiếu): ước lượng theo ký tự
                 response = self._provider_call(model, request, sink, reasoning)
         except ProviderSignal:
@@ -866,9 +876,10 @@ class OpenAIModelPort:
         protocol (decision, native) dùng chung phần đầu này. Phần đổi theo lượt (phase, file
         trong sandbox) nằm ở message `developer` cuối input (`_step_instructions`). `turn` giữ cho tương thích."""
         config = self._registry.get(context.agent_id)
-        # Chỉ agent được phép trong run này (delegates ∩ quyền, Spec 015); không lấy thẳng từ config.
-        delegates = ", ".join(item.agent_id for item in getattr(context, "delegates", []) or []) or "không có"
-        unavailable = ", ".join(getattr(context, "unavailable_delegates", []) or [])
+        # Spec 046 §7: instructions chỉ phụ thuộc agent + Template, không theo requester — để mọi người dùng agent dùng
+        # chung prefix của prompt cache. Danh sách agent được phép (delegates ∩ quyền, Spec 015), agent thiếu quyền và
+        # memory nằm trong input (message context / message của yêu cầu).
+        delegating = bool(getattr(config, "delegate_agent_ids", ()) or getattr(context, "delegates", None))
         skills = self._registry.skills_for_agent(context.agent_id) if hasattr(self._registry, "skills_for_agent") else []
         # Spec 062 (D24): native = danh sách skill (thân đọc bằng built-in skill_load); decision = khối đầy đủ như trước.
         lazy_skills = self._protocol == "native" and bool(skills)
@@ -883,15 +894,15 @@ class OpenAIModelPort:
             f"<<<instructions agent>>>\n{agent_instructions}\n<<<hết instructions agent>>>\n\n"
             f"Role chuyên môn: {config.role}. Role không cấp quyền.\n"
             f"{skill_text}"
-            # F16: khối memory nạp một lần đầu run (MemoryContextModel), ổn định trong run cho prompt cache.
-            f"{getattr(context, 'memory_block', '') or ''}"
             f"Tool khả dụng theo config: {tools}. Chỉ gọi tool trong danh sách này (kể cả metrics_query, "
             "knowledge_search, knowledge_read, files_read, memory: không có trong danh sách thì bạn không dùng được, "
             "không gọi và không xin duyệt để dùng). Quyền nguồn/tool vẫn do harness kiểm.\n"
-            f"Agent được phép giao việc: {delegates}.\n"
-            + (f"Agent requester chưa có quyền dùng (không giao việc được trong run này): {unavailable}. Việc cần đến các "
-               "agent này: nói thẳng với người dùng kiểu \"bạn chưa có quyền dùng <tên agent>\" (không viết chữ requester), không "
-               "khuyên họ tự hỏi agent đó; có tool ticket_create thì đề nghị gửi ticket xin quyền cho admin.\n" if unavailable else "")
+            + ("Agent được phép giao việc: chỉ các agent có trong delegates của input (không có delegates thì không giao "
+               "việc cho agent nào). unavailable_delegates trong message của yêu cầu (nếu có) là agent requester chưa có "
+               "quyền dùng (không giao việc được trong run này). Việc cần đến các agent đó thì câu trả lời có đủ hai ý: (1) "
+               "nói thẳng với người dùng kiểu \"bạn chưa có quyền dùng <tên agent>\" (không viết chữ requester), không "
+               "khuyên họ tự hỏi agent đó; (2) có tool ticket_create thì hỏi họ có muốn gửi ticket xin quyền cho admin "
+               "không.\n" if delegating else "Agent được phép giao việc: không có.\n")
             + f"{timezone_line()}"
             "Bước hiện tại và chỉ dẫn của bước nằm ở message developer cuối input.\n"
         )
@@ -899,10 +910,11 @@ class OpenAIModelPort:
             from harness.runtime.native_protocol import native_rules
             return head + native_rules(context) + PLATFORM_GUARDRAIL_CHECK
         return head + (
-            "Input là hội thoại của phần việc: message đầu là phần ổn định (tài liệu nạp sẵn, danh mục, history, "
-            "objective); mỗi message user sau bổ sung vào context — field dạng danh sách là phần nối thêm, field khác là "
-            "giá trị mới nhất; message assistant là outcome bạn đã trả ở lượt trước; message user cuối mang phase, "
-            "feedback và budget của lượt hiện tại. "
+            "Input là hội thoại của phần việc: các message đầu là phần ổn định — context (tài liệu nạp sẵn, danh mục), "
+            "history (mỗi tin một message, cũ trước mới sau), rồi message của yêu cầu (objective, memory, file); mỗi "
+            "message user sau đó bổ sung vào context — field dạng danh sách là phần nối thêm, field khác là giá trị mới "
+            "nhất; message assistant là outcome bạn đã trả ở lượt trước; message user cuối mang phase, feedback và budget "
+            "của lượt hiện tại. "
             "Trong cùng một phần việc bạn có thể gọi tool, giao việc (outcome delegate, một lượt giao được "
             "nhiều agent/người, chờ đủ kết quả rồi làm tiếp), hỏi requester, đề xuất effect hoặc trả kết quả. "
             "Trả đúng một outcome. Chỉ dùng dữ liệu trong input; không bịa nguồn, số liệu hay quyền."
@@ -1017,6 +1029,10 @@ def _reference_rejected(exc: Exception) -> bool:
     zero data retention) hoặc đã hết hạn."""
     text = str(exc).lower()
     return isinstance(exc, (BadRequestError, NotFoundError)) and any(hint in text for hint in _REFERENCE_HINTS)
+
+
+def _breakpoint_rejected(exc: Exception) -> bool:
+    return isinstance(exc, BadRequestError) and "prompt_cache_breakpoint" in str(exc)
 
 
 def _reasoning_rejected(exc: Exception) -> bool:
@@ -1168,13 +1184,14 @@ def _resolve_turn_refs(value: Any, refs: dict[str, str]) -> Any:
 # cuối. Chỉ đổi thứ tự serialize, không đổi nội dung hay quyền. Spec 046: request không còn gửi một context JSON dựng lại
 # mỗi lượt (input chỉ nối thêm, `transcript`); `_payload_body`/`context_breakdown` còn dùng để đo kích thước context.
 _PAYLOAD_ORDER = (
-    "agent_id", "knowledge_results", "tools", "corpora", "delegates", "effects", "members", "debate_option",
-    "sources", "history", "objective", "input_refs", "attachments", "conversation_files",
+    "agent_id", "knowledge_results", "tools", "corpora", "delegates", "effects", "members", "debate_option", "sources",
+    "history", "objective", "unavailable_delegates", "memory", "input_refs", "attachments", "conversation_files",
     "child_results", "metrics_results", "retrieved_knowledge", "tool_results",
     "planning", "proposal", "plan", "debate", "handed_tasks", "running_tasks", "feedback", "phase", "budget",
 )
 # Field rỗng không gửi (agent không bind / chưa có kết quả).
-_OMIT_EMPTY = frozenset({"members", "effects", "corpora", "tools", "tool_results", "delegates", "debate_option",
+_OMIT_EMPTY = frozenset({"members", "effects", "corpora", "tools", "tool_results", "delegates", "unavailable_delegates",
+                         "debate_option",
                          "debate", "attachments", "budget", "retrieved_knowledge", "planning", "plan", "sources",
                          "conversation_files", "running_tasks", "handed_tasks"})
 
@@ -1189,8 +1206,9 @@ def _payload_body(context: ModelContext) -> dict[str, Any]:
     body.pop("native_calls", None)  # Spec 043: vị trí kết quả của lời gọi native, không gửi như context
     body.pop("source_handles", None)  # Spec 050: map handle của view, không phải context
     body.pop("run_id", None)  # Spec 050 §5: model không dùng run_id
-    body.pop("memory_block", None)  # F16: đã render vào system instructions, không gửi như context
-    body.pop("unavailable_delegates", None)  # đã render vào system instructions, không gửi như context
+    memory = body.pop("memory_block", None)  # F16: gửi trong message của yêu cầu dưới khóa `memory` (Spec 046 §7)
+    if memory:
+        body["memory"] = memory
     body.pop("can_ask_parent", None)  # Spec 055 §5: chỉ chọn function/chỉ dẫn, không phải context
     body.pop("can_join_task", None)  # Spec 062 §5: chỉ chọn function/chỉ dẫn, không phải context
     knowledge = body.pop("knowledge_results", [])

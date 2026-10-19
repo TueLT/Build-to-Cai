@@ -14,7 +14,7 @@ Project Lead xác nhận lại**; doc này mô tả code đã có, không phải
 | Thư mục `/memories` client-side per project | Bảng `memory_files` + `memory_file_revisions` per (org_id, agent_id, path), migration 0051 |
 | Tool `memory` (view/create/str_replace/insert/delete/rename) | Built-in `memory` trong `BUILTIN_TOOL_DEFINITIONS` (`backend/agents/tool_catalog.py`), đi qua `tool_request` như `files_read` |
 | Handler phía client | `backend/memory/` — `model.py` (lệnh + quy tắc path + trần), `store.py` (DB), `service.py` (ngữ nghĩa lệnh), `port.py` (gate quyền cho graph) |
-| `MEMORY.md` 200 dòng / 25KB nạp đầu session; ghi vượt limit → lỗi ép viết lại | `INDEX_PATH` nạp qua `MemoryContextModel` vào system instructions (ổn định trong run, Spec 046); ghi vượt trần → lệnh vẫn thành công, kết quả là lỗi kèm yêu cầu viết lại (test `test_index_over_limit_write_still_lands_but_returns_error`) |
+| `MEMORY.md` 200 dòng / 25KB nạp đầu session; ghi vượt limit → lỗi ép viết lại | `INDEX_PATH` nạp qua `MemoryContextModel` vào message của yêu cầu, khóa `memory` (ổn định trong run; Spec 046 §7: không nằm trong system instructions dùng chung); ghi vượt trần → lệnh vẫn thành công, kết quả là lỗi kèm yêu cầu viết lại (test `test_index_over_limit_write_still_lands_but_returns_error`) |
 | Protocol "view memory trước, giả định context bị reset" | `memory_prompt_block` (`backend/memory/service.py`), render kèm chỉ mục |
 | Subagent không kế thừa memory chính | Kho theo agent: child run chỉ thấy memory của agent nó; `MemoryContextModel` chỉ nạp cho agent bind `memory` |
 | Nhãn nguồn | Nguồn `memory:<path>@<revision>`, provider `memory` (`domain/sources.py`), nhãn = path (`source_handles.py`) |
