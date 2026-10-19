@@ -1,6 +1,6 @@
 # SPEC 046 — Input model chỉ nối thêm (prompt cache) và mức suy nghĩ theo model
 
-- Trạng thái: **Draft** — đã cài đặt trên worktree, chờ Project Lead review. Chưa đo với model thật (xem §Đo).
+- Trạng thái: **Draft** — đã cài đặt trên worktree, chờ Project Lead review. §7 đã đo với model thật (xem §Đo).
 - Issue/PR: chưa có.
 - Owner và nhóm phối hợp: chưa phân công.
 - Người/ngày phê duyệt: chưa có.
@@ -233,6 +233,11 @@ Chưa đo với model thật trong đợt cài đặt này (agent không đượ
 từ lượt 2; `append` cache ≈ toàn bộ input lượt trước. §7: `--mode conversation` chạy bốn run nối nhau (A1, B1 khác
 requester, A2/A3 hỏi tiếp trong hội thoại); so lượt đầu mỗi run trước/sau §7 (probe không phụ thuộc code §7 nên chạy được
 trên commit trước).
+
+Đo §7 (19/10, `gpt-5.6-luna`, `--protocol native --mode conversation`, mỗi phía chạy một lần, trước chạy trước): hit rate
+tổng **0,737 → 0,851**. Lượt đầu (input/cached): A2 21 690/0 → 21 731/21 352, A3 21 827/4 484 → 21 923/21 491, B1
+21 638/0 → 21 605/4 493 (chỉ instructions + tool dùng chung: message context của B1 khác A vì `unavailable_delegates`,
+nên corpus nạp sẵn không dùng lại), A1 lạnh ở cả hai. Các lượt sau trong run đã ≈ 94% cached từ trước.
 
 ## Câu hỏi mở
 
