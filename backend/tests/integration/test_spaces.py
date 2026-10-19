@@ -5,6 +5,7 @@ Admin (`org-admin`, có `space.manage` và `ticket.manage`) mở hai space từ 
 giảng viên là người của org gốc, ở space giữ `ops-manager` (có `ticket.create`). Không gọi Google/OpenAI.
 """
 
+import json
 import shutil
 import uuid
 from pathlib import Path
@@ -22,6 +23,7 @@ from knowledge.chunking import Document
 from knowledge.drive_corpus import LoadedCorpus, WorkspaceDriveLoader
 from persistence.schema import audit_events, corpus_states, notifications, orgs, principals, routines, template_defs, tickets
 from task_services.connectors import ConnectorServices
+from task_services.org_context import acting_in_org
 from task_services.platform import Conflict, PlatformServices
 from task_services.template_update import problem_of
 from template.cli import main
@@ -30,6 +32,8 @@ from template.loader import load_definition_dir
 from template.people import MemberProfile
 from template.repository import current_pin, load_template, policy_repository
 from template.store import TemplateStore
+from tests.fleet_support import PERSONAL_ENTRY, PERSONAL_ID
+from tests.mcp_support import use_directory
 from tests.template_fixtures import FIXTURE_TEMPLATES
 
 REPO = Path(__file__).resolve().parents[3]
@@ -168,11 +172,18 @@ def test_two_spaces_from_one_template_each_with_own_slot_agents_and_routines(two
     assert [t["slots"] for t in listing["templates"]] == [
         [{"name": "kho", "type": "drive_folder", "required": True, "description": ""}]]
 
-    # Giảng viên A ở hai space: chọn space bằng header, dùng được agent của space.
+    # Giảng viên A ở hai space, không giữ role ở org gốc (§11, 19/10/2026): bộ chuyển org chỉ có hai space, request không
+    # header vào space đầu; header vẫn chọn được org gốc (vẫn là thành viên). Giảng viên B giữ role ở org gốc nên vào org
+    # gốc trước; admin chỉ ở org gốc.
     memberships = client.get("/api/v1/auth/memberships", headers=h(TEACHER_A)).json()["items"]
-    assert [(m["org_id"], m["parent_org_id"]) for m in memberships] == [
-        (org, None), (a["org_id"], org), (b["org_id"], org)]
-    agents = client.get("/api/v1/agents", headers=h(TEACHER_A, a["org_id"]))
+    assert [(m["org_id"], m["parent_org_id"], m["current"]) for m in memberships] == [
+        (a["org_id"], org, True), (b["org_id"], org, False)]
+    assert client.get("/api/v1/auth/me", headers=h(TEACHER_A)).json()["org_id"] == a["org_id"]
+    assert client.get("/api/v1/auth/me", headers=h(TEACHER_A, org)).json()["org_id"] == org
+    assert [m["org_id"] for m in client.get("/api/v1/auth/memberships", headers=h(TEACHER_B)).json()["items"]] == [
+        org, b["org_id"]]
+    assert [m["org_id"] for m in client.get("/api/v1/auth/memberships", headers=h(ADMIN)).json()["items"]] == [org]
+    agents = client.get("/api/v1/agents", headers=h(TEACHER_A))
     assert agents.status_code == 200 and ANALYST in {item["agent_id"] for item in agents.json()["items"]}
 
 
@@ -489,3 +500,132 @@ def test_template_picker_edits_a_template_the_root_does_not_use(root, engine, tm
     assert next(a for a in space.agents if a.member_id == "kb-researcher").display_name == "Tra cứu sổ tay (sửa)"
     choices = client.get(CONFIG, headers=h(ADMIN, org)).json()["templates"]
     assert [(item["template_id"], item["spaces"]) for item in choices] == [("_sample", 0), ("_sample_b", 1)]
+
+
+def _update(*edits, template_id="_sample_b", note="Sửa Template của space"):
+    return {"edits": json.dumps(list(edits)), "note": note, "ticket_ids": "", "template_id": template_id}
+
+
+def test_admin_assistant_edits_and_adds_agents_to_the_space_template(root, engine, tmp_path):
+    """§11 (sửa 19/10/2026): org gốc chỉ chạy Template quản trị, Template làm việc là định nghĩa cho space. Trợ lý quản trị
+    đọc/sửa định nghĩa đó bằng `template_id` (không có people.yaml), tạo được agent; áp = version định nghĩa mới, org gốc
+    không đổi, space đổi khi admin nâng version, người giám sát lấy từ người của space."""
+    from task_services.template_update import UpdateError, apply_update, plan_update, read_file
+
+    client, org = root
+    definition = load_definition_dir(unused_definition(tmp_path))
+    TemplateStore(engine).add_definition(definition.render(org, probe_values(definition.slots)), definition,
+                                         created_by="test")
+    services = client.app.state.services
+    with acting_in_org(org):  # ngoài request HTTP (worker): org của lượt chọn org của requester
+        listing = read_file(services, ADMIN, None)
+        tree = read_file(services, ADMIN, None, template_id="_sample_b")
+        text = read_file(services, ADMIN, "agents/kb-researcher.yaml", template_id="_sample_b").split("\n", 1)[1]
+    assert "- _sample_b (" in listing  # danh sách file ghi Template khác của org
+    assert tree.startswith("Template _sample_b") and "people.yaml" not in tree and "agents/kb-researcher.yaml" in tree
+    assert "slot:so_tay" in text
+    line = next(item for item in text.splitlines() if item.startswith("display_name:"))
+    new_agent = ("member_id: desk-helper\ndisplay_name: Trợ lý bàn dịch vụ\nposition: Hỗ trợ ca\n"
+                 "supervisor_role: desk-manager\ninstructions: Trả lời ngắn gọn.\n")
+    fields = _update({"path": "agents/kb-researcher.yaml", "old_str": line, "new_str": "display_name: Tra cứu (sửa)"},
+                     {"path": "agents/desk-helper.yaml", "create": new_agent})
+    with engine.connect() as conn:
+        pin = current_pin(conn, org)
+    plan = plan_update(engine, org, fields, ADMIN)
+    preview = plan.preview()
+    assert (preview["template_id"], preview["base_version"], preview["agents_created"]) == ("_sample_b", 1, ["desk-helper"])
+    assert {item["path"]: item["change"] for item in preview["files"]} == {
+        "agents/kb-researcher.yaml": "update", "agents/desk-helper.yaml": "create", "roles.yaml": "update"}
+
+    with acting_in_org(org):
+        receipt = apply_update(services, ADMIN, fields, idempotency_key=uuid.uuid4().hex, base_version=1)
+    assert (receipt["template_id"], receipt["template_version"], receipt["agents_created"]) == (
+        "_sample_b", 2, ["desk-helper"])
+    with engine.connect() as conn:
+        assert current_pin(conn, org) == pin and template_id(engine, org) == "_sample"
+        content = conn.execute(select(template_defs.c.content).where(
+            template_defs.c.owner_org_id == org, template_defs.c.template_id == "_sample_b",
+            template_defs.c.version == 2)).scalar_one()
+    agents = {agent["member_id"]: agent for agent in content["agents"]}
+    assert agents["kb-researcher"]["connector_scopes"]["google-workspace"]["read"] == ["slot:so_tay"]
+    assert agents["desk-helper"]["display_name"] == "Trợ lý bàn dịch vụ"
+    desk = next(role for role in content["roles"] if role["role_id"] == "desk-manager")
+    assert {"action": "agent.execute", "resource": "agent:desk-helper"} in desk["permissions"]
+
+    with pytest.raises(UpdateError, match="people.yaml"):
+        plan_update(engine, org, _update({"path": "people.yaml", "create": "people: []\nsupervisors: []\n"}), ADMIN)
+    with pytest.raises(UpdateError, match="template_not_found"):
+        plan_update(engine, org, _update({"path": "AGENTS.md", "create": "x"}, template_id="khong-co"), ADMIN)
+    taken = _update({"path": "agents/user-sp-teacher-b.yaml", "create": new_agent.replace("desk-helper",
+                                                                                         TEACHER_B)}, note="Trùng id")
+    with pytest.raises(UpdateError, match="id đã được dùng"):
+        plan_update(engine, org, taken, ADMIN)
+
+    opened = client.post(V1, headers=h(ADMIN, org), json={
+        "name": "Bàn dịch vụ", "template_id": "_sample_b", "slot_values": {"so_tay": "folder-desk"},
+        "members": [{"member_id": TEACHER_B, "role_ids": ["desk-manager"]}]})
+    assert opened.status_code == 201, opened.text
+    with engine.connect() as conn:
+        space = load_template(conn, opened.json()["org_id"], current_pin(conn, opened.json()["org_id"]).version)
+        supervisor = conn.execute(select(principals.c.status).where(
+            principals.c.org_id == opened.json()["org_id"], principals.c.principal_id == "desk-helper")).scalar_one()
+    assert next(a for a in space.agents if a.member_id == "kb-researcher").display_name == "Tra cứu (sửa)"
+    assert supervisor == "active" and "desk-helper" not in opened.json()["disabled_agents"]
+
+
+def test_root_switches_to_the_admin_template_and_spaces_file_upgrades(root, engine, database_url, tmp_path, monkeypatch,
+                                                                      google_fake_server):
+    """§11 (sửa 19/10/2026): `org:create --replace-template` chuyển org gốc đang chạy Template làm việc sang Template khởi
+    đầu (Template cũ ở lại làm định nghĩa, mở space được); org đã chạy Template khác thì bỏ qua. `space:open --upgrade` nâng
+    space đã có lên version định nghĩa mới nhất."""
+    from scripts.open_spaces import load_spaces_file, open_spaces
+
+    _, org = root
+    use_directory(monkeypatch, tmp_path, {"google-workspace": google_fake_server.url, PERSONAL_ID: google_fake_server.url},
+                  **{PERSONAL_ID: PERSONAL_ENTRY})
+    monkeypatch.setenv("CAI_DATABASE_URL", database_url)
+    monkeypatch.delenv("INIT_CWD", raising=False)
+    people = tmp_path / "people.yaml"
+    people.write_text(yaml.safe_dump({"people": [
+        {"principal_id": ADMIN, "display_name": "Quản trị trường", "org_id": org, "role_ids": ["org-admin"]},
+        {"principal_id": TEACHER_A, "display_name": "Giảng viên A", "org_id": org, "role_ids": []},
+        {"principal_id": TEACHER_B, "display_name": "Giảng viên B", "org_id": org, "role_ids": []}]},
+        allow_unicode=True), encoding="utf-8")
+    args = ["create-org", "--org", org, "--name", "Trường", "--people", str(people), "--skip-existing"]
+    assert main([*args, "--replace-template", "khac"]) == 0  # org chạy _sample, không phải "khac": bỏ qua
+    assert template_id(engine, org) == "_sample"
+    assert main([*args, "--replace-template", "_sample"]) == 0
+    admin_template = org.removeprefix("org-")
+    assert template_id(engine, org) == admin_template
+    assert main([*args, "--replace-template", "_sample"]) == 0  # đã chạy Template quản trị: không đổi gì
+    with engine.connect() as conn:
+        versions = conn.execute(select(template_defs.c.template_id).where(
+            template_defs.c.owner_org_id == org).distinct()).scalars().all()
+        statuses = dict(conn.execute(select(principals.c.principal_id, principals.c.status).where(
+            principals.c.org_id == org)).all())
+    assert sorted(versions) == sorted(["_sample", admin_template])
+    assert statuses[ANALYST] == "disabled" and statuses["admin-assistant"] == "active"
+
+    (tmp_path / "slots.yaml").write_text("kho: folder-file\n", encoding="utf-8")
+    spaces = tmp_path / "spaces.yaml"
+    spaces.write_text(yaml.safe_dump({"parent": org, "actor": ADMIN, "spaces": [{
+        "name": "Lớp từ file", "template_id": "_sample", "slots": "slots.yaml",
+        "members": [{"member_id": TEACHER_A, "role_ids": ["ops-manager"]}]}]}, allow_unicode=True), encoding="utf-8")
+    spec, slots = load_spaces_file(spaces)
+    (space,) = open_spaces(engine, spec, slots, skip_existing=True, refresh=False)
+    # Người không giữ role ở org gốc chỉ thấy space (org của test khác có thể còn trong danh sách).
+    listed = [m["org_id"] for m in root[0].get("/api/v1/auth/memberships", headers=h(TEACHER_A)).json()["items"]]
+    assert space in listed and org not in listed
+    with engine.begin() as conn:
+        latest = conn.execute(select(template_defs.c.content).where(
+            template_defs.c.owner_org_id == org, template_defs.c.template_id == "_sample")).scalars().first()
+        conn.execute(template_defs.insert().values(owner_org_id=org, template_id="_sample", version=2,
+                                                   content={**latest, "name": "Bản 2"}, digest="sha256:test-v2",
+                                                   created_by="test"))
+    assert open_spaces(engine, spec, slots, skip_existing=True, refresh=False) == []
+    with engine.connect() as conn:
+        assert conn.execute(select(orgs.c.template_version).where(orgs.c.org_id == space)).scalar_one() == 1
+    assert open_spaces(engine, spec, slots, skip_existing=True, refresh=False, upgrade=True) == []
+    with engine.connect() as conn:
+        assert conn.execute(select(orgs.c.template_version).where(orgs.c.org_id == space)).scalar_one() == 2
+        assert load_template(conn, space, current_pin(conn, space).version).name == "Bản 2"

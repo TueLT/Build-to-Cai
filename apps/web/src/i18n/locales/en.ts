@@ -1834,6 +1834,7 @@ export const en: Translations = {
     templateUpdate: {
       title: 'Template change',
       intro: 'Approving applies all {{count}} files as one new Template version from v{{version}}; it is applied only if the Template has not changed since and you may save these changes.',
+      introUnused: 'Approving saves all {{count}} files as a new version of Template "{{name}}" (from v{{version}}). The org does not run this Template: spaces using it change only when you upgrade them in Admin › Spaces.',
       outdated: 'Old-format proposal (by section): it can no longer be applied. Reject it and ask the assistant to propose again.',
       tickets: 'Handles ticket: {{refs}}',
       note: 'Version note',

@@ -27,6 +27,8 @@ PAYLOAD_SCHEMA: dict[str, Any] = {
         "edits": {"type": "string", "minLength": 2, "maxLength": EDITS_MAX_CHARS},
         "note": {"type": "string", "minLength": 1, "maxLength": 400},
         "ticket_ids": {"type": "string", "maxLength": 400},
+        # Spec 087 §11 (19/10/2026): Template org sở hữu mà không dùng (Template của space); "" = Template org đang dùng.
+        "template_id": {"type": "string", "maxLength": 100},
     },
     "required": ["edits", "note"],
 }
@@ -77,13 +79,15 @@ def template_update_proposal(args: dict[str, Any]) -> dict[str, Any]:
              for item in args.get("edits") or []]
     refs = ticket_refs(args.get("ticket_ids"))
     note = str(args.get("note") or "").strip()
+    template_id = str(args.get("template_id") or "").strip()
     labels = _labels(edits)
-    title = f"Sửa Template: {labels}"
+    title = f"Sửa Template {template_id}: {labels}" if template_id else f"Sửa Template: {labels}"
     summary = (f"{', '.join(refs)}: {note}" if refs else note) + f" — thay đổi: {labels}. Duyệt sẽ tạo Template version mới."
+    fields = {"edits": json.dumps(edits, ensure_ascii=False), "note": note, "ticket_ids": ",".join(refs)}
+    if template_id:
+        fields["template_id"] = template_id
     return {"action": TEMPLATE_UPDATE_TOOL_ID, "recipient_ref": f"tool:{TEMPLATE_UPDATE_TOOL_ID}",
-            "payload": {"title": title[:200], "summary": summary[:2000],
-                        "fields": {"edits": json.dumps(edits, ensure_ascii=False), "note": note,
-                                   "ticket_ids": ",".join(refs)}}}
+            "payload": {"title": title[:200], "summary": summary[:2000], "fields": fields}}
 
 
 def template_update_args_from_fields(fields: dict[str, Any]) -> dict[str, Any]:
@@ -96,4 +100,5 @@ def template_update_args_from_fields(fields: dict[str, Any]) -> dict[str, Any]:
               "create": item.get("create"), "delete": item.get("delete")}
              for item in edits if isinstance(edits, list) and isinstance(item, dict)]
     refs = [item for item in str(fields.get("ticket_ids") or "").split(",") if item.strip()]
-    return {"edits": items, "note": str(fields.get("note") or ""), "ticket_ids": refs}
+    return {"edits": items, "note": str(fields.get("note") or ""), "ticket_ids": refs,
+            "template_id": str(fields.get("template_id") or "") or None}

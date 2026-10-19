@@ -784,6 +784,8 @@ class _TemplateReadArgs(_Args):
                                          "skills/<id>/SKILL.md, people.yaml); null = danh sách file")
     from_line: int | None = Field(description="Đọc tiếp từ dòng này khi file dài (kết quả trước ghi from_line); null = "
                                               "từ đầu")
+    template_id: str | None = Field(description="Template org sở hữu mà không dùng (Template của space, danh sách file "
+                                                "ghi tên); null = Template org đang dùng")
 
 
 class _TraceReadArgs(_Args):
@@ -840,6 +842,8 @@ class _TemplateUpdateArgs(_Args):
                                                        "cả team: role + người + agent trong một lời gọi)")
     note: str = Field(description="Ghi chú ngắn của version: sửa gì, vì sao")
     ticket_ids: list[str] = Field(description="Ticket được xử lý (T-3…); [] nếu không có")
+    template_id: str | None = Field(description="Sửa Template org sở hữu mà không dùng (Template của space, như "
+                                                "template_read); null = Template org đang dùng")
 
 
 def _platform_function(name: str, description: str, model: type[BaseModel]) -> NativeFunction:
@@ -866,8 +870,8 @@ BUILTIN_FUNCTIONS["ticket_update_status"] = lambda: _platform_function(
     _TicketStatusArgs)
 BUILTIN_FUNCTIONS["template_read"] = lambda: _platform_function(
     "template_read", "Đọc Template hiện hành dạng file (như template:export, cộng people.yaml = người và người giám sát): "
-    "path null = danh sách file kèm gợi ý; path = nguyên văn file (đọc trước khi sửa). Cần quyền sửa Template của "
-    "requester.", _TemplateReadArgs)
+    "path null = danh sách file kèm gợi ý và các Template khác của org; path = nguyên văn file (đọc trước khi sửa); "
+    "template_id = Template của space (org không dùng). Cần quyền sửa Template của requester.", _TemplateReadArgs)
 BUILTIN_FUNCTIONS["trace_read"] = lambda: _platform_function(
     "trace_read", "Cây bước của một run (tên bước, loại, trạng thái, thời lượng, token, mã lỗi) — không có input/output. "
     "Cần admin.view của requester.", _TraceReadArgs)

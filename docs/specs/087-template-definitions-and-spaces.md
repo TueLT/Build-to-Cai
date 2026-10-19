@@ -6,7 +6,8 @@
   bước 2 (Spaces) đã merge (PR #213), bước 3 (kết nối, ticket, làm mới corpus của space) đã merge (PR #214). Bổ sung
   17/10/2026 (owner yêu cầu trong thread): GSM khai slot thư mục Drive và có space "Ban Quản lý đội xe" mở sẵn ở dev local
   (§11). Bộ chọn Template trong trình sửa (§5): owner yêu cầu làm ngày 18/10/2026, đã làm (kèm `template:seed
-  --definition-only` để org gốc sở hữu Template nó không dùng).
+  --definition-only` để org gốc sở hữu Template nó không dùng). Sửa 19/10/2026 (owner, trong thread): org gốc chỉ chạy
+  Template quản trị, GSM là định nghĩa, mọi việc đội xe chạy trong space "Ban Quản lý đội xe" (§11).
 - Issue/PR: PR #209 (spec + ADR + code giai đoạn 1, migration 0071); giai đoạn 2: PR #213 cho danh tính nhiều org (§7,
   migration 0073) và Spaces (§6), PR #214 cho kết nối và ticket (§8–§9, migration 0074); một PR sau cho bộ chọn
   Template (§5)
@@ -469,12 +470,31 @@ flowchart LR
   - `green_sm_fleet` khai 10 slot `drive_folder` bắt buộc cho thư mục Drive theo phòng ban (`drive_root`, `quy_dinh_chung`,
     `doi_xe`, `ky_thuat`, `tram_sac`, `dieu_phoi`, `canh_bao`, `ke_hoach`, `phuong_an`, `bao_cao`), dùng ở
     `connector_scopes` của 5 agent và `folder_id` của 7 corpus. Mỗi space mở từ Template này điền thư mục của nó.
-  - `org-green-sm` là org gốc: sở hữu và ghim Template, giữ người, kết nối Google và admin (`user-fleet-admin`). Giá trị
-    slot của nó là `env:GSM_DRIVE_*` (`slots-green-sm.yaml`), nên bản dựng của org gốc trùng bản trước khi có slot.
-  - Space "Ban Quản lý đội xe" (`org-green-sm-ban-quan-ly-doi-xe`, `spaces-green-sm.yaml`): Tổng giám đốc, Quản lý đội
-    xe, Trưởng xưởng giữ đúng role của họ; trợ lý quản trị tắt trong space (không ai giữ `org-admin`, admin không vào
-    space theo Q2). Người demo vẫn giữ role ở org gốc nên hội thoại cũ ở org gốc vẫn mở được; không chuyển hay xóa dữ
-    liệu nào.
+  - Org gốc `org-green-sm` (owner đổi ngày 19/10/2026, thay bản 17/10 "org gốc ghim GSM, người demo giữ role ở cả hai"):
+    org gốc chỉ là nơi giữ Template và quản trị. Nó chạy Template quản trị (Template khởi đầu `templates/starter`, Spec
+    089: role `org-admin` + Admin assistant) và sở hữu `green_sm_fleet` làm định nghĩa (không ghim). Nó vẫn giữ người,
+    kết nối Google và admin (`user-fleet-admin`). Tổng giám đốc, Quản lý đội xe, Trưởng xưởng là thành viên org gốc
+    không role (`people-green-sm.yaml`); role GSM của họ khai trong `spaces-green-sm.yaml`.
+  - Space "Ban Quản lý đội xe" (`org-green-sm-ban-quan-ly-doi-xe`): nơi duy nhất chạy GSM. Thư mục Drive của nó là
+    `slots-green-sm.yaml` (`env:GSM_DRIVE_*`). Không có space thử riêng: sửa ở org gốc rồi nâng version của space.
+  - **Vào thẳng space:** org mặc định của người dùng (request không header `X-CAI-Org`) và bộ chuyển org chỉ gồm các org
+    họ giữ role ở version Template hiện hành (`persistence/identity.py` `working_orgs`); không giữ role ở đâu thì mọi org
+    như cũ. Header vẫn chọn được org gốc (vẫn là thành viên).
+  - **Admin assistant sửa Template của space:** `template_read` / `template_update` nhận `template_id` của một định nghĩa
+    org sở hữu mà không chạy. Đọc/sửa bằng giá trị slot thử (`probe_values`), không có `people.yaml`. Áp = version định
+    nghĩa mới qua đúng `TemplateConfigServices.save` (`template_id`), org gốc không đổi; tạo, bật/tắt agent được (id không
+    trùng principal của org gốc; người giám sát lấy từ người của space khi mở/nâng). Thẻ duyệt ghi tên Template và nhắc
+    nâng version ở tab Spaces. Danh sách file của `template_read` liệt kê Template khác của org kèm số space dùng.
+  - **Chuyển org đã có:** `org:create -- --org <org> --name <tên> --people <file> --skip-existing --replace-template
+    <template_id>`: org gốc đang chạy `<template_id>` thì seed Template quản trị (`template_id` = id org bỏ `org-`) thành
+    version mới; Template cũ ở lại làm định nghĩa, agent của nó tắt ở org gốc, không xóa dữ liệu nào (hội thoại cũ ở org
+    gốc mở bằng header). Org đã chạy Template khác thì bỏ qua.
+  - **dev:all:** `CAI_DEV_SEED` mặc định `templates/green_sm_fleet=org-green-sm=definition`. Thứ tự: `org:create
+    --replace-template green_sm_fleet` (tạo org gốc lần đầu hoặc chuyển org gốc cũ), seed GSM `--definition-only` khi file
+    đổi, org trống `org-new`, rồi `space:open --skip-existing`, thêm `--upgrade` khi vừa seed version định nghĩa mới
+    (nâng space đã có lên version mới nhất bằng đúng `SpaceServices.update` của tab Spaces).
+  - Ngoài phạm vi lần sửa này: UI export/import Template và space, tự mở space đầu tiên cho org mới (Spec 089 vẫn dựng
+    trong org gốc). Template GSM vẫn khai `org-admin` và trợ lý quản trị GSM (tắt trong space vì không ai giữ role).
 - **Fixture (chỉ cho test):** chuyển `_sample*` sang định dạng 3. Thêm `_sample_parent` sở hữu Template `_sample_space`,
   kèm hai org con khác thư mục và khác người.
 

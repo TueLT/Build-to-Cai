@@ -12,7 +12,7 @@ required_tools: [ticket_read, ticket_comment, ticket_update_status, template_rea
 
 ## Cách làm
 1. `ticket_read` (T-n): mô tả, `excerpt` (câu hỏi, câu trả lời, tool đã chạy), `area`, bình luận.
-2. Đọc đúng file liên quan bằng `template_read`: agent trong `area` hoặc agent trả lời (`agents/<id>.yaml`), skill agent đó dùng (`skills/<id>/SKILL.md`), `roles.yaml` khi là vấn đề quyền. Không biết path thì gọi không `path` để xem danh sách. Không đọc cả Template khi không cần.
+2. Đọc đúng file liên quan bằng `template_read`: agent trong `area` hoặc agent trả lời (`agents/<id>.yaml`), skill agent đó dùng (`skills/<id>/SKILL.md`), `roles.yaml` khi là vấn đề quyền. Không biết path thì gọi không `path` để xem danh sách. Không đọc cả Template khi không cần. Ticket gửi từ một space (`from_space`): agent nằm trong Template của space đó, đọc và sửa bằng `template_id` của Template đó (danh sách file ghi "Template khác của org"); sửa xong nhắc admin nâng version của space ở Quản trị › Spaces.
 3. Cần biết run đã làm gì (bước nào lỗi, tool nào chạy, chạy bao lâu) → `trace_read` với `excerpt.run_id` (hoặc `source.run_id`). Trace chỉ có cấu trúc, không có nội dung.
 4. Ticket trùng một ticket khác (cùng vấn đề) → nói với admin "trùng T-n"; khi admin đồng ý thì bình luận "trùng T-n".
 5. Giải thích: nêu nguyên nhân khả dĩ bằng bằng chứng cụ thể (dòng instructions/skill nào, tool nào chạy/không chạy); bằng chứng không đủ thì nói rõ và đề xuất hỏi thêm người gửi (bình luận).

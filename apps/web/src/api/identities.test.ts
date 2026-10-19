@@ -30,8 +30,9 @@ describe('api/identities', () => {
     expect(fromFile.length).toBeGreaterThan(0);
     expect(pick(PRODUCT_PEOPLE)).toEqual(pick(fromFile));
     expect(new Set(PRODUCT_PEOPLE.map((person) => person.org))).toEqual(new Set(['org-green-sm']));
-    // Org của Template thật không còn tài khoản kiểm thử không role.
-    expect(fromFile.filter((person) => person.roles === '[]')).toEqual([]);
+    // Spec 087 §11 (19/10/2026): ở org gốc chỉ admin giữ role; người làm việc giữ role GSM trong space.
+    expect(fromFile.filter((person) => person.roles !== '[]').map((person) => [person.id, person.roles])).toEqual([
+      ['user-fleet-admin', '[org-admin]']]);
   });
 
   it('admin của org trống khớp people-new-org.yaml (Spec 089): chỉ org-new, giữ org-admin', () => {

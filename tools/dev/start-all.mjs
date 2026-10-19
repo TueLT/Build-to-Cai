@@ -30,19 +30,26 @@
 //      khi migrate — dùng để tập lại kịch bản demo từ cùng một trạng thái (`npm run demo:reset`).
 //   c. DB mock đội xe: chưa có `.local/fleet_db/credentials.env` thì chạy `fleet:db:setup -- --yes --drop-sqlite` một lần
 //      (mất vài phút, cần ~2 GB đĩa; xóa SQLite tạm sau khi nạp); đã có thì không dựng lại. Bỏ bằng `--no-fleet-db`.
-//   d. Sau khi MCP server mở cổng: seed Template khai trong `CAI_DEV_SEED` (`dir=org[=file slot]` cách nhau dấu phẩy;
-//      mặc định ở `CAI_ENV=local`: `templates/green_sm_fleet=org-green-sm=configs/environments/local/slots-green-sm.yaml`;
-//      `off` để tắt) — chỉ khi file Template hoặc file slot đổi so với lần dev:all seed trước (ghi trong
-//      `.local/dev/seeded.json`). Org chưa có Template → seed lần đầu; đã có → version mới (`--force-new-version`). DB là
-//      nguồn sự thật (ADR 009): sửa trên UI được giữ tới khi file Template đổi. Bỏ bằng `--no-seed`. File người dùng:
-//      `CAI_PEOPLE_FILE` hoặc `configs/environments/local/people-green-sm.yaml`.
-//   e. Spec 089 (chỉ `CAI_ENV=local`): tạo org trống `org-new` từ Template khởi đầu `templates/starter` (`org:create`, admin
+//   d. Sau khi MCP server mở cổng, org gốc chạy Template quản trị (Spec 087 §11, sửa 19/10/2026: org gốc chỉ giữ Template
+//      và quản trị, việc chạy trong space). Seed target GSM mặc định có mặt thì `org-green-sm` được tạo từ Template khởi
+//      đầu `templates/starter` (`org:create`, tên "Green SM", người trong `CAI_PEOPLE_FILE` hoặc
+//      `configs/environments/local/people-green-sm.yaml`); DB cũ còn chạy `green_sm_fleet` ở org gốc thì chuyển sang
+//      Template quản trị một lần (`--replace-template green_sm_fleet`: GSM ở lại làm định nghĩa, agent của nó tắt ở org
+//      gốc, không xóa dữ liệu). Org đã chạy Template quản trị thì không đổi gì.
+//   e. Seed Template khai trong `CAI_DEV_SEED` (`dir=org[=file slot | =definition]` cách nhau dấu phẩy; mặc định ở
+//      `CAI_ENV=local`: `templates/green_sm_fleet=org-green-sm=definition`; `off` để tắt) — chỉ khi file Template (hoặc file
+//      slot) đổi so với lần dev:all seed trước (ghi trong `.local/dev/seeded.json`). `=definition`: định nghĩa org gốc sở
+//      hữu mà không chạy (`template:seed --definition-only`, version mới khi nội dung đổi). Có file slot / không có: org
+//      chạy Template đó; chưa có Template → seed lần đầu, đã có → version mới (`--force-new-version`). DB là nguồn sự thật
+//      (ADR 009): sửa trên UI được giữ tới khi file Template đổi. Bỏ bằng `--no-seed`.
+//   f. Spec 089 (chỉ `CAI_ENV=local`): tạo org trống `org-new` từ Template khởi đầu `templates/starter` (`org:create`, admin
 //      trong `configs/environments/local/people-new-org.yaml`) để thử luồng admin dựng org từ đầu. Org đã có Template thì bỏ
 //      qua: không bao giờ seed lại, Template admin đã dựng được giữ. Tắt bằng `CAI_DEV_NEW_ORG=off` hoặc `--no-seed`.
-//   f. Spec 087 §11 (chỉ `CAI_ENV=local`): mở space khai trong `CAI_DEV_SPACES` (file cách nhau dấu phẩy; mặc định
+//   g. Spec 087 §11 (chỉ `CAI_ENV=local`): mở space khai trong `CAI_DEV_SPACES` (file cách nhau dấu phẩy; mặc định
 //      `configs/environments/local/spaces-green-sm.yaml`: space "Ban Quản lý đội xe" của org-green-sm) bằng `space:open
-//      -- <file> --skip-existing`. Space đã có thì bỏ qua: không bao giờ mở lại; space ghim version Template lúc mở, admin
-//      nâng ở tab Spaces. Tắt bằng `CAI_DEV_SPACES=off` hoặc `--no-seed`.
+//      -- <file> --skip-existing`. Space đã có thì không mở lại; bước e vừa thêm version định nghĩa mới thì nâng space lên
+//      version đó (`--upgrade`, như nút "Nâng lên vN"), không thì giữ version admin đã chọn. Tắt bằng `CAI_DEV_SPACES=off`
+//      hoặc `--no-seed`.
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -333,15 +340,20 @@ function dirDigest(dir) {
   return hash.digest('hex');
 }
 
-const GSM_SEED = 'templates/green_sm_fleet=org-green-sm=configs/environments/local/slots-green-sm.yaml';
+// Spec 087 §11 (sửa 19/10/2026): GSM là định nghĩa của org gốc, chỉ space "Ban Quản lý đội xe" chạy nó.
+const GSM_SEED = 'templates/green_sm_fleet=org-green-sm=definition';
+const DEFINITION = 'definition';
+// Org gốc của GSM chạy Template quản trị (bước d); DB cũ chạy `green_sm_fleet` ở org gốc thì chuyển một lần.
+const GSM_ROOT = { org: 'org-green-sm', name: 'Green SM', replace: 'green_sm_fleet' };
 
 function seedTargets() {
   const raw = (process.env.CAI_DEV_SEED ?? '').trim() || (caiEnv.CAI_DEV_SEED ?? '').trim();
   if (raw.toLowerCase() === 'off') return [];
   const spec = raw || (deploymentEnv === 'local' ? GSM_SEED : '');
   return spec.split(',').map((item) => item.trim()).filter(Boolean).map((item) => {
-    const [dir, org, slots = ''] = item.split('=').map((part) => part.trim());
-    return { dir, org, slots };
+    const [dir, org, third = ''] = item.split('=').map((part) => part.trim());
+    const definition = third === DEFINITION;
+    return { dir, org, slots: definition ? '' : third, definition };
   }).filter(({ dir, org, slots }) => {
     if (!dir || !org || !existsSync(resolve(repoRoot, dir))) return false;
     if (slots && !existsSync(resolve(repoRoot, slots))) {
@@ -375,31 +387,53 @@ function runAsync(args, { capture = false } = {}) {
   });
 }
 
+const peopleFile = () => (process.env.CAI_PEOPLE_FILE ?? '').trim() || (caiEnv.CAI_PEOPLE_FILE ?? '').trim()
+  || 'configs/environments/local/people-green-sm.yaml';
+const printPrep = (output) =>
+  process.stdout.write(output.split(/\r?\n/).filter((line) => line.trim()).map((line) => `[prep] ${line}\n`).join(''));
+
+/** Bước d: org gốc của GSM chạy Template quản trị khi seed target GSM (định nghĩa) có mặt; idempotent. */
+async function prepareGsmRoot() {
+  if (!seedTargets().some((target) => target.definition && target.org === GSM_ROOT.org)) return;
+  const { status, output } = await runAsync(['org:create', '--', '--org', GSM_ROOT.org, '--name', GSM_ROOT.name,
+    '--people', peopleFile(), '--skip-existing', '--replace-template', GSM_ROOT.replace], { capture: true });
+  printPrep(output);
+  if (status !== 0) console.error(`[prep] org gốc ${GSM_ROOT.org} lỗi (exit ${status}); chạy tiếp với Template hiện có`);
+}
+
+/** Bước e. Trả true khi vừa thêm version định nghĩa mới (bước g nâng space lên version đó). */
 async function seedChangedTemplates() {
   const stateDir = resolve(repoRoot, '.local', 'dev');
   const statePath = join(stateDir, 'seeded.json');
   const state = existsSync(statePath) ? JSON.parse(readFileSync(statePath, 'utf8')) : {};
-  const people = (process.env.CAI_PEOPLE_FILE ?? '').trim() || (caiEnv.CAI_PEOPLE_FILE ?? '').trim()
-    || 'configs/environments/local/people-green-sm.yaml';
+  let newDefinition = false;
   for (const target of seedTargets()) {
-    const { dir, org, slots } = target;
+    const { dir, org, slots, definition } = target;
     const key = `${dir}=${org}`;
     const digest = seedDigest(target);
     if (state[key] === digest) {
       console.log(`[prep] Template ${dir} (${org}) không đổi từ lần seed trước — bỏ qua`);
       continue;
     }
-    // Lần đầu thử seed thường (org chưa có Template); org đã có thì tạo version mới.
-    console.log(`[prep] seed Template ${dir} → ${org} (file Template đổi từ lần seed trước)…`);
-    const base = ['template:seed', '--', dir, '--org', org, '--people', people, ...(slots ? ['--slots', slots] : [])];
-    const first = await runAsync([...base, '--skip-existing'], { capture: true });
-    const output = first.output;
-    let status = first.status;
-    if (status === 0 && output.includes('Bỏ qua')) {
-      console.log(`[prep] org ${org} đã có Template → tạo version mới`);
-      status = (await runAsync([...base, '--force-new-version'])).status;
+    let status;
+    if (definition) {
+      console.log(`[prep] seed định nghĩa ${dir} → ${org} (file Template đổi từ lần seed trước)…`);
+      const result = await runAsync(['template:seed', '--', dir, '--org', org, '--definition-only'], { capture: true });
+      printPrep(result.output);
+      status = result.status;
+      newDefinition ||= status === 0 && result.output.includes('Đã thêm định nghĩa');
     } else {
-      process.stdout.write(output.split(/\r?\n/).filter((line) => line.trim()).map((line) => `[prep] ${line}\n`).join(''));
+      // Lần đầu thử seed thường (org chưa có Template); org đã có thì tạo version mới.
+      console.log(`[prep] seed Template ${dir} → ${org} (file Template đổi từ lần seed trước)…`);
+      const base = ['template:seed', '--', dir, '--org', org, '--people', peopleFile(), ...(slots ? ['--slots', slots] : [])];
+      const first = await runAsync([...base, '--skip-existing'], { capture: true });
+      status = first.status;
+      if (status === 0 && first.output.includes('Bỏ qua')) {
+        console.log(`[prep] org ${org} đã có Template → tạo version mới`);
+        status = (await runAsync([...base, '--force-new-version'])).status;
+      } else {
+        printPrep(first.output);
+      }
     }
     if (status !== 0) {
       console.error(`[prep] seed ${dir} lỗi (exit ${status}); chạy tiếp với Template hiện có trong DB`);
@@ -409,6 +443,7 @@ async function seedChangedTemplates() {
     mkdirSync(stateDir, { recursive: true });
     writeFileSync(statePath, JSON.stringify(state, null, 2));
   }
+  return newDefinition;
 }
 
 const NEW_ORG = { org: 'org-new', people: 'configs/environments/local/people-new-org.yaml' };
@@ -420,7 +455,7 @@ async function createNewOrg() {
   if (!newOrgEnabled()) return;
   const { status, output } = await runAsync(['org:create', '--', '--org', NEW_ORG.org, '--people', NEW_ORG.people,
     '--skip-existing'], { capture: true });
-  process.stdout.write(output.split(/\r?\n/).filter((line) => line.trim()).map((line) => `[prep] ${line}\n`).join(''));
+  printPrep(output);
   if (status !== 0) console.error(`[prep] tạo ${NEW_ORG.org} lỗi (exit ${status}); chạy tiếp không có org này`);
 }
 
@@ -433,11 +468,12 @@ function spaceFiles() {
     .filter((file) => file && existsSync(resolve(repoRoot, file)));
 }
 
-/** Bước f: mở space khai trong file; `--skip-existing` nên space đã có thì không đổi gì. */
-async function openSpaces() {
+/** Bước g: mở space khai trong file; space đã có thì không mở lại, `upgrade` (vừa seed định nghĩa mới) thì nâng version. */
+async function openSpaces(upgrade) {
   for (const file of spaceFiles()) {
-    const { status, output } = await runAsync(['space:open', '--', file, '--skip-existing'], { capture: true });
-    process.stdout.write(output.split(/\r?\n/).filter((line) => line.trim()).map((line) => `[prep] ${line}\n`).join(''));
+    const { status, output } = await runAsync(['space:open', '--', file, '--skip-existing', ...(upgrade ? ['--upgrade'] : [])],
+      { capture: true });
+    printPrep(output);
     if (status !== 0) console.error(`[prep] mở space từ ${file} lỗi (exit ${status}); chạy tiếp không có space này`);
   }
 }
@@ -447,13 +483,17 @@ if (prepare && !process.argv.includes('--no-cleanup')) await cleanupStale(ports)
 if (dryRun) {
   const stateFile = resolve(repoRoot, '.local', 'dev', 'seeded.json');
   const state = existsSync(stateFile) ? JSON.parse(readFileSync(stateFile, 'utf8')) : {};
+  if (seedTargets().some((target) => target.definition && target.org === GSM_ROOT.org)) {
+    console.log(`[dry-run] org gốc ${GSM_ROOT.org}: tạo từ templates/starter nếu chưa có; đang chạy ${GSM_ROOT.replace} thì chuyển sang Template quản trị`);
+  }
   for (const target of seedTargets()) {
     const changed = state[`${target.dir}=${target.org}`] !== seedDigest(target);
-    console.log(`[dry-run] Template ${target.dir} → ${target.org}${target.slots ? ` (slot: ${target.slots})` : ''}: `
+    const kind = target.definition ? ' (định nghĩa, org không chạy)' : target.slots ? ` (slot: ${target.slots})` : '';
+    console.log(`[dry-run] Template ${target.dir} → ${target.org}${kind}: `
       + (changed ? 'sẽ seed (file đổi hoặc chưa seed bằng dev:all)' : 'không đổi, bỏ qua'));
   }
   if (newOrgEnabled()) console.log(`[dry-run] org trống ${NEW_ORG.org}: tạo từ templates/starter nếu chưa có Template`);
-  for (const file of spaceFiles()) console.log(`[dry-run] space khai trong ${file}: mở nếu chưa có`);
+  for (const file of spaceFiles()) console.log(`[dry-run] space khai trong ${file}: mở nếu chưa có; nâng version khi vừa seed định nghĩa mới`);
   console.log(`[dry-run] fleet DB: ${existsSync(resolve(repoRoot, '.local', 'fleet_db', 'credentials.env')) ? 'đã có, không dựng lại' : 'sẽ chạy fleet:db:setup'}`);
   console.log(`[dry-run] dịch vụ sẽ chạy: ${SERVICES.map((service) => service.name).join(', ')}`);
   process.exit(0);
@@ -491,9 +531,10 @@ const seedAfter = prepare && !process.argv.includes('--no-seed') ? SERVICES.find
 for (const [index, service] of SERVICES.entries()) {
   // Seed cần MCP server đang chạy (discover manifest) và chạy trước API/worker để chúng dùng Template mới.
   if (index === seedAfter) {
-    await seedChangedTemplates();
+    await prepareGsmRoot();
+    const newDefinition = await seedChangedTemplates();
     await createNewOrg();
-    await openSpaces();
+    await openSpaces(newDefinition);
   }
   start(service);
   if (service.port && service.name !== 'web') await waitForPort(service.name, service.port);

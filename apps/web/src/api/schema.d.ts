@@ -6693,6 +6693,10 @@ export interface components {
        * @enum {string}
        */
       status: "ok" | "unavailable";
+      /** Template Id */
+      template_id?: string | null;
+      /** Template Name */
+      template_name?: string | null;
       /**
        * Ticket Refs
        * @default []

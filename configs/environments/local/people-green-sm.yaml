@@ -1,51 +1,39 @@
-# Người demo tổng hợp của org-green-sm (Template green_sm_fleet — kịch bản đội xe, Spec 055): people file
-# local của sản phẩm (CAI_PEOPLE_FILE) và nguồn của danh sách người mẫu ở màn đăng nhập FE. Người của các
-# Template fixture test nằm ở backend/tests/fixtures/people/people.yaml. Không chứa người thật.
-# Người giám sát agent: role chỉ có một người thì tự gắn; có nhiều người thì khai trong supervisors (S3).
+# Người demo tổng hợp của org-green-sm: people file local của sản phẩm (CAI_PEOPLE_FILE) và nguồn của danh sách người
+# mẫu ở màn đăng nhập FE. Người của các Template fixture test nằm ở backend/tests/fixtures/people/people.yaml. Không chứa
+# người thật.
+#
+# Spec 087 §11 (sửa 19/10/2026, owner): org gốc org-green-sm chỉ chạy Template quản trị (Template khởi đầu
+# `templates/starter`: role org-admin + Admin assistant) và sở hữu Template làm việc `green_sm_fleet` làm định nghĩa. Mọi
+# việc đội xe chạy trong space "Ban Quản lý đội xe" (spaces-green-sm.yaml), nơi Tổng giám đốc, Quản lý đội xe và Trưởng
+# xưởng giữ role GSM của họ. Ở org gốc họ chỉ là thành viên (đăng nhập, tài khoản Google) không có role, nên đăng nhập là
+# vào thẳng space. Người giám sát agent của space: người duy nhất giữ supervisor_role (quan-ly-doi-xe) trong space.
 people:
   - principal_id: user-fleet-director
     display_name: Tổng giám đốc vận hành
     org_id: org-green-sm
-    role_ids: [giam-doc-van-hanh]
+    role_ids: []
     reports_to: null
     availability: available
 
   - principal_id: user-fleet-manager
     display_name: Quản lý phụ trách đội xe
     org_id: org-green-sm
-    role_ids: [quan-ly-doi-xe]
+    role_ids: []
     reports_to: user-fleet-director
     availability: available
 
   - principal_id: user-fleet-workshop
     display_name: Trưởng xưởng kỹ thuật
     org_id: org-green-sm
-    role_ids: [truong-xuong]
+    role_ids: []
     reports_to: user-fleet-director
     availability: available
 
   - principal_id: user-fleet-admin
     display_name: Quản trị org Green SM
     org_id: org-green-sm
-    # Tài khoản demo giữ gần như mọi role của Template để kiểm thử mọi màn hình và flow (như org-admin của
-    # `_sample`); Template thật nên cấp hẹp hơn. Không giữ truong-xuong: role nhận việc task_assign và người được mời
-    # họp phải có đúng một người, nếu không A01 phải hỏi lại "giao cho ai" (issue #119); thử màn xưởng bằng
-    # user-fleet-workshop. Không giữ quan-ly-doi-xe (12/10/2026) cùng lý do: cảnh báo đầu ca của A05 (effect
-    # fleet_send_alert, recipient_role quan-ly-doi-xe) phải có đúng một người nhận; org-admin đã có mọi quyền admin cần
-    # (chạy/sửa mọi agent, ticket.manage, trợ lý quản trị). Hệ quả: admin không còn là thành viên phòng "Điều hành đội xe"
-    # (phòng theo role quan-ly-doi-xe, truong-xuong) — thử phòng bằng user-fleet-manager / user-fleet-workshop. Không giữ
-    # giam-doc-van-hanh (15/10/2026): role đó chỉ còn Tổng giám đốc, để việc/thông báo gửi role tới đúng một người và phòng
-    # có role này (vd tổ mới onboard qua trợ lý quản trị) không kéo admin vào; org-admin đã chạy được mọi agent.
+    # Admin của org gốc: Template, người, space, kết nối Google, ticket (Admin assistant). Giữ space.manage nên không vào
+    # space nào (Spec 087 Q2); thử màn của người dùng bằng user-fleet-manager / user-fleet-workshop.
     role_ids: [org-admin]
     reports_to: null
     availability: available
-
-# Người giám sát của mọi agent đội xe là user-fleet-manager (người duy nhất của role quan-ly-doi-xe; khai rõ cho dễ đọc).
-supervisors:
-  - {org_id: org-green-sm, agent: gsm-quan-ly-doi-xe, principal_id: user-fleet-manager}
-  - {org_id: org-green-sm, agent: gsm-tinh-trang-xe, principal_id: user-fleet-manager}
-  - {org_id: org-green-sm, agent: gsm-ha-tang-sac, principal_id: user-fleet-manager}
-  - {org_id: org-green-sm, agent: gsm-nhu-cau-khu-vuc, principal_id: user-fleet-manager}
-  - {org_id: org-green-sm, agent: gsm-noti-bot, principal_id: user-fleet-manager}
-  # Spec 065: trợ lý quản trị (supervisor_role org-admin chỉ có tài khoản demo admin).
-  - {org_id: org-green-sm, agent: gsm-admin-assistant, principal_id: user-fleet-admin}

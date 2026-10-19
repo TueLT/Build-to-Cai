@@ -1841,6 +1841,7 @@ export const vi = {
     templateUpdate: {
       title: 'Thay đổi Template',
       intro: 'Duyệt sẽ áp cả {{count}} file thành một Template version mới từ v{{version}}; chỉ áp khi Template chưa đổi từ lúc đề xuất và bạn có quyền lưu các thay đổi này.',
+      introUnused: 'Duyệt sẽ lưu cả {{count}} file thành version mới của Template "{{name}}" (từ v{{version}}). Org không chạy Template này: space dùng nó chỉ đổi khi bạn nâng version ở Quản trị › Spaces.',
       outdated: 'Đề xuất dạng cũ (theo mục): không áp được nữa. Từ chối và nhờ trợ lý đề xuất lại.',
       tickets: 'Xử lý ticket: {{refs}}',
       note: 'Ghi chú version',

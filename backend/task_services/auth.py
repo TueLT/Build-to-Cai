@@ -31,15 +31,16 @@ from datetime import timedelta
 from typing import Any
 from urllib.parse import urlencode, urlsplit
 
-from sqlalchemy import delete, func, insert, or_, select, update
+from sqlalchemy import delete, func, insert, select, update
 
 from domain.canonical import content_digest
 from governance.auth.actions import Action, ResourceType
 from integrations.google_signin import GoogleSigninClient, SigninError, authorization_url, default_client, sha256_hex
 from persistence.audit import UNKNOWN_ORG_ID, append_audit
 from persistence.google_identities import by_email, by_sub, identities_of, store_sub
+from persistence.identity import user_memberships, working_orgs
 from persistence.orgs import root_org
-from persistence.schema import google_signin_states, orgs, principals, user_sessions
+from persistence.schema import google_signin_states, principals, user_sessions
 from runtime_config import (
     SESSION_TTL_SECONDS, SIGNIN_STATE_TTL_SECONDS, GoogleSigninSettings, deployment_environment,
     google_signin_settings, session_secret,
@@ -295,7 +296,8 @@ class AuthServices:
 
     def memberships(self, caller: str) -> dict[str, Any]:
         """Các org người dùng là thành viên active (org gốc và space, Spec 087 §7) cho bộ chuyển org của web; org gốc
-        trước. `current` = org của request này (header `X-CAI-Org`, mặc định org gốc).
+        trước. Chỉ liệt kê org người đó giữ role (`working_orgs`): người chỉ làm việc trong space không thấy org gốc, và
+        phần tử đầu là org mặc định của request không có header. `current` = org của request này (header `X-CAI-Org`).
 
         Org trong header không còn hợp lệ (người đã rời space) không làm route này lỗi: web cần danh sách để quay về
         org gốc. Quyền đọc kiểm ở org gốc; `current` chỉ đúng với org header khi người còn là thành viên."""
@@ -307,13 +309,7 @@ class AuthServices:
             reset_requested_org(token)
         self.services.authorize(context, Action.IDENTITY_READ, ResourceType.IDENTITY, context.initiator_user_id)
         with self.engine.connect() as conn:
-            rows = conn.execute(
-                select(principals.c.org_id, orgs.c.name, orgs.c.parent_org_id)
-                .outerjoin(orgs, orgs.c.org_id == principals.c.org_id)
-                .where(principals.c.principal_id == context.initiator_user_id, principals.c.kind == "user",
-                       principals.c.status == "active", or_(orgs.c.status.is_(None), orgs.c.status == "active"))
-                .order_by(orgs.c.parent_org_id.is_not(None), principals.c.created_at, principals.c.org_id)
-            ).all()
+            rows = working_orgs(user_memberships(conn, context.initiator_user_id))
         return {"items": [{"org_id": row.org_id, "name": row.name or row.org_id, "parent_org_id": row.parent_org_id,
                            "current": row.org_id == (requested or context.org_id)} for row in rows]}
 

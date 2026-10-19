@@ -71,7 +71,7 @@ def test_native_functions_exist_and_template_update_is_an_effect_proposal():
                        "create": None, "delete": None},
                       {"path": "agents/helper.yaml", "old_str": None, "new_str": None, "create": "member_id: helper\n",
                        "delete": None}],
-            "note": "Sửa skill", "ticket_ids": ["T-3", "#5"]}
+            "note": "Sửa skill", "ticket_ids": ["T-3", "#5"], "template_id": None}
     outcome = function.to_outcome(function.args_model.model_validate(args))
     proposal = outcome["proposal"]
     assert (outcome["wait_reason"], proposal["action"], proposal["recipient_ref"]) == (

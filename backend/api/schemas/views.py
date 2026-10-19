@@ -1068,6 +1068,9 @@ class TemplateUpdateView(ContractModel):
 
     status: Literal["ok", "unavailable"]
     base_version: int | None = None
+    # Spec 087 §11: Template org sở hữu mà không dùng (Template của space); None = Template org đang dùng.
+    template_id: str | None = None
+    template_name: str | None = None
     note: str = ""
     ticket_refs: list[str] = []
     files: list[TemplateUpdateFileView] = []

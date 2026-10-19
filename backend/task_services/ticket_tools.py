@@ -191,7 +191,7 @@ class TicketToolPort:
         if tool == "template_read":
             from task_services.template_update import read_file
 
-            return read_file(self.services, requester, args.path, args.from_line)
+            return read_file(self.services, requester, args.path, args.from_line, getattr(args, "template_id", None))
         if tool == "trace_read":
             return _trace_text(self.services, requester, args.run)
         if tool in ADMIN_READ_TOOL_IDS:
@@ -264,8 +264,12 @@ def template_update_effect_caller(services):
                    "agents_created": receipt.get("agents_created") or [],
                    "agents_toggled": receipt.get("agents_toggled") or [],
                    "tickets_noted": [ticket_ref(number) for number in resolved]}
+        # Spec 087 §11: Template của space (org không dùng) — space chỉ đổi khi admin nâng version ở tab Spaces.
+        head = (f"Đã lưu Template {receipt['template_id']} v{version} (space dùng Template này chỉ đổi khi admin bấm "
+                f"\"Nâng lên v{version}\" ở Quản trị › Spaces): " if receipt.get("template_id")
+                else f"Đã áp Template v{version}: ")
         return RoutineEffectOutcome(result=ToolCallResult(
             tool_id=tool_id, call_id=call_id, status="ok", args=args,
-            limitations=[f"Đã áp Template v{version}: " + json.dumps(payload, ensure_ascii=False)]))
+            limitations=[head + json.dumps(payload, ensure_ascii=False)]))
 
     return call

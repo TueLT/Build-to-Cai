@@ -30,7 +30,8 @@ function DiffBlock({ label, change, diff }: { label: string; change: string; dif
  * Thẻ duyệt `template_update` (Spec 065 §6, §7; Spec 090 §6): đề xuất của trợ lý quản trị sửa file Template — diff trước →
  * sau theo từng file (platform dựng lúc đề xuất trên Template `base_version`; một thẻ cho mọi file, duyệt thành một
  * version), ghi chú version và ticket được xử lý. Đề xuất trước Spec 090 (diff theo mục) vẫn hiện nhưng không áp được.
- * Luôn do con người duyệt; duyệt thì worker áp bằng quyền của người duyệt như khi tự lưu ở màn Template.
+ * Luôn do con người duyệt; duyệt thì worker áp bằng quyền của người duyệt như khi tự lưu ở màn Template. Đề xuất cho Template
+ * của space (`template_id`, org gốc không chạy nó, Spec 087 §11) ghi rõ tên Template và việc nâng version ở tab Spaces.
  */
 export function TemplateUpdateCard({ update }: { update: TemplateUpdateView }) {
   const { t } = useTranslation();
@@ -48,7 +49,11 @@ export function TemplateUpdateCard({ update }: { update: TemplateUpdateView }) {
     <section aria-label={t('approval.templateUpdate.title')} data-testid="template-update"
       className="space-y-2 rounded-xl bg-[var(--secondary)] px-3.5 py-2.5 text-xs">
       <h4 className="font-semibold">{t('approval.templateUpdate.title')}</h4>
-      <p className="text-[var(--muted-foreground)]">{t('approval.templateUpdate.intro', { version: update.base_version ?? '', count: files.length || items.length })}</p>
+      <p className="text-[var(--muted-foreground)]">
+        {update.template_id
+          ? t('approval.templateUpdate.introUnused', { name: update.template_name || update.template_id, version: update.base_version ?? '', count: files.length })
+          : t('approval.templateUpdate.intro', { version: update.base_version ?? '', count: files.length || items.length })}
+      </p>
       {files.length === 0 && items.length > 0 && (
         <p role="alert" className="rounded bg-[var(--red-soft)] px-2 py-1 text-[var(--red)]" data-testid="template-update-outdated">
           {t('approval.templateUpdate.outdated')}

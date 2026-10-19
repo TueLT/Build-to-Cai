@@ -35,6 +35,7 @@ FLEET_TOKEN_ENV = "CAI_FLEET_DB_MCP_SHARED_TOKEN"
 SANDBOX_ENV = "CAI_SANDBOX_BACKEND"
 FLEET_TEMPLATE = REPO / "templates" / "green_sm_fleet"
 FLEET_PEOPLE = REPO / "configs" / "environments" / "local" / "people-green-sm.yaml"
+FLEET_SPACES = REPO / "configs" / "environments" / "local" / "spaces-green-sm.yaml"
 FLEET_ENTRY = {"auth_ref": f"env:{FLEET_TOKEN_ENV}", "risk_tier": "R", "timeout_seconds": 60, "max_output_chars": 20000,
                # Spec 052: như danh mục local — tái dùng kết quả đọc trong một request khi server khai data_version.
                "reuse_tools": [f"fleet_{kind}_{domain}" for kind in ("describe", "export")
@@ -60,6 +61,20 @@ def _load(name: str, path: Path):
     sys.modules[name] = module
     spec.loader.exec_module(module)
     return module
+
+
+def fleet_people():
+    """Người demo với role GSM khi test cho một org chạy thẳng Template green_sm_fleet: role ở org gốc
+    (`people-green-sm.yaml`, admin giữ org-admin) cộng role của họ trong space "Ban Quản lý đội xe" (`spaces-green-sm.yaml`).
+    Từ 19/10/2026 org gốc chỉ chạy Template quản trị (Spec 087 §11) nên role GSM chỉ nằm ở file space."""
+    from template.people import load_people_file
+
+    people = load_people_file(FLEET_PEOPLE)
+    (space,) = yaml.safe_load(FLEET_SPACES.read_text(encoding="utf-8"))["spaces"]
+    roles = {member["member_id"]: tuple(member["role_ids"]) for member in space["members"]}
+    return people.model_copy(update={"people": tuple(
+        person.model_copy(update={"role_ids": (*person.role_ids, *roles.get(person.principal_id, ()))})
+        for person in people.people)})
 
 
 def load_fleet_db_server():

@@ -14,6 +14,11 @@
   "T-3, T-5: <ghi chú>". Thành công → dòng "Đã xử lý ở Template vN" + `resolved_version` trên từng ticket.
 - **Quyền = requester ∩ agent:** agent bind tool; mọi kiểm quyền là của requester qua service ghi trực tiếp, nên agent không
   bao giờ áp được thứ admin không tự lưu được. Proposal dạng cũ (`changes` theo mục) không áp được: `proposal_outdated`.
+- **Template org không dùng (Spec 087 §5, §11 sửa 19/10/2026):** `template_id` chọn một định nghĩa org gốc sở hữu mà không
+  dùng (Template của space; org gốc chỉ chạy Template quản trị). Cây file là định nghĩa mới nhất (giá trị giả cho slot khi
+  dựng thử, file ghi lại `slot:NAME`), không có `people.yaml` (người thuộc org, vào space ở tab Spaces); áp = version định
+  nghĩa mới qua cùng `TemplateConfigServices.save` (`template_id` trong body), tạo/bật/tắt agent được; space đang dùng chỉ
+  đổi khi admin nâng version ở tab Spaces.
 """
 
 import difflib
@@ -53,11 +58,15 @@ class UpdatePlan:
     toggled: list[str] = field(default_factory=list)
     note: str = ""
     tickets: list[int] = field(default_factory=list)
+    # Định nghĩa org sở hữu mà không dùng (None = Template org đang dùng); tên để thẻ duyệt ghi rõ Template nào.
+    template_id: str | None = None
+    template_name: str | None = None
 
     def preview(self) -> dict[str, Any]:
         return {"status": "ok", "kind": "template_update", "base_version": self.base_version, "note": self.note,
                 "ticket_refs": [f"T-{number}" for number in self.tickets], "files": self.files,
-                "agents_created": self.created, "agents_toggled": self.toggled}
+                "agents_created": self.created, "agents_toggled": self.toggled,
+                **({"template_id": self.template_id, "template_name": self.template_name} if self.template_id else {})}
 
 
 @dataclass
@@ -68,6 +77,12 @@ class _State:
     supervisors: dict[str, str]
     definition: TemplateDefinition
     slot_values: dict[str, str]
+    # Định nghĩa org không dùng (`template_id` của tool): không có người, giá trị slot là giá trị giả của bản dựng thử.
+    template_id: str | None = None
+
+    @property
+    def unused(self) -> bool:
+        return self.template_id is not None
 
 
 def parse_fields(fields: dict[str, Any]) -> tuple[list[dict[str, Any]], str, list[int]]:
@@ -103,14 +118,32 @@ def version_note(numbers: list[int], note: str) -> str:
     return text if len(text) <= NOTE_MAX_CHARS else text[: NOTE_MAX_CHARS - 1] + "…"
 
 
-def _load_state(conn, org: str) -> _State:
+def template_id_of(fields: dict[str, Any]) -> str | None:
+    """`template_id` của đề xuất/lời đọc: rỗng = Template org đang dùng."""
+    return str(fields.get("template_id") or "").strip() or None
+
+
+def _load_state(conn, org: str, template_id: str | None = None) -> _State:
+    """Version hiện hành của Template org đang dùng, hoặc (`template_id` khác Template đó) định nghĩa mới nhất của một
+    Template org gốc sở hữu mà không dùng."""
     from task_services.member_admin import load_people_state
-    from template.store import pinned_definition
+    from task_services.template_config import _probe_template
+    from template.definition import parse_slots, probe_values
+    from template.store import latest_definition, pinned_definition
 
     pin = current_pin(conn, org)
     pinned = pinned_definition(conn, org)
     if pin is None or pinned is None:
         raise UpdateError("Org chưa có Template hiện hành.")
+    in_use = conn.execute(select(orgs.c.template_id).where(orgs.c.org_id == org)).scalar_one_or_none()
+    if template_id is not None and template_id != in_use:
+        latest = latest_definition(conn, org, template_id)
+        if latest is None:
+            raise UpdateError(f"template_not_found: org không sở hữu Template '{template_id}'; template_read không có "
+                              "template_id liệt kê Template org đang dùng và các Template của space.")
+        definition = TemplateDefinition(latest.content)
+        return _State(latest.version, _probe_template(latest.content, org), {}, {}, definition,
+                      probe_values(parse_slots(latest.content.get("slots"))), template_id)
     base, users, supervisors = load_people_state(conn, org, pin.version)
     return _State(pin.version, base, users, supervisors, TemplateDefinition(pinned[0]), pinned[1])
 
@@ -122,7 +155,7 @@ def _people(org: str, users: dict[str, Any], supervisors: dict[str, str]) -> dic
 
 
 def _tree(state: _State, org: str) -> dict[str, TreeFile]:
-    return file_tree(state.definition, _people(org, state.users, state.supervisors))
+    return file_tree(state.definition, None if state.unused else _people(org, state.users, state.supervisors))
 
 
 def _diff(before: str | None, after: str | None, path: str) -> str:
@@ -139,7 +172,9 @@ def _file_items(state: _State, org: str, candidate, people: dict[str, Any], crea
     """Một mục mỗi file đổi: bản dựng chuẩn của base so với của bản cuối (thấy cả phần platform tự thêm)."""
     before = {path: item.text for path, item in _tree(state, org).items()}
     final = definition_of(candidate, slots=state.definition.slots, slot_values=state.slot_values)
-    after = {item.path: item.text for item in definition_files(final)} | {PEOPLE_FILE: people_text(people)}
+    after = {item.path: item.text for item in definition_files(final)}
+    if not state.unused:
+        after[PEOPLE_FILE] = people_text(people)
     items = []
     for path in [*before, *(path for path in after if path not in before)]:
         old, new = before.get(path), after.get(path)
@@ -174,7 +209,7 @@ def plan_update(engine, org: str, fields: dict[str, Any], requester: str | None 
         if parent is not None:  # Spec 087 §5: định nghĩa của space thuộc org cha
             raise UpdateError(f"template_managed_by_parent: Template của org {org} do org {parent} quản lý; sửa ở org "
                               "cha.")
-        state = _load_state(conn, org)
+        state = _load_state(conn, org, template_id_of(fields))
     base = state.base
     try:
         files, changed = apply_edits(_tree(state, org), edits)
@@ -190,6 +225,9 @@ def plan_update(engine, org: str, fields: dict[str, Any], requester: str | None 
     for agent in candidate.agents:
         if agent.member_id in created:
             candidate = with_agent_links(candidate, agent)
+    if state.unused and people_data is not None:
+        raise UpdateError(f"{PEOPLE_FILE}: Template '{state.template_id}' không có người (người thuộc org); thêm người vào "
+                          "org ở Template org đang dùng, rồi admin gắn người và role vào space ở Quản trị › Spaces.")
     try:
         users, supervisors = (parse_people(org, people_data) if people_data is not None
                               else (state.users, state.supervisors))
@@ -198,7 +236,7 @@ def plan_update(engine, org: str, fields: dict[str, Any], requester: str | None 
     people_changed = users != state.users or supervisors != state.supervisors
     bound = dict(supervisors)
     if created:
-        if requester is None:
+        if requester is None and not state.unused:
             raise UpdateError("Không xác định được người tạo agent.")
         with engine.connect() as conn:
             taken = {row[0] for row in conn.execute(select(principals.c.principal_id).where(
@@ -206,8 +244,10 @@ def plan_update(engine, org: str, fields: dict[str, Any], requester: str | None 
         if taken:
             raise UpdateError(f"agents/{sorted(taken)[0]}.yaml: id đã được dùng (agent hoặc người cũ của org); chọn "
                               "member_id khác.")
-        # Spec 014: người giám sát của agent mới là người tạo (requester); ghi đè nếu file người khai khác.
-        bound |= {agent_id: requester for agent_id in created}
+        # Spec 014: người giám sát của agent mới là người tạo (requester); ghi đè nếu file người khai khác. Định nghĩa
+        # không dùng: người giám sát lấy từ người của space khi mở/nâng.
+        if not state.unused:
+            bound |= {agent_id: requester for agent_id in created}
     before_content, after_content = content_of(base), content_of(candidate)
     sections = {name: value for name, value in after_content.items() if value != before_content[name]}
     if people_changed:
@@ -218,8 +258,10 @@ def plan_update(engine, org: str, fields: dict[str, Any], requester: str | None 
         _guard_locked(base, candidate, AgentChanges(created=tuple(created), toggled=tuple(toggled)))
         candidate = writes.validated(candidate)
         # Người + người giám sát phải khớp Template mới như khi lưu (`save`: đổi role/người hay tạo agent →
-        # `bind_people`, đổi `supervisor_role` → `_check_supervisor_roles`).
-        if people_changed or "roles" in sections or created:
+        # `bind_people`, đổi `supervisor_role` → `_check_supervisor_roles`). Định nghĩa không dùng không có người.
+        if state.unused:
+            pass
+        elif people_changed or "roles" in sections or created:
             bind_people(PeopleFile(people=tuple(users.values()), supervisors=tuple(
                 SupervisorAssignment(org_id=org, agent=agent, principal_id=principal)
                 for agent, principal in bound.items())), candidate)
@@ -232,7 +274,8 @@ def plan_update(engine, org: str, fields: dict[str, Any], requester: str | None 
         raise UpdateError(f"invalid_configuration: {exc}") from exc
     items = _file_items(state, org, candidate, _people(org, users, bound), created, toggled)
     return UpdatePlan(base_version=state.version, sections=sections, files=items, created=created,
-                      toggled=list(toggled), note=note, tickets=numbers)
+                      toggled=list(toggled), note=note, tickets=numbers, template_id=state.template_id,
+                      template_name=base.name if state.unused else None)
 
 
 def problem_of(engine, org: str, fields: dict[str, Any], requester: str | None = None) -> str | None:
@@ -276,36 +319,46 @@ def apply_update(services, requester: str, fields: dict[str, Any], *, idempotenc
     try:
         body = SaveTemplateConfigCommand.model_validate({
             "expected_template_version": plan.base_version, "note": version_note(plan.tickets, plan.note),
-            **plan.sections})
+            **({"template_id": plan.template_id} if plan.template_id else {}), **plan.sections})
     except ValidationError as exc:
         raise UpdateError(f"Nội dung không hợp lệ: {exc}") from exc
     receipt = TemplateConfigServices(services).save(
         requester, body, idempotency_key, AgentChanges(created=tuple(plan.created), toggled=tuple(plan.toggled)))
-    return {**receipt, "tickets": plan.tickets,
+    return {**receipt, "tickets": plan.tickets, "template_id": plan.template_id, "template_name": plan.template_name,
             "files": [{key: item[key] for key in ("path", "change")} for item in plan.files]}
 
 
 # --- template_read ---
 
 
-def read_file(services, requester: str, path: str | None, from_line: int | None = None) -> str:
+def read_file(services, requester: str, path: str | None, from_line: int | None = None,
+              template_id: str | None = None) -> str:
     """Danh sách file của Template hiện hành, hoặc nguyên văn một file (từ `from_line`), qua `TemplateConfigServices.view`
-    (cần `role.manage`, có audit)."""
+    (cần `role.manage`, có audit). `template_id`: định nghĩa org sở hữu mà không dùng (Template của space). Danh sách file
+    kèm các Template org có, để agent biết sửa Template nào."""
     from task_services.template_config import TemplateConfigServices
 
     view = TemplateConfigServices(services).view(requester)
     org = view["org_id"]
     with services.engine.connect() as conn:
-        state = _load_state(conn, org)
+        state = _load_state(conn, org, template_id)
     tree = _tree(state, org)
-    header = f"Template v{state.version}"
+    header = (f"Template {state.template_id} ({state.base.name}) v{state.version} — org không dùng; space dùng Template này "
+              "chỉ đổi khi admin nâng version ở Quản trị › Spaces" if state.unused else f"Template v{state.version}")
     if not path:
         lines = [f"{header} — {len(tree)} file (path, kích thước; * = chỉ đọc)"]
         for item in tree.values():
             mark = "" if item.editable else " *"
             hint = f" — {item.hint}" if item.hint else ""
             lines.append(f"- {item.path} ({item.size} B){mark}{hint}")
-        lines.append("(đọc một file: template_read với path; sửa: template_update với edits)")
+        lines.append("(đọc một file: template_read với path; sửa: template_update với edits"
+                     + (f" và template_id={state.template_id})" if state.unused else ")"))
+        others = [item for item in view.get("templates") or [] if item["template_id"] != (state.template_id or
+                                                                                          view["template_id"])]
+        if others:
+            lines.append("Template khác của org (đọc/sửa bằng template_id):")
+            lines += [f"- {item['template_id']} ({item['name']}): "
+                      + ("org đang dùng" if item["in_use"] else f"{item['spaces']} space đang dùng") for item in others]
         return "\n".join(lines)
     clean = path.strip().removeprefix("./").lstrip("/")
     item = tree.get(clean)
