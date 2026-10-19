@@ -1,8 +1,9 @@
 """Context Builder cho persistent memory (F16): nạp chỉ mục `/memories/MEMORY.md` một lần đầu run.
 
 Cơ chế auto memory của Claude: đầu mỗi session, phần đầu của chỉ mục memory được đưa vào context; file
-chi tiết model tự đọc on-demand bằng tool `memory`. Ở đây khối chỉ mục + protocol render vào **system
-instructions** (ổn định trong run — prefix prompt cache, Spec 046), nên builder cache kết quả theo agent:
+chi tiết model tự đọc on-demand bằng tool `memory`. Ở đây khối chỉ mục + protocol đi trong message của
+yêu cầu (khóa `memory`, sau history — Spec 046 §7: chỉ mục theo requester và đổi khi agent ghi, nên không nằm
+trong system instructions dùng chung), ổn định trong run, nên builder cache kết quả theo agent:
 lần `decide` đầu của mỗi agent trong run đọc store, các lượt sau dùng lại byte đã đọc (model tự ghi giữa
 run không đổi phần này; nó thấy kết quả lệnh và có thể view lại).
 

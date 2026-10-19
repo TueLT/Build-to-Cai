@@ -71,9 +71,12 @@ def test_view_replaces_source_refs_with_handles_and_drops_provenance_keys():
     # Corpus: một khối không nguồn theo section; chú giải nằm sau khối corpus.
     assert stable["knowledge_results"] == [{"corpus": "FIXTURE_corpus", "sections": [
         {"passage_locator": f"Doc > s{n}", "excerpt": f"Section {n}"} for n in range(3)]}]
-    assert list(stable).index("knowledge_results") < list(stable).index("sources") < list(stable).index("history")
-    assert stable["sources"] == ["S1: FIXTURE_corpus (fixture)", "S2: src-old (fixture)"]
-    assert stable["history"][0]["source_refs"] == ["S2"]
+    # Spec 046 §7: message context chỉ mang chú giải của nguồn nó dùng; mỗi tin history một message kèm chú giải nguồn mới.
+    assert list(stable) == ["agent_id", "knowledge_results", "sources"]
+    assert stable["sources"] == ["S1: FIXTURE_corpus (fixture)"]
+    history = json.loads(transcript["entries"][1]["i"]["content"][0]["text"])
+    assert history["history"][0]["source_refs"] == ["S2"] and history["sources"] == ["S2: src-old (fixture)"]
+    assert stable_body(ctx, "native")["sources"] == ["S1: FIXTURE_corpus (fixture)", "S2: src-old (fixture)"]
     # Mỗi nguồn đúng một dòng chú giải trong transcript; nguồn tool có nhãn tool(args) theo alphabet.
     for handle in ("S1", "S2", "S3", "S4"):
         assert sent.count(f"{handle}: ") == 1
@@ -140,12 +143,12 @@ def test_attachment_source_id_rendered_as_handle_with_file_name():
 # --- Transcript ---
 
 
-def test_transcript_v1_is_rebuilt_once():
+def test_older_transcript_version_is_rebuilt_once():
     ctx = context(tool_results=[tool("c1", {"view": "a"})])
     old = begin_turn(ctx, protocol="native", model="m", step="s")
-    legacy = {**old, "v": 1}
+    legacy = {**old, "v": 2}
     rebuilt = begin_turn(ctx.model_copy(update={"transcript": legacy}), protocol="native", model="m", step="s")
-    assert TRANSCRIPT_VERSION == 2 and rebuilt["rebuilds"] == old["rebuilds"] + 1
+    assert TRANSCRIPT_VERSION == 3 and rebuilt["rebuilds"] == old["rebuilds"] + 1
     again = begin_turn(ctx.model_copy(update={"transcript": rebuilt}), protocol="native", model="m", step="s2")
     assert again["rebuilds"] == rebuilt["rebuilds"]
     assert [entry["i"] for entry in again["entries"][: len(rebuilt["entries"])]] == [

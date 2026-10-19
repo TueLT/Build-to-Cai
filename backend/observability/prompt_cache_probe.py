@@ -5,14 +5,19 @@ sẵn tổng hợp đủ lớn (> 1024 token) để cache có hiệu lực. Mỗ
 
 - `--mode append` (mặc định): input chỉ nối thêm (Spec 046).
 - `--mode rebuild`: mô phỏng trước Spec 046 — bỏ transcript mỗi lượt nên mỗi lượt dựng lại input từ đầu.
+- `--mode conversation` (Spec 046 §7): bốn run nối nhau của cùng agent — A1 (người dùng A), B1 (người dùng B: memory
+  khác, thiếu quyền một agent con), A2 và A3 (A hỏi tiếp trong cùng hội thoại, history dài thêm, memory A đổi sau A1).
+  Lượt đầu của B1 đo prefix dùng chung giữa người dùng; lượt đầu của A2/A3 đo phần history cũ dùng lại được.
 - `--protocol native|decision`.
 
 Cần `OPENAI_API_KEY` trong môi trường (`npm run cache:probe` nạp `.env` qua `uv --env-file`). Ví dụ (từ root):
 
     npm run cache:probe -- --protocol native --mode append
     npm run cache:probe -- --protocol native --mode rebuild
+    npm run cache:probe -- --protocol native --mode conversation
 
-Chi phí: khoảng 4–6 request, mỗi request ~6–12k token vào. Dữ liệu hoàn toàn tổng hợp.
+Chi phí: khoảng 4–6 request mỗi run, mỗi request ~6–12k token vào (`conversation`: bốn run). Dữ liệu hoàn toàn tổng
+hợp. Không import gì riêng của Spec 046 §7 nên chạy được trên commit trước đó để so trước/sau.
 """
 
 import argparse
@@ -65,11 +70,32 @@ class Loader:
         return [corpus()]
 
 
+# --mode conversation: (người dùng, memory của agent cho người đó, agent con thiếu quyền, câu hỏi).
+CONVERSATION = (
+    ("A1", "Memory: FIXTURE người dùng A — ưu tiên kho K1.\n", [], "Đơn xuất trễ ở K1–K3 tuần này?"),
+    ("B1", "Memory: FIXTURE người dùng B — báo cáo ngắn.\n", ["Agent FIXTURE dự báo"],
+     "Kho nào trong K1–K3 trễ nhiều nhất tuần này?"),
+    ("A2", "Memory: FIXTURE người dùng A — ưu tiên kho K1; thích bảng.\n", [], "So sánh lại K1 với K3 giúp tôi."),
+    ("A3", "Memory: FIXTURE người dùng A — ưu tiên kho K1; thích bảng.\n", [], "Tóm tắt một câu cho K2."),
+)
+
+
+class Inject:
+    """Thêm phần theo requester vào context (như MemoryContextModel/DelegateContextModel của runtime)."""
+
+    def __init__(self, model):
+        self.model = model
+        self.fields: dict = {}
+
+    def decide(self, context):
+        return self.model.decide(context.model_copy(update=self.fields))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", default="gpt-5.6-luna")
     parser.add_argument("--protocol", choices=("native", "decision"), default="native")
-    parser.add_argument("--mode", choices=("append", "rebuild"), default="append")
+    parser.add_argument("--mode", choices=("append", "rebuild", "conversation"), default="append")
     parser.add_argument("--effort", default=None, help="reasoning effort (minimal|low|medium|high), mặc định không gửi")
     args = parser.parse_args()
     if not os.environ.get("OPENAI_API_KEY"):
@@ -106,7 +132,7 @@ def main() -> None:
                         input_schema={"type": "object", "properties": {"kho": {"type": "string"}}, "required": ["kho"]})
     port = OpenAIModelPort(client, registry, max_output_tokens=4000, request_timeout_seconds=120,
                            protocol=args.protocol)
-    model = ToolContextModel(port, lambda agent_id, scope_ref: [option])
+    model = Inject(ToolContextModel(port, lambda agent_id, scope_ref: [option]))
     if args.mode == "rebuild":  # trước Spec 046: không mang input lượt trước sang lượt sau
         original_init = graphs._Meter.__init__
 
@@ -117,12 +143,44 @@ def main() -> None:
         graphs._Meter.__init__ = forget
     graph = build_agent_graph(model=model, checkpointer=InMemorySaver(), tools=Tools(), context_loader=Loader(),
                               max_model_steps=6, context_policy=ContextPolicy())
+    if args.mode == "conversation":
+        conversation(graph, model, usage, args)
+        return
     run = f"measure-{args.protocol}-{args.mode}"
     graph.invoke({"run_id": run, "agent_id": "fixture-agent", "objective": "Đơn xuất trễ ở K1–K3 tuần này?",
                   "scope_ref": "s", "is_root": False}, thread_config(run, 40))
     values = graph.get_state(thread_config(run)).values
     print(json.dumps({"protocol": args.protocol, "mode": args.mode, "model": args.model,
                       "status": values.get("status"), "turns": usage}, ensure_ascii=False, indent=1))
+
+
+def conversation(graph, model, usage: list[dict], args) -> None:
+    """Bốn run nối nhau (`CONVERSATION`); history của A gồm câu hỏi + câu trả lời các run trước của A."""
+    stamp = datetime.now(UTC).strftime("%H%M%S")  # run_id mới mỗi lần chạy (checkpointer trong bộ nhớ)
+    history: list[dict] = []
+    runs = []
+    for name, memory, unavailable, objective in CONVERSATION:
+        model.fields = {"memory_block": memory, "unavailable_delegates": unavailable}
+        start = len(usage)
+        run = f"measure-{args.protocol}-{name}-{stamp}"
+        mine = history if name.startswith("A") else []
+        graph.invoke({"run_id": run, "agent_id": "fixture-agent", "objective": objective, "scope_ref": "s",
+                      "is_root": False, "history": list(mine)}, thread_config(run, 40))
+        values = graph.get_state(thread_config(run)).values
+        outcome = values.get("last_outcome") or {}
+        if name.startswith("A"):
+            history += [{"author_ref": "user-a", "text": objective},
+                        {"author_ref": "fixture-agent", "text": str(outcome.get("summary") or "")}]
+        turns = usage[start:]
+        runs.append({"run": name, "status": values.get("status"), "history_messages": len(mine),
+                     "first_call": turns[0] if turns else None,
+                     "input": sum(turn["input"] for turn in turns), "cached": sum(turn["cached"] for turn in turns),
+                     "turns": turns})
+    total_input = sum(run["input"] for run in runs)
+    total_cached = sum(run["cached"] for run in runs)
+    print(json.dumps({"protocol": args.protocol, "mode": args.mode, "model": args.model, "runs": runs,
+                      "hit_rate": round(total_cached / total_input, 3) if total_input else None},
+                     ensure_ascii=False, indent=1))
 
 
 if __name__ == "__main__":

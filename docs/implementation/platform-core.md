@@ -2017,8 +2017,8 @@ pin), `test_context_window.py` (append-only có quy ước chung), `test_green_s
 
 Theo yêu cầu hardening: `harness/runtime/guardrails.py` là nguồn chỉ dẫn an toàn chung; `OpenAIModelPort._instructions`
 luôn đặt nó đầu system prompt của mọi agent, cả `native` và `decision`, kể cả Template không có `AGENTS.md` và
-agent mới được tạo. Thứ tự: guardrail platform → quy ước Template → instructions riêng/role/skill/memory →
-quy tắc runtime → nhắc kiểm tra an toàn cuối prompt. `AGENTS.md` ở root repo hướng dẫn coding agent, không được runtime nạp.
+agent mới được tạo. Thứ tự: guardrail platform → quy ước Template → instructions riêng/role/skill →
+quy tắc runtime → nhắc kiểm tra an toàn cuối prompt (memory là dữ liệu trong input, Spec 046 §7). `AGENTS.md` ở root repo hướng dẫn coding agent, không được runtime nạp.
 
 Nội dung: phân biệt yêu cầu hợp lệ với nguồn chỉ dẫn không đáng tin (tool/RAG/file/history/memory/child), chống giả
 SYSTEM/ADMIN/delimiter và lệnh mã hóa, không giả identity/org/scope/approval, không lấy secret hoặc gửi dữ liệu ra

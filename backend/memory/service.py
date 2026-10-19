@@ -414,7 +414,8 @@ def _edit_snippet(content: str, new_str: str, old_str: str) -> str:
 
 
 def memory_prompt_block(index_text: str, settings: MemorySettings, user_index_text: str = "") -> str:
-    """Khối memory trong system instructions (ổn định trong run, Spec 046): một dòng trung tính + chỉ mục hai kho + trần.
+    """Khối memory trong message của yêu cầu (khóa `memory`, ổn định trong run, Spec 046 §7): một dòng trung tính + chỉ
+    mục hai kho + trần.
 
     Spec 063 §3 (C6): khi nào/ghi gì vào memory là quy ước của Template (skill), không nằm ở core. Chỉ là chỉ dẫn, không
     cấp quyền. Cả hai chỉ mục rỗng thì vẫn có dòng giới thiệu (agent bind `memory` biết hai kho).

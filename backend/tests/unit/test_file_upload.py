@@ -342,8 +342,9 @@ def test_image_is_sent_as_input_image_with_context_text(registry):
     model = AttachmentContextModel(port, store, registry, sandbox_enabled=False, preview_rows=2)
     assert isinstance(model.decide(context_for("file-lead")), FinalOutcome)
     (request,) = client.responses.calls
-    # Spec 046: message ổn định (context + ảnh) đứng đầu, message của lượt, cuối cùng chỉ dẫn của bước (developer).
-    message, step = request["input"][0], request["input"][-1]
+    # Spec 046 §7: message context, message của yêu cầu (objective, file + ảnh), message của lượt, cuối cùng chỉ dẫn
+    # của bước (developer).
+    message, step = request["input"][1], request["input"][-1]
     assert step["role"] == "developer"
     parts = message["content"]
     assert message["role"] == "user" and parts[0]["type"] == "input_text"

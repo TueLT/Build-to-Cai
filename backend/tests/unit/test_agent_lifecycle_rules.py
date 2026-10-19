@@ -1,5 +1,7 @@
 """Spec 014: action `agent.create` trên `org:<org_id>`, cờ `disabled` của agent (không cần database)."""
 
+import json
+
 import pytest
 
 from agents.snapshot import RuntimeSnapshot, SnapshotAgentRegistry
@@ -93,9 +95,10 @@ def test_disabled_delegate_is_hidden_but_stays_in_parent_delegates():
 
 def test_delegate_the_requester_cannot_use_is_named_for_the_model_only():
     """Persona test 18/10: requester thiếu `agent.execute` trên agent đích → agent đó không vào `delegates` (không giao việc
-    được) nhưng còn tên trong `unavailable_delegates`, để model nói rõ là thiếu quyền; tên vào system instructions, không vào
-    context JSON."""
+    được) nhưng còn tên trong `unavailable_delegates`, để model nói rõ là thiếu quyền. Spec 046 §7: tên đi trong message
+    context của input; instructions giống nhau dù requester đủ quyền hay không (prefix prompt cache dùng chung)."""
     from harness.runtime.openai_model import OpenAIModelPort, _payload_body
+    from harness.runtime.transcript import begin_turn
     template = load_template_dir(TEMPLATES / "_sample")
     configs = [agent_config(a, revision=0).model_copy(update={"skill_ids": ()}) for a in template.agents]
     snapshot = RuntimeSnapshot(context_contract_version=1, agents=tuple(configs),
@@ -110,10 +113,13 @@ def test_delegate_the_requester_cannot_use_is_named_for_the_model_only():
     assert seen.unavailable_delegates == [registry.get("stock-analyst").display_name]
     model = OpenAIModelPort(None, registry, max_output_tokens=1, request_timeout_seconds=1)
     text = model._instructions("x", seen)
-    assert f"Agent requester chưa có quyền dùng (không giao việc được trong run này): " \
-           f"{registry.get('stock-analyst').display_name}." in text and "ticket_create" in text
-    assert "unavailable_delegates" not in _payload_body(seen)
-    # Đủ quyền: không có dòng thiếu quyền.
+    name = registry.get("stock-analyst").display_name
+    assert "unavailable_delegates trong input" in text and "ticket_create" in text and name not in text
+    assert _payload_body(seen)["unavailable_delegates"] == [name]
+    first = json.loads(begin_turn(seen, protocol="native", model="m", step="s")["entries"][0]["i"]["content"][0]["text"])
+    assert first["unavailable_delegates"] == [name]
+    # Đủ quyền: không có danh sách thiếu quyền; instructions không đổi.
     DelegateContextModel(inner, registry, lambda run_id, target: True).decide(context)
     assert inner.contexts[-1].unavailable_delegates == []
-    assert "chưa có quyền dùng" not in model._instructions("x", inner.contexts[-1])
+    assert "unavailable_delegates" not in _payload_body(inner.contexts[-1])
+    assert model._instructions("x", inner.contexts[-1]) == text

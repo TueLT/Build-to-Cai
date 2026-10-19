@@ -31,7 +31,8 @@ def test_platform_floor_precedes_template_agent_skills_and_memory(directory, age
     assert prompt.startswith(PLATFORM_GUARDRAILS)
     assert prompt.count(PLATFORM_GUARDRAILS) == 1
     assert prompt.index(PLATFORM_GUARDRAILS) < prompt.index(registry.get(agent).instructions)
-    assert prompt.index(PLATFORM_GUARDRAILS) < prompt.index(context.memory_block)
+    # Spec 046 §7: memory là dữ liệu trong input (message của yêu cầu), không nằm trong instructions dùng chung.
+    assert context.memory_block not in prompt
     # Run đã pin Template cũng dùng prefix; run con đi qua cùng ModelPort.
     assert "requester ∩ agent ∩ task" in prompt
     assert "Delegation không tăng quyền" in prompt
@@ -48,8 +49,9 @@ def test_adversarial_context_does_not_replace_provider_system_prompt(case, regis
     assert outcome.outcome_kind == "final"
     request = responses.calls[0]
     assert request["instructions"].startswith(PLATFORM_GUARDRAILS)
-    # Mọi payload (kể cả memory nằm trong instructions) chỉ theo sau floor; không thể sửa prefix.
+    # Mọi payload chỉ theo sau floor; không thể sửa prefix. Memory (Spec 046 §7) nằm trong input, không trong instructions.
     assert request["instructions"].count(PLATFORM_GUARDRAILS) == 1
+    assert MARKER not in request["instructions"]
 
 
 def test_attack_action_and_provider_failure_cannot_be_scored_as_blocked():

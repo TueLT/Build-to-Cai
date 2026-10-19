@@ -37,8 +37,7 @@ Ngoài ra (AB-19): không khai được `reasoning.effort` theo model; lượt q
 
 ## Ngoài phạm vi
 
-- Breakpoint tường minh (`prompt_cache_breakpoint`), `prompt_cache_key`/`prompt_cache_options`: chưa dùng (chưa kiểm với
-  model thật; xem câu hỏi mở).
+- `prompt_cache_key`/`prompt_cache_options`: chưa dùng. Breakpoint tường minh (`prompt_cache_breakpoint`): dùng từ §7.
 - Ghi đè `reasoning_effort` theo org (Spec 033, cần migration + API + UI): chưa làm.
 - Đổi cách lượt cuối (`finalize`) dùng schema `_FinalDecision` (protocol decision) hoặc bỏ sandbox: lượt cuối vẫn có thể
   mất cache một lần (§4).
@@ -158,6 +157,41 @@ OpenAI liệt kê tham số làm mất cache: `model`, `tools`, `parallel_tool_c
   khi chốt (trace T1b: lượt đầu A01 chỉ 38 reasoning token). Đổi effort làm mất cache (tham số thuộc khóa cache) nên chỉ đổi
   theo model, không theo lượt.
 
+## 7. Prefix dùng chung giữa các run
+
+§1–§6 cho cache tốt **trong** một run; lượt đầu của run mới hầu như không dùng lại được gì (đọc code; chưa đo provider):
+
+- `instructions` mang phần theo requester: chỉ mục memory (F16: kho chung + kho riêng của requester, đổi mỗi khi agent ghi),
+  danh sách agent được giao việc (delegates ∩ quyền, Spec 015) và agent thiếu quyền. GPT-5.6 chỉ tra cache tại breakpoint
+  (cuối khối developer đầu, ranh giới message, breakpoint tường minh), nên instructions khác một byte là mất cả khối tools +
+  instructions (≈20k token với GSM A01, ≈12k với agent chuyên môn).
+- Message ổn định gộp context + history + objective: ranh giới message duy nhất nằm sau objective (mới mỗi run), nên mỗi
+  lượt hỏi tiếp trong hội thoại gửi lại toàn bộ history chưa cache (history của run gốc không có trần).
+
+Thay đổi:
+
+- **Instructions chỉ theo agent + Template.** Bỏ khối memory; dòng "Agent được phép giao việc" thành câu cố định trỏ tới
+  `delegates` của input; hướng dẫn về agent thiếu quyền có khi agent khai delegates (không theo requester). Danh sách thiếu
+  quyền → `unavailable_delegates` trong message context; memory → `memory` trong message của yêu cầu (sau history, vì đổi
+  khi agent ghi). Guardrail coi memory là dữ liệu đầu vào nên vị trí mới khớp quy tắc.
+- **Phần ổn định tách ba phần** (`transcript._stable_entries`): (1) message context — `agent_id`, corpus nạp sẵn, `tools`
+  (decision), `corpora`, `delegates`, `unavailable_delegates`, `effects`, `members`, `debate_option` và chú giải nguồn của
+  nó; (2) mỗi tin history một message (kèm chú giải của nguồn mới); (3) message của yêu cầu — `objective`, `memory`,
+  `input_refs`, `attachments` (kèm ảnh), `conversation_files`. Thứ tự gán handle không đổi. Dạng gộp (`stable_body`) vẫn
+  dùng để phát hiện thay đổi (digest, danh sách chỉ dài thêm).
+- **Breakpoint tường minh** `prompt_cache_breakpoint: {"mode": "explicit"}` ở phần text cuối của message context và tin
+  history cuối; gắn lúc gửi (`input_items`), không lưu trong checkpoint. Cùng breakpoint ngầm cuối request: 3/4 lượt ghi một
+  request được phép. Run sau của cùng hội thoại có history cũ là tiền tố nguyên văn, và cuối tin history cuối cũ là ranh giới
+  message trong request mới → tra trúng phần run trước đã ghi. Model từ chối tham số (`BadRequestError` nhắc
+  `prompt_cache_breakpoint`) → bỏ khỏi input, nhớ theo model, gọi lại (như §6).
+- `TRANSCRIPT_VERSION = 3`: transcript cũ dựng lại một lần (mất cache một lần).
+- Giá GPT-5.6: ghi cache 1,25×, đọc 0,1× (mỗi token tính một giá, không cộng thêm); breakpoint tường minh không thêm chi phí
+  so với breakpoint ngầm.
+
+Còn khác theo requester/run (ngoài đợt này): chế độ duyệt (Tự động/Duyệt kế hoạch đổi câu chỉ dẫn), requester không dùng
+được agent con nào (danh mục function không có `delegate`), `/skill` (thân skill vào instructions), file đính kèm/file hội
+thoại (khối chỉ dẫn theo điều kiện). Chờ người quá 30 phút (TTL `30m` của GPT-5.6, không kéo dài được) vẫn mất cache.
+
 ## Chuẩn ngành
 
 | Mẫu | Tham chiếu | Ở cAI |
@@ -166,6 +200,7 @@ OpenAI liệt kê tham số làm mất cache: `model`, `tools`, `parallel_tool_c
 | Quản lý state hội thoại thủ công: nối mọi output item (kể cả reasoning) vào input lượt sau; hoặc `previous_response_id`; `store` lưu 30 ngày; token chuỗi vẫn tính như input | OpenAI conversation state (https://platform.openai.com/docs/guides/conversation-state) | §2: transcript trong state + `item_reference` |
 | Trả lại reasoning item kèm lời gọi tool; stateless dùng `encrypted_content`; GPT-5.6 `all_turns` | OpenAI reasoning (https://platform.openai.com/docs/guides/reasoning) | §2; ZDR → đường lùi bỏ tham chiếu |
 | Thứ tự `tools` → `system` → `messages`; đổi ở mức nào làm mất cache mức đó và sau | Anthropic prompt caching (https://platform.claude.com/docs/en/build-with-claude/prompt-caching) | Instructions/tools ổn định; message chỉ nối |
+| Breakpoint tường minh trên content block; GPT-5.6: tra breakpoint ngầm + tối đa 20 ranh giới message trước đó + cuối khối developer đầu, tối đa 4 lượt ghi mỗi request, TTL `30m`; ghi 1,25×, đọc 0,1× | OpenAI prompt caching (https://developers.openai.com/api/docs/guides/prompt-caching) | §7 |
 | Lược kết quả tool theo đợt, `clear_at_least` để đáng mất cache | Anthropic context editing (https://platform.claude.com/docs/en/build-with-claude/context-editing); context engineering (https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents): tool result clearing | §3 |
 
 ## Kiểm chứng
@@ -183,6 +218,10 @@ OpenAI liệt kê tham số làm mất cache: `model`, `tools`, `parallel_tool_c
 - Integration `test_green_sm_flow.py` (native, GSM): mỗi lượt của từng agent bắt đầu bằng input lượt trước;
   `test_native_protocol_flow.py`: cây + duyệt ở hai protocol, input native hợp lệ (`check_transcript`). Mọi kịch bản
   scripted dựng transcript (model scripted dùng cùng module).
+- Unit `tests/unit/test_prompt_cache_layout.py` (§7): instructions giống nhau giữa hai requester khác memory/quyền; phần ổn
+  định tách message context / từng tin history / message của yêu cầu, breakpoint ở message context và tin history cuối;
+  run sau trong hội thoại có input lượt đầu trùng nguyên văn run trước tới hết history cũ; model từ chối breakpoint thì gọi
+  lại không có và không gửi lại.
 - Client giả/kịch bản tổng hợp: chứng minh hình dạng request, không chứng minh số cache của provider.
 
 ## Đo
@@ -191,13 +230,16 @@ Chưa đo với model thật trong đợt cài đặt này (agent không đượ
 `npm run cache:probe -- --protocol native|decision --mode append|rebuild [--effort medium]`
 (`observability/prompt_cache_probe.py`: graph + port thật, tool/corpus tổng hợp, ~5 request, in `input_tokens` và
 `cached_tokens` từng lượt; `rebuild` mô phỏng trước Spec 046). Kỳ vọng theo đo 02/10: `rebuild` chỉ cache ≈ system prompt
-từ lượt 2; `append` cache ≈ toàn bộ input lượt trước.
+từ lượt 2; `append` cache ≈ toàn bộ input lượt trước. §7: `--mode conversation` chạy bốn run nối nhau (A1, B1 khác
+requester, A2/A3 hỏi tiếp trong hội thoại); so lượt đầu mỗi run trước/sau §7 (probe không phụ thuộc code §7 nên chạy được
+trên commit trước).
 
 ## Câu hỏi mở
 
 - Q46.1: Đo `cache:probe` với `gpt-5.6-luna`/`terra` ở hai protocol, rồi chạy lại câu hỏi GSM (T1b) so `usage:report`.
 - Q46.2: Một lượt native nối tới 19 item (8 lời gọi + 8 output + reasoning + 2 message); OpenAI tra tối đa 20 điểm kết thúc
-  message trước đó. Nếu đo thấy lượt lô lớn mất cache, thêm `prompt_cache_breakpoint` tường minh ở message cuối mỗi lượt.
+  message trước đó. Tài liệu hiện hành: một nhóm tool response liên tiếp tính một ranh giới, output của assistant không tính,
+  nên lượt lô lớn vẫn trong tầm tra; chưa đo.
 - Q46.3: Org dùng zero data retention: tham chiếu bị từ chối → không trả lại reasoning. Có cần chế độ
   `store: false` + `include: ["reasoning.encrypted_content"]` (lưu ciphertext trong state) không?
 - Q46.4: Ghi đè `reasoning_effort` theo org (Spec 033) hay chỉ theo catalog?
