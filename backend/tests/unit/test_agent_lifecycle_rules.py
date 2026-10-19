@@ -96,7 +96,7 @@ def test_disabled_delegate_is_hidden_but_stays_in_parent_delegates():
 def test_delegate_the_requester_cannot_use_is_named_for_the_model_only():
     """Persona test 18/10: requester thiếu `agent.execute` trên agent đích → agent đó không vào `delegates` (không giao việc
     được) nhưng còn tên trong `unavailable_delegates`, để model nói rõ là thiếu quyền. Spec 046 §7: tên đi trong message
-    context của input; instructions giống nhau dù requester đủ quyền hay không (prefix prompt cache dùng chung)."""
+    của yêu cầu (cạnh objective); instructions giống nhau dù requester đủ quyền hay không (prefix prompt cache dùng chung)."""
     from harness.runtime.openai_model import OpenAIModelPort, _payload_body
     from harness.runtime.transcript import begin_turn
     template = load_template_dir(TEMPLATES / "_sample")
@@ -114,10 +114,12 @@ def test_delegate_the_requester_cannot_use_is_named_for_the_model_only():
     model = OpenAIModelPort(None, registry, max_output_tokens=1, request_timeout_seconds=1)
     text = model._instructions("x", seen)
     name = registry.get("stock-analyst").display_name
-    assert "unavailable_delegates trong input" in text and "ticket_create" in text and name not in text
+    assert "unavailable_delegates trong message của yêu cầu" in text and "ticket_create" in text and name not in text
     assert _payload_body(seen)["unavailable_delegates"] == [name]
-    first = json.loads(begin_turn(seen, protocol="native", model="m", step="s")["entries"][0]["i"]["content"][0]["text"])
-    assert first["unavailable_delegates"] == [name]
+    entries = begin_turn(seen, protocol="native", model="m", step="s")["entries"]
+    request = next(entry for entry in entries if entry.get("r") == "request")
+    assert json.loads(request["i"]["content"][0]["text"])["unavailable_delegates"] == [name]
+    assert "unavailable_delegates" not in entries[0]["i"]["content"][0]["text"]
     # Đủ quyền: không có danh sách thiếu quyền; instructions không đổi.
     DelegateContextModel(inner, registry, lambda run_id, target: True).decide(context)
     assert inner.contexts[-1].unavailable_delegates == []

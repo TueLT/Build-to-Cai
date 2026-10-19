@@ -898,10 +898,11 @@ class OpenAIModelPort:
             "knowledge_search, knowledge_read, files_read, memory: không có trong danh sách thì bạn không dùng được, "
             "không gọi và không xin duyệt để dùng). Quyền nguồn/tool vẫn do harness kiểm.\n"
             + ("Agent được phép giao việc: chỉ các agent có trong delegates của input (không có delegates thì không giao "
-               "việc cho agent nào). unavailable_delegates trong input (nếu có) là agent requester chưa có quyền dùng (không "
-               "giao việc được trong run này). Việc cần đến các agent đó: nói thẳng với người dùng kiểu \"bạn chưa có quyền "
-               "dùng <tên agent>\" (không viết chữ requester), không khuyên họ tự hỏi agent đó; có tool ticket_create thì đề "
-               "nghị gửi ticket xin quyền cho admin.\n" if delegating else "Agent được phép giao việc: không có.\n")
+               "việc cho agent nào). unavailable_delegates trong message của yêu cầu (nếu có) là agent requester chưa có "
+               "quyền dùng (không giao việc được trong run này). Việc cần đến các agent đó thì câu trả lời có đủ hai ý: (1) "
+               "nói thẳng với người dùng kiểu \"bạn chưa có quyền dùng <tên agent>\" (không viết chữ requester), không "
+               "khuyên họ tự hỏi agent đó; (2) có tool ticket_create thì hỏi họ có muốn gửi ticket xin quyền cho admin "
+               "không.\n" if delegating else "Agent được phép giao việc: không có.\n")
             + f"{timezone_line()}"
             "Bước hiện tại và chỉ dẫn của bước nằm ở message developer cuối input.\n"
         )
@@ -1183,8 +1184,8 @@ def _resolve_turn_refs(value: Any, refs: dict[str, str]) -> Any:
 # cuối. Chỉ đổi thứ tự serialize, không đổi nội dung hay quyền. Spec 046: request không còn gửi một context JSON dựng lại
 # mỗi lượt (input chỉ nối thêm, `transcript`); `_payload_body`/`context_breakdown` còn dùng để đo kích thước context.
 _PAYLOAD_ORDER = (
-    "agent_id", "knowledge_results", "tools", "corpora", "delegates", "unavailable_delegates", "effects", "members",
-    "debate_option", "sources", "history", "objective", "memory", "input_refs", "attachments", "conversation_files",
+    "agent_id", "knowledge_results", "tools", "corpora", "delegates", "effects", "members", "debate_option", "sources",
+    "history", "objective", "unavailable_delegates", "memory", "input_refs", "attachments", "conversation_files",
     "child_results", "metrics_results", "retrieved_knowledge", "tool_results",
     "planning", "proposal", "plan", "debate", "handed_tasks", "running_tasks", "feedback", "phase", "budget",
 )

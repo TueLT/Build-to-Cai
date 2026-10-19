@@ -45,9 +45,10 @@ def test_stable_part_is_split_into_context_history_and_request_messages():
     assert [entry["r"] for entry in entries[:4]] == ["stable", "history", "history", "request"]
     assert [bool(entry.get("bp")) for entry in entries[:4]] == [True, False, True, False]
     context, first, second, request = (_text(entry["i"]) for entry in entries[:4])
-    assert context == {"agent_id": ORCH, "unavailable_delegates": ["Analyst"]}
+    assert context == {"agent_id": ORCH}
     assert first["history"][0]["text"] == "FIXTURE câu 1" and second["history"][0]["text"] == "FIXTURE trả lời 1"
-    assert request == {"objective": "FIXTURE câu 2", "memory": "Memory: FIXTURE_INDEX\n"}
+    assert request == {"objective": "FIXTURE câu 2", "unavailable_delegates": ["Analyst"],
+                       "memory": "Memory: FIXTURE_INDEX\n"}
     # Breakpoint chỉ gắn lúc gửi, ở phần text cuối của entry có `bp`.
     sent = input_items(transcript)
     assert sent[0]["content"][-1]["prompt_cache_breakpoint"] == BREAKPOINT

@@ -171,12 +171,14 @@ OpenAI liệt kê tham số làm mất cache: `model`, `tools`, `parallel_tool_c
 Thay đổi:
 
 - **Instructions chỉ theo agent + Template.** Bỏ khối memory; dòng "Agent được phép giao việc" thành câu cố định trỏ tới
-  `delegates` của input; hướng dẫn về agent thiếu quyền có khi agent khai delegates (không theo requester). Danh sách thiếu
-  quyền → `unavailable_delegates` trong message context; memory → `memory` trong message của yêu cầu (sau history, vì đổi
-  khi agent ghi). Guardrail coi memory là dữ liệu đầu vào nên vị trí mới khớp quy tắc.
+  `delegates` của input; hướng dẫn về agent thiếu quyền có khi agent khai delegates (không theo requester) và đòi đủ hai
+  ý: nói "bạn chưa có quyền dùng <agent>" và hỏi có gửi ticket không. Danh sách thiếu quyền → `unavailable_delegates` trong
+  message của yêu cầu, cạnh objective (browser pass 19/10: để ở message context thì model nói thiếu quyền nhưng bỏ lời đề
+  nghị ticket); memory → `memory` trong message của yêu cầu (sau history, vì đổi khi agent ghi). Guardrail coi memory là
+  dữ liệu đầu vào nên vị trí mới khớp quy tắc.
 - **Phần ổn định tách ba phần** (`transcript._stable_entries`): (1) message context — `agent_id`, corpus nạp sẵn, `tools`
-  (decision), `corpora`, `delegates`, `unavailable_delegates`, `effects`, `members`, `debate_option` và chú giải nguồn của
-  nó; (2) mỗi tin history một message (kèm chú giải của nguồn mới); (3) message của yêu cầu — `objective`, `memory`,
+  (decision), `corpora`, `delegates`, `effects`, `members`, `debate_option` và chú giải nguồn của nó; (2) mỗi tin history
+  một message (kèm chú giải của nguồn mới); (3) message của yêu cầu — `objective`, `unavailable_delegates`, `memory`,
   `input_refs`, `attachments` (kèm ảnh), `conversation_files`. Thứ tự gán handle không đổi. Dạng gộp (`stable_body`) vẫn
   dùng để phát hiện thay đổi (digest, danh sách chỉ dài thêm).
 - **Breakpoint tường minh** `prompt_cache_breakpoint: {"mode": "explicit"}` ở phần text cuối của message context và tin
@@ -188,9 +190,11 @@ Thay đổi:
 - Giá GPT-5.6: ghi cache 1,25×, đọc 0,1× (mỗi token tính một giá, không cộng thêm); breakpoint tường minh không thêm chi phí
   so với breakpoint ngầm.
 
-Còn khác theo requester/run (ngoài đợt này): chế độ duyệt (Tự động/Duyệt kế hoạch đổi câu chỉ dẫn), requester không dùng
-được agent con nào (danh mục function không có `delegate`), `/skill` (thân skill vào instructions), file đính kèm/file hội
-thoại (khối chỉ dẫn theo điều kiện). Chờ người quá 30 phút (TTL `30m` của GPT-5.6, không kéo dài được) vẫn mất cache.
+Còn khác theo requester/run (ngoài đợt này): chế độ duyệt (Tự động/Duyệt kế hoạch đổi câu chỉ dẫn), `delegates`/`members`/
+`effects` theo quyền của requester (message context, khối quy tắc native và danh mục function theo điều kiện — hai người
+khác role nên chưa dùng chung prefix: browser pass 19/10, lượt đầu của trưởng xưởng 0 cached ngay sau quản lý),
+requester không dùng được agent con nào (danh mục function không có `delegate`), `/skill` (thân skill vào instructions),
+file đính kèm/file hội thoại (khối chỉ dẫn theo điều kiện). Chờ người quá 30 phút (TTL `30m` của GPT-5.6, không kéo dài được) vẫn mất cache.
 
 ## Chuẩn ngành
 
@@ -236,8 +240,10 @@ trên commit trước).
 
 Đo §7 (19/10, `gpt-5.6-luna`, `--protocol native --mode conversation`, mỗi phía chạy một lần, trước chạy trước): hit rate
 tổng **0,737 → 0,851**. Lượt đầu (input/cached): A2 21 690/0 → 21 731/21 352, A3 21 827/4 484 → 21 923/21 491, B1
-21 638/0 → 21 605/4 493 (chỉ instructions + tool dùng chung: message context của B1 khác A vì `unavailable_delegates`,
-nên corpus nạp sẵn không dùng lại), A1 lạnh ở cả hai. Các lượt sau trong run đã ≈ 94% cached từ trước.
+21 638/0 → 21 605/4 493 (chỉ instructions + tool dùng chung: lúc đo `unavailable_delegates` còn ở message context nên
+message context của B1 khác A, corpus nạp sẵn không dùng lại), A1 lạnh ở cả hai. Các lượt sau trong run đã ≈ 94% cached
+từ trước. Browser pass 19/10 (GSM thật, bản sao DB, live model): run gốc hỏi tiếp trong cùng chat 90,4% cached so với
+64,8% của run gốc đầu.
 
 ## Câu hỏi mở
 

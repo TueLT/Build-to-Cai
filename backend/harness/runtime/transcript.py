@@ -53,13 +53,13 @@ TRANSCRIPT_VERSION = 3
 # Khóa của phần ổn định, theo thứ tự (Spec 041 §3, Spec 050 §5: không còn `run_id` — model không dùng, và nó làm
 # prefix khác nhau giữa các run của cùng agent); field rỗng không gửi. `memory` là chỉ mục memory của agent và requester
 # (F16) — đổi khi agent ghi memory nên đứng sau history; `unavailable_delegates` theo quyền của requester.
-STABLE_KEYS = ("agent_id", "knowledge_results", "tools", "corpora", "delegates", "unavailable_delegates", "effects",
-               "members", "debate_option", "sources", "history", "objective", "memory", "input_refs", "attachments",
+STABLE_KEYS = ("agent_id", "knowledge_results", "tools", "corpora", "delegates", "effects", "members", "debate_option",
+               "sources", "history", "objective", "unavailable_delegates", "memory", "input_refs", "attachments",
                "conversation_files")
-# Spec 046 §7: message context (trước history) và message của yêu cầu (sau history).
-CONTEXT_KEYS = ("agent_id", "knowledge_results", "tools", "corpora", "delegates", "unavailable_delegates", "effects",
-                "members", "debate_option")
-REQUEST_KEYS = ("objective", "memory", "input_refs", "attachments", "conversation_files")
+# Spec 046 §7: message context (trước history) và message của yêu cầu (sau history). `unavailable_delegates` đi cạnh
+# objective: model thấy ngay việc cần agent nào requester chưa dùng được (browser pass 19/10).
+CONTEXT_KEYS = ("agent_id", "knowledge_results", "tools", "corpora", "delegates", "effects", "members", "debate_option")
+REQUEST_KEYS = ("objective", "unavailable_delegates", "memory", "input_refs", "attachments", "conversation_files")
 # Khóa ổn định dạng danh sách chỉ dài thêm trong run: phần thêm được nối, không dựng lại.
 APPEND_KEYS = frozenset({"sources", "history", "attachments"})
 # Khóa của lượt chỉ gửi khi đổi so với lần gửi trước.
