@@ -1,7 +1,7 @@
 # SPEC 094 — Agent thiếu tool khác người dùng thiếu quyền
 
 - Trạng thái: **Approved** 20/10/2026. Owner duyệt hướng đề xuất ("yes to all") và yêu cầu triển khai, merge, deploy.
-- Issue/PR: bổ sung khi mở PR
+- Issue/PR: PR #231
 - Owner và nhóm phối hợp: AI/BE (runtime, native protocol), FE (hội thoại)
 - Người/ngày phê duyệt: owner (Hoang Phong), cũng là Project Lead, 20/10/2026 (trong thread)
 - Quyết định nền: [Spec 043](043-native-function-calling.md) (native protocol),
@@ -93,4 +93,9 @@ một chạm tới đúng người.
 
 ## Kết quả review
 
-Bổ sung sau khi triển khai.
+- Triển khai ở PR #231: control `report_missing_tool` (native), `Report.missing_capability`, `MessageReportView`,
+  nút "Đề xuất cho admin" ở `ConversationView`. Protocol decision giữ wait `access`.
+- Test: `test_native_protocol.py` (danh mục, đổi ngược outcome, run graph), `tests/integration/test_missing_tool_answer.py`
+  (run gốc và run con trên PostgreSQL: không wait `access`, không thông báo `access.requested`), Vitest cho nút.
+- Browser pass (model scripted): `/mnt/project-files/reviews/browser-pass-spec-094/README.md`.
+- Chưa kiểm: model thật tự chọn `report_missing_tool`.

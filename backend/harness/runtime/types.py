@@ -227,6 +227,9 @@ class Report(_Model):
     limitations: list[str] = []
     recommended_action: str | None = None
     source_refs: list[str] = []
+    # Spec 094: thứ agent còn thiếu (tool/nguồn) khi trả lời bằng `report_missing_tool` — web hiện nút "Đề xuất cho admin".
+    # Không phải claim (evidence không kiểm). Chỉ trusted adapter (protocol native) điền; không nằm trong schema output.
+    missing_capability: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 # Giá trị field riêng của effect: scalar JSON, validate theo `payload_schema` của Template.

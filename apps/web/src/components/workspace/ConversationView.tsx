@@ -209,6 +209,10 @@ function greetingKey(agentId: string): (typeof GREETINGS)[number] {
 const AGENT_TEXT = 'w-full min-w-0 break-words text-[length:var(--chat-body)] leading-[1.6] text-[var(--foreground)]';
 /** Nhãn phụ phía trên nội dung tin (điều hướng việc của ai, trả lời ai): 12px, màu meta. */
 const MESSAGE_LABEL = 'flex items-center gap-1 text-[length:var(--chat-meta)] text-[var(--muted-foreground)]';
+/** Spec 094: ticket điền sẵn từ câu trả lời thiếu tool — giới hạn của `CreateTicketCommand` (tiêu đề 120, mô tả 8000; phần
+ * còn lại của mô tả dành cho link hội thoại). */
+const TICKET_TITLE_MAX = 120;
+const TICKET_ANSWER_MAX = 7000;
 
 /** Câu xác nhận của platform sau khi effect giao việc được áp dụng (`effect.applied` — backend/harness/runtime/messages.py):
  * thẻ giao việc đã nói trạng thái nên câu này là trùng (phản hồi #3), luồng chính ẩn nó. */
@@ -1382,6 +1386,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     ) : undefined;
     // Mục G: câu trả lời trích một dòng câu hỏi của người yêu cầu (bấm → cuộn tới và nháy câu hỏi).
     const question = bar !== null && requester ? questionOf(message, requester, answerRequest) : undefined;
+    const missingCapability = message.report?.missing_capability?.trim();
     return { label, tools, body: (
       <div data-testid={bar !== null ? 'requester-answer' : undefined} data-requester={bar !== null ? requester : undefined}>
         {bar !== null && (
@@ -1403,6 +1408,24 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         {/* Spec 063 §3 (C3): file agent (cả agent con) lưu trong yêu cầu → thẻ tải xuống dưới câu trả lời cuối. */}
         <MessageAttachments attachments={message.attachments} devUser={currentPersona.id} downloadCard
           onCardAction={(prompt) => assignFromCard(message.author_ref, prompt)} />
+        {/* Spec 094: agent thiếu tool/nguồn (không phải người xem thiếu quyền) → đề xuất bổ sung cho admin bằng ticket
+            `new_capability` điền sẵn. Người không gửi được ticket chỉ còn câu trả lời (đã nói thứ còn thiếu). */}
+        {missingCapability && onRequestAccessTicket && (
+          <div className="mt-1">
+            <button type="button" className="btn ghost !h-6 !px-2 text-xs" data-testid="propose-capability"
+              title={t('conversation.missingTool.hint', { missing: missingCapability })}
+              onClick={() => onRequestAccessTicket({
+                type: 'new_capability',
+                title: t('conversation.missingTool.ticketTitle', { name: refDisplay(message.author_ref).label,
+                  missing: missingCapability }).slice(0, TICKET_TITLE_MAX),
+                description: t('conversation.missingTool.ticketBody', {
+                  answer: messageText.slice(0, TICKET_ANSWER_MAX),
+                  link: typeof window === 'undefined' ? '' : window.location.href }),
+              })}>
+              {t('conversation.missingTool.propose')}
+            </button>
+          </div>
+        )}
         {/* Mục H: "Dựa trên: …" — cây nguồn hai tầng, cách tính, báo cáo của agent con; observation/giả thuyết/giới hạn
             trong cùng mục. Spec 040: nguồn agent con thu thập nằm dưới báo cáo của con / trong luồng. Tạm tắt:
             `SHOW_ANSWER_DETAILS`. */}
