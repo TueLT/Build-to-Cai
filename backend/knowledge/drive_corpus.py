@@ -15,7 +15,7 @@
   (`RuntimeSnapshot.corpus_snapshots`); run đọc đúng snapshot đó tới khi kết thúc, làm mới không đổi run cũ. Snapshot
   của nguồn cũ (Template đổi `folder_id`…) không được ghim cho run mới.
 - **Làm mới** (`refresh_corpus`): route `POST /corpora/{corpus_id}/refresh` (`task_services.corpora`), lệnh seed
-  (`template.cli`), hoặc gọi trực tiếp. Corpus `indexed` còn được ingest vào pgvector ngay sau khi lưu snapshot (cần
+  (`template.cli`), vòng tự nạp của worker (`knowledge.corpus_autoload`, Spec 093 §3), hoặc gọi trực tiếp. Corpus `indexed` còn được ingest vào pgvector ngay sau khi lưu snapshot (cần
   embedder); retrieval dùng generation hiện hành như corpus indexed khác (không ghim theo run).
 """
 
@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import Connection, Engine, select
+from sqlalchemy import Connection, Engine, and_, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from domain.canonical import canonical_json
@@ -93,7 +93,11 @@ def file_type(mime: Any) -> str | None:
     return None
 
 
-def pending_message(corpus_id: str) -> str:
+def pending_message(corpus_id: str, *, space: bool = False) -> str:
+    """Câu cho agent khi corpus chưa nạp; chỉ đúng chỗ sửa (Spec 093 §4): space → Quản trị › Spaces của org gốc."""
+    if space:
+        return (f"Tài liệu {corpus_id} của space chưa nạp (pending); admin của tổ chức xem ở Quản trị › Spaces (tài liệu "
+                "tự nạp khi kết nối Google ổn). Không có nội dung corpus này trong run.")
     return (f"Corpus {corpus_id} chưa nạp (pending): nguồn Drive chưa đọc được hoặc chưa làm mới; admin kết nối Google "
             "và làm mới corpus ở trang Kết nối. Không có nội dung corpus này trong run.")
 
@@ -186,6 +190,24 @@ class WorkspaceDriveLoader:
         if not documents:
             raise CorpusSourceError("empty", HINTS["empty"])
         return LoadedCorpus(documents, entries, skipped)
+
+
+@dataclass(frozen=True)
+class DriveCorpusStatus:
+    """Trạng thái một corpus Drive của Template (Spec 093 §1): chỉ cấu hình, số đếm và lỗi, không nội dung tài liệu.
+
+    `attempted`: đã thử nạp từ lúc có version Template hiện hành (corpus mới, hoặc nguồn đổi ở version mới, coi như
+    chưa thử)."""
+
+    corpus: Corpus
+    ready: bool
+    documents: int | None
+    snapshot_id: str | None
+    refreshed_at: datetime | None
+    error_code: str | None
+    error_message: str | None
+    last_attempt_at: datetime | None
+    attempted: bool
 
 
 @dataclass(frozen=True)
@@ -292,6 +314,40 @@ class CorpusSnapshotStore:
             return None
         return found
 
+    def statuses(self, template: Template, *, since: datetime | None = None) -> list[DriveCorpusStatus]:
+        """Trạng thái mọi corpus Drive của Template trong một truy vấn (đếm tài liệu, không đọc nội dung snapshot).
+
+        Sẵn sàng như `current` (snapshot hiện hành khớp nguồn). `since`: lúc tạo version Template hiện hành; lần thử
+        trước đó không tính là đã thử (nguồn có thể đã đổi)."""
+        corpora = drive_corpora(template)
+        if not corpora:
+            return []
+        s, c = corpus_states.c, corpus_snapshots.c
+        with self._engine.connect() as conn:
+            rows = conn.execute(
+                select(s.corpus_id, s.status, s.snapshot_id, s.last_error_code, s.last_error_message,
+                       s.last_attempt_at, s.refreshed_at, c.source, func.jsonb_array_length(c.documents).label("count"))
+                .select_from(corpus_states.outerjoin(corpus_snapshots, and_(
+                    c.org_id == s.org_id, c.corpus_id == s.corpus_id, c.snapshot_id == s.snapshot_id)))
+                .where(s.org_id == template.org_id)).mappings().all()
+        found = {row["corpus_id"]: row for row in rows}
+        items = []
+        for corpus in corpora:
+            row = found.get(corpus.corpus_id) or {}
+            ready = (row.get("status") == "ready" and row.get("source") is not None
+                     and canonical_json(row["source"]) == canonical_json(corpus.source.model_dump(mode="json")))
+            attempt = row.get("last_attempt_at")
+            items.append(DriveCorpusStatus(
+                corpus=corpus, ready=ready, documents=row["count"] if ready else None,
+                snapshot_id=row["snapshot_id"] if ready else None, refreshed_at=row.get("refreshed_at"),
+                error_code=row.get("last_error_code"), error_message=row.get("last_error_message"),
+                last_attempt_at=attempt, attempted=attempt is not None and (since is None or attempt >= since)))
+        return items
+
+    def is_space(self, org_id: str) -> bool:
+        with self._engine.connect() as conn:
+            return root_org(conn, org_id) != org_id
+
     def current_pins(self, template: Template) -> dict[str, str]:
         """corpus_id → snapshot_id hiện hành (khớp nguồn) của mọi corpus Drive; request mới ghim bộ này."""
         pins = {}
@@ -313,7 +369,7 @@ def pinned_documents(store: CorpusSnapshotStore, template: Template, corpus: Cor
     else:
         found = store.current(template, corpus)
     if found is None:
-        raise SourceUnavailable(pending_message(corpus.corpus_id))
+        raise SourceUnavailable(pending_message(corpus.corpus_id, space=store.is_space(template.org_id)))
     return found.documents
 
 

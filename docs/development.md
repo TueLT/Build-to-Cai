@@ -124,6 +124,8 @@ Biến của server (`CAI_GOOGLE_MCP_AUTH`, `CAI_GOOGLE_MCP_CLIENT_ID`, `CAI_GOO
 
 Kết nối: đăng nhập `user-fleet-admin` (`org-admin` của org-green-sm, có `connector.manage`; E2E/fixture: `user-b-admin`, `user-sample-admin`) → mục **Kết nối** → **Google Drive và Sheets** → **Kết nối** → đọc cảnh báo tài khoản dùng chung → **Tiếp tục đăng nhập** → màn đăng nhập Google (chế độ fake: trang "Cho phép" của server) → quay về trang Kết nối, "Đã kết nối với <email>" → xác nhận danh sách tool. Người giám sát agent gắn tool ở **Thành viên** → hồ sơ agent → tab **Cấu hình**. Chỉ `local`/`test`/`demo`. Chi tiết: [platform core §18](implementation/platform-core.md#18-google-drivesheets-qua-mcp-và-danh-mục-connector-spec-016). pytest tự chạy server fake trên cổng trống (token chia sẻ ngẫu nhiên của phiên test); E2E chạy ở cổng `CAI_E2E_GOOGLE_PORT` (mặc định 8766), token ngẫu nhiên mỗi lần chạy, trang trả về theo `CAI_E2E_WEB_PORT`.
 
+Corpus Drive chưa nạp tự nạp trong worker (Spec 093 §3): worker leader mỗi `CAI_CORPUS_AUTOLOAD_SECONDS` giây (mặc định `60`, `0` = tắt) nạp corpus mới (mở/nâng space, version Template mới) và corpus lỗi vì Google chưa kết nối khi tài khoản Google của org gốc đã `connected` (lỗi khác thử lại sau 15 phút). Corpus đã sẵn sàng không đồng bộ lại; bản sửa trên Drive vẫn cần **Làm mới corpus**. Trạng thái tài liệu của space hiện ở **Quản trị › Spaces** (ô **Tài liệu**) và mục **Cần chú ý** của **Tổng quan**.
+
 ## API và nhận diện tạm
 
 Route của `/api/v1` đã nối persistence + policy sinh từ Template; danh sách route xem [Spec 009 §10](specs/009-platform-core.md) và `contracts/openapi.json`. Org chưa có Template hiện hành bị từ chối với HTTP 409 `template_not_configured`; không có policy/agent file-based.

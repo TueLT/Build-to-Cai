@@ -845,6 +845,7 @@ export const deleteMyAccount = (id: string, options: CallOptions) =>
 // --- Dashboard quản trị chỉ đọc (Spec 013): cần admin.view trên org; chỉ metadata ---
 
 export type AdminOverviewView = Schemas['AdminOverviewView'];
+export type AdminAttentionItem = Schemas['AdminAttentionItem'];
 export type AdminRunView = Schemas['AdminRunView'];
 export type AdminRunPage = Schemas['AdminRunPage'];
 export type AdminRunTraceView = Schemas['AdminRunTraceView'];
@@ -979,6 +980,7 @@ export const deleteAdminMember = (memberId: string, expectedTemplateVersion: num
 
 export type SpacesView = Schemas['SpacesView'];
 export type SpaceView = Schemas['SpaceView'];
+export type SpaceCorpusView = Schemas['SpaceCorpusView'];
 export type SpaceTemplateOption = Schemas['SpaceTemplateOption'];
 export type SpaceMemberInput = Schemas['SpaceMemberInput'];
 export type OpenSpaceCommand = Schemas['OpenSpaceCommand'];
