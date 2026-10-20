@@ -6761,6 +6761,25 @@ export interface components {
       tool_id: string;
     };
     /**
+     * TemplateUpdateAccessWarningView
+     * @description Khoảng hở quyền mới của `template_update` (Spec 095 §1): sau thay đổi role chạy được agent (`agent.execute`) nhưng
+     * không nằm trong `readers` của một corpus của agent. Chỉ là thông tin, không chặn duyệt.
+     */
+    TemplateUpdateAccessWarningView: {
+      /** Agent Id */
+      agent_id: string;
+      /** Agent Name */
+      agent_name: string;
+      /** Corpus Description */
+      corpus_description: string;
+      /** Corpus Id */
+      corpus_id: string;
+      /** Role Id */
+      role_id: string;
+      /** Role Title */
+      role_title: string;
+    };
+    /**
      * TemplateUpdateFileView
      * @description Một file bị đổi của `template_update` (Spec 090 §6): unified diff giữa bản dựng chuẩn của base và của bản cuối.
      * `change`: `create` = tạo agent, `enable`/`disable` = bật/tắt agent, `add`/`remove` = thêm/xóa file khác.
@@ -6800,6 +6819,11 @@ export interface components {
      * do ở `message`) — duyệt sẽ thất bại.
      */
     TemplateUpdateView: {
+      /**
+       * Access Warnings
+       * @default []
+       */
+      access_warnings?: components["schemas"]["TemplateUpdateAccessWarningView"][];
       /** Base Version */
       base_version?: number | null;
       /** Code */
