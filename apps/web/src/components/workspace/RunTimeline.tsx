@@ -309,7 +309,7 @@ export function RunTimeline({ rootRun, runs, devUser, ownStepsOnly = false, thre
   } : undefined;
 
   return (
-    <section aria-label={t('timeline.region', { name: name(rootRun.agent_ref) })} className="text-[13px]">
+    <section aria-label={t('timeline.region', { name: name(rootRun.agent_ref) })} className="text-xs">
       <button type="button" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}
         data-testid="timeline-summary" title={summaryTitle || undefined} onPointerEnter={refreshNow} onFocus={refreshNow}
         className="group flex max-w-full items-center gap-1.5 rounded-md py-0.5 text-left text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)]">

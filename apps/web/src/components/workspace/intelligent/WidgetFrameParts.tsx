@@ -44,7 +44,7 @@ export function CardStamp({ asOf, errors = [], refreshing = false, locked = fals
       )}
       {short && stamp && (
         <span data-testid="data-as-of" title={t('intelligentWs.data.asOf', stamp)}
-          className="mr-0.5 flex-none whitespace-nowrap text-[11.5px] tabular-nums text-[var(--muted-foreground)]">{short}</span>
+          className="mr-0.5 flex-none whitespace-nowrap text-2xs tabular-nums text-[var(--muted-foreground)]">{short}</span>
       )}
       {onRefresh && (
         <button type="button" disabled={refreshing || locked} onClick={onRefresh} aria-busy={refreshing}
@@ -119,7 +119,7 @@ export function CardMenu({ items, size, onResize, onHide, caption }: {
   }, [open]);
 
   const pick = (action: () => void) => () => { setOpen(false); action(); };
-  const row = 'flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-[13px] text-[var(--foreground)] hover:bg-[var(--secondary)] disabled:cursor-not-allowed disabled:opacity-50';
+  const row = 'flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-[var(--foreground)] hover:bg-[var(--secondary)] disabled:cursor-not-allowed disabled:opacity-50';
   return (
     <>
       <button ref={button} type="button" className="btn ghost !h-7 !w-7 flex-none !p-0" aria-haspopup="menu" aria-expanded={open}
@@ -132,7 +132,7 @@ export function CardMenu({ items, size, onResize, onHide, caption }: {
           {items.map((item) => (
             <button key={item.key} type="button" role="menuitem" disabled={item.disabled} onClick={pick(item.onSelect)} className={row}>
               <span>{item.label}</span>
-              {item.hint && <span className="text-[11.5px] text-[var(--muted-foreground)]">{item.hint}</span>}
+              {item.hint && <span className="text-2xs text-[var(--muted-foreground)]">{item.hint}</span>}
             </button>
           ))}
           {onResize && (
@@ -155,7 +155,7 @@ export function CardMenu({ items, size, onResize, onHide, caption }: {
           {caption && (
             <>
               <hr className="mx-0.5 my-1 border-0 border-t border-[var(--border)]" />
-              <div className="px-2.5 pb-1.5 pt-0.5 text-[11.5px] text-[var(--muted-foreground)]">{caption}</div>
+              <div className="px-2.5 pb-1.5 pt-0.5 text-2xs text-[var(--muted-foreground)]">{caption}</div>
             </>
           )}
         </div>,

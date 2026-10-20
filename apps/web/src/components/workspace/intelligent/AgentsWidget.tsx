@@ -110,7 +110,7 @@ export function AgentsWidget({ size, devUser, tasks, selectedAgentId, onSelectAg
                     selectedAgentId === row.id ? 'bg-[var(--selected-soft)]' : ''
                   }`}>
                   <Mascot color={row.color} status={row.status} pixel={2.4} />
-                  <span className="flex items-center gap-1 text-[11px] font-semibold text-[var(--foreground)]"><StatusDot status={row.status} />{code}</span>
+                  <span className="flex items-center gap-1 text-2xs font-semibold text-[var(--foreground)]"><StatusDot status={row.status} />{code}</span>
                 </button>
               </li>
             );
@@ -131,10 +131,10 @@ export function AgentsWidget({ size, devUser, tasks, selectedAgentId, onSelectAg
         {depth > 0 && <span className="h-px w-3 flex-none bg-[var(--border)]" aria-hidden />}
         <Mascot color={row.color} status={row.status} pixel={1.8} />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[13px] font-medium text-[var(--foreground)]">{row.name}</span>
-          {row.description && <span className="block truncate text-[11px] text-[var(--muted-foreground)]" title={row.description}>{row.description}</span>}
+          <span className="block truncate text-xs font-medium text-[var(--foreground)]">{row.name}</span>
+          {row.description && <span className="block truncate text-2xs text-[var(--muted-foreground)]" title={row.description}>{row.description}</span>}
         </span>
-        <span className="flex flex-none items-center gap-1 text-[11px] text-[var(--muted-foreground)]">
+        <span className="flex flex-none items-center gap-1 text-2xs text-[var(--muted-foreground)]">
           <StatusDot status={row.status} />{t(AGENT_STATUS_VIEW[row.status].labelKey)}
         </span>
       </button>

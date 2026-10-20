@@ -66,7 +66,7 @@ function Properties({ rows }: { rows: [string, React.ReactNode][] }) {
 function ToolRows({ tools }: { tools: TemplateTool[] }) {
   return <ul className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
     {tools.map(tool => <li key={tool.tool_id} className="space-y-0.5 py-2.5">
-      <span className="mono block text-[13px] font-medium">{tool.tool_id}</span>
+      <span className="mono block text-xs font-medium">{tool.tool_id}</span>
       <span className="block text-xs leading-5 text-[var(--muted-foreground)]">{tool.description}</span>
     </li>)}
   </ul>;
@@ -196,7 +196,7 @@ function CatalogSection({ title, items }: { title: string; items: CatalogItem[] 
               <span className="min-w-0 flex-1 truncate text-sm font-semibold">{item.title}</span>
               {item.badges && <span className="flex flex-none flex-wrap justify-end gap-1 self-start">{item.badges}</span>}
             </span>
-            {(item.summary ?? item.description) && <span className="line-clamp-2 text-[13px] leading-5 text-[var(--muted-foreground)]">
+            {(item.summary ?? item.description) && <span className="line-clamp-2 text-xs leading-5 text-[var(--muted-foreground)]">
               {item.summary ?? item.description}</span>}
           </button>
         </li>)}

@@ -468,7 +468,7 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
           placeholder={t('intelligentWs.createPlaceholder')}
           className="control w-full resize-none" />
         {orgMatch && (
-          <div role="status" className="space-y-1 rounded-md bg-[var(--info-soft)] px-2.5 py-1.5 text-[11px] text-[var(--info)]">
+          <div role="status" className="space-y-1 rounded-md bg-[var(--info-soft)] px-2.5 py-1.5 text-2xs text-[var(--info)]">
             <p>{t('intelligentWs.orgMatch', { title: orgMatch.title })}</p>
             <button type="button" className="font-medium underline" onClick={() => { const value = orgMatch.prompt; setOrgMatch(null); void runAgent(value); }}>
               {t('intelligentWs.orgMatchAgent')}
@@ -478,13 +478,13 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
         <div className="flex flex-wrap gap-1">
           {suggestions.map((suggestion) => (
             <button key={suggestion} type="button" onClick={() => buildArtifact(suggestion)}
-              className="rounded-full border border-[var(--border)] bg-[var(--background)] px-2 py-0.5 text-left text-[11px] text-[var(--muted-foreground)] hover:text-[var(--foreground)]">
+              className="rounded-full border border-[var(--border)] bg-[var(--background)] px-2 py-0.5 text-left text-2xs text-[var(--muted-foreground)] hover:text-[var(--foreground)]">
               {suggestion}
             </button>
           ))}
         </div>
         {/* Panel phải hẹp (~320px): ô chọn agent một hàng riêng, giãn hết bề ngang; nút Tạo hàng dưới, căn phải. */}
-        <div className="flex items-center gap-2 text-[11px] text-[var(--muted-foreground)]">
+        <div className="flex items-center gap-2 text-2xs text-[var(--muted-foreground)]">
           <span className="flex-none">{t('intelligentWs.builder')}</span>
           <Dropdown size="sm" width="full" className="min-w-0 flex-1" aria-label={t('intelligentWs.builder')}
             value={builderAgentId} onChange={setBuilderChoice}
@@ -502,8 +502,8 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
           <li key={run.id} className="flex items-center gap-2 rounded-lg border border-dashed border-[var(--border)] px-2.5 py-2">
             <MorphIcon icon={Sparkles} size={13} className="flex-none text-[var(--purple)]" />
             <div className="min-w-0 flex-1">
-              <div className="truncate text-[13px] font-medium text-[var(--foreground)]">{run.prompt}</div>
-              <div className="truncate text-[11px] text-[var(--muted-foreground)]">{t(`intelligentWs.runStatus.${run.status}`)}</div>
+              <div className="truncate text-xs font-medium text-[var(--foreground)]">{run.prompt}</div>
+              <div className="truncate text-2xs text-[var(--muted-foreground)]">{t(`intelligentWs.runStatus.${run.status}`)}</div>
             </div>
           </li>
         ))}
@@ -882,7 +882,7 @@ function LayoutMenu({ onReset }: { onReset: () => void }) {
             <MorphIcon icon={RotateCcw} size={13} className="mt-0.5 flex-none" />
             <span>
               <span className="block font-medium">{t('intelligentWs.resetLayout')}</span>
-              <span className="block text-[11px] text-[var(--muted-foreground)]">{t('intelligentWs.resetHint')}</span>
+              <span className="block text-2xs text-[var(--muted-foreground)]">{t('intelligentWs.resetHint')}</span>
             </span>
           </button>
         </div>
@@ -933,7 +933,7 @@ function ArtifactRunState({ run, agent, onOpen, onRetry, onCancel, onDismiss, co
   if (run.status === 'needs_you') {
     return (
       <div className={`space-y-2 ${compact ? 'mb-3 flex-none' : ''}`}>
-        <p className="rounded-lg bg-[var(--amber-soft)] px-3 py-2 text-xs text-[var(--amber)]">{t('intelligentWs.run.needsYou', { agent })}</p>
+        <p className="rounded-lg bg-[var(--decide-soft)] px-3 py-2 text-xs text-[var(--decide)]">{t('intelligentWs.run.needsYou', { agent })}</p>
         <div className="flex items-center gap-3 text-xs">
           {onOpen && <button type="button" className="btn primary !h-7 text-xs" onClick={onOpen}>{t('intelligentWs.run.open')}</button>}
           {cancel}
@@ -963,7 +963,7 @@ function LibrarySection({ title, empty, children }: { title: string; empty?: str
   const items = React.Children.toArray(children);
   return (
     <div className="space-y-1.5">
-      <h3 className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">{title}</h3>
+      <h3 className="text-2xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">{title}</h3>
       {items.length === 0 && empty ? <p className="text-xs text-[var(--muted-foreground)]">{empty}</p> : <ul className="space-y-1.5">{items}</ul>}
     </div>
   );
@@ -985,8 +985,8 @@ function LibraryItem({ title, meta, origin, shown, onDragStart, onDragEnd, onTog
       className="group flex cursor-grab items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-2 transition hover:border-[var(--foreground)]/25 active:cursor-grabbing">
       <MorphIcon icon={LIBRARY_ICON[origin].icon} size={13} className={LIBRARY_ICON[origin].className} />
       <div className="min-w-0 flex-1">
-        <div className="truncate text-[13px] font-medium text-[var(--foreground)]">{title}</div>
-        {meta && <div className="truncate text-[11px] text-[var(--muted-foreground)]" title={meta}>{meta}</div>}
+        <div className="truncate text-xs font-medium text-[var(--foreground)]">{title}</div>
+        {meta && <div className="truncate text-2xs text-[var(--muted-foreground)]" title={meta}>{meta}</div>}
       </div>
       {onDelete && (
         <button type="button" className="btn ghost !h-6 !w-6 !p-0 opacity-0 group-hover:opacity-100" aria-label={t('intelligentWs.delete')} onClick={onDelete}>
@@ -994,7 +994,7 @@ function LibraryItem({ title, meta, origin, shown, onDragStart, onDragEnd, onTog
         </button>
       )}
       <button type="button" onClick={onToggle}
-        className={`flex-none rounded-full px-2 py-0.5 text-[11px] font-medium ${shown ? 'bg-[var(--green-soft)] text-[var(--green)]' : 'border border-[var(--border)] text-[var(--foreground)]'}`}>
+        className={`flex-none rounded-full px-2 py-0.5 text-2xs font-medium ${shown ? 'bg-[var(--green-soft)] text-[var(--green)]' : 'border border-[var(--border)] text-[var(--foreground)]'}`}>
         {shown ? t('intelligentWs.shown') : (<span className="inline-flex items-center gap-0.5"><MorphIcon icon={Plus} size={11} />{t('intelligentWs.add')}</span>)}
       </button>
     </li>

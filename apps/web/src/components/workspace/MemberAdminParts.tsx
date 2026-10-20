@@ -113,7 +113,7 @@ export function MemberFormDialog({ devUser, admin, members, member, onClose, onS
             <input id={`${idPrefix}-id`} className="control w-full mono" value={draft.memberId} autoComplete="off"
               aria-invalid={draft.memberId !== '' && idInvalid ? true : undefined}
               onChange={(event) => patch({ memberId: event.target.value.trim() })} />
-            <p className="text-[11px] font-normal text-[var(--muted-foreground)]">{t('members.admin.memberIdHelp')}</p>
+            <p className="text-2xs font-normal text-[var(--muted-foreground)]">{t('members.admin.memberIdHelp')}</p>
           </div>
         )}
         {!isAgent && (
@@ -150,7 +150,7 @@ export function MemberFormDialog({ devUser, admin, members, member, onClose, onS
             <span className="block">{t('members.admin.supervisor')}</span>
             <Dropdown<string> width="full" showCheckmark aria-label={t('members.admin.supervisor')} options={supervisorOptions}
               value={draft.supervisorId} onChange={(supervisorId) => patch({ supervisorId })} />
-            <p className="text-[11px] font-normal text-[var(--muted-foreground)]">{t('members.admin.supervisorHelp')}</p>
+            <p className="text-2xs font-normal text-[var(--muted-foreground)]">{t('members.admin.supervisorHelp')}</p>
           </div>
         ) : (
           <div className={fieldClass}>

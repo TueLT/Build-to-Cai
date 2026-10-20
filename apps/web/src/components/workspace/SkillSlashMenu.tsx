@@ -112,14 +112,14 @@ export function useSkillSlashMenu({ value, setValue, agentId, loadSkills }: {
               aria-selected={index === activeIndex}
               onMouseEnter={() => setActiveIndex(index)}
               onMouseDown={(event) => { event.preventDefault(); choose(skill); }}
-              className={`flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] ${
+              className={`flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs ${
                 index === activeIndex ? 'bg-[var(--secondary)] text-[var(--foreground)]' : 'text-[var(--foreground)]'
               }`}
             >
               <MorphIcon icon={Sparkles} size={13} className="flex-none text-[var(--muted-foreground)]" />
               {/* Một dòng id · tên cho gọn; mô tả không hiện nhưng vẫn dùng để lọc theo chữ gõ sau "/". */}
               <span className="min-w-0 truncate">
-                <span className="font-mono text-[12px]">/{skill.skill_id}</span>
+                <span className="font-mono text-2xs">/{skill.skill_id}</span>
                 {skill.name && skill.name !== skill.skill_id && <span className="ml-2 font-medium">{skill.name}</span>}
               </span>
             </li>

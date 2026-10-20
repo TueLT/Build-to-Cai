@@ -409,7 +409,7 @@ export function PlanCard({ run, runs, devUser, onDecided, threads = [], activeTh
         <span>{revised ? t('plan.revisedHead', { revision: version.revision }) : t('plan.head')}</span>
         <strong className="font-semibold">{stripCitations(version.title)}</strong>
         {isPending && (
-          <span className="rounded-full bg-[var(--amber-soft)] px-2 py-0.5 text-xs" data-testid="plan-status">
+          <span className="rounded-full bg-[var(--decide-soft)] px-2 py-0.5 text-xs font-medium text-[var(--decide)]" data-testid="plan-status">
             {t(`plan.status.${plan.status}`)}
           </span>
         )}
@@ -436,9 +436,11 @@ export function PlanCard({ run, runs, devUser, onDecided, threads = [], activeTh
       )}
 
       {canDecide && mode === 'view' && (
-        <div role="group" aria-label={t('plan.title')} className="mt-3 flex flex-wrap items-center gap-2">
-          <p className="w-full text-xs font-semibold text-[var(--amber)]">{t('plan.waitingYou')}</p>
-          <button type="button" className="btn primary !h-7 text-xs" disabled={busy} onClick={() => void decide('approve')}>
+        // Hướng A: chỗ con người quyết định là khối `--decide` (nền cam nhạt, nút duyệt cam đặc).
+        <div role="group" aria-label={t('plan.title')}
+          className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-[var(--decide-border)] bg-[var(--decide-soft)] p-3">
+          <p className="w-full text-xs font-semibold text-[var(--decide)]">{t('plan.waitingYou')}</p>
+          <button type="button" className="btn decide !h-7 text-xs" disabled={busy} onClick={() => void decide('approve')}>
             {t('plan.approve')}
           </button>
           <button type="button" className="btn ghost !h-7 text-xs" disabled={busy} onClick={() => setMode('edit')}>

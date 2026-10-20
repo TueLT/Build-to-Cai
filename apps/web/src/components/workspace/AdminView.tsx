@@ -119,7 +119,7 @@ function dateTimeOrDash(value: string | null | undefined): string {
   return value ? formatDateTime(value) : '—';
 }
 
-const TH = 'text-left font-medium text-[13px] whitespace-nowrap text-[var(--muted-foreground)] py-2.5 px-3 border-b border-[var(--border)]';
+const TH = 'text-left font-medium text-xs whitespace-nowrap text-[var(--muted-foreground)] py-2.5 px-3 border-b border-[var(--border)]';
 const TD = 'py-2.5 px-3 align-middle';
 // Ngày giờ và số đo giữ một dòng: xuống hai dòng làm mỗi hàng cao gấp đôi và khó dóng cột.
 const TD_NOWRAP = `${TD} whitespace-nowrap tabular-nums`;
@@ -130,7 +130,7 @@ function Table({ label, headers, children, empty, bare = false }: { label: strin
     <div className={bare ? 'overflow-hidden' : 'rounded-xl border border-[var(--border)] bg-[var(--background)] overflow-hidden'}>
       {/* Màn hẹp: cột giữ độ rộng tối thiểu và bảng cuộn ngang trong khung (có bóng ở mép còn nội dung), không ép chữ vỡ từng ký tự. */}
       <div className="table-scroll overflow-x-auto">
-        <table className="w-full text-[13px] border-collapse" style={{ minWidth: Math.max(headers.length * 116, 560) }} aria-label={label}>
+        <table className="w-full text-xs border-collapse" style={{ minWidth: Math.max(headers.length * 116, 560) }} aria-label={label}>
           <thead>
             <tr className="bg-[var(--sidebar)]">{headers.map((header) => <th key={header} className={TH}>{header}</th>)}</tr>
           </thead>
@@ -1273,7 +1273,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ devUser, initialTab, onOpe
         <div className="tabs min-w-max" role="tablist" aria-label={t('admin.title')} onKeyDown={onTabKeys}>
           {TABS.map((item) => (
             <button key={item} type="button" role="tab" aria-selected={tab === item} tabIndex={tab === item ? 0 : -1}
-              className={`tab !px-3 lg:!px-4 !py-2 !text-[14px] [@media(pointer:coarse)]:!min-h-11 ${tab === item ? 'active' : ''}`}
+              className={`tab !px-3 lg:!px-4 !py-2 !text-sm [@media(pointer:coarse)]:!min-h-11 ${tab === item ? 'active' : ''}`}
               // Màn hẹp: tab vừa chọn có thể nằm ngoài khung cuộn — kéo nó vào tầm nhìn.
               onClick={(event) => { setTab(item); event.currentTarget.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); }}>
               {t(`admin.tabs.${item}`)}

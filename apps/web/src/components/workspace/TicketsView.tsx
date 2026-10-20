@@ -42,7 +42,7 @@ function CommentLine({ comment }: { comment: TicketCommentView }) {
   return (
     <li className={`rounded-[var(--radius-md)] border border-[var(--border)] px-3 py-2 ${system ? 'bg-[var(--secondary)] text-[var(--muted-foreground)]' : ''}`}
       data-kind={comment.kind}>
-      <p className="flex flex-wrap items-baseline gap-x-2 text-[11px] text-[var(--muted-foreground)]">
+      <p className="flex flex-wrap items-baseline gap-x-2 text-2xs text-[var(--muted-foreground)]">
         <span className="font-semibold text-[var(--foreground)]">{comment.author_name}</span>
         {comment.via_agent_name && <span>{t('tickets.via', { agent: comment.via_agent_name })}</span>}
         <span>{formatDateTime(comment.created_at)}</span>
@@ -267,7 +267,7 @@ export function TicketsView({ devUser, selected, onSelect, draft = null, onDraft
                       <span className="min-w-0 truncate font-semibold" title={previewText(item.title, Infinity)}>{previewText(item.title)}</span>
                       <StatusBadge status={item.status} />
                     </span>
-                    <span className="flex flex-wrap gap-x-2 text-[11px] text-[var(--muted-foreground)]">
+                    <span className="flex flex-wrap gap-x-2 text-2xs text-[var(--muted-foreground)]">
                       <span>{t(`tickets.types.${item.type}`)}</span>
                       {data?.can_manage && <span>{item.created_by_name}</span>}
                       {data?.can_manage && item.source_org_name && <span>{t('tickets.fromSpace', { name: item.source_org_name })}</span>}

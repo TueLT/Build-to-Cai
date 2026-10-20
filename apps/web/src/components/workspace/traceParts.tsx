@@ -145,7 +145,7 @@ export function SpanList({ tree, totalMs, mode, locale }: { tree: SpanTree; tota
           const isSelected = span.span_id === tree.selectedId;
           return (
             <li key={span.span_id} role="treeitem" aria-level={span.depth + 1} aria-selected={isSelected} aria-expanded={hasChildren ? !isCollapsed : undefined}
-              className={`py-1 text-[13px] ${isSelected ? 'bg-[var(--sidebar)]' : ''}`}>
+              className={`py-1 text-xs ${isSelected ? 'bg-[var(--sidebar)]' : ''}`}>
               <div className={`grid ${columns} items-center gap-2.5`}>
                 <div className="flex min-w-0 items-center gap-1" style={{ paddingLeft: span.depth * 14 }}>
                   {hasChildren ? (

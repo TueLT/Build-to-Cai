@@ -21,7 +21,7 @@ import {
 /** Ô hàng Người 4 trạng thái (Spec 069); ô agent: `none` (không dùng), `read`, `write`. */
 type CellState = HumanState | 'none';
 
-const TH = 'text-left font-medium text-[13px] whitespace-nowrap text-[var(--muted-foreground)] py-2.5 px-3 border-b border-[var(--border)]';
+const TH = 'text-left font-medium text-xs whitespace-nowrap text-[var(--muted-foreground)] py-2.5 px-3 border-b border-[var(--border)]';
 const TD = 'py-2.5 px-3 align-middle border-b border-[var(--border)]';
 // Cột Actor dính bên trái khi bảng cuộn ngang ở màn hẹp; cần nền đặc để cột connector không lộ qua.
 const STICKY = 'sticky left-0 z-[1]';
@@ -190,7 +190,7 @@ export function PolicyMatrix({ devUser, view, draft, onDraftChange, onEditAgent,
   return (
     <div>
       <div className="table-scroll overflow-x-auto">
-        <table className="w-full border-collapse text-[13px]" style={{ minWidth: 240 + columns.length * 132 }} aria-label={m('title')}>
+        <table className="w-full border-collapse text-xs" style={{ minWidth: 240 + columns.length * 132 }} aria-label={m('title')}>
           <thead>
             <tr className="bg-[var(--sidebar)]">
               <th scope="col" className={`${TH} ${STICKY} min-w-[220px] bg-[var(--sidebar)]`}>{m('actor')}</th>

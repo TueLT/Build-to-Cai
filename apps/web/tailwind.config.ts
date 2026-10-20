@@ -20,6 +20,17 @@ const config: Config = {
           border: '#1e222d',
         },
       },
+      // Thang chữ hướng A (canvas cAI Style Redesign, 20/10/2026): đổi ở đây là đổi cả app, component không viết
+      // `text-[13px]`/`text-[11px]` nữa. 2xs nhãn · xs giờ/meta · sm mục sidebar, nút, ô bảng · base nội dung chính ·
+      // lg tiêu đề thẻ · xl tiêu đề màn. 2xl trở lên giữ mặc định của Tailwind.
+      fontSize: {
+        '2xs': ['12px', '16px'],
+        xs: ['13px', '18px'],
+        sm: ['14px', '20px'],
+        base: ['15px', '22px'],
+        lg: ['17px', '24px'],
+        xl: ['19px', '26px'],
+      },
       fontFamily: {
         // Cùng danh sách với --font-sans trong src/styles.css (ADR 015).
         sans: [
