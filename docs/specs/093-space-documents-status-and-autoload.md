@@ -1,7 +1,7 @@
 # SPEC 093 — Trạng thái tài liệu của space và tự nạp corpus
 
 - Trạng thái: **Đã duyệt, đã triển khai** 20/10/2026. Owner duyệt hướng đề xuất ("yes to all") và yêu cầu triển khai, merge, deploy.
-- Issue/PR: bổ sung khi mở PR
+- Issue/PR: PR #234 (triển khai), PR #229 (spec)
 - Owner và nhóm phối hợp: BE (corpus, space, worker), FE (Quản trị › Spaces, Tổng quan)
 - Người/ngày phê duyệt: owner (Hoang Phong), cũng là Project Lead, 20/10/2026 (trong thread)
 - Quyết định nền: [Spec 087](087-template-definitions-and-spaces.md) §6, §8, §11 (space, kết nối ở org gốc, hàng rào
