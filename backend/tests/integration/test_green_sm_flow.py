@@ -25,7 +25,7 @@ from harness.runtime.types import DelegationRequest
 from persistence.blobs import default_blob_store
 from persistence.checkpoint import postgres_checkpointer
 from persistence.schema import assignments, audit_events, run_files, runs
-from tests.fleet_support import FLEET_TEMPLATE, fleet_db_session, set_clock, REPO
+from tests.fleet_support import FLEET_TEMPLATE, fleet_db_session, fleet_people, set_clock, REPO
 from tests.sandbox_support import FakeOpenAI, FakeResponse, code_call, container_of, request_context, request_text
 from test_effect_routing import api, approve, worker_for  # noqa: F401  (fixture `api`)
 from template.store import TemplateStore
@@ -37,9 +37,9 @@ from tests.template_fixtures import load_template_dir
 import os as _os
 _os.environ.setdefault("CAI_TEMPLATE_AGENT_SKILLS_MAX_TOKENS", "16000")
 
-# Người của org-green-sm ở file riêng (kịch bản đội xe); people.yaml dùng chung chỉ chứa người mẫu không kịch bản.
-FLEET_PEOPLE = REPO / "configs" / "environments" / "local" / "people-green-sm.yaml"
-from template.people import bind_people, load_people_file
+# Người của org-green-sm: fleet_people() (people-green-sm.yaml + role GSM trong space); people.yaml dùng chung chỉ chứa
+# người mẫu không kịch bản.
+from template.people import bind_people
 from tests.db_support import org_plan_first
 
 ORG = "org-green-sm"
@@ -178,7 +178,7 @@ def seed_fleet_plan_required(engine) -> int:
     assert "plan_update" in agents[A01].tools and "planning-work" in agents[A01].skills
     with engine.connect() as conn:
         seeded = conn.execute(select(template_current.c.version).where(template_current.c.org_id == ORG)).scalar_one_or_none()
-    profiles = bind_people(load_people_file(FLEET_PEOPLE), template)
+    profiles = bind_people(fleet_people(), template)
     return TemplateStore(engine).seed(template, profiles, created_by="test", force_new_version=seeded is not None).version
 
 

@@ -18,6 +18,10 @@ gốc, agent thiếu người giám sát thì tắt), rồi thử làm mới cor
 mở space vẫn thành công). Space cùng tên đã có dưới org gốc → lỗi; `--skip-existing` bỏ qua (dev:all: không bao giờ mở
 lại hay ghi đè space admin đã sửa ở tab Spaces). Space ghim version định nghĩa lúc mở: Template của org gốc đổi sau đó thì
 space giữ version cũ tới khi admin bấm "Nâng lên vN".
+
+`--upgrade` (cùng `--skip-existing`): space đã có mà ghim version cũ hơn version mới nhất của định nghĩa thì nâng lên version
+đó bằng đúng `SpaceServices.update` của nút "Nâng lên vN" (giữ người, giá trị slot). dev:all chỉ truyền khi vừa seed version
+định nghĩa mới từ thư mục Template (Spec 087 §11, 19/10/2026: org gốc không chạy Template làm việc, chỉ space chạy).
 """
 
 import argparse
@@ -29,15 +33,16 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 
 from api.errors import ApiError
-from api.schemas.spaces import OpenSpaceCommand, SpaceMemberInput
+from api.schemas.spaces import OpenSpaceCommand, SpaceMemberInput, UpdateSpaceCommand
 from persistence.db import create_engine_from_env
-from persistence.schema import orgs
+from persistence.schema import orgs, template_current
 from task_services.org_context import acting_in_org
 from task_services.platform import Conflict, Denied, NotFound, PlatformServices
 from task_services.spaces import SpaceServices
 from template.errors import Issue, TemplateError
 from template.loader import read_yaml
 from template.repository import policy_repository
+from template.store import latest_definition
 
 
 class SpaceEntry(BaseModel):
@@ -87,9 +92,24 @@ def load_spaces_file(path: Path) -> tuple[SpacesFile, dict[str, dict[str, str]]]
     return spec, slots
 
 
+def _upgrade(engine, services: SpaceServices, spec: SpacesFile, org_id: str) -> int | None:
+    """Nâng space đã có lên version mới nhất của định nghĩa (nút "Nâng lên vN"); None khi đã ở version đó."""
+    with engine.connect() as conn:
+        pinned = conn.execute(select(orgs.c.template_id, orgs.c.template_version, template_current.c.version)
+                              .join(template_current, template_current.c.org_id == orgs.c.org_id)
+                              .where(orgs.c.org_id == org_id)).one()
+        latest = latest_definition(conn, spec.parent, pinned.template_id)
+    if latest is None or pinned.template_version >= latest.version:
+        return None
+    body = UpdateSpaceCommand(version=latest.version, expected_template_version=pinned.version)
+    with acting_in_org(spec.parent):
+        services.update(spec.actor, org_id, body, idempotency_key=f"space-file:{org_id}:upgrade:{latest.version}")
+    return latest.version
+
+
 def open_spaces(engine, spec: SpacesFile, slots: dict[str, dict[str, str]], *, skip_existing: bool,
-                refresh: bool = True) -> list[str]:
-    """Mở từng space chưa có; trả id các space vừa mở."""
+                refresh: bool = True, upgrade: bool = False) -> list[str]:
+    """Mở từng space chưa có; trả id các space vừa mở. `upgrade`: space đã có thì nâng lên version định nghĩa mới nhất."""
     services = SpaceServices(PlatformServices(engine, policies=policy_repository(engine)))
     opened = []
     for entry in spec.spaces:
@@ -99,7 +119,9 @@ def open_spaces(engine, spec: SpacesFile, slots: dict[str, dict[str, str]], *, s
         if existing is not None:
             if not skip_existing:
                 raise Conflict(f"Org {spec.parent} đã có space '{entry.name}' ({existing}); không mở lại")
-            print(f"Bỏ qua space '{entry.name}': đã có ({existing})")
+            version = _upgrade(engine, services, spec, existing) if upgrade else None
+            print(f"Đã nâng space '{entry.name}' ({existing}) lên v{version}" if version is not None
+                  else f"Bỏ qua space '{entry.name}': đã có ({existing})")
             continue
         body = OpenSpaceCommand(name=entry.name, template_id=entry.template_id, version=entry.version,
                                 slot_values=slots[entry.name], members=entry.members)
@@ -126,6 +148,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="open-spaces", description="Mở space khai trong file (Spec 087 §11)")
     parser.add_argument("file")
     parser.add_argument("--skip-existing", action="store_true", help="space cùng tên đã có thì bỏ qua (exit 0)")
+    parser.add_argument("--upgrade", action="store_true",
+                        help="với --skip-existing: space đã có thì nâng lên version định nghĩa mới nhất")
     args = parser.parse_args(argv)
     try:
         spec, slots = load_spaces_file(_path(args.file))
@@ -134,7 +158,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     engine = create_engine_from_env()
     try:
-        open_spaces(engine, spec, slots, skip_existing=args.skip_existing)
+        open_spaces(engine, spec, slots, skip_existing=args.skip_existing, upgrade=args.upgrade)
     except ApiError as exc:
         print(f"Không mở được space: {exc.code}: {exc.message}", file=sys.stderr)
         return 1

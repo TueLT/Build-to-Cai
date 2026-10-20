@@ -227,6 +227,9 @@ class Report(_Model):
     limitations: list[str] = []
     recommended_action: str | None = None
     source_refs: list[str] = []
+    # Spec 094: thứ agent còn thiếu (tool/nguồn) khi trả lời bằng `report_missing_tool` — web hiện nút "Đề xuất cho admin".
+    # Không phải claim (evidence không kiểm). Chỉ trusted adapter (protocol native) điền; không nằm trong schema output.
+    missing_capability: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 # Giá trị field riêng của effect: scalar JSON, validate theo `payload_schema` của Template.
@@ -616,6 +619,9 @@ class TemplateReadArgs(_Model):
     path: str | None = Field(default=None, max_length=300,
                              description="File cần đọc (vd agents/a01.yaml, roles.yaml, people.yaml); null = danh sách file")
     from_line: int | None = Field(default=None, ge=1, description="Đọc từ dòng này (file dài); null = từ đầu")
+    template_id: str | None = Field(default=None, max_length=100,
+                                    description="Template org sở hữu mà không dùng (Template của space); null = Template "
+                                                "org đang dùng")
 
 
 class TraceReadArgs(_Model):
@@ -686,6 +692,9 @@ class TemplateUpdateArgs(_Model):
     edits: list[TemplateFileEdit] = Field(min_length=1, max_length=20)
     note: str = Field(min_length=1, max_length=400, description="Ghi chú của version (lý do thay đổi)")
     ticket_ids: list[str] = Field(default=[], max_length=20, description="Ticket được xử lý (T-3…)")
+    template_id: str | None = Field(default=None, max_length=100,
+                                    description="Template org sở hữu mà không dùng (Template của space); null = Template "
+                                                "org đang dùng")
 
 
 class SkillQuery(_Model):

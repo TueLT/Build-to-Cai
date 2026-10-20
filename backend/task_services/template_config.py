@@ -17,6 +17,8 @@
   là org sở hữu, mỗi slot một giá trị giả `cai-slot-<tên>`), lưu = version định nghĩa mới (`template_defs`), không ghim,
   không dựng, space đang dùng chỉ đổi khi admin nâng version. `template_version` của Template đó là version định nghĩa. Không
   có mục `people` (người thuộc org); sửa agent chỉ cần `role.manage` vì agent của Template đó không chạy ở org sở hữu.
+  `template_update` của trợ lý quản trị tạo và bật/tắt được agent trong định nghĩa đó (Spec 087 §11, 19/10/2026: org gốc chỉ
+  chạy Template quản trị, Template làm việc là định nghĩa cho space).
 """
 
 from dataclasses import dataclass
@@ -194,11 +196,8 @@ class TemplateConfigServices:
                 return replay
             pinned_id = conn.execute(select(orgs.c.template_id).where(orgs.c.org_id == org)).scalar_one_or_none()
             if template_id is not None and template_id != pinned_id:
-                if agents.created or agents.toggled:
-                    raise ApiError(422, "invalid_configuration",
-                                   "Thêm hoặc bật/tắt agent chỉ áp cho Template org đang dùng.")
                 response = self._save_definition(conn, org, caller, template_id, body.expected_template_version,
-                                                 sections, people_in, note)
+                                                 sections, people_in, note, agents)
                 writes.remember(conn, org, caller, "template_config.save", idempotency_key, digest, response)
                 writes.audit(conn, org, caller, "template_definition.saved", "template", template_id,
                              response["template_version"], digest)
@@ -252,9 +251,17 @@ class TemplateConfigServices:
 
     @staticmethod
     def _save_definition(conn, org: str, caller: str, template_id: str, expected: int, sections: dict[str, Any],
-                         people_in: dict[str, Any] | None, note: str | None) -> dict[str, Any]:
+                         people_in: dict[str, Any] | None, note: str | None,
+                         agents: AgentChanges | None = None) -> dict[str, Any]:
         """Version định nghĩa mới của Template org gốc sở hữu mà không dùng (Spec 087 §5); caller đã `lock_org`. Không
-        ghim, không dựng: space đang dùng Template này chỉ đổi khi admin nâng version ở tab Spaces."""
+        ghim, không dựng: space đang dùng Template này chỉ đổi khi admin nâng version ở tab Spaces.
+
+        `agents` (`template_update`, Spec 087 §11 sửa 19/10/2026): tạo và bật/tắt agent trong định nghĩa, kèm phần platform tự
+        thêm như màn Agents (`with_agent_links`). Không có principal hay người giám sát ở org sở hữu (agent chạy ở space,
+        người giám sát lấy từ người của space khi mở/nâng), và không kiểm "không tăng quyền" (Spec 014): người giữ
+        `role.manage` trên org sở hữu đã sửa được mọi role của định nghĩa này. Id agent không được trùng người hay agent
+        của org sở hữu (người của space là người của org gốc)."""
+        agents = agents or AgentChanges()
         parent = conn.execute(select(orgs.c.parent_org_id).where(orgs.c.org_id == org)).scalar_one_or_none()
         latest = latest_definition(conn, org, template_id) if parent is None else None
         if latest is None:
@@ -267,10 +274,20 @@ class TemplateConfigServices:
         probes = probe_values(parse_slots(latest.content.get("slots")))
         base = _probe_template(latest.content, org)
         updated = writes.template_from_dump(base, sections)
+        created = [agent for agent in updated.agents if agent.member_id in agents.created]
+        for member in created:
+            updated = with_agent_links(updated, member)
+        if created:
+            sections = {**sections, "roles": [role.model_dump(mode="json") for role in updated.roles],
+                        "agents": [agent.model_dump(mode="json") for agent in updated.agents]}
+            taken = conn.execute(select(principals.c.principal_id).where(
+                principals.c.org_id == org, principals.c.principal_id.in_(list(agents.created)))).scalars().first()
+            if taken is not None:
+                raise Conflict(f"Id '{taken}' đã là người hoặc agent của org; chọn member_id khác.")
         changed = [name for name in sections if _section(updated, name) != _section(base, name)]
         if not changed:
             raise ApiError(422, "no_changes", "Không có thay đổi nào so với Template hiện hành.")
-        _guard_locked(base, updated)
+        _guard_locked(base, updated, agents)
         updated = writes.validated(updated)
         content = template_content(updated)
         body = definition_from_rendered(content, slots=parse_slots(latest.content.get("slots")), slot_values=probes)
@@ -280,7 +297,12 @@ class TemplateConfigServices:
                            "Bản dựng không khớp định nghĩa và giá trị giả của slot.")
         store_template_blobs(updated)
         version, digest, _ = append_definition(conn, org, updated, body, created_by=caller, note=note)
-        return {"template_version": version, "digest": digest, "changed_sections": changed}
+        response = {"template_version": version, "digest": digest, "changed_sections": changed}
+        if created or agents.toggled:
+            response |= {"agents_created": [member.member_id for member in created],
+                         "agents_toggled": [{"agent_id": agent.member_id, "disabled": agent.disabled}
+                                            for agent in updated.agents if agent.member_id in agents.toggled]}
+        return response
 
     def _creation_grant(self, context, agents: AgentChanges) -> dict[str, Any] | None:
         """Thứ caller được gắn cho agent mới (Spec 014), tính trên Template hiện hành trước transaction như màn Agents."""

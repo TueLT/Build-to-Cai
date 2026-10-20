@@ -29,7 +29,7 @@ from api.workspace import artifacts_router
 from api.workspace import router as workspace_router
 from runtime_config import (
     answer_streaming_enabled, apply_tracing_policy, data_dir, deployment_environment, google_signin_settings,
-    meeting_settings, provider_retry_settings,
+    meeting_settings, provider_retry_settings, signup_daily_limit,
 )
 
 
@@ -81,6 +81,8 @@ def create_app() -> FastAPI:
     # Spec 057: cấu hình đăng nhập Google (đặt đủ mà sai → từ chối khởi động) và giờ làm việc khi tìm giờ họp.
     google_signin_settings()
     meeting_settings()
+    # Spec 098: giới hạn tự đăng ký org mỗi ngày.
+    signup_daily_limit()
     # Spec 064: gốc kho file (`CAI_DATA_DIR`) sai thì từ chối khởi động.
     data_dir()
     return build_app()

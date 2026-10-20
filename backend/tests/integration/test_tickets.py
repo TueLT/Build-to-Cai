@@ -18,6 +18,8 @@
 - `trace_read` cần `admin.view`;
 - Spec 090: onboard cả team (role + người + agent + phòng) = một thẻ, một version; lỗi lúc áp không ghi gì; tạo/tắt/bật agent
   bằng file agent; proposal dạng cũ không áp được.
+- Spec 095: role được `agent.execute` mà chưa đọc được corpus của agent → thẻ duyệt có cảnh báo (chỉ khoảng hở mới, không
+  khi cấp luôn `readers`), không chặn duyệt; kết quả đã áp trả model một câu nêu khoảng hở.
 """
 
 import json
@@ -25,6 +27,7 @@ import re
 import uuid
 
 import pytest
+import yaml
 from sqlalchemy import select, update
 
 from harness.coordination import runner
@@ -132,7 +135,39 @@ class TicketModel:
                 "edits": [{"path": f"agents/{agent_id}.yaml", "old_str": old,
                            "new_str": f"instructions: {NEW_INSTRUCTIONS}\n"}],
                 "note": "Sửa giờ ca sáng trong chỉ dẫn", "ticket_ids": [ref]})})
+        if "PA GRANT" in objective:  # Spec 095: cho area-director chạy policy-reader (chưa là reader của stock-policy)
+            done = [item for item in results if item.tool_id == "template_update"]
+            if done:
+                record.append(done[-1])
+                return FinalOutcome(summary="Đã áp.")
+            if not results:
+                return ToolRequestOutcome(tool="template_read", platform_query={"path": "roles.yaml"})
+            text = results[0].limitations[0].split("\n", 1)[1]
+            return HumanRequestOutcome.model_validate({"wait_reason": "approval", "proposal": template_update_proposal({
+                "edits": [_grant(text, "area-director", READER)], "note": "Cho Giám đốc khu vực dùng policy-reader"})})
         return FinalOutcome(summary="Không có việc.")
+
+
+def _yaml_edit(text: str, path: str, change) -> dict:
+    """Edit thay cả file YAML (nguyên văn như template_read trả) bằng bản đã sửa."""
+    data = yaml.safe_load(text)
+    change(data)
+    return {"path": path, "old_str": text, "new_str": yaml.safe_dump(data, allow_unicode=True, sort_keys=False)}
+
+
+def _grant(text: str, role_id: str, agent_id: str) -> dict:
+    """`roles.yaml`: thêm `agent.execute` trên agent cho role."""
+    def change(data):
+        role = next(item for item in data["roles"] if item["role_id"] == role_id)
+        role.setdefault("permissions", []).append({"action": "agent.execute", "resource": f"agent:{agent_id}"})
+    return _yaml_edit(text, "roles.yaml", change)
+
+
+def _readers(text: str, corpus_id: str, readers: list[str]) -> dict:
+    """`corpora.yaml`: đặt `readers` của corpus."""
+    def change(data):
+        next(item for item in data["corpora"] if item["corpus_id"] == corpus_id)["readers"] = readers
+    return _yaml_edit(text, "corpora.yaml", change)
 
 
 class NeverClassifier:
@@ -606,6 +641,60 @@ def test_onboarding_a_team_is_one_card_and_one_version(flow, engine):
         note = conn.execute(select(template_versions.c.change_note).where(
             template_versions.c.org_id == ORG, template_versions.c.version == version + 1)).scalar_one()
     assert note == "Onboard tổ kho"
+
+
+def test_card_warns_when_a_role_can_run_an_agent_but_not_read_its_corpus(flow, engine):
+    """Spec 095 AC1, AC5: PA cho area-director chạy policy-reader (corpus stock-policy, area-director không là reader) →
+    thẻ duyệt có đúng một cảnh báo; duyệt vẫn áp như cũ và kết quả trả model một câu nêu khoảng hở."""
+    client, headers, worker, _ = flow
+    TicketModel.results = []
+    version = _template_version(engine)
+    chat(client, headers, ADMIN, PA, "PA GRANT")
+    processed = worker.poll_once()
+    assert processed.status == "waiting_human", processed
+    proposal_id = client.get(f"/api/v1/runs/{processed.run_id}", headers=headers(ADMIN)).json()["proposal_id"]
+    card = client.get(f"/api/v1/approvals/{proposal_id}", headers=headers(ADMIN)).json()["template_update"]
+    assert card["status"] == "ok" and [item["path"] for item in card["files"]] == ["roles.yaml"]
+    (warning,) = card["access_warnings"]
+    assert (warning["role_id"], warning["role_title"], warning["agent_id"], warning["corpus_id"]) == (
+        "area-director", "Giám đốc khu vực", READER, "stock-policy")
+    assert warning["agent_name"] and warning["corpus_description"].startswith("Quy định kho")
+    approve(client, headers, ADMIN, proposal_id)
+    (done,) = worker.resume_decided_runs()
+    assert done.status == "succeeded", done
+    applied = TicketModel.results[-1]
+    assert applied.status == "ok", applied
+    assert _template_version(engine) == version + 1
+    assert json.loads(applied.limitations[0].split(": ", 1)[1])["status"] == "applied"
+    assert applied.limitations[1].startswith("Cảnh báo quyền") and "role area-director" in applied.limitations[1]
+    assert "corpus stock-policy" in applied.limitations[1] and "readers" in applied.limitations[1]
+
+
+def test_access_warnings_report_only_new_gaps_and_none_when_readers_are_granted_too(flow, engine):
+    """Spec 095 AC2, AC3: cấp luôn `readers` trong cùng đề xuất → không cảnh báo; khoảng hở đã có ở version hiện hành
+    không báo lại (sửa khác không cảnh báo, khoảng hở mới chỉ báo cái mới); đề xuất không cảnh báo thì preview không có
+    khóa `access_warnings`."""
+    from task_services.template_update import plan_update
+
+    client, *_ = flow
+    services = client.app.state.services
+    version = _template_version(engine)
+    roles, corpora = _file(services, "roles.yaml"), _file(services, "corpora.yaml")
+    grant = _grant(roles, "area-director", READER)
+    with_readers = _readers(corpora, "stock-policy", ["ops-manager", "reviewer", "org-admin", "area-director"])
+    assert "access_warnings" not in plan_update(engine, ORG, _fields(grant, with_readers), ADMIN).preview()
+    receipt = apply_update(services, ADMIN, _fields(grant), idempotency_key=uuid.uuid4().hex, base_version=version)
+    assert [(item["role_id"], item["corpus_id"]) for item in receipt["access_warnings"]] == [
+        ("area-director", "stock-policy")]
+    agent = _file(services, f"agents/{ORCH}.yaml")
+    old = agent[agent.index("instructions:"):]
+    unrelated = {"path": f"agents/{ORCH}.yaml", "old_str": old, "new_str": f"instructions: {NEW_INSTRUCTIONS}\n"}
+    assert plan_update(engine, ORG, _fields(unrelated), ADMIN).access_warnings == []
+    # Bớt ops-manager khỏi readers: chỉ khoảng hở mới của ops-manager, không lặp lại area-director.
+    fewer = _readers(_file(services, "corpora.yaml"), "stock-policy", ["reviewer", "org-admin"])
+    plan = plan_update(engine, ORG, _fields(fewer), ADMIN)
+    assert [(item["role_id"], item["agent_id"], item["corpus_id"]) for item in plan.preview()["access_warnings"]] == [
+        ("ops-manager", READER, "stock-policy")]
 
 
 def test_failed_apply_writes_nothing(flow, engine):

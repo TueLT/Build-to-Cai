@@ -28,12 +28,12 @@ HTTPX là dependency test cho FastAPI TestClient; Uvicorn chạy ASGI server. `@
 ```shell
 npm run db:up                  # PostgreSQL 17 + pgvector ở cổng 5433 (database cai và cai_test)
 npm run db:migrate             # migrate tới head (0021)
-npm run dev:all                # seed templates/green_sm_fleet → org-green-sm (CAI_DEV_SEED) rồi chạy cả platform
+npm run dev:all                # org gốc org-green-sm (Template quản trị) + định nghĩa green_sm_fleet + space, rồi chạy cả platform
 ```
 
-`npm run dev:all` seed `templates/green_sm_fleet` với people file `CAI_PEOPLE_FILE` (`.env.example`: `configs/environments/local/people-green-sm.yaml`) và file slot `configs/environments/local/slots-green-sm.yaml` (thư mục Drive của org gốc, `env:GSM_DRIVE_*`; Spec 087) khi file Template hoặc file slot đổi. Seed tay (cần `mcp:fleet-db` và DB mock đội xe, xem đoạn Green SM bên dưới): `npm run template:seed -- templates/green_sm_fleet --org org-green-sm --people configs/environments/local/people-green-sm.yaml --slots configs/environments/local/slots-green-sm.yaml`.
+`npm run dev:all` chuẩn bị org gốc `org-green-sm` theo Spec 087 §11 (sửa 19/10/2026): org gốc chỉ chạy Template quản trị (`templates/starter`) với people file `CAI_PEOPLE_FILE` (`.env.example`: `configs/environments/local/people-green-sm.yaml`), bằng `npm run org:create -- --org org-green-sm --name "Green SM" --people <file> --skip-existing --replace-template green_sm_fleet` (org gốc cũ đang chạy GSM được chuyển một lần, GSM ở lại làm định nghĩa; không xóa dữ liệu). Rồi nó seed `templates/green_sm_fleet` làm định nghĩa của org gốc (`--definition-only`) khi file Template đổi. Seed tay (cần `mcp:fleet-db` và DB mock đội xe, xem đoạn Green SM bên dưới): `npm run template:seed -- templates/green_sm_fleet --org org-green-sm --definition-only`.
 
-Sau đó `dev:all` mở space "Ban Quản lý đội xe" (`org-green-sm-ban-quan-ly-doi-xe`) của org-green-sm từ `configs/environments/local/spaces-green-sm.yaml` một lần (`npm run space:open -- <file> --skip-existing`; tắt bằng `CAI_DEV_SPACES=off`): Tổng giám đốc, Quản lý đội xe và Trưởng xưởng làm việc trong space (chọn ở bộ chuyển org của menu tài khoản), admin ở org gốc quản lý space ở tab Spaces. Space ghim version Template lúc mở: Template của org gốc đổi thì admin bấm "Nâng lên vN". Seed bỏ qua org đã có Template khi có `--skip-existing`: sau lần seed đầu, sửa agent qua config editor tạo Template version mới trong DB, không bị file ghi đè. Muốn chủ động tạo version mới từ file (`--force-new-version`), hoặc ghi version hiện hành ra thư mục rỗng:
+Sau đó `dev:all` mở space "Ban Quản lý đội xe" (`org-green-sm-ban-quan-ly-doi-xe`) của org-green-sm từ `configs/environments/local/spaces-green-sm.yaml` một lần (`npm run space:open -- <file> --skip-existing`, thêm `--upgrade` khi vừa seed version GSM mới; tắt bằng `CAI_DEV_SPACES=off`, khi đó GSM không chạy ở đâu): mọi việc đội xe chạy trong space. Tổng giám đốc, Quản lý đội xe và Trưởng xưởng không giữ role ở org gốc nên đăng nhập là vào thẳng space; admin ở org gốc quản lý space ở tab Spaces và sửa GSM qua trình sửa Template (bộ chọn Template) hoặc Admin assistant (`template_id`). Space ghim version Template lúc mở: sửa xong admin bấm "Nâng lên vN". Seed bỏ qua org đã có Template khi có `--skip-existing`: sau lần seed đầu, sửa agent qua config editor tạo Template version mới trong DB, không bị file ghi đè. Muốn chủ động tạo version mới từ file (`--force-new-version`), hoặc ghi version hiện hành ra thư mục rỗng:
 
 ```shell
 npm run template:export -- --org org-green-sm out/green-sm
@@ -60,6 +60,11 @@ npm run org:create -- --org org-acme --name "Acme" --admin user-acme-admin --adm
 org trống `org-new` một lần (admin `user-new-admin` ở `configs/environments/local/people-new-org.yaml`, có ở màn đăng nhập);
 tắt bằng `CAI_DEV_NEW_ORG=off`. Đến khi Spec 087 giai đoạn 2 đổi khóa `principals` sang `(org_id, principal_id)`, mỗi
 deployment chỉ tạo được một org từ Template khởi đầu (id agent `admin-assistant` là toàn cục); org thứ hai báo lỗi rõ.
+
+Tự đăng ký trên web (Spec 098): khi đăng nhập Google đã cấu hình, tài khoản Google chưa thuộc org nào được đưa tới
+`/signup` để tạo org mới từ cùng Template khởi đầu và làm admin (email và `sub` Google liên kết luôn). Tối đa
+`CAI_SIGNUP_DAILY_LIMIT` org tự đăng ký mỗi ngày (mặc định 20, giờ Việt Nam, cả deployment; `0` tắt); org tạo bằng
+`org:create` không tính. Người dùng cuối vẫn do admin thêm.
 
 ### Template fixture test (`_sample*`) trên DB local
 
@@ -123,6 +128,8 @@ npm run mcp:google             # mặc định OAuth của org: cần OAuth clie
 Biến của server (`CAI_GOOGLE_MCP_AUTH`, `CAI_GOOGLE_MCP_CLIENT_ID`, `CAI_GOOGLE_MCP_CLIENT_SECRET`, `CAI_GOOGLE_MCP_STORE_KEY`, `CAI_GOOGLE_MCP_REDIRECT_URI`, `CAI_GOOGLE_MCP_RETURN_URL`, `CAI_GOOGLE_MCP_STORE_FILE`, `CAI_GOOGLE_SA_KEY_FILE`, `CAI_GOOGLE_MCP_FAKE`) đặt trong shell hoặc file env riêng của server `.local/mcp_google/server.env` (gitignored, server tự đọc); server không đọc `.env` của cAI để client secret/khóa không đi qua cAI. `npm run dev:all` lấy token chia sẻ từ shell, file đó hoặc `.env`. Tạo OAuth client (External, Testing): [google-drive-mcp-setup](guides/google-drive-mcp-setup.md).
 
 Kết nối: đăng nhập `user-fleet-admin` (`org-admin` của org-green-sm, có `connector.manage`; E2E/fixture: `user-b-admin`, `user-sample-admin`) → mục **Kết nối** → **Google Drive và Sheets** → **Kết nối** → đọc cảnh báo tài khoản dùng chung → **Tiếp tục đăng nhập** → màn đăng nhập Google (chế độ fake: trang "Cho phép" của server) → quay về trang Kết nối, "Đã kết nối với <email>" → xác nhận danh sách tool. Người giám sát agent gắn tool ở **Thành viên** → hồ sơ agent → tab **Cấu hình**. Chỉ `local`/`test`/`demo`. Chi tiết: [platform core §18](implementation/platform-core.md#18-google-drivesheets-qua-mcp-và-danh-mục-connector-spec-016). pytest tự chạy server fake trên cổng trống (token chia sẻ ngẫu nhiên của phiên test); E2E chạy ở cổng `CAI_E2E_GOOGLE_PORT` (mặc định 8766), token ngẫu nhiên mỗi lần chạy, trang trả về theo `CAI_E2E_WEB_PORT`.
+
+Corpus Drive chưa nạp tự nạp trong worker (Spec 093 §3): worker leader mỗi `CAI_CORPUS_AUTOLOAD_SECONDS` giây (mặc định `60`, `0` = tắt) nạp corpus mới (mở/nâng space, version Template mới) và corpus lỗi vì Google chưa kết nối khi tài khoản Google của org gốc đã `connected` (lỗi khác thử lại sau 15 phút). Corpus đã sẵn sàng không đồng bộ lại; bản sửa trên Drive vẫn cần **Làm mới corpus**. Trạng thái tài liệu của space hiện ở **Quản trị › Spaces** (ô **Tài liệu**) và mục **Cần chú ý** của **Tổng quan**.
 
 ## API và nhận diện tạm
 

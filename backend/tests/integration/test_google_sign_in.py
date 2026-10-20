@@ -44,6 +44,8 @@ def signin(engine, monkeypatch):
     for name, value in SIGNIN_ENV.items():
         monkeypatch.setenv(name, value)
     monkeypatch.delenv("CAI_GOOGLE_SIGNIN_REDIRECT_URI", raising=False)
+    # Spec 098: tài khoản lạ ở đây kiểm hành vi khi tắt tự đăng ký (luồng bật: test_self_signup.py).
+    monkeypatch.setenv("CAI_SIGNUP_DAILY_LIMIT", "0")
     seed(engine)
     clean(engine)
     from task_services.platform import PlatformServices

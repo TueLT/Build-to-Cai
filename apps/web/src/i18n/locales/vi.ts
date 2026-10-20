@@ -493,8 +493,7 @@ export const vi = {
       total_one: 'việc cần bạn xử lý',
       total_other: 'việc cần bạn xử lý',
       approve: 'Cần duyệt',
-      failed: 'Lỗi',
-      info: 'Thông báo',
+      ticket: 'Ticket cần xử lý',
       waiting: 'Việc đang chờ',
       toAccept: 'Chờ bạn nhận',
       more: '+{{count}} việc nữa',
@@ -905,6 +904,15 @@ export const vi = {
       audit: 'Audit',
       template: 'Template',
     },
+    corpusHints: {
+      google_not_connected: 'Tổ chức chưa kết nối Google: kết nối ở trang Kết nối, tài liệu tự nạp sau đó.',
+      google_reauth_required: 'Kết nối Google của tổ chức hết hạn: kết nối lại ở trang Kết nối, tài liệu tự nạp sau đó.',
+      config_error: 'Thiếu cấu hình (id thư mục/file của corpus hoặc danh mục connector).',
+      empty: 'Thư mục/file của corpus chưa có tài liệu đọc được (Google Docs, Google Sheets, file text).',
+      folder_not_allowed: 'File không nằm trong thư mục của corpus.',
+      not_found: 'Không thấy thư mục/file, hoặc tài khoản Google của tổ chức chưa được chia sẻ.',
+      unavailable: 'Không kết nối được MCP server Google.',
+    },
     spaces: {
       title: 'Spaces',
       hint: 'Space là org con mở từ Template của tổ chức: có agent, dữ liệu và người riêng. Bạn chỉ thấy cấu hình và số đếm, không xem được nội dung bên trong space.',
@@ -947,7 +955,11 @@ export const vi = {
       counts: '{{requests}} yêu cầu · {{runs}} lượt chạy',
       noActivity: 'Chưa hoạt động',
       status: { active: 'Đang dùng', disabled: 'Đã tắt' },
-      columns: { name: 'Space', template: 'Template', members: 'Người', activity: 'Hoạt động', status: 'Trạng thái', actions: '' },
+      columns: { name: 'Space', template: 'Template', members: 'Người', documents: 'Tài liệu', activity: 'Hoạt động', status: 'Trạng thái', actions: '' },
+      docsReady: '{{ready}}/{{total}} sẵn sàng',
+      docsLoading: 'Đang nạp…',
+      docsPending: '{{count}} chưa nạp',
+      docsLabel: 'Tài liệu của {{name}}: {{ready}}/{{total}} corpus sẵn sàng',
     },
     loading: 'Đang tải dữ liệu quản trị…',
     empty: 'Không có mục nào khớp bộ lọc.',
@@ -984,6 +996,13 @@ export const vi = {
       colSystem: 'Tool & hệ thống',
       scopeNow: 'Hiện tại',
       scopeWindow: '24 giờ gần nhất',
+      attention: 'Cần chú ý',
+      attentionDocs: '{{name}}: {{pending}}/{{total}} corpus tài liệu chưa nạp',
+      attentionDocsLoading: 'Đang tự nạp.',
+      attentionConnection: '{{name}}: {{state}}',
+      connectionState: { not_connected: 'chưa kết nối', reauth_required: 'kết nối hết hạn', unavailable: 'không kiểm tra được kết nối' },
+      openSpaces: 'Mở Spaces',
+      openConnections: 'Mở trang Kết nối',
       chartTitle: 'Lượt chạy 24 giờ gần nhất',
       chartTotals: 'tổng {{total}} · lỗi {{failed}}',
       chartLabel: 'Số lượt chạy theo giờ trong 24 giờ qua: tổng {{total}}, lỗi {{failed}}',
@@ -1477,6 +1496,16 @@ export const vi = {
     enabled: 'Đã bật',
     notEnabled: 'Chưa bật',
     enableTools: 'Bật tool…',
+    // Spec 092: hộp thoại chọn tool chỉ thêm tool vào Template org đang dùng, khác với đăng nhập lại.
+    addTools: 'Thêm tool vào Template này',
+    usedElsewhere: 'Template khác đang dùng',
+    usedIn: {
+      title: 'Đang dùng ở',
+      thisTemplate: 'Template này: {{agents}}',
+      definition: '{{name}} (v{{version}}): {{agents}}',
+      spaces: 'space đang chạy: {{spaces}}',
+      noSpaces: 'chưa có space nào chạy',
+    },
     riskTier: 'Mức rủi ro: {{tier}}',
     origin: 'Máy chủ',
     tools: 'Tool đã bật',
@@ -1526,6 +1555,7 @@ export const vi = {
     cancel: 'Hủy',
     disconnectTitle: 'Ngắt kết nối {{name}}?',
     disconnectBody: 'Template version mới sẽ gỡ các tool này và gỡ chúng khỏi mọi agent đang dùng. Lượt chạy đang diễn ra giữ version đã pin.',
+    disconnectAgents: 'Agent bị gỡ tool: {{agents}}',
     confirmDisconnect: 'Ngắt kết nối',
     done: 'Đã lưu Template version {{version}}.',
     account: {
@@ -1541,7 +1571,6 @@ export const vi = {
       linkTitle: 'Kết nối tài khoản cho {{name}}',
       linkBody: 'Bấm tiếp tục để mở màn đăng nhập và cấp quyền cho cAI. Tool đọc và tool ghi (nếu connector cho phép) bật ở trang này; mỗi lần ghi chỉ chạy sau khi được duyệt. Sau khi cho phép, bạn quay về trang này để chọn tool sẽ bật cho org.',
       proceed: 'Tiếp tục đăng nhập',
-      link: 'Kết nối tài khoản',
       reconnect: 'Kết nối lại',
       writeMissing: 'Tài khoản chưa cấp quyền ghi: tool ghi sẽ bị từ chối. Bấm Kết nối lại và cho phép quyền ghi (tool đọc vẫn chạy).',
       reconnectForWrite: 'Kết nối lại để cấp quyền ghi',
@@ -1551,8 +1580,10 @@ export const vi = {
       // Spec 057 (sửa 06/10/2026): kết nối tài khoản cá nhân chỉ nhận đúng tài khoản Google đã đăng nhập.
       returnMismatch: 'Bạn đã chọn tài khoản Google khác với tài khoản đăng nhập ({{email}}). Hãy chọn đúng tài khoản.',
       disconnectBody: 'Tài khoản {{email}} sẽ bị thu hồi quyền truy cập và xóa khỏi máy chủ connector.',
+      // Spec 092: ngắt connector có tài khoản không gỡ tool khỏi agent.
+      disconnectKeepsTools: 'Chỉ ngắt tài khoản. Agent giữ nguyên tool; tool sẽ báo chưa kết nối cho tới khi bấm Kết nối lại.',
       unlinked: 'Đã ngắt tài khoản.',
-      unlinkFailed: 'Đã gỡ tool nhưng chưa thu hồi được tài khoản (máy chủ connector không truy cập được). Bấm Ngắt kết nối lần nữa khi máy chủ chạy lại.',
+      unlinkFailed: 'Chưa thu hồi được tài khoản (máy chủ connector không truy cập được). Bấm Ngắt kết nối lần nữa khi máy chủ chạy lại.',
     },
     admin: {
       title: 'Quản lý connector',
@@ -1570,7 +1601,7 @@ export const vi = {
       disconnectTitle: 'Ngắt tài khoản cá nhân khỏi {{name}}?',
       disconnectBody: 'Tài khoản {{email}} sẽ bị thu hồi quyền truy cập và xóa khỏi máy chủ connector. Agent sẽ không còn chạy được tool cá nhân với tài khoản này cho tới khi bạn kết nối lại.',
       unlinked: 'Đã ngắt tài khoản cá nhân.',
-      disconnectAllBody: 'Tắt connector cá nhân sẽ thu hồi tài khoản Google cá nhân của {{count}} người đã liên kết.',
+      disconnectAllBody: 'Ngắt kết nối sẽ thu hồi tài khoản Google cá nhân của {{count}} người đã liên kết.',
       // Spec 057 Q14.
       freebusy: {
         label: 'Cho đồng nghiệp xem lúc rảnh/bận',
@@ -1841,10 +1872,16 @@ export const vi = {
     templateUpdate: {
       title: 'Thay đổi Template',
       intro: 'Duyệt sẽ áp cả {{count}} file thành một Template version mới từ v{{version}}; chỉ áp khi Template chưa đổi từ lúc đề xuất và bạn có quyền lưu các thay đổi này.',
+      introUnused: 'Duyệt sẽ lưu cả {{count}} file thành version mới của Template "{{name}}" (từ v{{version}}). Org không chạy Template này: space dùng nó chỉ đổi khi bạn nâng version ở Quản trị › Spaces.',
       outdated: 'Đề xuất dạng cũ (theo mục): không áp được nữa. Từ chối và nhờ trợ lý đề xuất lại.',
       tickets: 'Xử lý ticket: {{refs}}',
       note: 'Ghi chú version',
       unavailable: 'Không dựng được thay đổi ({{code}}): {{message}}. Duyệt sẽ thất bại.',
+      accessWarnings: {
+        title: 'Quyền chưa đủ',
+        gap: 'Sau thay đổi, {{role}} dùng được {{agent}} nhưng chưa đọc được tài liệu: {{corpora}}.',
+        hint: 'Muốn cấp, thêm role vào readers của corpus trong corpora.yaml. Cảnh báo này không chặn duyệt.',
+      },
       changes: {
         add: 'Thêm',
         update: 'Sửa',
@@ -2128,6 +2165,13 @@ export const vi = {
       accessTicket: 'Gửi ticket xin quyền',
       accessTicketTitle: 'Xin quyền truy cập để {{name}} làm tiếp việc',
       accessTicketBody: '{{question}}\n\nCuộc trò chuyện: {{link}}',
+    },
+    // Spec 094: câu trả lời của agent thiếu tool/nguồn (không phải người dùng thiếu quyền) → ticket `new_capability`.
+    missingTool: {
+      propose: 'Đề xuất cho admin',
+      hint: 'Đề xuất admin bổ sung cho agent: {{missing}}',
+      ticketTitle: 'Bổ sung cho {{name}}: {{missing}}',
+      ticketBody: '{{answer}}\n\nCuộc trò chuyện: {{link}}',
     },
     greeting: {
       help: 'Hôm nay <b>{{agent}}</b> giúp gì được cho bạn?',
@@ -2756,7 +2800,24 @@ export const vi = {
     orSample: 'hoặc dùng tài khoản mẫu',
     googleNotLinked: 'Tài khoản Google này chưa được cấp quyền vào cAI. Nhờ quản trị viên thêm email của bạn ở trang Thành viên.',
     googleFailed: 'Đăng nhập bằng Google chưa thành công. Hãy thử lại.',
+    signupExpired: 'Phiên tạo tổ chức đã hết hạn. Đăng nhập bằng Google lại để tiếp tục.',
     noMethod: 'Môi trường này chưa bật cách đăng nhập nào. Liên hệ quản trị viên.',
+    // Spec 098: tài khoản Google chưa thuộc tổ chức nào tự tạo tổ chức mới.
+    signup: {
+      title: 'Tạo tổ chức',
+      intro: 'Tài khoản Google này chưa thuộc tổ chức nào. Nếu tổ chức của bạn đã dùng cAI, nhờ quản trị viên thêm email của bạn. Hoặc tạo tổ chức mới, bạn sẽ là quản trị viên.',
+      account: 'Tài khoản Google: {{email}}',
+      orgName: 'Tên tổ chức',
+      orgNamePlaceholder: 'Ví dụ: Trường THPT Đông Đô',
+      displayName: 'Tên của bạn',
+      orgNameRequired: 'Vui lòng nhập tên tổ chức',
+      displayNameRequired: 'Vui lòng nhập tên của bạn',
+      submit: 'Tạo tổ chức',
+      submitting: 'Đang tạo tổ chức…',
+      full: 'Hôm nay cAI đã nhận đủ tổ chức mới. Vui lòng thử lại vào ngày mai.',
+      taken: 'Tài khoản Google này đã thuộc một tổ chức. Đăng nhập lại để vào tổ chức đó.',
+      otherAccount: 'Dùng tài khoản Google khác',
+    },
     // Spec 057 (sửa 06/10/2026): kết quả bước kết nối Google Calendar ngay sau khi đăng nhập Google.
     calendar: {
       connected: 'Đã kết nối Google Calendar.',

@@ -373,6 +373,88 @@
         "title": "AdminApprovalView",
         "type": "object"
       },
+      "AdminAttentionItem": {
+        "additionalProperties": false,
+        "description": "Việc cần admin chú ý (Spec 093 §2); chỉ số đếm và mã, không tên file hay nội dung của space.",
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Mã lỗi nạp gần nhất, hoặc trạng thái tài khoản",
+            "title": "Detail"
+          },
+          "hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Cách sửa",
+            "title": "Hint"
+          },
+          "kind": {
+            "enum": [
+              "documents_not_loaded",
+              "connection_needs_reconnect"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "description": "Tên org/space, hoặc tên connector",
+            "title": "Name",
+            "type": "string"
+          },
+          "org_id": {
+            "description": "Org có tài liệu chưa nạp, hoặc org kết nối (org gốc) của tài khoản",
+            "minLength": 1,
+            "title": "Org Id",
+            "type": "string"
+          },
+          "pending": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Số corpus Drive chưa sẵn sàng",
+            "title": "Pending"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Số corpus Drive của org",
+            "title": "Total"
+          }
+        },
+        "required": [
+          "kind",
+          "org_id",
+          "name"
+        ],
+        "title": "AdminAttentionItem",
+        "type": "object"
+      },
       "AdminAuditEventView": {
         "additionalProperties": false,
         "properties": {
@@ -1343,6 +1425,14 @@
             "minimum": 0.0,
             "title": "Approvals Pending",
             "type": "integer"
+          },
+          "attention": {
+            "description": "Mục cần chú ý (Spec 093 §2)",
+            "items": {
+              "$ref": "#/components/schemas/AdminAttentionItem"
+            },
+            "title": "Attention",
+            "type": "array"
           },
           "dead_letters": {
             "description": "Request chuyển failed trong 24 giờ (theo lần cập nhật cuối)",
@@ -5206,7 +5296,7 @@
       },
       "ConnectorReceipt": {
         "additionalProperties": false,
-        "description": "Kết quả bật/tắt: Template version mới đã đặt hiện hành.",
+        "description": "Kết quả bật/tắt: Template version hiện hành sau thao tác.\n\nSpec 092 §1: tắt connector có tài khoản (`org_oauth`/`user_oauth`) chỉ ngắt tài khoản, không ghi version:\n`template_version` = version hiện hành, `enabled` = Template còn binding của connector, `tool_ids` và\n`removed_from_agents` rỗng.",
         "properties": {
           "account_unlinked": {
             "anyOf": [
@@ -5405,6 +5495,69 @@
         "title": "ConnectorToolView",
         "type": "object"
       },
+      "ConnectorUsageAgent": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_id": {
+            "minLength": 1,
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent_id",
+          "name"
+        ],
+        "title": "ConnectorUsageAgent",
+        "type": "object"
+      },
+      "ConnectorUsageView": {
+        "additionalProperties": false,
+        "description": "Spec 092 §1: một định nghĩa Template org sở hữu (khác Template org đang chạy, version mới nhất) có binding của\nconnector: agent dùng tool của connector và tên các space đang chạy định nghĩa đó.",
+        "properties": {
+          "agents": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ConnectorUsageAgent"
+            },
+            "title": "Agents",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "spaces": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Spaces",
+            "type": "array"
+          },
+          "template_id": {
+            "minLength": 1,
+            "title": "Template Id",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "template_id",
+          "name",
+          "version"
+        ],
+        "title": "ConnectorUsageView",
+        "type": "object"
+      },
       "ConnectorView": {
         "additionalProperties": false,
         "description": "Một mục danh mục: đã bật cho org chưa (có binding trong Template hiện hành), truy cập được không.",
@@ -5536,6 +5689,14 @@
               "$ref": "#/components/schemas/ConnectorToolView"
             },
             "title": "Tools",
+            "type": "array"
+          },
+          "used_elsewhere": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ConnectorUsageView"
+            },
+            "title": "Used Elsewhere",
             "type": "array"
           }
         },
@@ -6803,6 +6964,30 @@
           "enabled"
         ],
         "title": "CreateRoutineCommand",
+        "type": "object"
+      },
+      "CreateSignupOrgCommand": {
+        "additionalProperties": false,
+        "description": "Tạo org mới; người gửi thành admin (`org-admin`). Không có trường chọn org có sẵn.",
+        "properties": {
+          "display_name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "org_name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Org Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "org_name",
+          "display_name"
+        ],
+        "title": "CreateSignupOrgCommand",
         "type": "object"
       },
       "CreateTemplateChangeCommand": {
@@ -9164,6 +9349,17 @@
             "title": "Limitations",
             "type": "array"
           },
+          "missing_capability": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Capability"
+          },
           "observations": {
             "default": [],
             "items": {
@@ -9885,9 +10081,46 @@
         "title": "NotificationPage",
         "type": "object"
       },
+      "NotificationReadAllResult": {
+        "additionalProperties": false,
+        "description": "Spec 096 §2: số thông báo vừa được \"Đọc tất cả\" đánh dấu đã đọc.",
+        "properties": {
+          "marked": {
+            "minimum": 0.0,
+            "title": "Marked",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "marked"
+        ],
+        "title": "NotificationReadAllResult",
+        "type": "object"
+      },
+      "NotificationUnreadCount": {
+        "additionalProperties": false,
+        "description": "Spec 096 §2: số thông báo chưa đọc của viewer, sau bước dọn; khớp danh sách `unread=true`.",
+        "properties": {
+          "unread": {
+            "minimum": 0.0,
+            "title": "Unread",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "unread"
+        ],
+        "title": "NotificationUnreadCount",
+        "type": "object"
+      },
       "NotificationView": {
         "additionalProperties": false,
         "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
           "kind": {
             "minLength": 1,
             "title": "Kind",
@@ -9930,7 +10163,8 @@
           "sequence",
           "kind",
           "target_ref",
-          "summary"
+          "summary",
+          "created_at"
         ],
         "title": "NotificationView",
         "type": "object"
@@ -12973,6 +13207,52 @@
         "title": "SharePointLocator",
         "type": "object"
       },
+      "SignupOrgCreated": {
+        "additionalProperties": false,
+        "description": "Org vừa tạo; phiên `cai_session` đặt bằng cookie. `next`: đường dẫn web, hoặc URL đồng ý kết nối Calendar của\nGoogle như lần đăng nhập đầu (Spec 057).",
+        "properties": {
+          "next": {
+            "title": "Next",
+            "type": "string"
+          },
+          "org_id": {
+            "minLength": 1,
+            "title": "Org Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "org_id",
+          "next"
+        ],
+        "title": "SignupOrgCreated",
+        "type": "object"
+      },
+      "SignupView": {
+        "additionalProperties": false,
+        "description": "Màn tạo tổ chức (Spec 098 §2): tài khoản Google vừa đăng nhập (chưa thuộc org nào); `available` = hôm nay còn suất\ntự đăng ký.",
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "display_name",
+          "available"
+        ],
+        "title": "SignupView",
+        "type": "object"
+      },
       "SkillFileView": {
         "additionalProperties": false,
         "description": "Một file trong thư mục skill (Spec 063 §3): `text` = nội dung khi là text UTF-8 (file `references/…` sửa được trong\n`content.skills[].references`; `scripts/`, `assets/` chỉ xem), None khi là file nhị phân.",
@@ -13275,6 +13555,103 @@
         "title": "SpaceCorporaReceipt",
         "type": "object"
       },
+      "SpaceCorpusError": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "code": {
+            "description": "Mã lỗi lần nạp gần nhất (vd `google_reauth_required`)",
+            "title": "Code",
+            "type": "string"
+          },
+          "hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Cách sửa cho admin",
+            "title": "Hint"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "SpaceCorpusError",
+        "type": "object"
+      },
+      "SpaceCorpusView": {
+        "additionalProperties": false,
+        "description": "Trạng thái một corpus Drive của bản dựng hiện hành (Spec 093 §1); không tên file, không nội dung.",
+        "properties": {
+          "attempted": {
+            "description": "Đã thử nạp từ lúc có version hiện hành (false = đang chờ tự nạp)",
+            "title": "Attempted",
+            "type": "boolean"
+          },
+          "corpus_id": {
+            "title": "Corpus Id",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "documents": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Số tài liệu của snapshot hiện hành",
+            "title": "Documents"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpaceCorpusError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "enum": [
+              "ready",
+              "pending"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "corpus_id",
+          "description",
+          "status",
+          "attempted"
+        ],
+        "title": "SpaceCorpusView",
+        "type": "object"
+      },
       "SpaceMemberInput": {
         "additionalProperties": false,
         "properties": {
@@ -13523,6 +13900,14 @@
       "SpaceView": {
         "additionalProperties": false,
         "properties": {
+          "corpora": {
+            "description": "Corpus Drive của space (Spec 093 §1)",
+            "items": {
+              "$ref": "#/components/schemas/SpaceCorpusView"
+            },
+            "title": "Corpora",
+            "type": "array"
+          },
           "disabled_agents": {
             "description": "Agent tắt trong space: không ai giữ role giám sát",
             "items": {
@@ -15206,6 +15591,46 @@
         "title": "TemplateToolView",
         "type": "object"
       },
+      "TemplateUpdateAccessWarningView": {
+        "additionalProperties": false,
+        "description": "Khoảng hở quyền mới của `template_update` (Spec 095 §1): sau thay đổi role chạy được agent (`agent.execute`) nhưng\nkhông nằm trong `readers` của một corpus của agent. Chỉ là thông tin, không chặn duyệt.",
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "agent_name": {
+            "title": "Agent Name",
+            "type": "string"
+          },
+          "corpus_description": {
+            "title": "Corpus Description",
+            "type": "string"
+          },
+          "corpus_id": {
+            "title": "Corpus Id",
+            "type": "string"
+          },
+          "role_id": {
+            "title": "Role Id",
+            "type": "string"
+          },
+          "role_title": {
+            "title": "Role Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role_id",
+          "role_title",
+          "agent_id",
+          "agent_name",
+          "corpus_id",
+          "corpus_description"
+        ],
+        "title": "TemplateUpdateAccessWarningView",
+        "type": "object"
+      },
       "TemplateUpdateFileView": {
         "additionalProperties": false,
         "description": "Một file bị đổi của `template_update` (Spec 090 §6): unified diff giữa bản dựng chuẩn của base và của bản cuối.\n`change`: `create` = tạo agent, `enable`/`disable` = bật/tắt agent, `add`/`remove` = thêm/xóa file khác.",
@@ -15287,6 +15712,14 @@
         "additionalProperties": false,
         "description": "Thẻ duyệt `template_update` (Spec 065 §6, §7; Spec 090 §6): diff theo file dựng lúc đề xuất trên Template\n`base_version`. `items` (diff theo mục) chỉ có ở proposal trước Spec 090. `unavailable`: không dựng được (mã ở `code`, lý\ndo ở `message`) — duyệt sẽ thất bại.",
         "properties": {
+          "access_warnings": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/TemplateUpdateAccessWarningView"
+            },
+            "title": "Access Warnings",
+            "type": "array"
+          },
           "base_version": {
             "anyOf": [
               {
@@ -15348,6 +15781,28 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "template_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template Id"
+          },
+          "template_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template Name"
           },
           "ticket_refs": {
             "default": [],
@@ -23815,6 +24270,182 @@
         ]
       }
     },
+    "/api/v1/auth/signup": {
+      "get": {
+        "description": "Công khai (cookie `cai_signup`, Spec 098 §2): email Google chưa thuộc org nào, tên gợi ý, còn suất hôm nay không.",
+        "operationId": "get_signup",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignupView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Signup",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/signup/orgs": {
+      "post": {
+        "description": "Công khai (cookie `cai_signup`, Spec 098 §3): tạo org mới từ Template khởi đầu, người gửi là admin; đặt phiên\n`cai_session`, xóa `cai_signup`. 429 `signup_limit_reached` khi hôm nay (giờ Việt Nam) đã đủ\n`CAI_SIGNUP_DAILY_LIMIT` org; 409 `google_email_taken` khi tài khoản Google đã thuộc một người.",
+        "operationId": "create_signup_org",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSignupOrgCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignupOrgCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Create Signup Org",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/v1/connectors": {
       "get": {
         "description": "Danh mục connector của deployment kèm trạng thái cho org: đã bật chưa, tool nào, truy cập được không.\n\nFE dùng 200/403 để hiện/ẩn mục \"Kết nối\".",
@@ -28811,7 +29442,7 @@
     },
     "/api/v1/notifications": {
       "get": {
-        "description": "Recipient resolve từ identity, không nhận từ query.",
+        "description": "Recipient resolve từ identity, không nhận từ query. Thông báo có việc đi kèm mà việc đã đóng được đánh dấu đã đọc\ntrước khi đọc (Spec 096 §1).",
         "operationId": "list_notifications",
         "parameters": [
           {
@@ -28829,6 +29460,18 @@
                 }
               ],
               "title": "Cursor"
+            }
+          },
+          {
+            "description": "Spec 096: chỉ thông báo chưa đọc",
+            "in": "query",
+            "name": "unread",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Spec 096: chỉ thông báo chưa đọc",
+              "title": "Unread",
+              "type": "boolean"
             }
           },
           {
@@ -28928,6 +29571,206 @@
           }
         },
         "summary": "List Notifications",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/api/v1/notifications/read-all": {
+      "post": {
+        "description": "Đánh dấu đọc mọi thông báo chưa đọc của viewer trong một request (Spec 096 §2); đã đọc thì giữ read_at lần đầu.",
+        "operationId": "mark_all_notifications_read",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationReadAllResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Mark All Notifications Read",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/api/v1/notifications/unread-count": {
+      "get": {
+        "description": "Số trên chuông (Spec 096 §2): cùng bước dọn và cùng lọc với danh sách `unread=true`.",
+        "operationId": "count_unread_notifications",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationUnreadCount"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Count Unread Notifications",
         "tags": [
           "notifications"
         ]

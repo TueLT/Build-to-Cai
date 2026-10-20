@@ -1,14 +1,15 @@
-# Space của org gốc org-green-sm mở sẵn ở dev local (Spec 087 §11): Ban Quản lý đội xe làm việc trong space mở từ
-# Template green_sm_fleet; org-green-sm là org cha giữ Template, người, kết nối Google và admin (người giữ space.manage
-# không vào space). `npm run dev:all` mở space một lần (`space:open -- <file> --skip-existing`), không bao giờ mở lại;
-# space ghim version Template lúc mở, admin nâng version ở tab Spaces. Người là người demo của
-# people-green-sm.yaml (tổng hợp, không chứa người thật).
+# Space của org gốc org-green-sm mở sẵn ở dev local (Spec 087 §11, sửa 19/10/2026): org gốc chỉ chạy Template quản trị
+# và giữ Template green_sm_fleet làm định nghĩa, người, kết nối Google và admin (người giữ space.manage không vào space).
+# Ban Quản lý đội xe làm mọi việc đội xe trong space này; role GSM của từng người khai ở đây, không ở people file.
+# `npm run dev:all` mở space một lần (`space:open -- <file> --skip-existing`), không bao giờ mở lại; vừa seed version
+# định nghĩa mới từ thư mục Template thì nâng space lên version đó (`--upgrade`). Admin sửa Template ở org gốc rồi bấm
+# "Nâng lên vN" ở tab Spaces. Người là người demo của people-green-sm.yaml (tổng hợp, không chứa người thật).
 parent: org-green-sm
 actor: user-fleet-admin
 spaces:
   - name: Ban Quản lý đội xe
     template_id: green_sm_fleet
-    # Cùng thư mục Drive demo với org gốc; space thật điền thư mục của riêng nó.
+    # Thư mục Drive demo của space; space thật điền thư mục của riêng nó.
     slots: slots-green-sm.yaml
     members:
       - {member_id: user-fleet-director, role_ids: [giam-doc-van-hanh]}

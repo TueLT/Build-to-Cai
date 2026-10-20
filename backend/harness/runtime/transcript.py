@@ -5,10 +5,13 @@ OpenAI chỉ dùng lại phần đầu prompt đã từng là **toàn bộ** inp
 cache được system prompt. Module này giữ **transcript** của một run (một agent) trong state của graph (checkpoint) và
 mỗi lượt chỉ nối thêm:
 
-1. Message `user` đầu (phần ổn định trong run: agent, corpus nạp sẵn và thẻ mục lục outline, danh mục, history, objective, file đính kèm) —
-   dựng một lần ở lượt đầu, giữ nguyên từng byte. Phần ổn định đổi giữa run: danh sách chỉ dài thêm (history, file đính
-   kèm) → nối phần thêm; đổi kiểu khác (danh bạ/quyền/khóa bị gỡ, history bị lược vì mất quyền nguồn) → dựng lại
-   transcript (một lần mất cache), không giữ nội dung cũ.
+1. Phần ổn định trong run — dựng một lần ở lượt đầu, giữ nguyên từng byte — tách thành các message `user` theo thứ tự
+   (Spec 046 §7, để prompt cache dùng lại được giữa các run): message context của agent (corpus nạp sẵn và thẻ mục lục
+   outline, danh mục), mỗi tin history một message, rồi message của yêu cầu (objective, memory, file đính kèm). Message
+   context và tin history cuối mang breakpoint tường minh (`bp`, `prompt_cache_breakpoint` lúc gửi): run sau của cùng
+   hội thoại dùng lại instructions + context + history cũ. Phần ổn định đổi giữa run: danh sách chỉ dài thêm (history,
+   file đính kèm) → nối phần thêm; đổi kiểu khác (danh bạ/quyền/khóa bị gỡ, history bị lược vì mất quyền nguồn) → dựng
+   lại transcript (một lần mất cache), không giữ nội dung cũ.
 2. Output của response trước: khi provider lưu response (mặc định `store`), mọi output item (reasoning, code interpreter,
    message, function_call) được nối bằng `item_reference` theo id — đúng khuyến nghị "trả lại reasoning item" của
    OpenAI mà không lưu nội dung model cục bộ; không tham chiếu được thì nối `function_call` (native) hoặc message
@@ -44,18 +47,25 @@ from typing import Any
 from harness.runtime.source_handles import SourceView
 from harness.runtime.types import ModelContext, preloaded_knowledge
 
-# Spec 050: v2 = view dùng handle nguồn; transcript v1 được dựng lại một lần.
-TRANSCRIPT_VERSION = 2
-# Khóa của message ổn định, theo thứ tự (Spec 041 §3, Spec 050 §5: không còn `run_id` — model không dùng, và nó làm
-# prefix khác nhau giữa các run của cùng agent); field rỗng không gửi.
-STABLE_KEYS = ("agent_id", "knowledge_results", "tools", "corpora", "delegates", "effects", "members",
-               "debate_option", "sources", "history", "objective", "input_refs", "attachments", "conversation_files")
+# Spec 050: v2 = view dùng handle nguồn. Spec 046 §7: v3 = phần ổn định tách context / history / yêu cầu. Transcript
+# phiên bản cũ được dựng lại một lần.
+TRANSCRIPT_VERSION = 3
+# Khóa của phần ổn định, theo thứ tự (Spec 041 §3, Spec 050 §5: không còn `run_id` — model không dùng, và nó làm
+# prefix khác nhau giữa các run của cùng agent); field rỗng không gửi. `memory` là chỉ mục memory của agent và requester
+# (F16) — đổi khi agent ghi memory nên đứng sau history; `unavailable_delegates` theo quyền của requester.
+STABLE_KEYS = ("agent_id", "knowledge_results", "tools", "corpora", "delegates", "effects", "members", "debate_option",
+               "sources", "history", "objective", "unavailable_delegates", "memory", "input_refs", "attachments",
+               "conversation_files")
+# Spec 046 §7: message context (trước history) và message của yêu cầu (sau history). `unavailable_delegates` đi cạnh
+# objective: model thấy ngay việc cần agent nào requester chưa dùng được (browser pass 19/10).
+CONTEXT_KEYS = ("agent_id", "knowledge_results", "tools", "corpora", "delegates", "effects", "members", "debate_option")
+REQUEST_KEYS = ("objective", "unavailable_delegates", "memory", "input_refs", "attachments", "conversation_files")
 # Khóa ổn định dạng danh sách chỉ dài thêm trong run: phần thêm được nối, không dựng lại.
 APPEND_KEYS = frozenset({"sources", "history", "attachments"})
 # Khóa của lượt chỉ gửi khi đổi so với lần gửi trước.
 CHANGED_KEYS = ("planning", "proposal", "plan", "debate")
-_OMIT_EMPTY = frozenset({"members", "effects", "corpora", "tools", "delegates", "debate_option", "attachments",
-                         "conversation_files",
+_OMIT_EMPTY = frozenset({"members", "effects", "corpora", "tools", "delegates", "unavailable_delegates",
+                         "debate_option", "attachments", "conversation_files", "memory",
                          "knowledge_results", "input_refs", "sources"})
 # (field của ModelContext, khóa trong message) của kết quả mỗi item một kết quả.
 RESULT_FIELDS = (("metrics_results", "metrics_results"), ("knowledge_results", "retrieved_knowledge"),
@@ -107,24 +117,73 @@ def _images(attachments: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
 # --- Tách context thành các phần ---
 
 
-def stable_body(context: ModelContext, protocol: str, view: SourceView | None = None) -> dict[str, Any]:
-    """Phần ổn định trong run: corpus `full_context` và thẻ mục lục `outline` (Spec 053; không gồm kết quả
-    `knowledge_search`/`knowledge_read`), danh mục, chú giải nguồn, history, objective, file đính kèm. Protocol native không gửi `tools`
-    (đã là function). Spec 050: nguồn dạng handle; corpus là `{corpus, sections}` (không nguồn theo section), chú giải của
-    nguồn phần ổn định ở `sources` theo số."""
-    view = view or SourceView.for_context(context)
-    body = context.model_dump(mode="json", include=set(STABLE_KEYS) - {"sources"})
+def _stable_parts(context: ModelContext, protocol: str,
+                  view: SourceView) -> tuple[dict[str, Any], list[str], list[list[str]], list[str]]:
+    """Phần ổn định (chưa có chú giải `sources`) + handle mà message context, từng tin history và message của yêu cầu
+    dùng (Spec 046 §7), theo đúng thứ tự view gán handle: corpus nạp sẵn, history, file đính kèm."""
+    body = context.model_dump(mode="json", include=set(STABLE_KEYS) - {"sources", "memory"})
+    if context.memory_block:
+        body["memory"] = context.memory_block
     body["knowledge_results"] = [item for item in body.get("knowledge_results", []) if preloaded_knowledge(item)]
     if protocol == "native":
         body.pop("tools", None)
-    used: list[str] = []
-    body["knowledge_results"] = [view.preloaded_view(item, used) for item in body["knowledge_results"]]
-    for key in ("history", "attachments"):
-        if key in body:
-            body[key] = view.render(body[key], used)
-    body["sources"] = view.legend(used)
+    context_used: list[str] = []
+    body["knowledge_results"] = [view.preloaded_view(item, context_used) for item in body["knowledge_results"]]
+    history_used: list[list[str]] = []
+    if "history" in body:
+        rendered = []
+        for item in body["history"]:
+            used: list[str] = []
+            rendered.append(view.render(item, used))
+            history_used.append(used)
+        body["history"] = rendered
+    request_used: list[str] = []
+    if "attachments" in body:
+        body["attachments"] = view.render(body["attachments"], request_used)
+    return body, context_used, history_used, request_used
+
+
+def _ordered(body: Mapping[str, Any]) -> dict[str, Any]:
     ordered = {key: body[key] for key in STABLE_KEYS if key in body}
     return {key: value for key, value in ordered.items() if key not in _OMIT_EMPTY or value}
+
+
+def stable_body(context: ModelContext, protocol: str, view: SourceView | None = None) -> dict[str, Any]:
+    """Phần ổn định trong run: corpus `full_context` và thẻ mục lục `outline` (Spec 053; không gồm kết quả
+    `knowledge_search`/`knowledge_read`), danh mục, chú giải nguồn, history, objective, memory, file đính kèm. Protocol
+    native không gửi `tools` (đã là function). Spec 050: nguồn dạng handle; corpus là `{corpus, sections}` (không nguồn
+    theo section), chú giải của nguồn phần ổn định ở `sources` theo số. Dạng gộp này dùng để phát hiện thay đổi (digest);
+    input gửi đi tách thành các message của `_stable_entries`."""
+    view = view or SourceView.for_context(context)
+    body, context_used, history_used, request_used = _stable_parts(context, protocol, view)
+    body["sources"] = view.legend([*context_used, *(handle for used in history_used for handle in used), *request_used])
+    return _ordered(body)
+
+
+def _stable_entries(context: ModelContext, protocol: str, view: SourceView) -> tuple[list[dict[str, Any]], list[str]]:
+    """Entry của phần ổn định (Spec 046 §7): message context, mỗi tin history một message, message của yêu cầu (kèm ảnh
+    đính kèm). Chú giải của mỗi nguồn đi cùng message đầu tiên dùng nó. Message context và tin history cuối mang `bp`
+    (breakpoint tường minh): request lượt đầu của run sau trong cùng hội thoại có ranh giới message trùng đúng chỗ đó.
+    Trả (entries, handle đã có chú giải)."""
+    body, context_used, history_used, request_used = _stable_parts(context, protocol, view)
+    body = _ordered(body)
+    legend: list[str] = []
+
+    def lines(used: list[str]) -> list[str]:
+        new = [handle for handle in dict.fromkeys(used) if handle not in legend]
+        legend.extend(new)
+        return view.legend(new)
+
+    context_part = {key: body[key] for key in CONTEXT_KEYS if key in body}
+    entries = [{"i": _user(_with_sources(context_part, lines(context_used))), "r": "stable", "bp": True}]
+    history = body.get("history", [])
+    for index, (item, used) in enumerate(zip(history, history_used)):
+        entries.append({"i": _user(_with_sources({"history": [item]}, lines(used))), "r": "history",
+                        "bp": index == len(history) - 1})
+    request = {key: body[key] for key in REQUEST_KEYS if key in body}
+    entries.append({"i": _user(_with_sources(request, lines(request_used)), _images(request.get("attachments", []))),
+                    "r": "request"})
+    return entries, legend
 
 
 def stable_handles(stable: Mapping[str, Any]) -> list[str]:
@@ -210,8 +269,9 @@ def begin_turn(context: ModelContext, *, protocol: str, model: str, step: str) -
             transcript["rebuilds"] = int(previous.get("rebuilds", 0)) + (1 if previous.get("entries") else 0)
             transcript["turns"] = int(previous.get("turns", 0))
             transcript["refs"] = bool(previous.get("refs", True))
-        transcript["entries"].append({"i": _user(stable, _images(stable.get("attachments", []))), "r": "stable"})
-        transcript["legend"] = stable_handles(stable)
+        entries, legend = _stable_entries(context, protocol, view)
+        transcript["entries"].extend(entries)
+        transcript["legend"] = legend
     else:
         transcript = copy.deepcopy(dict(previous))
     transcript["handles"] = view.handles.dump()
@@ -373,12 +433,19 @@ def has_references(transcript: Mapping[str, Any]) -> bool:
     return any(entry["i"].get("type") == "item_reference" for entry in transcript.get("entries", []))
 
 
-def input_items(transcript: Mapping[str, Any], image: Callable[[str, str], str] | None = None) -> list[dict[str, Any]]:
+BREAKPOINT = {"mode": "explicit"}
+
+
+def input_items(transcript: Mapping[str, Any], image: Callable[[str, str], str] | None = None, *,
+                breakpoints: bool = True) -> list[dict[str, Any]]:
     """Input gửi provider: item của transcript theo thứ tự; ảnh tham chiếu đổi thành data URL qua `image(file_id,
-    mime)` (None = bỏ ảnh)."""
+    mime)` (None = bỏ ảnh). `breakpoints`: entry có `bp` mang `prompt_cache_breakpoint` ở phần text cuối (Spec 046 §7;
+    False khi model từ chối tham số này)."""
     items = []
     for entry in transcript["entries"]:
         item = entry["i"]
+        if breakpoints and entry.get("bp"):
+            item = _with_breakpoint(item)
         content = item.get("content")
         if isinstance(content, list) and any(part.get("type") == "input_image" for part in content):
             parts = []
@@ -391,6 +458,27 @@ def input_items(transcript: Mapping[str, Any], image: Callable[[str, str], str] 
             item = {**item, "content": parts}
         items.append(item)
     return items
+
+
+def _with_breakpoint(item: dict[str, Any]) -> dict[str, Any]:
+    content = list(item.get("content") or [])
+    for index in range(len(content) - 1, -1, -1):
+        if content[index].get("type") == "input_text":
+            content[index] = {**content[index], "prompt_cache_breakpoint": dict(BREAKPOINT)}
+            return {**item, "content": content}
+    return item
+
+
+def strip_breakpoints(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Input không có `prompt_cache_breakpoint` (model từ chối tham số)."""
+    out = []
+    for item in items:
+        content = item.get("content")
+        if isinstance(content, list) and any("prompt_cache_breakpoint" in part for part in content):
+            item = {**item, "content": [{key: value for key, value in part.items() if key != "prompt_cache_breakpoint"}
+                                        for part in content]}
+        out.append(item)
+    return out
 
 
 def check_transcript(transcript: Mapping[str, Any], tools: list[dict[str, Any]] | None = None) -> None:

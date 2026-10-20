@@ -264,6 +264,28 @@ describe('ConversationView — trả lời agent đang chờ (Spec 030 B3)', () 
     expect(onRequestAccessTicket).toHaveBeenCalledWith(expect.objectContaining({ type: 'access' }));
   });
 
+  it('Spec 094: câu trả lời agent thiếu tool có nút "Đề xuất cho admin" mở ticket new_capability điền sẵn', () => {
+    const answer = message({ message_id: 'msg:run-1:final', kind: 'result', author_ref: AGENT, sequence: 2, run_id: 'run-1',
+      text: 'Chưa đọc được thư mục Drive vì agent chưa có tool đó.',
+      report: { observations: [], hypotheses: [], limitations: ['Agent chưa có: đọc thư mục Drive'],
+        missing_capability: 'đọc thư mục Drive' } });
+    const done = { history: [USER_MESSAGE, answer], requests: [{ ...REQUEST, status: 'completed' } as RequestView],
+      runs: { 'run-1': run({ status: 'succeeded' }) } };
+    const onRequestAccessTicket = vi.fn();
+    const { update } = view({ ...done, onRequestAccessTicket });
+    expect(screen.queryByTestId('reply-to')).toBeNull();  // không còn chờ quyền
+    fireEvent.click(screen.getByRole('button', { name: 'Đề xuất cho admin' }));
+    expect(onRequestAccessTicket).toHaveBeenCalledWith({
+      type: 'new_capability', title: 'Bổ sung cho Điều phối mẫu: đọc thư mục Drive',
+      description: expect.stringContaining('Chưa đọc được thư mục Drive vì agent chưa có tool đó.\n\nCuộc trò chuyện: '),
+    });
+    // Người không gửi được ticket: không có nút; câu trả lời thường cũng không có.
+    update({ ...done, onRequestAccessTicket: undefined });
+    expect(screen.queryByRole('button', { name: 'Đề xuất cho admin' })).toBeNull();
+    update({ ...done, history: [USER_MESSAGE, { ...answer, report: null }], onRequestAccessTicket });
+    expect(screen.queryByRole('button', { name: 'Đề xuất cho admin' })).toBeNull();
+  });
+
   it('run chờ câu trả lời của người khác, hoặc chờ duyệt: tin gửi đi vẫn là tin nhắn mới (xếp hàng)', () => {
     const onReply = vi.fn();
     const onSendMessage = vi.fn();
@@ -2236,6 +2258,33 @@ describe('Spec 062 §5–6: #n, thẻ việc ghim, phòng không tự trả lờ
     expect(within(card).getByRole('button', { name: 'Đang trả lời' })).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it('Spec 097: tên việc và câu hỏi đang chờ trên thẻ ghim là chữ thường một dòng, không còn markdown', () => {
+    const markdown = '**Xe 51A** cần `bảo dưỡng`:\n- lốp\n- phanh [xem](cai:ticket/3)';
+    const question = message({ message_id: 'msg:run-2:wait:run-2:input:1:1', author_ref: AGENT, kind: 'question',
+      run_id: 'run-2', request_id: 'req-2', sequence: 5, text: markdown });
+    view({ history: [opening(2, '## **Kiểm tra** `xe` chờ sạc\nchi tiết'), question], requests: [numbered(2)],
+      runs: { 'run-2': asking(2) } });
+    const card = screen.getByTestId('pinned-task');
+    const detail = within(card).getByTestId('pinned-task-detail');
+    expect(detail).toHaveTextContent('Điều phối mẫu hỏi: “Xe 51A cần bảo dưỡng: lốp phanh xem”');
+    expect(detail).toHaveAttribute('title', 'Điều phối mẫu hỏi: “Xe 51A cần bảo dưỡng: lốp phanh xem”');
+    expect(card).toHaveTextContent('#2Kiểm tra xe chờ sạc');
+    expect(card.textContent).not.toMatch(/\*\*|`|#{2}|- /);
+  });
+
+  it('Spec 097: câu hỏi dài trên thẻ cắt ở ranh giới từ, chữ đầy đủ (không markdown) ở tooltip', () => {
+    const long = `**Cần chốt** ${'lịch bảo dưỡng xe tải '.repeat(20)}trước thứ sáu`;
+    const question = message({ message_id: 'msg:run-2:wait:run-2:input:1:1', author_ref: AGENT, kind: 'question',
+      run_id: 'run-2', request_id: 'req-2', sequence: 5, text: long });
+    view({ history: [opening(2, 'Xem lịch'), question], requests: [numbered(2)], runs: { 'run-2': asking(2) } });
+    const detail = screen.getByTestId('pinned-task-detail');
+    const quoted = /^Điều phối mẫu hỏi: “(Cần chốt lịch bảo dưỡng .*)”$/.exec(detail.textContent!)![1];
+    expect(quoted.length).toBeLessThanOrEqual(151);
+    expect(quoted.endsWith('…')).toBe(true);
+    expect(['lịch', 'bảo', 'dưỡng', 'xe', 'tải']).toContain(quoted.slice(0, -1).split(' ').at(-1));
+    expect(detail.getAttribute('title')).toMatch(/^Điều phối mẫu hỏi: “Cần chốt lịch bảo dưỡng .* trước thứ sáu”$/);
+  });
+
   it('dòng "→ Đã gửi vào #n …" (task_join) là dòng mờ, không phải câu trả lời của agent', () => {
     const joined = message({ message_id: 'msg:run-7:joined', author_ref: AGENT, kind: 'joined', run_id: 'run-7',
       request_id: 'req-7', sequence: 2, text: '→ Đã gửi vào #2 Lập lịch ca sáng' });
@@ -2501,6 +2550,16 @@ describe('Spec 086: thẻ trắc nghiệm trong tin câu hỏi', () => {
       expect(onChoiceReply).toHaveBeenCalledWith(asking, [{ question_index: 0, selected: [1] }]);
       fireEvent.click(within(actions).getByRole('button', { name: 'Bỏ chờ' }));
       expect(onReply).toHaveBeenCalledWith(asking, expect.stringContaining(`Không có câu trả lời của ${OTHER}`));
+    });
+
+    it('Spec 097: dòng câu hỏi đang chờ trong khung soạn (phòng) là chữ thường', () => {
+      roomView(OTHER, { history: [USER_MESSAGE, question({ message_id: 'msg:run-1:wait:run-1:member:1:1',
+        addressed_to: [`user:${OTHER}`], choices: undefined,
+        text: '**Xe 51A** cần `bảo dưỡng`:\n- lốp\n- phanh [xem](cai:ticket/3)' })] });
+      fireEvent.click(within(card()).getByRole('button', { name: 'Trả lời' }));
+      const line = within(screen.getByTestId('reply-to')).getByTestId('wait-question');
+      expect(line).toHaveTextContent('“Xe 51A cần bảo dưỡng: lốp phanh xem”');
+      expect(line).toHaveAttribute('title', 'Xe 51A cần bảo dưỡng: lốp phanh xem');
     });
 
     it('thành viên khác chỉ xem câu hỏi và phương án, không có nút', () => {

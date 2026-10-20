@@ -119,6 +119,13 @@ describe('LoginView', () => {
       'Tài khoản Google này chưa được cấp quyền vào cAI. Nhờ quản trị viên thêm email của bạn ở trang Thành viên.');
   });
 
+  it('?error=signup_expired: màn tạo tổ chức hết hạn (Spec 098), đăng nhập Google lại', async () => {
+    window.history.pushState({}, '', '/login?error=signup_expired');
+    stubConfig({ google_enabled: true, dev_identity_enabled: false });
+    render(<LoginView onSuccess={vi.fn()} />);
+    expect(await screen.findByTestId('signin-error')).toHaveTextContent('Phiên tạo tổ chức đã hết hạn');
+  });
+
   it('backend chưa có /auth/config: giữ luồng người mẫu, ẩn nút Google', async () => {
     stubConfig('missing');
     render(<LoginView onSuccess={vi.fn()} />);

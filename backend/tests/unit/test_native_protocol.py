@@ -28,7 +28,7 @@ from harness.runtime.scripted_model import ModelScript, ScriptedModelPort
 from harness.runtime.types import (
     MAX_PARALLEL_TOOL_CALLS, MODEL_OUTPUT_INVALID, OUTCOME_ADAPTER, DebateOption, DelegateOption, EffectOption,
     Evidence, FailureOutcome, FinalOutcome, MetricsResult, MetricWindow, ModelContext, NativeCallRecord, PlanningOption,
-    SourceRef, ToolBatchOutcome, ToolCallOutcome, ToolCallResult, ToolOption, ToolRequestOutcome,
+    Report, SourceRef, ToolBatchOutcome, ToolCallOutcome, ToolCallResult, ToolOption, ToolRequestOutcome,
 )
 from observability.tracing import _model_inputs, _model_outputs
 from runtime_config import ConfigurationError, model_protocol
@@ -89,7 +89,7 @@ def call(name, args, call_id="call_1"):
 def test_catalog_has_only_bound_builtins_connector_tools_and_available_controls():
     bare = ModelContext(run_id="r", agent_id="a", phase="act", objective="o", scope_ref="s")
     names = [item.name for item in native.build_catalog(bare, {"metrics_query"}).functions]
-    assert names == ["metrics_query", "ask_requester", "request_access", "request_step_approval", "final_answer",
+    assert names == ["metrics_query", "ask_requester", "request_step_approval", "report_missing_tool", "final_answer",
                      "report_failure"]  # không delegate/effect/tranh luận khi context không có
     full = [item.name for item in catalog().functions]
     assert full[:5] == ["metrics_query", "knowledge_search", "knowledge_read", "files_read", TOOL]
@@ -200,7 +200,6 @@ TABLE = [
      "delegate", {"assignments": [ASSIGNMENT]}),
     ("synthesize", dict(outcome_kind="human_request", wait_reason="input", summary="FIXTURE chọn ai?"),
      "ask_requester", {"question": "FIXTURE chọn ai?"}),
-    ("act", dict(outcome_kind="human_request", wait_reason="access"), "request_access", {"reason": "FIXTURE"}),
     ("act", dict(outcome_kind="human_request", wait_reason="approval", proposal=PROPOSAL, report=REPORT),
      "propose_effect", {"proposal": PROPOSAL, "report": REPORT}),
     ("act", dict(outcome_kind="step_approval", step_description="FIXTURE bước", approval_reason="FIXTURE lý do",
@@ -251,6 +250,45 @@ def test_native_call_maps_to_the_same_outcome_as_decision(phase, decided, name, 
     pairs = cat.calls_for(expected.model_dump(mode="json"))
     again = cat.parse([call(n, a, f"c{i}") for i, (n, a) in enumerate(pairs)], context)
     assert normalized(OUTCOME_ADAPTER.validate_python(again)) == normalized(expected)
+
+
+def test_missing_tool_answers_with_the_gap_instead_of_waiting():
+    """Spec 094 §1: agent thiếu tool/nguồn trả lời ngay (outcome `final`), không còn `request_access` chờ quyền."""
+    context = full_context()
+    cat = catalog(context)
+    assert "request_access" not in cat.by_name and "report_missing_tool" in cat.allowed(context)
+    args = {"missing": "  đọc thư mục   Drive ", "summary": "FIXTURE đã tổng hợp số liệu; chưa đọc được thư mục Drive."}
+    outcome = OUTCOME_ADAPTER.validate_python(cat.parse([call("report_missing_tool", args)], context))
+    assert outcome == FinalOutcome(summary=args["summary"], report=Report(
+        limitations=["Agent chưa có: đọc thư mục Drive"], missing_capability="đọc thư mục Drive"))
+    dumped = outcome.model_dump(mode="json")
+    assert cat.calls_for(dumped) == [("report_missing_tool", {"missing": "đọc thư mục Drive",
+                                                              "summary": args["summary"]})]
+    # Câu trả lời thường không mang field (bỏ qua khi null) và vẫn là final_answer.
+    plain = FinalOutcome(summary="FIXTURE", report=Report(limitations=["FIXTURE"])).model_dump(mode="json")
+    assert "missing_capability" not in plain["report"] and cat.calls_for(plain)[0][0] == "final_answer"
+    for bad in ({**args, "missing": "   "}, {**args, "missing": "x" * 161}):
+        with pytest.raises(native.NativeOutputError):
+            cat.parse([call("report_missing_tool", bad)], context)
+    # Chỉ dẫn native không còn nhắc request_access; report_missing_tool không có ở lượt cuối (finalize).
+    assert "request_access" not in native.native_rules(context) and "report_missing_tool" in native.native_rules(context)
+    assert "report_missing_tool" not in cat.allowed(full_context("finalize"))
+
+
+def test_missing_tool_run_succeeds_with_the_gap_in_its_report():
+    """Spec 094 AC1: run kết thúc `succeeded` (không chờ `access`), report mang limitation và `missing_capability`."""
+    model = scripted([{"agent": "FIXTURE_agent", "calls": [{"name": "report_missing_tool", "arguments": {
+        "missing": "đọc thư mục Drive", "summary": "FIXTURE chưa đọc được thư mục Drive."}}]}])
+    graph = build_agent_graph(model=model, checkpointer=InMemorySaver(), max_model_steps=5)
+    config = thread_config("run-1", 40)
+    graph.invoke({"run_id": "run-1", "agent_id": "FIXTURE_agent", "objective": "FIXTURE", "scope_ref": "s",
+                  "is_root": True}, config)
+    state = graph.get_state(config)
+    values = state.values
+    assert not state.next and values["status"] == "succeeded" and not values.get("wait_reason")
+    assert values["result"]["summary"] == "FIXTURE chưa đọc được thư mục Drive."
+    assert values["result"]["report"]["missing_capability"] == "đọc thư mục Drive"
+    assert values["result"]["report"]["limitations"] == ["Agent chưa có: đọc thư mục Drive"]
 
 
 # Spec 055 §5: trao đổi con ↔ cha chỉ có ở protocol native (envelope `_Decision` không đổi).

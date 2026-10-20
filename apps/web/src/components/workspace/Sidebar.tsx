@@ -22,6 +22,7 @@ import {
   Pin, PinOff, Pause, Ticket, LayoutDashboard, FileCog, Trash2, PanelLeftClose, PanelLeftOpen,
 } from 'lucide';
 import { usePausedSinceLabel } from './pausedSince';
+import { previewText } from './displayText';
 import { prefetchPage } from '../../lazyPages';
 import { useSidebarCollapsed } from '../../lib/sidebarCollapse';
 import { SidebarAccountMenu } from './SidebarAccountMenu';
@@ -330,7 +331,8 @@ const SidebarView: React.FC<SidebarProps> = ({
       {agentConversations.map((c, index) => {
         const hasThreads = !!onOpenThread && (c.thread_count ?? 0) > 0;
         const open = hasThreads && threadsOpen(c.conversation_id);
-        const title = c.title ?? t('nav.conversationN', { n: agentConversations.length - index });
+        // Spec 097: tiêu đề (từ tin nhắn đầu) là chữ thường, không còn markdown.
+        const title = previewText(c.title) || t('nav.conversationN', { n: agentConversations.length - index });
         if (confirmDeleteId === c.conversation_id) {
           const deleting = deletingId === c.conversation_id;
           return (

@@ -5,8 +5,8 @@ SSE replay có thứ tự bền (Spec 003 §6).
 
 Nhiều process worker chạy song song được (Spec 029 §1, `CAI_WORKER_COUNT` của `npm run dev:all`): claim/reclaim/
 resume dùng khóa hàng + lease, routine tick khóa hàng routine (`SKIP LOCKED`), outbox khóa advisory theo
-transaction. Việc định kỳ còn lại (dọn sandbox trên provider, proposal hết hạn, retire graph version) chỉ chạy ở
-worker leader (`persistence.leader.WorkerLeader`, advisory lock phiên PostgreSQL).
+transaction. Việc định kỳ còn lại (dọn sandbox trên provider, proposal hết hạn, retire graph version, tự nạp corpus
+Drive của Spec 093 §3) chỉ chạy ở worker leader (`persistence.leader.WorkerLeader`, advisory lock phiên PostgreSQL).
 
 Mọi thông số vận hành (budget, timeout, nhịp poll, hạn approval, lô outbox) đọc từ biến môi trường và
 giá trị khởi điểm tại .env.example; thiếu/sai config thì dừng khởi động.
@@ -98,6 +98,7 @@ from task_services.task_join import PgTaskJoin
 from task_services.task_context import PgTaskContext, task_messages_limit
 from task_services.template_changes import TemplateChangeToolPort
 from integrations.source_registry import TemplateSources
+from knowledge.corpus_autoload import CorpusAutoloader, CorpusAutoloadLoop, autoload_interval_from_env
 from knowledge.embedding import OpenAIEmbedder, load_embedding_config
 from knowledge.retrieval import RetrievalPipeline, openai_reranker
 from memory.model import MemorySettings
@@ -130,6 +131,7 @@ from persistence.source_handles import PgSourceHandleStore
 from persistence.tool_memos import PgToolMemos, purge_finished_memos
 from persistence.tasks import PgInvestigationTaskSink
 from task_services.human_tasks import PgHumanAssignmentPort
+from task_services.corpora import embedder_from_env
 from task_services.platform import PlatformServices, Denied
 from task_services.routines import RoutineServices
 from task_services.task_result_turns import TaskResultTurns
@@ -1279,6 +1281,9 @@ def main() -> None:
     elif settings.model_provider == "openai" and sandbox_cfg is not None and sandbox_cfg.enabled:
         cleaner = sandbox_cleaner(engine, sandbox_cfg, OpenAI(api_key=_required("OPENAI_API_KEY")))
     blob_gc = BlobGarbageCollector(engine)
+    # Spec 093 §3: corpus Drive chưa nạp tự nạp ở thread nền (cùng loader/embedder với nút làm mới).
+    corpus_autoload = CorpusAutoloadLoop(
+        CorpusAutoloader(engine, embedder=embedder_from_env(), org_id=settings.org_id), autoload_interval_from_env())
     last_cleanup = 0.0
     last_memo_purge = 0.0
     leader = WorkerLeader(engine)
@@ -1313,6 +1318,8 @@ def main() -> None:
             if leading and time.monotonic() - last_memo_purge >= MEMO_PURGE_INTERVAL_SECONDS:
                 last_memo_purge = time.monotonic()
                 run_stage("purge tool memos", lambda: purge_finished_memos(engine), 0)
+            if leading:
+                run_stage("corpus autoload", corpus_autoload.tick, False)
             # Mỗi bước độc lập: lỗi của một bước (hoặc một item — worker tự xử lý lỗi từng lượt,
             # B5) không chặn routine tick, request khác hay việc phát outbox.
             run_stage("routine tick", lambda: routines.tick(org_id=settings.org_id))

@@ -2,6 +2,8 @@ import { createContext, useContext } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { MessageSquare, Settings2 } from 'lucide';
+import { getSpaces } from '../../api/client';
+import { useApiResource } from '../../api/useApiResource';
 import { useDirectory } from '../../api/useDirectory';
 import { MorphIcon } from '../common/MorphIcon';
 
@@ -23,13 +25,22 @@ export const useAdminAssistant = () => useContext(AdminAssistantContext);
  * Thẻ "Dựng tổ chức của bạn" trên Tổng quan (Spec 089 §4): org vừa tạo từ Template khởi đầu chỉ có trợ lý quản trị (mọi agent
  * trong danh bạ đều quản trị Template). Nút chính mở hội thoại với trợ lý và gửi câu mở đầu; nút phụ mở tab Template để tự
  * thiết lập. Có agent thứ hai thì thẻ tự mất; không lưu trạng thái, không có nút đóng.
+ *
+ * Spec 087 §11 (sửa 19/10/2026): org gốc chỉ chạy Template quản trị, việc chạy trong space. `devUser` có thì đọc tab Spaces
+ * (cùng cache): org đã có space hoặc đã có Template làm việc (định nghĩa thứ hai) thì không phải org mới, thẻ không hiện.
  */
-export function NewOrgSetupCard() {
+export function NewOrgSetupCard({ devUser }: { devUser?: string }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const assistant = useAdminAssistant();
   const { agents, agentsLoading, agentsError } = useDirectory();
+  const spaces = useApiResource(
+    (signal) => (devUser ? getSpaces({ devUser, signal }) : Promise.resolve(null)), [devUser], undefined,
+    devUser ? `admin:spaces:${devUser}` : undefined);
   if (!assistant || agentsLoading || agentsError || agents.length === 0 || !agents.every((agent) => agent.administers_template)) {
+    return null;
+  }
+  if (devUser && (spaces.loading || (spaces.data && (spaces.data.items.length > 0 || spaces.data.templates.length > 1)))) {
     return null;
   }
   return (

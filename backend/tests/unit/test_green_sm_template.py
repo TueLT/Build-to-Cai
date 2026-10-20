@@ -25,10 +25,10 @@ from template.loader import template_digest
 from tests.template_fixtures import load_template_dir
 from template.people import bind_people, load_people_file
 from template.policy import Member, build_template_policy
-from tests.fleet_support import FLEET_TEMPLATE, REPO, fleet_db_session
+from tests.fleet_support import FLEET_TEMPLATE, REPO, fleet_db_session, fleet_people
 
-# Người của org-green-sm ở file riêng (kịch bản đội xe); people.yaml dùng chung chỉ chứa người mẫu không kịch bản.
-FLEET_PEOPLE = REPO / "configs" / "environments" / "local" / "people-green-sm.yaml"
+# Người của org-green-sm: people-green-sm.yaml (org gốc) + role GSM trong space (spaces-green-sm.yaml) qua fleet_people();
+# people.yaml dùng chung chỉ chứa người mẫu không kịch bản.
 A01, A02, A03, A04, A05 = ("gsm-quan-ly-doi-xe", "gsm-tinh-trang-xe", "gsm-ha-tang-sac", "gsm-nhu-cau-khu-vuc",
                            "gsm-noti-bot")
 # Spec 057 (sửa 05/10: bỏ agent "Lịch họp", A01 đặt lịch họp trực tiếp) — tài khoản Google cá nhân của requester
@@ -447,7 +447,7 @@ def test_effects_skills_and_shift_start_triggers(loaded):
 
 def test_default_roles_d07(loaded):
     template = loaded[0]
-    profiles = bind_people(load_people_file(FLEET_PEOPLE), template)
+    profiles = bind_people(fleet_people(), template)
     assert {p.principal_id: p.role_ids for p in profiles if p.kind == "user"} == {
         DIRECTOR: ("giam-doc-van-hanh",), MANAGER: ("quan-ly-doi-xe",),
         "user-fleet-workshop": ("truong-xuong",),
@@ -700,7 +700,7 @@ def test_operations_room_has_both_roles_and_the_four_fleet_agents(loaded):
     assert (room.id, room.name, room.lead) == ("dieu-hanh-doi-xe", "Điều hành đội xe", A01)
     assert room.roles == ("quan-ly-doi-xe", "truong-xuong") and room.agents == (A01, A02, A03, A04)
     assert set(room.agents) - {room.lead} <= set(agents(template)[A01].delegates)
-    profiles = bind_people(load_people_file(FLEET_PEOPLE), template)
+    profiles = bind_people(fleet_people(), template)
     holders = {p.principal_id for p in profiles if p.kind == "user" and set(p.role_ids) & set(room.roles)}
     # user-fleet-admin không giữ hai role trên (người nhận cảnh báo/việc phải là một người) nên không thuộc phòng.
     assert holders == {MANAGER, "user-fleet-workshop"}

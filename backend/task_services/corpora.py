@@ -5,6 +5,8 @@
 - `listing`: mọi corpus của Template hiện hành kèm nguồn (connector, chiến lược) và — với corpus Drive qua kết nối của
   org (`workspace_drive`) — trạng thái `pending | ready`, snapshot hiện hành (số tài liệu, file bị bỏ qua, lúc làm mới),
   lỗi lần làm mới gần nhất + gợi ý. Corpus khác (`fixture_file`, `google_drive` cũ) là `static` / `legacy`.
+- `drive_statuses` / `status_view` (Spec 093 §1): trạng thái corpus Drive của một org theo version hiện hành, dùng
+  chung cho `listing`, tab Spaces và mục "Cần chú ý" của Tổng quan. Chỉ cấu hình, số đếm và lỗi (mã + gợi ý).
 - `refresh`: nạp lại corpus Drive qua MCP server Google → snapshot mới (run mới thấy bản mới, run cũ giữ bản đã ghim);
   corpus `indexed` còn ingest (embedder OpenAI khi có `OPENAI_API_KEY`). Lỗi nguồn (chưa kết nối Google, thiếu biến
   thư mục…) không phải lỗi HTTP: trả `ok: false` + mã, trạng thái giữ nguyên. Audit `corpus.refreshed`.
@@ -14,14 +16,18 @@ import os
 from collections.abc import Callable
 from typing import Any
 
+from sqlalchemy import select
+
 from domain.canonical import content_digest
 from governance.auth.actions import Action, ResourceType
 from knowledge.drive_corpus import (
-    HINTS, WORKSPACE_DRIVE, CorpusSnapshotStore, WorkspaceDriveLoader, refresh_corpus,
+    HINTS, WORKSPACE_DRIVE, CorpusSnapshotStore, DriveCorpusStatus, WorkspaceDriveLoader, refresh_corpus,
 )
 from persistence.audit import append_audit
+from persistence.schema import template_current, template_versions
 from task_services.platform import NotFound
 from template.errors import TemplateNotConfigured
+from template.model import Template
 from template.repository import current_pin, load_template
 
 EmbedderFactory = Callable[[], Any]
@@ -41,6 +47,40 @@ def embedder_from_env() -> EmbedderFactory | None:
         return OpenAIEmbedder(OpenAI(api_key=os.environ["OPENAI_API_KEY"]), load_embedding_config(config_directory()))
 
     return factory
+
+
+def version_created_at(conn, org_id: str):
+    """Lúc tạo version Template hiện hành của org (None = chưa có Template)."""
+    return conn.execute(select(template_versions.c.created_at).join(template_current, (
+        template_current.c.org_id == template_versions.c.org_id)
+        & (template_current.c.version == template_versions.c.version))
+        .where(template_current.c.org_id == org_id)).scalar_one_or_none()
+
+
+def drive_statuses(engine, template: Template, conn=None) -> list[DriveCorpusStatus]:
+    """Trạng thái corpus Drive của Template hiện hành của org (`attempted` tính từ lúc có version này)."""
+    if conn is None:
+        with engine.connect() as own:
+            since = version_created_at(own, template.org_id)
+    else:
+        since = version_created_at(conn, template.org_id)
+    return CorpusSnapshotStore(engine).statuses(template, since=since)
+
+
+def last_error(statuses: list[DriveCorpusStatus]) -> DriveCorpusStatus | None:
+    """Corpus chưa sẵn sàng có lỗi gần nhất (theo lần thử), để màn quản trị hiện một gợi ý."""
+    failed = [item for item in statuses if not item.ready and item.error_code and item.last_attempt_at is not None]
+    return max(failed, key=lambda item: item.last_attempt_at, default=None)
+
+
+def status_view(item: DriveCorpusStatus) -> dict[str, Any]:
+    """Một corpus Drive cho admin org gốc (SpaceView.corpora): không tên file, không nội dung (Spec 087 §6)."""
+    error = None
+    if item.error_code and not item.ready:
+        error = {"code": item.error_code, "hint": HINTS.get(item.error_code), "at": item.last_attempt_at}
+    return {"corpus_id": item.corpus.corpus_id, "description": item.corpus.description,
+            "status": "ready" if item.ready else "pending", "documents": item.documents, "last_error": error,
+            "attempted": item.attempted}
 
 
 class CorpusServices:
@@ -68,7 +108,7 @@ class CorpusServices:
         context = self._manage(caller, "corpus.list", "*")
         version, template = self._template(context.org_id)
         store = CorpusSnapshotStore(self.engine)
-        states = store.states(context.org_id)
+        statuses = {item.corpus.corpus_id: item for item in drive_statuses(self.engine, template)}
         items = []
         for corpus in template.corpora:
             item: dict[str, Any] = {
@@ -78,18 +118,18 @@ class CorpusServices:
                 "last_error": None}
             if corpus.source.connector == "google_drive":
                 item["status"] = "legacy"
-            if corpus.source.connector == WORKSPACE_DRIVE:
-                state = states.get(corpus.corpus_id) or {}
-                current = store.current(template, corpus)
-                item["status"] = "ready" if current is not None else "pending"
-                if current is not None:
-                    item |= {"snapshot_id": current.snapshot_id, "documents": len(current.documents),
-                             "skipped": [entry for entry in current.skipped if entry.get("reason")][:20],
-                             "refreshed_at": state.get("refreshed_at")}
-                if state.get("last_error_code"):
-                    code = state["last_error_code"]
-                    item["last_error"] = {"code": code, "message": state.get("last_error_message") or "",
-                                          "hint": HINTS.get(code), "at": state.get("last_attempt_at")}
+            status = statuses.get(corpus.corpus_id)
+            if status is not None:
+                item["status"] = "ready" if status.ready else "pending"
+                if status.ready:
+                    current = store.snapshot(template.org_id, corpus.corpus_id, status.snapshot_id)
+                    skipped = current.skipped if current is not None else []
+                    item |= {"snapshot_id": status.snapshot_id, "documents": status.documents,
+                             "skipped": [entry for entry in skipped if entry.get("reason")][:20],
+                             "refreshed_at": status.refreshed_at}
+                if status.error_code:
+                    item["last_error"] = {"code": status.error_code, "message": status.error_message or "",
+                                          "hint": HINTS.get(status.error_code), "at": status.last_attempt_at}
             items.append(item)
         return {"template_version": version, "corpora": items}
 

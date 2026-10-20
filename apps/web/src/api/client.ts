@@ -61,6 +61,8 @@ export type Observation = Schemas['Observation'];
 export type Hypothesis = Schemas['Hypothesis'];
 export type NotificationView = Schemas['NotificationView'];
 export type NotificationPage = Schemas['NotificationPage'];
+export type NotificationUnreadCount = Schemas['NotificationUnreadCount'];
+export type NotificationReadAllResult = Schemas['NotificationReadAllResult'];
 
 export const API_V1_PREFIX = '/api/v1';
 export const DEV_USER_HEADER = 'X-Dev-User';
@@ -483,8 +485,20 @@ export function getEffect(
 
 // --- Notifications ---
 
-export function listNotifications(options: CallOptions): Promise<NotificationPage> {
-  return listAllPages<NotificationView>('/notifications', options);
+/** `unread`: chỉ thông báo chưa đọc (Spec 096 — "Cần bạn xử lý"); không truyền: cả lịch sử (chuông). */
+export function listNotifications(options: CallOptions & { unread?: boolean }): Promise<NotificationPage> {
+  const { unread, ...call } = options;
+  return listAllPages<NotificationView>('/notifications', call, unread ? { unread: 'true' } : {});
+}
+
+/** Số trên chuông (Spec 096 §2): server đếm sau khi dọn thông báo có việc đã đóng. */
+export function getUnreadNotificationCount(options: CallOptions): Promise<NotificationUnreadCount> {
+  return request<NotificationUnreadCount>('/notifications/unread-count', options);
+}
+
+/** "Đọc tất cả" một request (Spec 096 §2). */
+export function markAllNotificationsRead(options: CallOptions): Promise<NotificationReadAllResult> {
+  return request<NotificationReadAllResult>('/notifications/read-all', { ...options, method: 'POST', body: {} });
 }
 
 export function markNotificationRead(
@@ -832,6 +846,7 @@ export const deleteMyAccount = (id: string, options: CallOptions) =>
 // --- Dashboard quản trị chỉ đọc (Spec 013): cần admin.view trên org; chỉ metadata ---
 
 export type AdminOverviewView = Schemas['AdminOverviewView'];
+export type AdminAttentionItem = Schemas['AdminAttentionItem'];
 export type AdminRunView = Schemas['AdminRunView'];
 export type AdminRunPage = Schemas['AdminRunPage'];
 export type AdminRunTraceView = Schemas['AdminRunTraceView'];
@@ -966,6 +981,7 @@ export const deleteAdminMember = (memberId: string, expectedTemplateVersion: num
 
 export type SpacesView = Schemas['SpacesView'];
 export type SpaceView = Schemas['SpaceView'];
+export type SpaceCorpusView = Schemas['SpaceCorpusView'];
 export type SpaceTemplateOption = Schemas['SpaceTemplateOption'];
 export type SpaceMemberInput = Schemas['SpaceMemberInput'];
 export type OpenSpaceCommand = Schemas['OpenSpaceCommand'];
@@ -1083,6 +1099,17 @@ export const getMemberships = (devUser: string, signal?: AbortSignal) =>
 
 /** Thu hồi phiên Google ở server và xóa cookie. */
 export const logoutSession = () => request<unknown>('/auth/logout', { devUser: '', method: 'POST', body: {} });
+
+// --- Tự đăng ký org (Spec 098): theo cookie `cai_signup` do callback Google đặt; không gửi X-Dev-User ---
+export type SignupView = Schemas['SignupView'];
+export type SignupOrgCreated = Schemas['SignupOrgCreated'];
+
+/** Tài khoản Google chưa thuộc org nào: email, tên gợi ý, hôm nay còn suất tạo tổ chức không. 401 = cookie hết hạn/không có. */
+export const getSignup = (signal?: AbortSignal) => request<SignupView>('/auth/signup', { devUser: '', signal });
+
+/** Tạo org mới (người gửi là admin); server đặt cookie phiên, `next` là nơi trình duyệt đi tiếp (có thể là URL của Google). */
+export const createSignupOrg = (body: Schemas['CreateSignupOrgCommand']) =>
+  request<SignupOrgCreated>('/auth/signup/orgs', { devUser: '', method: 'POST', body });
 
 // --- Workspace và artifact của chính người dùng (Spec 068, tên theo Spec 084): bố cục, artifact, state — lưu ở server ---
 export type WorkspaceView = Schemas['WorkspaceView'];
