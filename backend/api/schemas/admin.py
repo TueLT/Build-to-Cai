@@ -20,6 +20,18 @@ AuditDecision = Literal["allow", "deny"]
 ChangeKind = Literal["added", "removed", "changed"]
 
 
+class AdminAttentionItem(ContractModel):
+    """Việc cần admin chú ý (Spec 093 §2); chỉ số đếm và mã, không tên file hay nội dung của space."""
+
+    kind: Literal["documents_not_loaded", "connection_needs_reconnect"]
+    org_id: OpaqueId = Field(description="Org có tài liệu chưa nạp, hoặc org kết nối (org gốc) của tài khoản")
+    name: str = Field(description="Tên org/space, hoặc tên connector")
+    detail: str | None = Field(default=None, description="Mã lỗi nạp gần nhất, hoặc trạng thái tài khoản")
+    hint: str | None = Field(default=None, description="Cách sửa")
+    pending: int | None = Field(default=None, ge=0, description="Số corpus Drive chưa sẵn sàng")
+    total: int | None = Field(default=None, ge=0, description="Số corpus Drive của org")
+
+
 class AdminOverviewView(ContractModel):
     """Tổng quan của org: số đang chạy/chờ theo trạng thái hiện tại (không lọc thời gian); số sự kiện
     (run lỗi, phê duyệt hết hạn, dead letter, lỗi tool call) trong 24 giờ gần nhất theo thời điểm xảy ra."""
@@ -37,6 +49,7 @@ class AdminOverviewView(ContractModel):
     # Chỗ nối LangSmith (Spec 013 §4): tracing luôn tắt ở spec này; link trace khi có CAI_TRACE_URL_TEMPLATE.
     tracing_enabled: bool
     trace_links_enabled: bool
+    attention: list[AdminAttentionItem] = Field(default_factory=list, description="Mục cần chú ý (Spec 093 §2)")
 
 
 class AdminRunView(ContractModel):

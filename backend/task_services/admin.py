@@ -9,6 +9,9 @@
 - **Thứ tự:** mới nhất trước theo `created_seq` (migration 0020) hoặc `version` của Template, không
   theo `created_at`. Phân trang theo quy ước chung (mặc định 50, tối đa 100), cursor gắn với loại list
   và org.
+- **Cần chú ý** (Spec 093 §2): Tổng quan kèm `attention`: org đang xem hoặc space của nó có corpus Drive chưa sẵn
+  sàng (đếm + mã lỗi gần nhất, không tên file), và connector `org_oauth` đang được dùng (binding/corpus trong Template
+  org đang chạy hoặc trong định nghĩa org sở hữu) mà tài khoản của org kết nối chưa `connected`.
 - **Trace:** `trace_id` của run là id của run trong hệ tracing, suy tất định từ `run_id` (Spec 038:
   `observability.ids.trace_id_for`; run gốc = trace id); `trace_url` theo `CAI_TRACE_URL_TEMPLATE` (rỗng = không link).
 """
@@ -23,11 +26,16 @@ from sqlalchemy import Select, and_, func, or_, select
 from domain.canonical import content_digest
 from governance.auth.actions import Action, ResourceType
 from governance.auth.context import ExecutionContext
+from integrations.mcp_account import AccountStatus, account_status
 from integrations.mcp_client import McpCallError, allowed_origins, directory_entry, entry_limits
+from integrations.mcp_directory import DirectoryEntry, DirectoryError, load_directory
 from integrations.mcp_probe import ConnectorProbe, ProbeResult
+from knowledge.drive_corpus import HINTS, drive_corpora
 from persistence.audit import TOOL_CALL_EVENT
 from persistence.orgs import root_org
-from persistence.schema import audit_events, decisions, proposals, runs, template_current, template_versions, turn_requests
+from persistence.schema import (
+    audit_events, decisions, orgs, proposals, runs, template_current, template_defs, template_versions, turn_requests,
+)
 import logging
 import threading
 import time
@@ -45,13 +53,14 @@ from runtime_config import (
     ConfigurationError, TracingSettings, trace_url, trace_url_template, tracing_enabled, tracing_settings,
 )
 from task_services.pagination import InvalidCursor, Page, decode_cursor, encode_cursor, resolve_limit
-from task_services.connectors import tool_users
+from task_services.connectors import owned_tool_ids, tool_users
+from task_services.corpora import drive_statuses, last_error
 from task_services.platform import NotFound, PlatformServices
-from template.connectors import McpParams
+from template.connectors import DIRECTORY_REF_PREFIX, McpParams
 from template.errors import TemplateNotConfigured
 from template.loader import SECTION_FILES, TEMPLATE_FILE, template_from_content
 from template.model import Template, TemplateMeta
-from template.repository import current_pin
+from template.repository import current_pin, load_template
 from template.validate import destructive_hint
 
 # Cửa sổ của tab Tổng quan (Spec 013 §2), chỉ cho số liệu dạng sự kiện (run lỗi, dead letter, phê duyệt
@@ -88,6 +97,17 @@ logger = logging.getLogger("cai.admin")
 # Số bước tối đa đi lên theo `parent_run_id` để tìm run gốc của cây (chặn vòng lặp do dữ liệu hỏng).
 MAX_RUN_DEPTH = 32
 TraceFetcher = Callable[[TracingSettings, str], list]
+AccountReader = Callable[[DirectoryEntry, str], AccountStatus]
+# Tài khoản org chưa dùng được → mã gợi ý trong `HINTS` của corpus Drive (cùng câu với màn Spaces).
+ACCOUNT_HINTS = {"not_connected": "google_not_connected", "reauth_required": "google_reauth_required",
+                 "unavailable": "unavailable"}
+
+
+def _uses_server(content: dict[str, Any], ref: str) -> bool:
+    """Định nghĩa Template (nội dung version mới nhất) bind tool hoặc corpus vào `server_ref` này."""
+    params = [item.get("params") for item in content.get("tools") or []]
+    params += [(item.get("source") or {}).get("params") for item in content.get("corpora") or []]
+    return any(isinstance(item, dict) and item.get("server_ref") == ref for item in params)
 
 
 def approval_kind(action: str) -> str:
@@ -109,10 +129,11 @@ class TimeRange:
 
 class AdminServices:
     def __init__(self, services: PlatformServices, *, probe: ConnectorProbe | None = None,
-                 trace_fetcher: TraceFetcher | None = None) -> None:
+                 trace_fetcher: TraceFetcher | None = None, account: AccountReader | None = None) -> None:
         self._services = services
         self._engine = services.engine
         self._probe = probe or DEFAULT_PROBE
+        self._account = account or (lambda entry, org_id: account_status(entry, org_id))
         self._trace_fetcher = trace_fetcher or fetch_trace_runs
         self._llm_fetcher = fetch_llm_runs
         self._cost_fetcher = fetch_cost_runs
@@ -156,13 +177,68 @@ class AdminServices:
             tool_errors = conn.execute(select(func.count()).where(
                 audit_events.c.org_id == org_id, audit_events.c.event == TOOL_CALL_EVENT,
                 audit_events.c.reason_code != "ok", audit_events.c.created_at >= since)).scalar_one()
+            attention = self._documents_attention(conn, org_id) + self._connection_attention(conn, org_id)
         return {
             "org_id": org_id, "window_start": since, "generated_at": now,
             "runs_running": running, "runs_waiting": waiting, "runs_failed": failed,
             "approvals_pending": pending, "approvals_expired": expired,
             "dead_letters": dead_letters, "tool_call_errors": tool_errors,
+            "attention": attention,
             **tracing,
         }
+
+    def _documents_attention(self, conn, org_id: str) -> list[dict[str, Any]]:
+        """Org đang xem và các space của nó có corpus Drive chưa sẵn sàng: số đếm + lỗi gần nhất (Spec 093 §2)."""
+        rows = conn.execute(select(orgs.c.org_id, orgs.c.name).where(
+            or_(orgs.c.org_id == org_id, orgs.c.parent_org_id == org_id), orgs.c.status == "active")
+            .order_by(orgs.c.parent_org_id.is_not(None), orgs.c.created_at, orgs.c.org_id)).all()
+        names = {row.org_id: row.name for row in rows}
+        items = []
+        for org in [org_id, *(row.org_id for row in rows if row.org_id != org_id)]:
+            pin = current_pin(conn, org)
+            if pin is None:
+                continue
+            statuses = drive_statuses(self._engine, load_template(conn, org, pin.version), conn)
+            pending = [item for item in statuses if not item.ready]
+            if not pending:
+                continue
+            failed = last_error(statuses)
+            items.append({"kind": "documents_not_loaded", "org_id": org, "name": names.get(org, org),
+                          "detail": failed.error_code if failed is not None else None,
+                          "hint": HINTS.get(failed.error_code) if failed is not None else None,
+                          "pending": len(pending), "total": len(statuses)})
+        return items
+
+    def _connection_attention(self, conn, org_id: str) -> list[dict[str, Any]]:
+        """Connector `org_oauth` đang được dùng mà tài khoản của org kết nối chưa dùng được (Spec 093 §2)."""
+        try:
+            entries = [entry for entry in load_directory().connectors if entry.org_oauth]
+        except DirectoryError:
+            return []
+        if not entries:
+            return []
+        pin = current_pin(conn, org_id)
+        template = load_template(conn, org_id, pin.version) if pin is not None else None
+        definitions = [row.content for row in conn.execute(
+            select(template_defs.c.content).where(template_defs.c.owner_org_id == org_id)
+            .distinct(template_defs.c.template_id)
+            .order_by(template_defs.c.template_id, template_defs.c.version.desc()))]
+        connection = root_org(conn, org_id)
+        items = []
+        for entry in entries:
+            ref = f"{DIRECTORY_REF_PREFIX}{entry.connector_id}"
+            used = template is not None and (bool(owned_tool_ids(template, entry)) or any(
+                corpus.source.params.get("server_ref") == ref for corpus in drive_corpora(template)))
+            if not used and not any(_uses_server(content, ref) for content in definitions):
+                continue
+            status = self._account(entry, connection).status
+            if status == "connected":
+                continue
+            code = ACCOUNT_HINTS.get(status)
+            items.append({"kind": "connection_needs_reconnect", "org_id": connection, "name": entry.name,
+                          "detail": status, "hint": HINTS.get(code) if code else None, "pending": None,
+                          "total": None})
+        return items
 
     # --- Số liệu theo thời gian cho tab Trace (Monitoring) ---
 
