@@ -4787,6 +4787,45 @@
         "title": "ChoiceAnswerCommand",
         "type": "object"
       },
+      "ChoiceAnswerView": {
+        "additionalProperties": false,
+        "description": "Câu trả lời của một câu trắc nghiệm (Spec 086): nhãn phương án đã chọn và chữ người gõ ở \"Khác\" (nếu có).",
+        "properties": {
+          "answers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Answers",
+            "type": "array"
+          },
+          "header": {
+            "title": "Header",
+            "type": "string"
+          },
+          "other_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Other Text"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "header",
+          "question",
+          "answers"
+        ],
+        "title": "ChoiceAnswerView",
+        "type": "object"
+      },
       "ChoiceOptionView": {
         "additionalProperties": false,
         "properties": {
@@ -7647,6 +7686,93 @@
         "title": "DeleteAgentReceipt",
         "type": "object"
       },
+      "DevPersonaOrgView": {
+        "additionalProperties": false,
+        "description": "Người mẫu của một org gốc; `template_name` là tên Template org đang dùng (None khi org chưa có Template).",
+        "properties": {
+          "org_id": {
+            "minLength": 1,
+            "title": "Org Id",
+            "type": "string"
+          },
+          "org_name": {
+            "title": "Org Name",
+            "type": "string"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/DevPersonaView"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "template_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template Name"
+          }
+        },
+        "required": [
+          "org_id",
+          "org_name",
+          "people"
+        ],
+        "title": "DevPersonaOrgView",
+        "type": "object"
+      },
+      "DevPersonaView": {
+        "additionalProperties": false,
+        "description": "Một người mẫu: principal, tên hiển thị, tên các role theo Template hiện hành của org.",
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "principal_id": {
+            "minLength": 1,
+            "title": "Principal Id",
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Roles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "principal_id",
+          "display_name",
+          "roles"
+        ],
+        "title": "DevPersonaView",
+        "type": "object"
+      },
+      "DevPersonasView": {
+        "additionalProperties": false,
+        "description": "Công khai khi bật dev identity: người mẫu cho bộ chọn ở màn đăng nhập, lấy từ DB thay vì chép tay ở web.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DevPersonaOrgView"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "DevPersonasView",
+        "type": "object"
+      },
       "DisableConnectorCommand": {
         "additionalProperties": false,
         "properties": {
@@ -8756,6 +8882,20 @@
             },
             "title": "Child Source Ids",
             "type": "array"
+          },
+          "choice_answers": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ChoiceAnswerView"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Choice Answers"
           },
           "choices": {
             "anyOf": [
@@ -23594,6 +23734,38 @@
           }
         },
         "summary": "Get Auth Config",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/dev-personas": {
+      "get": {
+        "description": "Công khai, chỉ khi dev identity bật (local/test/demo): người mẫu của mỗi org gốc kèm tên Template và role, cho bộ\nchọn người mẫu ở màn đăng nhập. Tắt → 404 `dev_identity_disabled` (không lộ ai tồn tại).",
+        "operationId": "get_dev_personas",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevPersonasView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Get Dev Personas",
         "tags": [
           "auth"
         ]

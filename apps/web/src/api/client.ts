@@ -522,6 +522,7 @@ export type DebateJudgmentCommand = Schemas['DebateJudgmentCommand'];
 // Spec 086: thẻ trắc nghiệm trên tin câu hỏi (`Message.choices`); trả lời qua `postRunReply` với `choice_answers` thay
 // `text` (server dựng chữ của tin trả lời).
 export type ChoiceQuestionView = Schemas['ChoiceQuestionView'];
+export type ChoiceAnswerView = Schemas['ChoiceAnswerView'];
 export type ChoiceOptionView = Schemas['ChoiceOptionView'];
 export type ChoiceAnswerCommand = Schemas['ChoiceAnswerCommand'];
 export function getRunDebate(runId: string, options: CallOptions): Promise<DebateView> {
@@ -1069,6 +1070,11 @@ export function googleSignInUrl(next: string): string {
 }
 
 export const getAuthConfig = (signal?: AbortSignal) => request<AuthConfigView>('/auth/config', { devUser: '', signal });
+
+export type DevPersonaOrg = Schemas['DevPersonaOrgView'];
+/** Người mẫu theo org gốc (lấy từ DB) cho màn đăng nhập; chỉ có khi dev identity bật, tắt thì 404. */
+export const getDevPersonas = (signal?: AbortSignal) =>
+  request<Schemas['DevPersonasView']>('/auth/dev-personas', { devUser: '', signal });
 
 /**
  * Phiên hiện hành theo cookie (không gửi `X-Dev-User` để người mẫu không bị nhận nhầm là phiên). Chấp nhận cả tên

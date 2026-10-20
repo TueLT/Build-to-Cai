@@ -28,9 +28,45 @@ describe('LoginView', () => {
       expect(ids).toContain(id);
     }
     expect(screen.queryByText(/Google/)).not.toBeInTheDocument();
-    // Chỉ hỏi config; không gửi danh tính.
-    expect(stub.calls.map((call) => call.url)).toEqual(['/api/v1/auth/config']);
-    expect(stub.calls[0].headers['X-Dev-User']).toBeUndefined();
+    // Hỏi config rồi người mẫu từ DB (backend trong test chưa có route → 404, dùng danh sách chép tay); không gửi danh tính.
+    expect(stub.calls.map((call) => call.url)).toEqual(['/api/v1/auth/config', '/api/v1/auth/dev-personas']);
+    expect(stub.calls.every((call) => call.headers['X-Dev-User'] === undefined)).toBe(true);
+  });
+
+  it('người mẫu lấy từ DB: mỗi org một nhóm có tiêu đề tên ngắn của Template, dòng phụ là role; người mới thêm vào Template hiện ngay', async () => {
+    stubFetch((url) => {
+      if (url.endsWith('/api/v1/auth/config')) return jsonResponse({ google_enabled: false, dev_identity_enabled: true });
+      if (!url.endsWith('/api/v1/auth/dev-personas')) return undefined;
+      return jsonResponse({ items: [
+        { org_id: 'org-green-sm', org_name: 'Green SM Fleet Intelligence', template_name: 'Green SM Fleet Intelligence',
+          people: [{ principal_id: 'user-fleet-manager', display_name: 'Quản lý phụ trách đội xe', roles: ['Quản lý phụ trách đội xe'] }] },
+        { org_id: 'org-new', org_name: 'Tổ chức mới', template_name: 'Trường CS101',
+          people: [
+            { principal_id: 'user-new-admin', display_name: 'Quản trị tổ chức mới', roles: ['Quản trị org'] },
+            { principal_id: 'user-gv-01', display_name: 'Cô Lan', roles: ['Giảng viên'] },
+            { principal_id: 'user-sv-01', display_name: 'Minh', roles: [] },
+          ] },
+      ] });
+    });
+    const onSuccess = vi.fn();
+    render(<LoginView onSuccess={onSuccess} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Chọn người dùng mẫu' }));
+    const options = await within(screen.getByRole('listbox')).findAllByRole('option');
+    expect(options.map((option) => option.getAttribute('data-value'))).toEqual([
+      'user-fleet-manager', 'user-fleet-reporter', 'user-new-admin', 'user-gv-01', 'user-sv-01']);
+    const byId = (id: string) => options.find((option) => option.getAttribute('data-value') === id)!;
+    const headers = within(screen.getByRole('listbox')).getAllByRole('presentation').map((row) => row.textContent);
+    expect(headers).toEqual(['GSM', 'Trường CS101']);
+    // Role trùng tên tài khoản không lặp lại.
+    expect(byId('user-fleet-manager').textContent).toBe('QXQuản lý phụ trách đội xe');
+    expect(byId('user-fleet-reporter')).toHaveTextContent('Chờ onboard');
+    expect(byId('user-gv-01')).toHaveTextContent('Giảng viên');
+    expect(byId('user-sv-01')).toHaveTextContent('Chưa có role');
+    fireEvent.click(byId('user-gv-01'));
+    fireEvent.click(screen.getByRole('button', { name: 'Vào bằng người mẫu' }));
+    expect(onSuccess).toHaveBeenCalledWith('user-gv-01');
+    // Đăng nhập bằng tên cũng nhận người lấy từ DB.
+    expect(DEV_PERSONAS['user-gv-01']).toMatchObject({ name: 'Cô Lan', org: 'org-new' });
   });
 
   it('vào bằng người mẫu đã chọn (kể cả không role)', async () => {
@@ -45,19 +81,13 @@ describe('LoginView', () => {
     expect(onSuccess).toHaveBeenCalledWith('user-sample-no-role');
   });
 
-  it('đăng nhập bằng tên: chỉ nhận ID người mẫu', async () => {
-    stubConfig({ google_enabled: false, dev_identity_enabled: true });
-    const onSuccess = vi.fn();
-    render(<LoginView onSuccess={onSuccess} />);
-    fireEvent.change(await screen.findByLabelText('Tên đăng nhập'), { target: { value: 'nguoi-la' } });
-    fireEvent.change(screen.getByLabelText('Mật khẩu'), { target: { value: 'matkhau' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Đăng nhập' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('không đúng');
-    expect(onSuccess).not.toHaveBeenCalled();
-
-    fireEvent.change(screen.getByLabelText('Tên đăng nhập'), { target: { value: ' user-b-desk-head ' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Đăng nhập' }));
-    expect(onSuccess).toHaveBeenCalledWith('user-b-desk-head');
+  it('không có ô tên đăng nhập và mật khẩu: chỉ Google và người mẫu', async () => {
+    stubConfig({ google_enabled: true, dev_identity_enabled: true });
+    render(<LoginView onSuccess={vi.fn()} />);
+    await screen.findByRole('button', { name: 'Chọn người dùng mẫu' });
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Mật khẩu')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Đăng nhập' })).not.toBeInTheDocument();
   });
 
   it('Google bật: nút "Đăng nhập bằng Google" trỏ tới /auth/google/start kèm next, người mẫu nằm dưới vạch chia', async () => {
@@ -67,18 +97,16 @@ describe('LoginView', () => {
     expect(google).toHaveAttribute('href', `/api/v1/auth/google/start?${new URLSearchParams({ next: '/tasks?tab=mine' })}`);
     expect(google.querySelector('svg')).not.toBeNull();
     expect(screen.getByText('hoặc dùng tài khoản mẫu')).toBeInTheDocument();
-    expect(screen.getByLabelText('Tên đăng nhập')).toBeInTheDocument();
     // Nút Google đứng trên bộ chọn người mẫu.
     const sample = screen.getByRole('button', { name: 'Chọn người dùng mẫu' });
     expect(google.compareDocumentPosition(sample) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('dev identity tắt (production): chỉ còn nút Google, không có form/bộ chọn người mẫu', async () => {
+  it('dev identity tắt (production): chỉ còn nút Google, không có bộ chọn người mẫu', async () => {
     stubConfig({ google_enabled: true, dev_identity_enabled: false });
     render(<LoginView onSuccess={vi.fn()} />);
     expect(await screen.findByRole('link', { name: 'Đăng nhập bằng Google' }))
       .toHaveAttribute('href', '/api/v1/auth/google/start?next=%2Fworkspace');
-    expect(screen.queryByLabelText('Tên đăng nhập')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Chọn người dùng mẫu' })).not.toBeInTheDocument();
     expect(screen.queryByText('hoặc dùng tài khoản mẫu')).not.toBeInTheDocument();
   });
@@ -101,7 +129,7 @@ describe('LoginView', () => {
   it('backend chưa có /auth/config: giữ luồng người mẫu, ẩn nút Google', async () => {
     stubConfig('missing');
     render(<LoginView onSuccess={vi.fn()} />);
-    expect(await screen.findByLabelText('Tên đăng nhập')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Chọn người dùng mẫu' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Đăng nhập bằng Google' })).not.toBeInTheDocument();
   });
 });

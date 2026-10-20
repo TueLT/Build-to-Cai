@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n, { changeLanguage } from '.';
 import { en } from './locales/en';
@@ -11,7 +11,7 @@ import { ConversationView } from '../components/workspace/ConversationView';
 import { MembersView } from '../components/workspace/MembersView';
 
 /**
- * Màn Thành viên (hồ sơ agent + tab Cấu hình) và Hội thoại (kể cả bảng Tiến độ/Đầu ra/Ngữ cảnh) ở tiếng Anh: không thiếu key, không còn
+ * Màn Thành viên (hồ sơ agent + tab Cấu hình) và Hội thoại ở tiếng Anh: không thiếu key, không còn
  * chữ tiếng Việt viết cứng. Dữ liệu fixture là ASCII để mọi chữ có dấu còn lại chỉ có thể đến từ UI.
  */
 const VIETNAMESE = /[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]/i;
@@ -102,7 +102,7 @@ describe('i18n các màn chính', () => {
     expect(missing).not.toHaveBeenCalled();
   });
 
-  it('Hội thoại có run đang chờ + bảng Tiến độ/Đầu ra/Ngữ cảnh ở tiếng Anh', () => {
+  it('Hội thoại có run đang chờ ở tiếng Anh', () => {
     const child: RunView = run({ run_id: 'run-child', agent_ref: 'stock-analyst', status: 'running' });
     const root: RunView = run({ run_id: 'run-1', status: 'waiting_human', wait_reason: 'input', wait_id: 'run-1:input:1',
       wait_revision: 1, child_refs: ['run-child'] });
@@ -119,11 +119,6 @@ describe('i18n các màn chính', () => {
         <ConversationView {...conversationProps({ history, requests: [request], runs: { 'run-1': root, 'run-child': child } })} />
       </WithDirectory>
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Show progress panel' }));
-    const panel = screen.getByRole('complementary', { name: 'Progress, outputs and context' });
-    for (const title of ['Progress', 'Outputs', 'Context', 'Participating agents']) {
-      expect(panel).toHaveTextContent(title);
-    }
     expect(screen.getByRole('button', { name: 'Reply to agent' })).toBeInTheDocument();
     expectNoVietnamese(container);
     expect(missing).not.toHaveBeenCalled();

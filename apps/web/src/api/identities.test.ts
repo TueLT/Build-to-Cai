@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { DEV_PERSONAS, NEW_ORG_PEOPLE, ONBOARDING_PEOPLE, PRODUCT_PEOPLE, SAMPLE_PEOPLE, TEST_PERSONAS_ENABLED, initialsOf, isKnownPersona } from './identities';
+import { DEV_PERSONAS, NEW_ORG_PEOPLE, ONBOARDING_PEOPLE, PRODUCT_PEOPLE, SAMPLE_PEOPLE, TEST_PERSONAS_ENABLED, initialsOf, isKnownPersona, shortOrgLabel } from './identities';
 import { TEST_PEOPLE } from './testPersonas';
 
 /** Đọc people file local bằng regex (không thêm parser YAML): mỗi người là một khối `- principal_id:`. */
@@ -76,5 +76,11 @@ describe('api/identities', () => {
   it('lấy initials bỏ phần ngoặc', () => {
     expect(initialsOf('Kỹ thuật viên 1 (mẫu B)')).toBe('K1');
     expect(initialsOf('Agent')).toBe('AG');
+  });
+
+  it('nhãn ngắn của org/Template cho chip màn đăng nhập', () => {
+    expect(shortOrgLabel('Green SM Fleet Intelligence')).toBe('GSM');
+    expect(shortOrgLabel('Tổ chức mới')).toBe('Tổ chức mới');
+    expect(shortOrgLabel('VinUni CS101')).toBe('VinUni CS101');
   });
 });

@@ -12,8 +12,8 @@ interface ShellChromeProps extends BellProps {
 }
 
 /**
- * Khung nổi thay thanh trên cùng: viên nang kính mở lại sidebar (trái) và chuông thông báo (phải).
- * Nằm trong `.main-column`, đè lên vùng đệm `--chrome-top` của <main> nên không chiếm chỗ của nội dung.
+ * Khung nổi thay thanh trên cùng, chỉ ở mobile (< 768px): viên nang kính mở drawer sidebar (trái) và chuông thông báo
+ * (phải). Nằm trong `.main-column`, đè lên vùng đệm `--chrome-top` của <main>. Desktop: chuông nằm ở đầu sidebar.
  */
 const ShellChromeView: React.FC<ShellChromeProps> = ({ onToggleSidebar, ...bell }) => {
   const { t } = useTranslation();
@@ -31,7 +31,7 @@ const ShellChromeView: React.FC<ShellChromeProps> = ({ onToggleSidebar, ...bell 
           <MorphIcon icon={Menu} size={18} />
         </button>
       </div>
-      <div className="chrome-right">
+      <div className="chrome-right md:hidden">
         <NotificationBell {...bell} />
       </div>
     </>

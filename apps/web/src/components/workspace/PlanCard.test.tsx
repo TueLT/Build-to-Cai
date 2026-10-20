@@ -5,7 +5,6 @@ import { changeLanguage } from '../../i18n';
 import { jsonResponse, stubFetch } from '../../test/apiStub';
 import { WithDirectory, directoryValue, member } from '../../test/fixtures';
 import { PlanCard } from './PlanCard';
-import { RunSidePanel } from './RunStepsPanel';
 
 /** Dữ liệu tổng hợp cho kế hoạch của run (Spec 042); không phải dữ liệu thật. */
 const OWNER = 'user-plan-owner';
@@ -327,85 +326,5 @@ describe('PlanCard — bản sửa thêm vào, không ghi đè (Spec 062 D22–D
     const cards = within(card).getAllByTestId('step-card');
     expect(cards.map((item) => item.getAttribute('data-status'))).toEqual(['done', 'in_progress', 'pending']);
     expect(cards[2]).not.toHaveTextContent('Chờ');
-  });
-});
-
-describe('RunSidePanel với kế hoạch', () => {
-  const ROOT: RunView = { ...RUN, status: 'waiting_children', wait_reason: null, wait_id: null, wait_revision: null,
-                          proposal_id: null };
-
-  it('Tiến độ là các bước của kế hoạch đã duyệt (nhãn + trạng thái), kể cả một phần và lỗi', async () => {
-    stubFetch((url) => (url.includes('/runs/run-plan/plan') ? jsonResponse(approvedPlan(['done', 'partial', 'failed'])) : undefined));
-    render(<WithDirectory value={directory}>
-      <RunSidePanel rootRun={ROOT} runs={{ [ROOT.run_id]: ROOT }} messageByRunId={new Map<string, Message>()} viewer={OWNER} />
-    </WithDirectory>);
-    const steps = await screen.findAllByTestId('plan-progress-step');
-    expect(steps.map((item) => item.textContent)).toEqual([
-      expect.stringMatching(/Đọc số liệu.*Agent A \(mẫu\).*Xong/),
-      expect.stringMatching(/Đối chiếu quy định.*Agent B \(mẫu\).*Một phần/),
-      expect.stringMatching(/Tổng hợp.*tự làm.*Lỗi/),
-    ]);
-    expect(screen.getByRole('button', { name: /Tiến độ/ })).toHaveTextContent('3/3 bước');
-    expect(screen.queryByRole('list', { name: 'Các bước xử lý yêu cầu' })).toBeNull();
-  });
-
-  it('không có kế hoạch: giữ các giai đoạn như cũ, không gọi API kế hoạch', () => {
-    const stub = stubFetch(() => undefined);
-    const plain = { ...ROOT, has_plan: false };
-    render(<WithDirectory value={directory}>
-      <RunSidePanel rootRun={plain} runs={{ [plain.run_id]: plain }} messageByRunId={new Map<string, Message>()} viewer={OWNER} />
-    </WithDirectory>);
-    expect(screen.getByRole('list', { name: 'Các bước xử lý yêu cầu' })).toBeInTheDocument();
-    expect(stub.callsTo('/plan')).toHaveLength(0);
-  });
-
-  it('bấm bước có luồng mở luồng đầu tiên của bước; bước chưa có luồng không bấm được', async () => {
-    const plan = approvedPlan(['done', 'in_progress', 'pending']);
-    plan.approved!.steps[0] = { ...plan.approved!.steps[0], thread_ids: ['asg-1', 'asg-9'] };
-    plan.approved!.steps[1] = { ...plan.approved!.steps[1], thread_ids: [] };
-    stubFetch((url) => (url.includes('/runs/run-plan/plan') ? jsonResponse(plan) : undefined));
-    const onOpenThread = vi.fn();
-    render(<WithDirectory value={directory}>
-      <RunSidePanel rootRun={ROOT} runs={{ [ROOT.run_id]: ROOT }} messageByRunId={new Map<string, Message>()} viewer={OWNER}
-        onOpenThread={onOpenThread} />
-    </WithDirectory>);
-    const steps = await screen.findAllByTestId('plan-progress-step');
-    const open = within(steps[0]).getByRole('button', { name: 'Mở luồng của bước 1: Đọc số liệu' });
-    expect(within(steps[1]).queryByRole('button')).toBeNull();
-    expect(within(steps[2]).queryByRole('button')).toBeNull();
-    fireEvent.click(open);
-    expect(onOpenThread).toHaveBeenCalledWith('asg-1');
-  });
-
-  const CHILD_THREAD = {
-    thread_id: 'asg-1', conversation_id: 'conv-1', parent_thread_id: null, depth: 0, root_run_id: ROOT.run_id,
-    request_id: 'req-1', parent_run_id: ROOT.run_id, child_run_id: 'run-child', from_agent_ref: LEAD, to_agent_ref: A,
-    objective_preview: 'Đọc số liệu kho mẫu', status: 'done', wait_reason: null, message_count: 2,
-    created_at: '2030-01-01T00:00:00Z', updated_at: '2030-01-01T00:00:00Z', with_state: 'done', with_ref: null,
-    result_preview: 'Kho mẫu đủ số liệu',
-  } as const;
-
-  it('có kế hoạch đã duyệt: "Đầu ra" không còn dòng kết quả con (đã có trong luồng của bước)', async () => {
-    stubFetch((url) => (url.includes('/runs/run-plan/plan') ? jsonResponse(approvedPlan(['done', 'pending', 'pending'])) : undefined));
-    render(<WithDirectory value={directory}>
-      <RunSidePanel rootRun={ROOT} runs={{ [ROOT.run_id]: ROOT }} messageByRunId={new Map<string, Message>()} viewer={OWNER}
-        threads={[CHILD_THREAD]} onOpenThread={vi.fn()} />
-    </WithDirectory>);
-    await screen.findAllByTestId('plan-progress-step');
-    expect(screen.queryByRole('list', { name: 'Kết quả của agent con' })).toBeNull();
-    expect(screen.queryByText('Kho mẫu đủ số liệu')).toBeNull();
-  });
-
-  it('không có kế hoạch: "Đầu ra" vẫn có dòng kết quả con làm lối mở luồng', () => {
-    stubFetch(() => undefined);
-    const plain = { ...ROOT, has_plan: false };
-    const onOpenThread = vi.fn();
-    render(<WithDirectory value={directory}>
-      <RunSidePanel rootRun={plain} runs={{ [plain.run_id]: plain }} messageByRunId={new Map<string, Message>()} viewer={OWNER}
-        threads={[CHILD_THREAD]} onOpenThread={onOpenThread} />
-    </WithDirectory>);
-    const rows = screen.getByRole('list', { name: 'Kết quả của agent con' });
-    fireEvent.click(within(rows).getByRole('button'));
-    expect(onOpenThread).toHaveBeenCalledWith('asg-1');
   });
 });

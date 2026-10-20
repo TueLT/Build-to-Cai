@@ -8,10 +8,11 @@
  * `configs/environments/local/people-new-org.yaml` (admin của org trống `org-new` tạo từ Template khởi đầu, Spec 089). Người của các Template fixture test (`_sample*`) ở `testPersonas.ts`, chỉ thêm vào khi chạy Vitest
  * (`MODE=test`) hoặc E2E (`VITE_CAI_TEST_PERSONAS=1`, playwright.config.ts) — không hiện ở màn đăng nhập sản phẩm.
  *
- * Chọn chép tay thay vì sinh lúc build: màn đăng nhập phải có danh sách trước khi có danh tính để
- * gọi `GET /members`, và bundle FE không đọc file ngoài `apps/web`. `identities.test.ts` đối chiếu
- * các danh sách với các people file nên lệch là test fail. Tên hiển thị trong workspace lấy từ
- * `GET /members` sau khi đăng nhập; đây **không** phải danh sách người dùng thật.
+ * Màn đăng nhập lấy người mẫu từ DB qua `GET /auth/dev-personas` (người của mỗi org gốc, kèm tên Template và role) rồi
+ * `registerPersonas`, nên người mới thêm vào Template (vd giảng viên, sinh viên) hiện ngay mà không sửa web. Danh sách chép
+ * tay ở đây là **dự phòng** khi backend chưa có route đó, và là danh sách của Vitest/E2E. `identities.test.ts` đối chiếu
+ * các danh sách với các people file nên lệch là test fail. Tên hiển thị trong workspace lấy từ `GET /members` sau khi đăng
+ * nhập; đây **không** phải danh sách người dùng thật.
  */
 
 import type { Persona, PersonaId } from '../types/cai-workspace';
@@ -70,6 +71,34 @@ export const DEV_PERSONAS: Record<PersonaId, Persona> = Object.fromEntries(
     org: person.org,
   }])
 );
+
+/**
+ * Thêm người mẫu lấy từ DB (`GET /auth/dev-personas`) vào `DEV_PERSONAS`, để đăng nhập, khôi phục phiên và workspace nhận
+ * ra họ như người chép tay. Người đã có giữ nguyên org; tên hiển thị lấy theo DB.
+ */
+export function registerPersonas(people: readonly DemoPerson[]): void {
+  for (const person of people) {
+    DEV_PERSONAS[person.id] = {
+      id: person.id,
+      name: person.name,
+      full: person.name,
+      initials: initialsOf(person.name),
+      role: person.id,
+      org: DEV_PERSONAS[person.id]?.org ?? person.org,
+    };
+  }
+}
+
+/**
+ * Nhãn ngắn của org/Template cho chip ở màn đăng nhập: tên ngắn (≤ 12 ký tự) giữ nguyên; tên dài lấy chữ đầu của hai từ
+ * đầu, từ viết hoa toàn bộ giữ nguyên ("Green SM Fleet Intelligence" → "GSM").
+ */
+export function shortOrgLabel(name: string): string {
+  const clean = name.trim();
+  if (clean.length <= 12) return clean;
+  const words = clean.split(/\s+/).slice(0, 2);
+  return words.map((word) => (word.length > 1 && word === word.toUpperCase() ? word : word[0].toUpperCase())).join('');
+}
 
 export function isKnownPersona(value: unknown): value is PersonaId {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(DEV_PERSONAS, value);

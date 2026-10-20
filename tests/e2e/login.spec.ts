@@ -1,20 +1,19 @@
 import { expect, test } from '@playwright/test';
 import { loginAs, openAgentProfile, personaButton, sidebarAgent, switchPersona } from './support/workspace';
 
-/** Mật khẩu bất kỳ đủ 6 ký tự; màn đăng nhập mô phỏng không đối chiếu mật khẩu (Spec 011 §3). */
-const MAT_KHAU = 'abcdef';
-
 test('đăng nhập bằng người mẫu, gửi X-Dev-User, giữ phiên qua reload và đăng xuất', async ({ page, context }) => {
   await page.goto('/');
   await expect(page).toHaveURL(/\/login$/);
-  await expect(page.getByLabel('Tên đăng nhập')).toBeVisible();
+  // Chỉ còn bộ chọn người mẫu (và nút Google khi bật): không có ô tên đăng nhập/mật khẩu (20/10/2026).
+  await expect(page.getByRole('button', { name: 'Chọn người dùng mẫu' })).toBeVisible();
+  await expect(page.getByRole('textbox')).toHaveCount(0);
   // Nút Google giả đã bỏ (Spec 011 §3).
   await expect(page.getByRole('button', { name: /Google/ })).toHaveCount(0);
 
-  await page.getByLabel('Tên đăng nhập').fill('user-sample-manager');
-  await page.getByLabel('Mật khẩu', { exact: true }).fill(MAT_KHAU);
+  await page.getByRole('button', { name: 'Chọn người dùng mẫu' }).click();
+  await page.locator('[role="option"][data-value="user-sample-manager"]').click();
   const taskRequest = page.waitForRequest((item) => item.url().includes('/api/v1/tasks'));
-  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+  await page.getByRole('button', { name: 'Vào bằng người mẫu' }).click();
   expect((await taskRequest).headers()['x-dev-user']).toBe('user-sample-manager');
   await expect(page).toHaveURL(/\/workspace$/);
   await expect(personaButton(page)).toContainText('Trưởng vận hành kho');
@@ -35,17 +34,8 @@ test('đăng nhập bằng người mẫu, gửi X-Dev-User, giữ phiên qua re
   await page.getByRole('button', { name: /^Tài khoản:/ }).click();
   await page.getByRole('menuitem', { name: 'Đăng xuất' }).click();
   await expect(page).toHaveURL(/\/login$/);
-  await expect(page.getByLabel('Tên đăng nhập')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Chọn người dùng mẫu' })).toBeVisible();
   expect(await page.evaluate(() => sessionStorage.getItem('cai-session-user'))).toBeNull();
-});
-
-test('từ chối tên đăng nhập không có trong people file', async ({ page }) => {
-  await page.goto('/');
-  await page.getByLabel('Tên đăng nhập').fill('user-khong-ton-tai');
-  await page.getByLabel('Mật khẩu', { exact: true }).fill(MAT_KHAU);
-  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('Tên đăng nhập hoặc mật khẩu không đúng');
-  await expect(personaButton(page)).toHaveCount(0);
 });
 
 test('chuyển persona sang người của org khác: header và danh bạ đổi theo', async ({ page }) => {

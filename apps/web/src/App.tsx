@@ -50,6 +50,7 @@ import { useConversation } from './api/useConversation';
 import { listConversations } from './api/client';
 import { Sidebar } from './components/workspace/Sidebar';
 import { ShellChrome } from './components/workspace/ShellChrome';
+import { NotificationBell } from './components/workspace/NotificationBell';
 import { ScrollEdges } from './components/common/ScrollEdges';
 import { IntelligentWorkspaceView } from './components/workspace/intelligent/IntelligentWorkspaceView';
 import { ConversationView } from './components/workspace/ConversationView';
@@ -793,6 +794,23 @@ function WorkspaceApp({
     [handleMarkAllNotificationsRead]);
   const sidebarResizeHandle = useMemo(
     () => <PanelResizeHandle side="left" panel={sidebarWidth} label={t('common.resizeSidebar')} />, [sidebarWidth, t]);
+  // Chuông thông báo: desktop ở đầu sidebar, mobile nổi góc phải (ShellChrome). Cùng dữ liệu cho hai chỗ.
+  const bellProps = {
+    notifications,
+    unreadCount: unreadCountResource.data?.unread ?? 0,
+    onOpenChange: setBellOpen,
+    notificationsLoading: notificationsResource.loading,
+    // Chỉ lỗi đọc danh sách mới thay danh sách; lỗi thao tác (mở hội thoại/task, đánh dấu đã đọc) hiện ở vùng nội dung,
+    // không được che thông báo của danh tính hiện tại.
+    notificationsError: notificationsResource.error,
+    onReloadNotifications: reloadNotificationHistory,
+    onOpenNotificationTarget: handleOpenNotificationTarget,
+    onMarkAllNotificationsRead: markAllNotificationsRead,
+    // Admin không vào được trang Công việc (ADMIN_ALLOWED_PATHS) → footer mở Tickets; không có quyền ticket thì ẩn nút.
+    onViewAllTasks: canViewAdmin ? (canUseTickets ? openTickets : undefined) : openAllTasks,
+    viewAllLabel: canViewAdmin ? t('notifications.viewAllTickets') : undefined,
+  };
+  const sidebarBell = <NotificationBell {...bellProps} placement="sidebar" />;
 
   const pendingTaskCount = tasks.filter(
     (task) => task.assignee_ref === devUser && (task.status === 'open' || task.status === 'waiting')
@@ -846,6 +864,7 @@ function WorkspaceApp({
                   rooms={canViewAdmin ? NO_ROOMS : rooms}
                   onOpenRoom={openRoomFromSidebar}
                   resizeHandle={sidebarResizeHandle}
+                  notificationBell={sidebarBell}
                 />
 
                 <div className="app-body">
@@ -1056,22 +1075,7 @@ function WorkspaceApp({
                           vùng cuộn riêng trong các trang đó tự gắn mép. */}
                       <ScrollEdges scrollRef={mainRef} topHeight="var(--chrome-top)" bottomHeight="32px" />
                       {/* Sau <main> để Tab đi nội dung trước; viên nang nổi nên thứ tự DOM không ảnh hưởng vị trí. */}
-                      <ShellChrome
-                        onToggleSidebar={toggleSidebar}
-                        notifications={notifications}
-                        unreadCount={unreadCountResource.data?.unread ?? 0}
-                        onOpenChange={setBellOpen}
-                        notificationsLoading={notificationsResource.loading}
-                        // Chỉ lỗi đọc danh sách mới thay danh sách; lỗi thao tác (mở hội thoại/task, đánh dấu đã đọc)
-                        // hiện ở vùng nội dung, không được che thông báo của danh tính hiện tại.
-                        notificationsError={notificationsResource.error}
-                        onReloadNotifications={reloadNotificationHistory}
-                        onOpenNotificationTarget={handleOpenNotificationTarget}
-                        onMarkAllNotificationsRead={markAllNotificationsRead}
-                        // Admin không vào được trang Công việc (ADMIN_ALLOWED_PATHS) → footer mở Tickets; không có quyền ticket thì ẩn nút.
-                        onViewAllTasks={canViewAdmin ? (canUseTickets ? openTickets : undefined) : openAllTasks}
-                        viewAllLabel={canViewAdmin ? t('notifications.viewAllTickets') : undefined}
-                      />
+                      <ShellChrome onToggleSidebar={toggleSidebar} {...bellProps} />
                     </div>
 
                     {wantInspectorOpen && (

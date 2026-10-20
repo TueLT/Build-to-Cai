@@ -87,7 +87,8 @@ export function usePopoverList<O extends OptionLike>({
 
   useEffect(() => {
     if (isOpen && activeIndex >= 0 && listboxRef.current) {
-      const activeEl = listboxRef.current.children[activeIndex] as HTMLElement;
+      // Theo option (không theo con trực tiếp): danh sách có thể chen dòng tiêu đề nhóm không chọn được.
+      const activeEl = listboxRef.current.querySelectorAll('[role="option"]')[activeIndex] as HTMLElement | undefined;
       activeEl?.scrollIntoView?.({ block: 'nearest' });
     }
   }, [isOpen, activeIndex]);
