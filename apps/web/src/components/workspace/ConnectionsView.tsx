@@ -42,6 +42,10 @@ import { CorporaSection } from './CorporaSection';
  * duyệt sang màn đăng nhập; connector `user_oauth` không có tài khoản org — "bật" là chọn tool, còn tài khoản cá
  * nhân từng người tự liên kết ở phần trên. Kết quả OAuth quay về trang này với
  * `?connector=<id>&oauth=connected|denied|error`; cAI không thấy token.
+ *
+ * Spec 092: connector **đang được dùng** (Template này có binding, hoặc định nghĩa khác của org dùng nó —
+ * `used_elsewhere`) thì Kết nối / Kết nối lại chỉ đăng nhập (giữ binding), Ngắt kết nối chỉ ngắt tài khoản (agent giữ
+ * tool), và hộp thoại chọn tool là nút riêng "Thêm tool vào Template này" khi Template này chưa bind.
  */
 
 interface ConnectionsViewProps {
@@ -62,9 +66,13 @@ const ACCOUNT_TONE: Record<string, string> = { connected: 'green', reauth_requir
 
 type Tab = 'yours' | 'discover';
 const TABS: Tab[] = ['yours', 'discover'];
-/** "Của org": connector đã bật tool, hoặc đã có tài khoản của org (kể cả cần kết nối lại) mà chưa bật. */
-const isYours = (item: ConnectorView) => item.enabled
+/** Spec 092: Template này có binding của connector, hoặc định nghĩa khác của org (Template của space) dùng nó. */
+const inUse = (item: ConnectorView) => item.enabled || (item.used_elsewhere ?? []).length > 0;
+/** "Của org": connector đang được dùng, hoặc đã có tài khoản của org (kể cả cần kết nối lại) mà chưa dùng. */
+const isYours = (item: ConnectorView) => inUse(item)
   || item.account?.status === 'connected' || item.account?.status === 'reauth_required';
+/** Agent của Template này dùng tool của connector (trực tiếp hoặc qua effect). */
+const boundAgents = (item: ConnectorView) => [...new Set(item.tools.flatMap((tool) => tool.bound_agents))].sort();
 /** Nút tên connector phủ cả thẻ (after:inset-0) để bấm vào đâu trên thẻ cũng mở chi tiết. */
 const STRETCHED_BUTTON = "block max-w-full truncate text-left text-[15px] font-semibold after:absolute after:inset-0 after:rounded-xl after:content-[''] focus-visible:outline-none focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-[var(--ring)]";
 
@@ -367,11 +375,12 @@ function AdminConnectorsSection({ devUser, navigate, onNotice, autoConnectId, on
   const [disconnecting, setDisconnecting] = useState<ConnectorView | null>(null);
 
   // Quay về từ màn đăng nhập của org (autoConnectId do trang truyền vì connector không thuộc phần cá nhân):
-  // tài khoản đã kết nối mà connector chưa bật tool → mở hộp thoại chọn tool như Spec 016.
+  // tài khoản đã kết nối mà connector chưa được dùng ở đâu → mở hộp thoại chọn tool như Spec 016. Đang được dùng
+  // (Spec 092) thì đăng nhập lại chỉ là kết nối lại: không mở hộp thoại thêm tool.
   useEffect(() => {
     if (!autoConnectId || !listing.data) return;
     const item = listing.data.items.find((entry) => entry.connector_id === autoConnectId);
-    if (item && !item.enabled && item.account?.status === 'connected') setConnecting(item);
+    if (item && !inUse(item) && item.account?.status === 'connected') setConnecting(item);
     onAutoConnectDone();
   }, [autoConnectId, listing.data]);
 
@@ -401,6 +410,7 @@ function AdminConnectorsSection({ devUser, navigate, onNotice, autoConnectId, on
     else setConnecting(item);
   };
   const reconnect = (item: ConnectorView) => { setDetail(null); setLinking(item); };
+  const addTools = (item: ConnectorView) => { setDetail(null); setConnecting(item); };
   const disconnect = (item: ConnectorView) => { setDetail(null); setDisconnecting(item); };
 
   return (
@@ -440,7 +450,8 @@ function AdminConnectorsSection({ devUser, navigate, onNotice, autoConnectId, on
       )}
       {detailItem && (
         <ConnectorDetailDialog item={detailItem} onClose={() => setDetail(null)} onConnect={() => connect(detailItem)}
-          onReconnect={() => reconnect(detailItem)} onDisconnect={() => disconnect(detailItem)} />
+          onReconnect={() => reconnect(detailItem)} onAddTools={() => addTools(detailItem)}
+          onDisconnect={() => disconnect(detailItem)} />
       )}
       <CorporaSection devUser={devUser} />
       {linking && (
@@ -490,7 +501,7 @@ function ConnectorSummary({ item, onOpen, onConnect }: { item: ConnectorView; on
         <p className="line-clamp-1 text-sm text-[var(--muted-foreground)]">{item.description}</p>
         <p className="flex flex-wrap items-center gap-2 text-xs text-[var(--muted-foreground)]">
           <span className="mono truncate">{hostOf(item.origin)}</span>
-          {item.enabled && item.account?.status === 'not_connected' && (
+          {inUse(item) && item.account?.status === 'not_connected' && (
             <span className="badge">{t('connections.account.status.not_connected')}</span>
           )}
           {attention && (
@@ -500,7 +511,7 @@ function ConnectorSummary({ item, onOpen, onConnect }: { item: ConnectorView; on
           )}
         </p>
       </div>
-      {item.enabled ? (
+      {inUse(item) ? (
         <MorphIcon icon={Check} size={18} className="relative mt-1 flex-none text-[var(--muted-foreground)]" />
       ) : (
         <button type="button" onClick={onConnect} aria-label={connectLabel}
@@ -512,12 +523,14 @@ function ConnectorSummary({ item, onOpen, onConnect }: { item: ConnectorView; on
   );
 }
 
-/** Chi tiết connector (hộp thoại): trạng thái, máy chủ, giới hạn, tài khoản, tool đã bật và các thao tác. */
-function ConnectorDetailDialog({ item, onClose, onConnect, onReconnect, onDisconnect }: {
-  item: ConnectorView; onClose: () => void; onConnect: () => void; onReconnect: () => void; onDisconnect: () => void;
+/** Chi tiết connector (hộp thoại): trạng thái, máy chủ, giới hạn, tài khoản, nơi đang dùng và các thao tác. */
+function ConnectorDetailDialog({ item, onClose, onConnect, onReconnect, onAddTools, onDisconnect }: {
+  item: ConnectorView; onClose: () => void; onConnect: () => void; onReconnect: () => void; onAddTools: () => void;
+  onDisconnect: () => void;
 }) {
   const { t } = useTranslation();
   const account = item.account ?? null;
+  const used = inUse(item);
   const accountOnly = !item.enabled && (account?.status === 'connected' || account?.status === 'reauth_required');
   // Spec 023: connector cho ghi nhưng tài khoản đã kết nối chưa cấp quyền ghi (kết nối trước đó / bỏ chọn quyền ghi).
   const writeMissing = item.allow_write && account?.status === 'connected' && account.write_access === false;
@@ -526,39 +539,64 @@ function ConnectorDetailDialog({ item, onClose, onConnect, onReconnect, onDiscon
   // Lần kiểm tra gần nhất thấy máy chủ không dùng được: nút bật đổi thành "Thử kết nối lại" (bật sẽ kiểm tra lại máy chủ)
   // kèm một dòng giải thích, thay vì hai nút "Kết nối" / "Ngắt kết nối" như lúc máy chủ bình thường.
   const serverDown = UNUSABLE_REACHABILITY.includes(item.reachability);
+  const thisAgents = boundAgents(item);
+  const usages = item.used_elsewhere ?? [];
+  const disconnectButton = <button type="button" className="btn" onClick={onDisconnect}>{t('connections.disconnect')}</button>;
+  let actions;
+  if (account && !userAccount && used) {
+    // Spec 092: tài khoản org của connector đang được dùng — Kết nối / Kết nối lại chỉ đăng nhập, giữ binding.
+    const connected = account.status === 'connected';
+    actions = (
+      <>
+        {connected && (
+          <button type="button" className="btn" onClick={onReconnect}>
+            {t(writeMissing ? 'connections.account.reconnectForWrite' : 'connections.account.reconnect')}
+          </button>
+        )}
+        {(connected || account.status === 'reauth_required') && disconnectButton}
+        {connected ? (!item.enabled && (
+          <button type="button" className="btn primary" onClick={onAddTools}>{t('connections.addTools')}</button>
+        )) : (
+          <button type="button" className="btn primary" onClick={onReconnect}>
+            {t(account.status === 'not_connected' ? 'connections.connect' : 'connections.account.reconnect')}
+          </button>
+        )}
+      </>
+    );
+  } else if (account && !userAccount) {
+    actions = (
+      <>
+        {writeMissing && (
+          <button type="button" className="btn" onClick={onReconnect}>{t('connections.account.reconnectForWrite')}</button>
+        )}
+        {accountOnly && disconnectButton}
+        {serverDown && <p className="mr-auto text-xs text-[var(--muted-foreground)]">{t('connections.serverDownHint')}</p>}
+        <button type="button" className="btn primary" onClick={onConnect}>
+          {serverDown ? t('connections.retryConnect')
+            : account.status === 'reauth_required' ? t('connections.account.reconnect') : t('connections.connect')}
+        </button>
+      </>
+    );
+  } else {
+    // Connector cá nhân (ngắt = thu hồi tài khoản đã liên kết, giữ binding) hoặc không có tài khoản (ngắt = gỡ tool).
+    const canDisconnect = userAccount ? used && account?.linked_accounts !== 0 : item.enabled;
+    actions = (
+      <>
+        {canDisconnect && disconnectButton}
+        {serverDown && !item.enabled && (
+          <p className="mr-auto text-xs text-[var(--muted-foreground)]">{t('connections.serverDownHint')}</p>
+        )}
+        {!item.enabled && (
+          <button type="button" className="btn primary" onClick={onConnect}>
+            {serverDown ? t('connections.retryConnect') : used ? t('connections.addTools')
+              : userAccount ? t('connections.enableTools') : t('connections.connect')}
+          </button>
+        )}
+      </>
+    );
+  }
   return (
-    <Modal isOpen onClose={onClose} size="md" title={item.name} description={item.description}
-      footer={(
-        <>
-          {item.enabled && !userAccount && account?.status === 'reauth_required' && (
-            <button type="button" className="btn primary" onClick={onReconnect}>{t('connections.account.reconnect')}</button>
-          )}
-          {/* Template đã bind tool của connector (đã bật) nhưng org chưa có tài khoản: chỉ liên kết tài khoản, giữ binding. */}
-          {item.enabled && !userAccount && account?.status === 'not_connected' && (
-            <button type="button" className="btn primary" onClick={onReconnect}>{t('connections.account.link')}</button>
-          )}
-          {writeMissing && (
-            <button type="button" className="btn" onClick={onReconnect}>{t('connections.account.reconnectForWrite')}</button>
-          )}
-          {(item.enabled || accountOnly) && (
-            <button type="button" className="btn" onClick={onDisconnect}>{t('connections.disconnect')}</button>
-          )}
-          {serverDown && !item.enabled && (
-            <p className="mr-auto text-xs text-[var(--muted-foreground)]">{t('connections.serverDownHint')}</p>
-          )}
-          {!item.enabled && !userAccount && (
-            <button type="button" className="btn primary" onClick={onConnect}>
-              {serverDown ? t('connections.retryConnect')
-                : account?.status === 'reauth_required' ? t('connections.account.reconnect') : t('connections.connect')}
-            </button>
-          )}
-          {!item.enabled && userAccount && (
-            <button type="button" className="btn primary" onClick={onConnect}>
-              {serverDown ? t('connections.retryConnect') : t('connections.enableTools')}
-            </button>
-          )}
-        </>
-      )}>
+    <Modal isOpen onClose={onClose} size="md" title={item.name} description={item.description} footer={actions}>
       <div className="space-y-3 text-sm">
         <div className="flex flex-wrap items-center gap-2">
           <span className={`badge ${item.enabled ? 'green' : ''}`}>{t(item.enabled ? 'connections.enabled' : 'connections.notEnabled')}</span>
@@ -597,7 +635,13 @@ function ConnectorDetailDialog({ item, onClose, onConnect, onReconnect, onDiscon
           </p>
         )}
         {writeMissing && <p role="note" className="text-xs text-[var(--amber,inherit)]">{t('connections.account.writeMissing')}</p>}
-        {account && !item.enabled && !userAccount && <p className="text-xs text-[var(--amber,inherit)]">{t('connections.account.warning')}</p>}
+        {account && !used && !userAccount && <p className="text-xs text-[var(--amber,inherit)]">{t('connections.account.warning')}</p>}
+        {used && (
+          <div className="text-xs space-y-1" aria-label={t('connections.usedIn.title')}>
+            <div className="text-[var(--muted-foreground)]">{t('connections.usedIn.title')}</div>
+            <UsageList thisAgents={item.enabled ? thisAgents : null} usages={usages} />
+          </div>
+        )}
         {item.enabled && (
           <div className="text-xs space-y-1">
             <div className="text-[var(--muted-foreground)]">{t('connections.tools')}</div>
@@ -643,6 +687,27 @@ function ConnectorDetailDialog({ item, onClose, onConnect, onReconnect, onDiscon
   );
 }
 
+
+/** Spec 092: nơi đang dùng connector — agent của Template này (null = Template này chưa bind) và từng định nghĩa khác
+ * của org kèm space đang chạy nó. */
+function UsageList({ thisAgents, usages }: { thisAgents: string[] | null; usages: NonNullable<ConnectorView['used_elsewhere']> }) {
+  const { t } = useTranslation();
+  const agents = (names: string[]) => names.join(', ') || t('connections.noAgents');
+  return (
+    <ul className="space-y-0.5" data-testid="connector-usage">
+      {thisAgents && <li>{t('connections.usedIn.thisTemplate', { agents: agents(thisAgents) })}</li>}
+      {usages.map((usage) => (
+        <li key={usage.template_id}>
+          {t('connections.usedIn.definition', { name: usage.name, version: usage.version,
+            agents: agents((usage.agents ?? []).map((agent) => agent.name)) })}
+          {' · '}
+          {(usage.spaces ?? []).length > 0 ? t('connections.usedIn.spaces', { spaces: (usage.spaces ?? []).join(', ') })
+            : t('connections.usedIn.noSpaces')}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 /** Cảnh báo tài khoản dùng chung (Spec 018 Q3) rồi chuyển trình duyệt tới màn đăng nhập của nhà cung cấp. */
 function AccountLinkDialog({ devUser, connector, onClose, navigate }: {
@@ -814,6 +879,8 @@ function DisconnectDialog({ devUser, connector, templateVersion, onClose, onDone
     }
   };
   const account = connector.account;
+  const usages = connector.used_elsewhere ?? [];
+  const agents = boundAgents(connector);
   return (
     <Modal isOpen onClose={onClose} size="sm" title={t('connections.disconnectTitle', { name: connector.name })}
       footer={(
@@ -824,15 +891,31 @@ function DisconnectDialog({ devUser, connector, templateVersion, onClose, onDone
           </button>
         </>
       )}>
-      {connector.enabled && <p className="text-sm">{t('connections.disconnectBody')}</p>}
-      {connector.tools.length > 0 && (
-        <p className="text-xs mono mt-2">{connector.tools.map((tool) => tool.tool_id).join(', ')}</p>
-      )}
-      {account && account.kind === 'user' && (account.linked_accounts ?? 0) > 0 && (
-        <p className="text-sm mt-2">{t('connections.my.disconnectAllBody', { count: account.linked_accounts ?? 0 })}</p>
-      )}
-      {account && account.kind !== 'user' && account.status !== 'not_connected' && (
-        <p className="text-sm mt-2">{t('connections.account.disconnectBody', { email: account.email ?? '—' })}</p>
+      {account ? (
+        // Spec 092: connector có tài khoản — chỉ ngắt tài khoản; tool của agent giữ nguyên.
+        <div className="space-y-2 text-sm">
+          {inUse(connector) && <p>{t('connections.account.disconnectKeepsTools')}</p>}
+          {account.kind === 'user' && (account.linked_accounts ?? 0) > 0 && (
+            <p>{t('connections.my.disconnectAllBody', { count: account.linked_accounts ?? 0 })}</p>
+          )}
+          {account.kind !== 'user' && account.status !== 'not_connected' && (
+            <p>{t('connections.account.disconnectBody', { email: account.email ?? '—' })}</p>
+          )}
+          {inUse(connector) && (
+            <div className="text-xs space-y-1" aria-label={t('connections.usedIn.title')}>
+              <div className="text-[var(--muted-foreground)]">{t('connections.usedIn.title')}</div>
+              <UsageList thisAgents={connector.enabled ? agents : null} usages={usages} />
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {connector.enabled && <p className="text-sm">{t('connections.disconnectBody')}</p>}
+          {connector.tools.length > 0 && (
+            <p className="text-xs mono">{connector.tools.map((tool) => tool.tool_id).join(', ')}</p>
+          )}
+          {agents.length > 0 && <p className="text-sm">{t('connections.disconnectAgents', { agents: agents.join(', ') })}</p>}
+        </div>
       )}
       {error && <div className="mt-2"><ApiErrorBanner error={error} /></div>}
     </Modal>

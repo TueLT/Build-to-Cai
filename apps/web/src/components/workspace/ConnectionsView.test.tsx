@@ -229,7 +229,7 @@ describe('ConnectionsView — tài khoản của org (Spec 018)', () => {
     expect(stub.callsTo('/account-link')[0].headers['X-Dev-User']).toBe(ADMIN);
   });
 
-  it('connector đã bật (Template bind tool) nhưng org chưa có tài khoản: nút Kết nối tài khoản mở đăng nhập, không mở chọn tool', async () => {
+  it('connector đã bật (Template bind tool) nhưng org chưa có tài khoản: nút Kết nối chỉ mở đăng nhập, không mở chọn tool', async () => {
     const url = 'http://127.0.0.1:8766/oauth/fake-consent?state=s2';
     const stub = stubFetch((requested, init) => {
       if (requested.endsWith('/api/v1/connectors')) {
@@ -245,8 +245,10 @@ describe('ConnectionsView — tài khoản của org (Spec 018)', () => {
     const card = await screen.findByRole('region', { name: 'Google Drive và Sheets' });
     expect(card).toHaveTextContent('Chưa kết nối tài khoản');
     const details = await openDetails(card, 'Google Drive và Sheets');
-    expect(within(details).queryByRole('button', { name: 'Kết nối' })).not.toBeInTheDocument();
-    fireEvent.click(within(details).getByRole('button', { name: 'Kết nối tài khoản' }));
+    // Spec 092: chưa có tài khoản để ngắt, không có nút thêm tool (Template đã bind).
+    expect(within(details).queryByRole('button', { name: 'Ngắt kết nối' })).not.toBeInTheDocument();
+    expect(within(details).queryByRole('button', { name: 'Thêm tool vào Template này' })).not.toBeInTheDocument();
+    fireEvent.click(within(details).getByRole('button', { name: 'Kết nối' }));
     const dialog = await screen.findByRole('dialog', { name: 'Kết nối tài khoản cho Google Drive và Sheets' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Tiếp tục đăng nhập' }));
     await waitFor(() => expect(navigate).toHaveBeenCalledWith(url));
@@ -277,11 +279,63 @@ describe('ConnectionsView — tài khoản của org (Spec 018)', () => {
     window.history.replaceState(null, '', '/');
   });
 
-  it('Ngắt kết nối: nói rõ thu hồi tài khoản; server chưa thu hồi được thì cảnh báo', async () => {
+  it('Spec 092: đã kết nối và đang dùng — luôn có Kết nối lại (chỉ đăng nhập) cạnh Ngắt kết nối', async () => {
+    const url = 'http://127.0.0.1:8766/oauth/fake-consent?state=s3';
+    const stub = stubFetch((requested, init) => {
+      if (requested.endsWith('/api/v1/connectors')) {
+        return jsonResponse(listingWith(googleWith({ status: 'connected', email: EMAIL }, true)));
+      }
+      if (requested.includes('/connectors/google-workspace/account-link') && init?.method === 'POST') {
+        return jsonResponse({ connector_id: 'google-workspace', authorization_url: url });
+      }
+      return handler(requested, init);
+    });
+    const navigate = vi.fn();
+    renderWithToaster(<ConnectionsView devUser={ADMIN} navigateExternal={navigate} />);
+    const details = await openDetails(await screen.findByRole('region', { name: 'Google Drive và Sheets' }), 'Google Drive và Sheets');
+    expect(within(details).getByRole('button', { name: 'Ngắt kết nối' })).toBeInTheDocument();
+    expect(within(details).queryByRole('button', { name: 'Thêm tool vào Template này' })).not.toBeInTheDocument();
+    expect(within(details).getByLabelText('Đang dùng ở')).toHaveTextContent('Template này: chưa gắn cho agent nào');
+    fireEvent.click(within(details).getByRole('button', { name: 'Kết nối lại' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Kết nối tài khoản cho Google Drive và Sheets' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Tiếp tục đăng nhập' }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith(url));
+    expect(stub.callsTo('/tools')).toHaveLength(0);
+  });
+
+  it('Spec 092: Ngắt kết nối chỉ ngắt tài khoản, liệt kê nơi đang dùng; thông báo không nói version mới', async () => {
+    const google = { ...googleWith({ status: 'connected', email: EMAIL }, true),
+      tools: [{ tool_id: 'drive_search', remote_tool: 'drive_search', bound_agents: ['kb-researcher'] }],
+      used_elsewhere: [{ template_id: 'green_sm_fleet', name: 'Ban Quản lý đội xe', version: 5,
+        agents: [{ agent_id: 'a01', name: 'Điều phối đội xe' }], spaces: ['Ban Quản lý đội xe'] }] };
+    const stub = stubFetch((url, init) => {
+      if (url.endsWith('/api/v1/connectors')) return jsonResponse(listingWith(google));
+      if (url.includes('/connectors/google-workspace/disable') && init?.method === 'POST') {
+        return jsonResponse({ connector_id: 'google-workspace', template_version: 4, enabled: true, tool_ids: [],
+          removed_from_agents: [], account_unlinked: true });
+      }
+      return handler(url, init);
+    });
+    renderWithToaster(<ConnectionsView devUser={ADMIN} />);
+    const details = await openDetails(await screen.findByRole('region', { name: 'Google Drive và Sheets' }), 'Google Drive và Sheets');
+    fireEvent.click(within(details).getByRole('button', { name: 'Ngắt kết nối' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Ngắt kết nối Google Drive và Sheets?' });
+    expect(dialog).toHaveTextContent('Chỉ ngắt tài khoản. Agent giữ nguyên tool');
+    expect(dialog).toHaveTextContent(`Tài khoản ${EMAIL} sẽ bị thu hồi quyền truy cập`);
+    const usage = within(dialog).getByLabelText('Đang dùng ở');
+    expect(usage).toHaveTextContent('Template này: kb-researcher');
+    expect(usage).toHaveTextContent('Ban Quản lý đội xe (v5): Điều phối đội xe · space đang chạy: Ban Quản lý đội xe');
+    expect(dialog).not.toHaveTextContent('Template version mới');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Ngắt kết nối' }));
+    expect(await toasts().findByText('Đã ngắt tài khoản.')).toBeInTheDocument();
+    expect(stub.callsTo('/connectors/google-workspace/disable')[0].body).toEqual({ expected_template_version: 4 });
+  });
+
+  it('Ngắt kết nối: server chưa thu hồi được thì cảnh báo', async () => {
     stubFetch((url, init) => {
       if (url.endsWith('/api/v1/connectors')) return jsonResponse(listingWith(googleWith({ status: 'connected', email: EMAIL }, true)));
       if (url.includes('/connectors/google-workspace/disable') && init?.method === 'POST') {
-        return jsonResponse({ connector_id: 'google-workspace', template_version: 5, enabled: false, tool_ids: ['drive_search'],
+        return jsonResponse({ connector_id: 'google-workspace', template_version: 4, enabled: true, tool_ids: [],
           removed_from_agents: [], account_unlinked: false });
       }
       return handler(url, init);
@@ -290,9 +344,81 @@ describe('ConnectionsView — tài khoản của org (Spec 018)', () => {
     const details = await openDetails(await screen.findByRole('region', { name: 'Google Drive và Sheets' }), 'Google Drive và Sheets');
     fireEvent.click(within(details).getByRole('button', { name: 'Ngắt kết nối' }));
     const dialog = await screen.findByRole('dialog', { name: 'Ngắt kết nối Google Drive và Sheets?' });
-    expect(dialog).toHaveTextContent(`Tài khoản ${EMAIL} sẽ bị thu hồi quyền truy cập`);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Ngắt kết nối' }));
-    expect(await toasts().findByText(/chưa thu hồi được tài khoản/)).toBeInTheDocument();
+    expect(await toasts().findByText(/Chưa thu hồi được tài khoản/)).toBeInTheDocument();
+  });
+});
+
+/** Spec 092: org gốc chạy Template quản trị; định nghĩa của space (GSM) dùng Google — tổng hợp, không phải dữ liệu thật. */
+const USED_ELSEWHERE = [{ template_id: 'green_sm_fleet', name: 'Ban Quản lý đội xe', version: 5,
+  agents: [{ agent_id: 'a01', name: 'Điều phối đội xe' }, { agent_id: 'a02', name: 'Theo dõi bảo dưỡng' }],
+  spaces: ['Ban Quản lý đội xe'] }];
+const usedElsewhere = (account: Record<string, unknown>) => ({ ...googleWith(account), used_elsewhere: USED_ELSEWHERE });
+
+describe('ConnectionsView — connector dùng ở Template của space (Spec 092)', () => {
+  it('thẻ ở tab Của org, chi tiết liệt kê định nghĩa + space; chưa kết nối thì Kết nối chỉ mở đăng nhập', async () => {
+    const url = 'http://127.0.0.1:8766/oauth/fake-consent?state=s4';
+    const stub = stubFetch((requested, init) => {
+      if (requested.endsWith('/api/v1/connectors')) {
+        return jsonResponse({ ...LISTING, items: [{ ...LISTING.items[0], enabled: false, tools: [] },
+          usedElsewhere({ status: 'not_connected', email: null })] });
+      }
+      if (requested.includes('/connectors/google-workspace/account-link') && init?.method === 'POST') {
+        return jsonResponse({ connector_id: 'google-workspace', authorization_url: url });
+      }
+      return handler(requested, init);
+    });
+    const navigate = vi.fn();
+    renderWithToaster(<ConnectionsView devUser={ADMIN} navigateExternal={navigate} />);
+    const yours = await screen.findByRole('list', { name: 'Danh mục connector' });
+    expect(screen.getByRole('tab', { name: 'Của org' })).toHaveAttribute('aria-selected', 'true');
+    const card = within(yours).getByRole('region', { name: 'Google Drive và Sheets' });
+    expect(card).toHaveTextContent('Chưa kết nối tài khoản');
+    expect(within(card).queryByRole('button', { name: 'Kết nối' })).not.toBeInTheDocument(); // không còn ＋ thêm tool
+    const details = await openDetails(card, 'Google Drive và Sheets');
+    expect(within(details).getByLabelText('Đang dùng ở')).toHaveTextContent(
+      'Ban Quản lý đội xe (v5): Điều phối đội xe, Theo dõi bảo dưỡng · space đang chạy: Ban Quản lý đội xe');
+    expect(within(details).getByLabelText('Đang dùng ở')).not.toHaveTextContent('Template này');
+    expect(within(details).queryByRole('button', { name: 'Ngắt kết nối' })).not.toBeInTheDocument();
+    fireEvent.click(within(details).getByRole('button', { name: 'Kết nối' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Kết nối tài khoản cho Google Drive và Sheets' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Tiếp tục đăng nhập' }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith(url));
+    expect(stub.callsTo('/tools')).toHaveLength(0);
+  });
+
+  it('quay về từ màn đăng nhập: báo đã kết nối, không tự mở hộp thoại chọn tool', async () => {
+    window.history.replaceState(null, '', '/settings/connectors?connector=google-workspace&oauth=connected');
+    const stub = stubFetch((url, init) => url.endsWith('/api/v1/connectors')
+      ? jsonResponse(listingWith(usedElsewhere({ status: 'connected', email: EMAIL }))) : handler(url, init));
+    renderWithToaster(<ConnectionsView devUser={ADMIN} />);
+    expect(await toasts().findByText('Đã kết nối tài khoản.')).toBeInTheDocument();
+    await screen.findByRole('region', { name: 'Google Drive và Sheets' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(stub.callsTo('/tools')).toHaveLength(0);
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('đã kết nối: Kết nối lại, Ngắt kết nối và nút riêng Thêm tool vào Template này (mở chọn tool)', async () => {
+    stubFetch((url, init) => url.endsWith('/api/v1/connectors')
+      ? jsonResponse(listingWith(usedElsewhere({ status: 'connected', email: EMAIL }))) : handler(url, init));
+    renderWithToaster(<ConnectionsView devUser={ADMIN} />);
+    const details = await openDetails(await screen.findByRole('region', { name: 'Google Drive và Sheets' }), 'Google Drive và Sheets');
+    expect(within(details).getByRole('button', { name: 'Kết nối lại' })).toBeInTheDocument();
+    expect(within(details).getByRole('button', { name: 'Ngắt kết nối' })).toBeInTheDocument();
+    fireEvent.click(within(details).getByRole('button', { name: 'Thêm tool vào Template này' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Kết nối Google Drive và Sheets' });
+    expect(await within(dialog).findByRole('checkbox', { name: 'drive_search' })).toBeChecked();
+  });
+
+  it('connector không có tài khoản: xác nhận ngắt liệt kê agent bị gỡ tool', async () => {
+    stubFetch(handler);
+    renderWithToaster(<ConnectionsView devUser={ADMIN} />);
+    const details = await openDetails(await screen.findByRole('region', { name: 'Bàn dịch vụ (fixture)' }), 'Bàn dịch vụ (fixture)');
+    fireEvent.click(within(details).getByRole('button', { name: 'Ngắt kết nối' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Ngắt kết nối Bàn dịch vụ (fixture)?' });
+    expect(dialog).toHaveTextContent('Agent bị gỡ tool: kb-researcher');
+    expect(dialog).not.toHaveTextContent('Chỉ ngắt tài khoản');
   });
 });
 
