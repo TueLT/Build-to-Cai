@@ -2778,7 +2778,24 @@ export const vi = {
     orSample: 'hoặc dùng tài khoản mẫu',
     googleNotLinked: 'Tài khoản Google này chưa được cấp quyền vào cAI. Nhờ quản trị viên thêm email của bạn ở trang Thành viên.',
     googleFailed: 'Đăng nhập bằng Google chưa thành công. Hãy thử lại.',
+    signupExpired: 'Phiên tạo tổ chức đã hết hạn. Đăng nhập bằng Google lại để tiếp tục.',
     noMethod: 'Môi trường này chưa bật cách đăng nhập nào. Liên hệ quản trị viên.',
+    // Spec 098: tài khoản Google chưa thuộc tổ chức nào tự tạo tổ chức mới.
+    signup: {
+      title: 'Tạo tổ chức',
+      intro: 'Tài khoản Google này chưa thuộc tổ chức nào. Nếu tổ chức của bạn đã dùng cAI, nhờ quản trị viên thêm email của bạn. Hoặc tạo tổ chức mới, bạn sẽ là quản trị viên.',
+      account: 'Tài khoản Google: {{email}}',
+      orgName: 'Tên tổ chức',
+      orgNamePlaceholder: 'Ví dụ: Trường THPT Đông Đô',
+      displayName: 'Tên của bạn',
+      orgNameRequired: 'Vui lòng nhập tên tổ chức',
+      displayNameRequired: 'Vui lòng nhập tên của bạn',
+      submit: 'Tạo tổ chức',
+      submitting: 'Đang tạo tổ chức…',
+      full: 'Hôm nay cAI đã nhận đủ tổ chức mới. Vui lòng thử lại vào ngày mai.',
+      taken: 'Tài khoản Google này đã thuộc một tổ chức. Đăng nhập lại để vào tổ chức đó.',
+      otherAccount: 'Dùng tài khoản Google khác',
+    },
     // Spec 057 (sửa 06/10/2026): kết quả bước kết nối Google Calendar ngay sau khi đăng nhập Google.
     calendar: {
       connected: 'Đã kết nối Google Calendar.',

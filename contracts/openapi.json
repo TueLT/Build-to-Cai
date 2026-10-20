@@ -6766,6 +6766,30 @@
         "title": "CreateRoutineCommand",
         "type": "object"
       },
+      "CreateSignupOrgCommand": {
+        "additionalProperties": false,
+        "description": "Tạo org mới; người gửi thành admin (`org-admin`). Không có trường chọn org có sẵn.",
+        "properties": {
+          "display_name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "org_name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Org Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "org_name",
+          "display_name"
+        ],
+        "title": "CreateSignupOrgCommand",
+        "type": "object"
+      },
       "CreateTemplateChangeCommand": {
         "additionalProperties": false,
         "description": "Gửi yêu cầu sửa Template. `target` = role/agent/connector bị sửa; với thao tác tạo mới có thể bỏ trống (lấy từ\n`body`). `summary` = lý do cho admin đọc.",
@@ -12831,6 +12855,52 @@
           "item_id"
         ],
         "title": "SharePointLocator",
+        "type": "object"
+      },
+      "SignupOrgCreated": {
+        "additionalProperties": false,
+        "description": "Org vừa tạo; phiên `cai_session` đặt bằng cookie. `next`: đường dẫn web, hoặc URL đồng ý kết nối Calendar của\nGoogle như lần đăng nhập đầu (Spec 057).",
+        "properties": {
+          "next": {
+            "title": "Next",
+            "type": "string"
+          },
+          "org_id": {
+            "minLength": 1,
+            "title": "Org Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "org_id",
+          "next"
+        ],
+        "title": "SignupOrgCreated",
+        "type": "object"
+      },
+      "SignupView": {
+        "additionalProperties": false,
+        "description": "Màn tạo tổ chức (Spec 098 §2): tài khoản Google vừa đăng nhập (chưa thuộc org nào); `available` = hôm nay còn suất\ntự đăng ký.",
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "display_name",
+          "available"
+        ],
+        "title": "SignupView",
         "type": "object"
       },
       "SkillFileView": {
@@ -23660,6 +23730,182 @@
           }
         },
         "summary": "Get Auth Memberships",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/signup": {
+      "get": {
+        "description": "Công khai (cookie `cai_signup`, Spec 098 §2): email Google chưa thuộc org nào, tên gợi ý, còn suất hôm nay không.",
+        "operationId": "get_signup",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignupView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Signup",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/signup/orgs": {
+      "post": {
+        "description": "Công khai (cookie `cai_signup`, Spec 098 §3): tạo org mới từ Template khởi đầu, người gửi là admin; đặt phiên\n`cai_session`, xóa `cai_signup`. 429 `signup_limit_reached` khi hôm nay (giờ Việt Nam) đã đủ\n`CAI_SIGNUP_DAILY_LIMIT` org; 409 `google_email_taken` khi tài khoản Google đã thuộc một người.",
+        "operationId": "create_signup_org",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSignupOrgCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignupOrgCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Create Signup Org",
         "tags": [
           "auth"
         ]

@@ -404,6 +404,22 @@ export interface paths {
      */
     get: operations["get_auth_memberships"];
   };
+  "/api/v1/auth/signup": {
+    /**
+     * Get Signup
+     * @description Công khai (cookie `cai_signup`, Spec 098 §2): email Google chưa thuộc org nào, tên gợi ý, còn suất hôm nay không.
+     */
+    get: operations["get_signup"];
+  };
+  "/api/v1/auth/signup/orgs": {
+    /**
+     * Create Signup Org
+     * @description Công khai (cookie `cai_signup`, Spec 098 §3): tạo org mới từ Template khởi đầu, người gửi là admin; đặt phiên
+     * `cai_session`, xóa `cai_signup`. 429 `signup_limit_reached` khi hôm nay (giờ Việt Nam) đã đủ
+     * `CAI_SIGNUP_DAILY_LIMIT` org; 409 `google_email_taken` khi tài khoản Google đã thuộc một người.
+     */
+    post: operations["create_signup_org"];
+  };
   "/api/v1/connectors": {
     /**
      * List Connectors
@@ -3476,6 +3492,16 @@ export interface components {
       weekdays?: number[] | null;
     };
     /**
+     * CreateSignupOrgCommand
+     * @description Tạo org mới; người gửi thành admin (`org-admin`). Không có trường chọn org có sẵn.
+     */
+    CreateSignupOrgCommand: {
+      /** Display Name */
+      display_name: string;
+      /** Org Name */
+      org_name: string;
+    };
+    /**
      * CreateTemplateChangeCommand
      * @description Gửi yêu cầu sửa Template. `target` = role/agent/connector bị sửa; với thao tác tạo mới có thể bỏ trống (lấy từ
      * `body`). `summary` = lý do cho admin đọc.
@@ -5744,6 +5770,30 @@ export interface components {
       item_id: string;
       /** Site Id */
       site_id: string;
+    };
+    /**
+     * SignupOrgCreated
+     * @description Org vừa tạo; phiên `cai_session` đặt bằng cookie. `next`: đường dẫn web, hoặc URL đồng ý kết nối Calendar của
+     * Google như lần đăng nhập đầu (Spec 057).
+     */
+    SignupOrgCreated: {
+      /** Next */
+      next: string;
+      /** Org Id */
+      org_id: string;
+    };
+    /**
+     * SignupView
+     * @description Màn tạo tổ chức (Spec 098 §2): tài khoản Google vừa đăng nhập (chưa thuộc org nào); `available` = hôm nay còn suất
+     * tự đăng ký.
+     */
+    SignupView: {
+      /** Available */
+      available: boolean;
+      /** Display Name */
+      display_name: string;
+      /** Email */
+      email: string;
     };
     /**
      * SkillFileView
@@ -10497,6 +10547,112 @@ export interface operations {
       422: {
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Signup
+   * @description Công khai (cookie `cai_signup`, Spec 098 §2): email Google chưa thuộc org nào, tên gợi ý, còn suất hôm nay không.
+   */
+  get_signup: {
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["SignupView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Create Signup Org
+   * @description Công khai (cookie `cai_signup`, Spec 098 §3): tạo org mới từ Template khởi đầu, người gửi là admin; đặt phiên
+   * `cai_session`, xóa `cai_signup`. 429 `signup_limit_reached` khi hôm nay (giờ Việt Nam) đã đủ
+   * `CAI_SIGNUP_DAILY_LIMIT` org; 409 `google_email_taken` khi tài khoản Google đã thuộc một người.
+   */
+  create_signup_org: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateSignupOrgCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        content: {
+          "application/json": components["schemas"]["SignupOrgCreated"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
         };
       };
       /** @description Service Unavailable */

@@ -1078,6 +1078,17 @@ export const getMemberships = (devUser: string, signal?: AbortSignal) =>
 /** Thu hồi phiên Google ở server và xóa cookie. */
 export const logoutSession = () => request<unknown>('/auth/logout', { devUser: '', method: 'POST', body: {} });
 
+// --- Tự đăng ký org (Spec 098): theo cookie `cai_signup` do callback Google đặt; không gửi X-Dev-User ---
+export type SignupView = Schemas['SignupView'];
+export type SignupOrgCreated = Schemas['SignupOrgCreated'];
+
+/** Tài khoản Google chưa thuộc org nào: email, tên gợi ý, hôm nay còn suất tạo tổ chức không. 401 = cookie hết hạn/không có. */
+export const getSignup = (signal?: AbortSignal) => request<SignupView>('/auth/signup', { devUser: '', signal });
+
+/** Tạo org mới (người gửi là admin); server đặt cookie phiên, `next` là nơi trình duyệt đi tiếp (có thể là URL của Google). */
+export const createSignupOrg = (body: Schemas['CreateSignupOrgCommand']) =>
+  request<SignupOrgCreated>('/auth/signup/orgs', { devUser: '', method: 'POST', body });
+
 // --- Workspace và artifact của chính người dùng (Spec 068, tên theo Spec 084): bố cục, artifact, state — lưu ở server ---
 export type WorkspaceView = Schemas['WorkspaceView'];
 export type WorkspaceLayoutView = Schemas['WorkspaceLayoutView'];

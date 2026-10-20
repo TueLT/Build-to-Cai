@@ -17,12 +17,18 @@
   của Google với **cùng** email vừa đăng nhập (`ConnectorServices.chain_link_after_signin`); server MCP đưa trình duyệt
   về `GET /api/v1/auth/google/calendar-return?next=…` → `next` kèm `calendar=connected|skipped|error`
   (`calendar_return`). Không đủ điều kiện hoặc lỗi → về `next` như trước.
+- **Tự đăng ký org** (Spec 098 §1): tài khoản Google chưa liên kết với ai (`google_account_not_linked`) khi
+  `CAI_SIGNUP_DAILY_LIMIT` > 0 → cookie `cai_signup` (ký HMAC bằng `CAI_SESSION_SECRET`, 30 phút, chỉ gửi tới
+  `/api/v1/auth/signup`) rồi về `/signup` thay vì `google_not_linked`; chưa tạo phiên. Form tạo org ở
+  `task_services.signup`.
 
 Token, code, secret không bao giờ vào log/audit/response.
 """
 
+import base64
 import hashlib
 import hmac
+import json
 import re
 import secrets
 import uuid
@@ -42,8 +48,8 @@ from persistence.identity import user_memberships, working_orgs
 from persistence.orgs import root_org
 from persistence.schema import google_signin_states, principals, user_sessions
 from runtime_config import (
-    SESSION_TTL_SECONDS, SIGNIN_STATE_TTL_SECONDS, GoogleSigninSettings, deployment_environment,
-    google_signin_settings, session_secret,
+    SESSION_TTL_SECONDS, SIGNIN_STATE_TTL_SECONDS, SIGNUP_TICKET_TTL_SECONDS, GoogleSigninSettings,
+    deployment_environment, google_signin_settings, session_secret, signup_daily_limit,
 )
 from task_services.connectors import ConnectorServices
 from task_services.org_context import requested_org, reset_requested_org, set_requested_org
@@ -63,6 +69,12 @@ ERROR_FAILED = "google_failed"
 CALENDAR_RETURN_PATH = "/api/v1/auth/google/calendar-return"
 CALENDAR_PARAM = "calendar"
 _CALENDAR_OUTCOMES = {"connected": "connected", "denied": "skipped"}
+# Spec 098 §1: tài khoản Google chưa thuộc org nào → form tạo tổ chức của web, kèm cookie ký chỉ gửi tới route signup.
+SIGNUP_PATH = "/signup"
+SIGNUP_COOKIE = "cai_signup"
+SIGNUP_COOKIE_PATH = "/api/v1/auth/signup"
+MAX_SIGNUP_TICKET_CHARS = 2048
+_SIGNUP_TICKET_DOMAIN = b"cai-signup-v1."
 _CONNECTOR_RE = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
 _REASON_RE = re.compile(r"^[a-z0-9_]{1,64}$")
 
@@ -80,10 +92,21 @@ class SigninStart:
 @dataclass(frozen=True)
 class SigninResult:
     """Kết quả callback: `redirect` (đường dẫn web tương đối, hoặc authorization URL của bước kết nối Calendar nối
-    tiếp); `session_token` chỉ có khi đăng nhập thành công."""
+    tiếp); `session_token` chỉ có khi đăng nhập thành công; `signup_ticket` khi chuyển tới form tạo tổ chức (Spec 098)."""
 
     redirect: str
     session_token: str | None = None
+    signup_ticket: str | None = None
+
+
+@dataclass(frozen=True)
+class SignupTicket:
+    """Tài khoản Google đã xác minh (ID token) chưa thuộc org nào, giữ giữa callback và form tạo tổ chức (Spec 098)."""
+
+    sub: str
+    email: str
+    name: str | None
+    expires_at: int
 
 
 @dataclass(frozen=True)
@@ -115,6 +138,47 @@ def mask_email(email: str) -> str:
     """`an.nguyen@example.test` → `an***@example.test` (audit của lần đăng nhập bị từ chối không giữ email đầy đủ)."""
     local, _, domain = email.partition("@")
     return f"{local[:2]}***@{domain}" if domain else "***"
+
+
+def _b64(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def _unb64(value: str) -> bytes:
+    return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+
+
+def _ticket_signature(secret: str, payload: str) -> str:
+    return _b64(hmac.new(secret.encode("utf-8"), _SIGNUP_TICKET_DOMAIN + payload.encode("ascii"),
+                         hashlib.sha256).digest())
+
+
+def issue_signup_ticket(secret: str, *, sub: str, email: str, name: str | None, now: float) -> str:
+    """`<payload base64url>.<HMAC-SHA256 base64url>`; payload `{sub, email, name, exp}` (Spec 098 §1)."""
+    payload = _b64(json.dumps({"sub": sub, "email": email, "name": name, "exp": int(now) + SIGNUP_TICKET_TTL_SECONDS},
+                              separators=(",", ":")).encode("utf-8"))
+    return f"{payload}.{_ticket_signature(secret, payload)}"
+
+
+def read_signup_ticket(secret: str | None, token: str | None, *, now: float) -> SignupTicket | None:
+    """Ticket hợp lệ (đúng chữ ký, chưa hết hạn, đủ field) hoặc None."""
+    if secret is None or not token or len(token) > MAX_SIGNUP_TICKET_CHARS or token.count(".") != 1:
+        return None
+    payload, signature = token.split(".")
+    if not hmac.compare_digest(signature, _ticket_signature(secret, payload)):
+        return None
+    try:
+        data = json.loads(_unb64(payload))
+    except ValueError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    sub, email, name, expires_at = data.get("sub"), data.get("email"), data.get("name"), data.get("exp")
+    if not (isinstance(sub, str) and sub and isinstance(email, str) and email and isinstance(expires_at, int)):
+        return None
+    if expires_at <= now:
+        return None
+    return SignupTicket(sub=sub, email=email, name=name if isinstance(name, str) else None, expires_at=expires_at)
 
 
 def login_redirect(error: str) -> str:
@@ -217,41 +281,43 @@ class AuthServices:
             return SigninResult(login_redirect(ERROR_NOT_LINKED if failure.code == "email_unverified"
                                                else ERROR_FAILED))
         principal = self._match(profile.sub, profile.email)
-        if principal is None:
+        if isinstance(principal, str):
+            if principal == "google_account_not_linked" and signup_daily_limit() > 0:
+                # Spec 098 §1: chưa thuộc org nào → form tạo tổ chức; chưa tạo phiên, chưa mời kết nối Calendar.
+                ticket = issue_signup_ticket(settings.session_secret, sub=profile.sub, email=profile.email,
+                                             name=profile.name, now=utcnow().timestamp())
+                return SigninResult(SIGNUP_PATH, signup_ticket=ticket)
             return SigninResult(login_redirect(ERROR_NOT_LINKED))
         org_id, principal_id = principal
-        token = self._new_session(org_id, principal_id)
+        token = self.new_session(org_id, principal_id)
         # Sửa 06/10/2026: mời kết nối Calendar bằng cùng tài khoản vừa đăng nhập; không đủ điều kiện → về `next`.
         chained = ConnectorServices(self.services).chain_link_after_signin(
             principal_id, expected_email=profile.email.lower(),
             return_path=f"{CALENDAR_RETURN_PATH}?{urlencode({'next': row.next_path})}")
         return SigninResult(redirect=chained or row.next_path, session_token=token)
 
-    def _match(self, sub: str, email: str) -> tuple[str, str] | None:
-        """(org, principal) của tài khoản Google: theo `sub`, rồi theo email chưa gắn `sub` (lưu `sub`)."""
+    def _match(self, sub: str, email: str) -> tuple[str, str] | str:
+        """(org, principal) của tài khoản Google: theo `sub`, rồi theo email chưa gắn `sub` (lưu `sub`). Không khớp →
+        mã lý do đã audit (`google_account_not_linked` = không có email nào liên kết, Spec 098 §1)."""
         with self.engine.begin() as conn:
             identity = by_sub(conn, sub)
             if identity is None:
                 identity = by_email(conn, email)
                 if identity is None:
-                    self._denied(UNKNOWN_ORG_ID, mask_email(email), "google_account_not_linked", conn=conn)
-                    return None
+                    return self._denied(UNKNOWN_ORG_ID, mask_email(email), "google_account_not_linked", conn=conn)
                 if identity.sub is not None:
                     # Email này đã gắn một tài khoản Google khác (sub khác): không chiếm chỗ.
-                    self._denied(identity.org_id, mask_email(email), "google_sub_mismatch", conn=conn)
-                    return None
+                    return self._denied(identity.org_id, mask_email(email), "google_sub_mismatch", conn=conn)
                 if not store_sub(conn, identity, sub):
-                    self._denied(identity.org_id, mask_email(email), "google_identity_changed", conn=conn)
-                    return None
+                    return self._denied(identity.org_id, mask_email(email), "google_identity_changed", conn=conn)
             active = conn.execute(select(principals.c.principal_id).where(
                 principals.c.org_id == identity.org_id, principals.c.principal_id == identity.principal_id,
                 principals.c.kind == "user", principals.c.status == "active")).scalar_one_or_none()
             if active is None:
-                self._denied(identity.org_id, mask_email(email), "principal_disabled", conn=conn)
-                return None
+                return self._denied(identity.org_id, mask_email(email), "principal_disabled", conn=conn)
         return identity.org_id, identity.principal_id
 
-    def _new_session(self, org_id: str, principal_id: str) -> str:
+    def new_session(self, org_id: str, principal_id: str) -> str:
         secret = session_secret()
         assert secret is not None  # đã kiểm ở `google_signin_settings`
         token = secrets.token_urlsafe(32)
@@ -270,14 +336,15 @@ class AuthServices:
                          resource_id=session_id, decision="allow", reason_code="google")
         return token
 
-    def _denied(self, org_id: str, resource_id: str, reason: str, *, conn=None) -> None:
+    def _denied(self, org_id: str, resource_id: str, reason: str, *, conn=None) -> str:
         values = dict(org_id=org_id, actor_id="anonymous", event="auth.signin_denied", resource_type="google_account",
                       resource_id=resource_id, decision="deny", reason_code=reason)
         if conn is not None:
             append_audit(conn, **values)
-            return
+            return reason
         with self.engine.begin() as own:
             append_audit(own, **values)
+        return reason
 
     # --- Danh tính hiện tại + đăng xuất ---
 

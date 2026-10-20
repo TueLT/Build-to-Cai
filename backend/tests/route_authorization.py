@@ -51,6 +51,12 @@ PUBLIC_ROUTES: dict[tuple[str, str], str] = {
     # kết quả thành `calendar=…` và chuyển về đường dẫn tương đối của web.
     ("GET", "/api/v1/auth/google/calendar-return"): ("Chỉ chuyển trình duyệt về `next` (đường dẫn tương đối) kèm "
                                                      "calendar=connected|skipped|error; không đọc/ghi dữ liệu."),
+    # Spec 098: danh tính là cookie `cai_signup` ký từ ID token Google đã xác minh (chưa liên kết với ai); chưa có phiên
+    # hay dữ liệu org nào để kiểm grant. Chỉ tạo org MỚI (giới hạn mỗi ngày), audit `org.self_signup`; quyền của admin
+    # sau đó sinh từ Template khởi đầu như org tạo bằng lệnh.
+    ("GET", "/api/v1/auth/signup"): "Email/tên của chính tài khoản Google trong cookie ký và cờ còn suất; không dữ liệu org.",
+    ("POST", "/api/v1/auth/signup/orgs"): ("Tạo org mới cho chính tài khoản Google trong cookie ký (không vào org có "
+                                           "sẵn), giới hạn mỗi ngày, có audit."),
 }
 
 # Mã mong đợi khi gọi route công khai không tham số trong môi trường test (mặc định 200). Đăng nhập Google chưa cấu hình
@@ -59,6 +65,10 @@ PUBLIC_STATUS: dict[tuple[str, str], int] = {
     ("GET", "/api/v1/auth/google/start"): 404,
     ("GET", "/api/v1/auth/google/callback"): 404,
     ("GET", "/api/v1/auth/google/calendar-return"): 302,
+    # Đăng nhập Google chưa cấu hình → 404 `signup_disabled`; POST thiếu Idempotency-Key và body → 422 (luồng thật ở
+    # tests/integration/test_self_signup.py).
+    ("GET", "/api/v1/auth/signup"): 404,
+    ("POST", "/api/v1/auth/signup/orgs"): 422,
 }
 
 _CONFIGURATION = {

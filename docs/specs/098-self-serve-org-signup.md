@@ -1,9 +1,9 @@
 # SPEC 098 — Tự đăng ký org cho admin mới, giới hạn mỗi ngày
 
-- Trạng thái: **Draft** 20/10/2026, chờ owner duyệt. Chưa viết code.
-- Issue/PR: bổ sung khi mở PR
+- Trạng thái: **Approved** 20/10/2026 ("Approve, build then merge"); đã viết code.
+- Issue/PR: PR #236
 - Owner và nhóm phối hợp: BE (đăng nhập Google, tạo org), FE (màn đăng nhập, màn tạo tổ chức)
-- Người/ngày phê duyệt: chưa có
+- Người/ngày phê duyệt: owner (Project Lead), 20/10/2026
 - Bước trong Scope: bước 4 (Template, member, assignment); nối tiếp [Spec 089](089-new-org-admin-onboarding.md) (org mới
   với Template khởi đầu và trợ lý quản trị), mở phần "đăng ký tự phục vụ" mà Spec 089 để ngoài phạm vi.
 - Quyết định nền: [Spec 057](057-google-sign-in-and-meetings.md) (đăng nhập Google, phiên cookie, mời kết nối Calendar
@@ -101,12 +101,14 @@ sequenceDiagram
   (`google_account_not_linked`) và `CAI_SIGNUP_DAILY_LIMIT` > 0: đặt cookie `cai_signup` rồi chuyển tới `/signup`. Các lý do
   khác (`google_sub_mismatch`, `google_identity_changed`, `principal_disabled`) và trường hợp giới hạn `0` giữ
   `google_not_linked` như cũ.
-- `cai_signup`: httpOnly, `SameSite=Lax`, `Secure` khi `CAI_ENV` khác `local`, hạn 30 phút; nội dung `{sub, email, name,
-  exp}` ký HMAC bằng `CAI_SESSION_SECRET`. Chưa tạo phiên, chưa chạy bước kết nối Calendar.
+- `cai_signup`: httpOnly, `SameSite=Lax`, `Secure` khi `CAI_ENV` khác `local`, hạn 30 phút, `Path=/api/v1/auth/signup` (chỉ
+  gửi tới hai route §2–§3); nội dung `{sub, email, name, exp}` ký HMAC-SHA256 bằng `CAI_SESSION_SECRET` (tách miền với
+  hash phiên). Chưa tạo phiên, chưa chạy bước kết nối Calendar.
 
 ### 2. Màn tạo tổ chức (`/signup`)
 
-- Đọc `GET /api/v1/signup` (cookie `cai_signup`). Không có cookie hợp lệ → về `/login`.
+- Đọc `GET /api/v1/auth/signup` (cookie `cai_signup`). Không có cookie hợp lệ → `/login?error=signup_expired` (báo đăng
+  nhập Google lại); tự đăng ký tắt → `/login?error=google_not_linked`.
 - Dòng giải thích: "Tài khoản Google này chưa thuộc tổ chức nào. Nếu tổ chức của bạn đã dùng cAI, nhờ quản trị viên thêm
   email của bạn. Hoặc tạo tổ chức mới, bạn sẽ là quản trị viên."
 - Form **Tạo tổ chức**: tên tổ chức (1–80 ký tự), tên của bạn (điền sẵn từ Google, 1–80). Nút Tạo.
@@ -117,15 +119,19 @@ sequenceDiagram
 
 - Lõi của `_create_org` (`backend/template/cli.py:156`) tách thành service dùng chung (ví dụ
   `backend/template/org_create.py`); CLI `org:create` gọi lại service đó, hành vi không đổi.
-- `POST /api/v1/signup/orgs`, trong một transaction:
-  - `pg_advisory_xact_lock` một khóa cố định, rồi đếm org gốc có `created_by = 'self-signup'` và `created_at` trong ngày
-    hiện tại theo `Asia/Ho_Chi_Minh` (`orgs`, `backend/persistence/schema.py:172`). Đủ giới hạn → 429 `signup_limit_reached`.
+- `POST /api/v1/auth/signup/orgs`:
+  - Một transaction giữ `pg_advisory_xact_lock` một khóa cố định tới khi org mới đã commit, rồi đếm org gốc có
+    `created_by = 'self-signup'` và `created_at` trong ngày hiện tại theo `Asia/Ho_Chi_Minh` (`orgs`,
+    `backend/persistence/schema.py:172`). Đủ giới hạn → 429 `signup_limit_reached` (audit `org.self_signup` deny).
   - Email trong cookie chưa gán cho ai (`google_email_taken` → 409, ví dụ khi admin của một org vừa thêm email này).
   - `org_id` = `org-` + slug của tên org (ASCII, bỏ dấu tiếng Việt), thêm `-2`, `-3`… nếu trùng; `principal_id` của admin
     = `user-` + slug + `-admin` theo cùng quy tắc.
   - Seed Template khởi đầu cho org mới (`created_by = 'self-signup'`), admin giữ `org-admin`, liên kết email **và `sub`**
-    Google.
+    Google trong cùng transaction của seed (`TemplateStore.seed(in_transaction=…)`): trùng email/`sub` lúc ghi → rollback
+    cả org, 409.
   - Audit `org.self_signup` dưới org mới (email đã che một phần như `auth.signin_denied`).
+  - Template khởi đầu discover tool MCP (`google-personal`) trước khi khóa; MCP server không trả lời → 503
+    `signup_unavailable`.
 - Thành công: xóa `cai_signup`, tạo phiên `cai_session` như `callback` (`_new_session`), trả `next`: URL đồng ý của Google
   từ `ConnectorServices.chain_link_after_signin` nếu org bật tài khoản cá nhân, nếu không thì `/overview`. Người mới vì vậy
   đi đúng đường của một lần đăng nhập đầu.
@@ -140,8 +146,10 @@ sequenceDiagram
 
 ## Phạm vi file/module
 
-- BE: `backend/runtime_config.py` (`CAI_SIGNUP_DAILY_LIMIT`), `backend/template/cli.py`, `backend/template/org_create.py`
-  (mới), `backend/task_services/auth.py`, `backend/task_services/signup.py` (mới), `backend/api/auth.py` (hai route mới).
+- BE: `backend/runtime_config.py` (`CAI_SIGNUP_DAILY_LIMIT`, kiểm lúc khởi động ở `backend/api/main.py`),
+  `backend/template/cli.py`, `backend/template/org_create.py` (mới), `backend/template/store.py` (`seed(in_transaction=…)`),
+  `backend/task_services/auth.py` (cookie ký), `backend/task_services/signup.py` (mới), `backend/api/auth.py` +
+  `backend/api/schemas/auth.py` (hai route mới).
 - FE: `apps/web/src/components/auth/LoginView.tsx`, `apps/web/src/components/auth/SignupView.tsx` (mới),
   `apps/web/src/App.tsx` (route `/signup`), `apps/web/src/api/*`, `apps/web/src/i18n/locales/{vi,en}.ts`.
 - Test: `backend/tests/route_authorization.py`, unit/integration mới cho §1–§3, test FE cho `/signup`.
@@ -152,8 +160,8 @@ sequenceDiagram
 
 | Method, path | Xác thực | Kết quả |
 | --- | --- | --- |
-| `GET /api/v1/signup` | cookie `cai_signup` | `{email, display_name, available: bool}`; 401 khi thiếu/hết hạn/sai chữ ký; 404 khi giới hạn `0` |
-| `POST /api/v1/signup/orgs` | cookie `cai_signup`, `Idempotency-Key` | 201 `{org_id, next}` + `Set-Cookie: cai_session`; 429 `signup_limit_reached`; 409 `google_email_taken`; 401; 404 khi giới hạn `0` |
+| `GET /api/v1/auth/signup` | cookie `cai_signup` | `{email, display_name, available: bool}`; 401 `signup_ticket_invalid` khi thiếu/hết hạn/sai chữ ký; 404 `signup_disabled` khi giới hạn `0` hoặc chưa cấu hình đăng nhập Google |
+| `POST /api/v1/auth/signup/orgs` | cookie `cai_signup`, `Idempotency-Key` | 201 `{org_id, next}` + `Set-Cookie: cai_session`; 429 `signup_limit_reached`; 409 `google_email_taken`; 401; 404 như trên; 503 `signup_unavailable` |
 
 - Hai route vào `PUBLIC_ROUTES` của `backend/tests/route_authorization.py` với lý do: danh tính là cookie ký từ ID token
   Google đã xác minh, chưa có phiên hay dữ liệu org nào để kiểm grant; tạo org ghi audit như `auth.signed_in`. Sau khi org

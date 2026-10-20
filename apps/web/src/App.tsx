@@ -40,6 +40,7 @@ import { ApprovalModeContext, useApprovalModeState } from './api/useApprovalMode
 import { clearSession, loadSession, saveSession } from './auth/session';
 import { loadOrg, saveOrg } from './auth/orgSelection';
 import { LoginView } from './components/auth/LoginView';
+import { SignupView } from './components/auth/SignupView';
 import { CalendarChainNotice } from './components/auth/CalendarChainNotice';
 import { clearApiResourceCache, useApiResource } from './api/useApiResource';
 import { useTaskList } from './api/useTaskList';
@@ -149,6 +150,8 @@ function ConnectionsRedirect() {
 }
 
 const LOGIN_PATH = '/login';
+/** Tạo tổ chức cho tài khoản Google chưa thuộc org nào (Spec 098); không cần phiên, theo cookie `cai_signup`. */
+const SIGNUP_PATH = '/signup';
 /** Trang chủ sau đăng nhập; `/` chỉ là điểm vào: chưa đăng nhập → /login, đã đăng nhập → đây. */
 const WORKSPACE_PATH = '/workspace';
 /** Đường dẫn người có quyền Quản trị được vào (`/template`, `/connections` tự chuyển hướng sang Quản trị, Cài đặt). */
@@ -255,6 +258,7 @@ function AppRoutes() {
           ? <LoginView onSuccess={handleSelectUser} next={safeNextPath(location.search)} />
           : <Navigate to={safeNextPath(location.search)} replace />}
       />
+      <Route path={SIGNUP_PATH} element={<SignupView />} />
       <Route
         path="*"
         element={principal === null || !persona
