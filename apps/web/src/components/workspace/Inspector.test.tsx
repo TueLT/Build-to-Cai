@@ -21,7 +21,8 @@ function renderInspector(memberId: string, withConfig: boolean, onConfigure = vi
       <Inspector devUser={MANAGER} selectedMemberId={memberId} selectedTask={null} taskDetail={null} taskDetailLoading={false}
         taskDetailError={null} onReloadTaskDetail={vi.fn()} onTaskChanged={vi.fn()} onClose={vi.fn()} onSelectMember={vi.fn()}
         onSelectTask={vi.fn()} onOpenConversation={vi.fn()} onStartAgentConversation={vi.fn()} onConfigureAgent={onConfigure}
-        allTasks={[task({ task_id: 'task-of-agent', assignee_kind: 'agent', assignee_ref: memberId }),
+        allTasks={[task({ task_id: 'task-of-agent', assignee_kind: 'agent', assignee_ref: memberId,
+          objective: '**Rà soát** kho `A`:\n- tồn kho' }),
           task({ task_id: 'task-of-reviewer', assignee_ref: REVIEWER })]} />
     </WithDirectory>
   );
@@ -39,8 +40,22 @@ describe('Inspector hồ sơ member', () => {
     // Tab Công việc: task thật giao cho đúng member này.
     fireEvent.click(screen.getByRole('tab', { name: /Công việc \(1\)/ }));
     // Mã task không hiện thành chữ, chỉ nằm trong title của mục.
-    expect(screen.getByTitle('task-of-agent')).toBeInTheDocument();
+    expect(screen.getByTitle('task-of-agent')).toHaveTextContent('Rà soát kho A: tồn kho');
     expect(screen.queryByTitle('task-of-reviewer')).not.toBeInTheDocument();
+  });
+
+  it('Spec 097: tiêu đề chi tiết việc là chữ đầy đủ không còn markdown', () => {
+    stubFetch(() => undefined);
+    render(
+      <WithDirectory>
+        <Inspector devUser={MANAGER} selectedMemberId={null} taskDetail={null} taskDetailLoading={false}
+          selectedTask={task({ task_id: 'task-md', objective: '**Kiểm tra** máy in `tầng 3`:\n- cáp mạng\n- [IP tĩnh](cai:ticket/3)' })}
+          taskDetailError={null} onReloadTaskDetail={vi.fn()} onTaskChanged={vi.fn()} onClose={vi.fn()} onSelectMember={vi.fn()}
+          onSelectTask={vi.fn()} onOpenConversation={vi.fn()} onStartAgentConversation={vi.fn()} onConfigureAgent={vi.fn()}
+          allTasks={[]} />
+      </WithDirectory>
+    );
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent(/^Kiểm tra máy in tầng 3: cáp mạng IP tĩnh$/);
   });
 
   it('không có agent.read: không hiện cấu hình, không có nút cấu hình', async () => {

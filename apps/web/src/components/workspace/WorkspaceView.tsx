@@ -191,8 +191,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
                       <li key={`paused:${item.conversation_id}`} className="flex items-center gap-3 py-2.5">
                         <MorphIcon icon={Pause} size={16} className="flex-none text-[var(--amber)]" />
                         <div className="min-w-0 flex-1">
-                          <div className="truncate text-[13px] font-medium text-[var(--foreground)]" title={item.title ?? undefined}>
-                            {item.title ?? refDisplay(item.target_agent_id).label}
+                          <div className="truncate text-[13px] font-medium text-[var(--foreground)]" title={previewText(item.title, Infinity) || undefined}>
+                            {previewText(item.title) || refDisplay(item.target_agent_id).label}
                           </div>
                           <div className="text-xs font-medium text-[var(--amber)]">{pausedSince(item.paused_at!)}</div>
                         </div>
@@ -320,8 +320,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
                         className="flex w-full min-w-0 flex-col rounded-md px-1.5 py-1.5 text-left text-xs hover:bg-[var(--secondary)]"
                       >
                         {/* Spec 020: tiêu đề từ tin nhắn đầu; chưa có thì chỉ hiện agent. */}
-                        <span className="w-full truncate text-[var(--foreground)]" title={item.title ?? undefined}>
-                          {item.title ?? refDisplay(item.target_agent_id).label}
+                        <span className="w-full truncate text-[var(--foreground)]" title={previewText(item.title, Infinity) || undefined}>
+                          {previewText(item.title) || refDisplay(item.target_agent_id).label}
                         </span>
                         {item.title && (
                           <span className="w-full truncate text-xs text-[var(--muted-foreground)]">

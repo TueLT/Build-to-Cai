@@ -1,7 +1,7 @@
 # SPEC 097 — Chữ xem trước một dòng không còn markdown
 
 - Trạng thái: **Approved** 20/10/2026. Owner duyệt hướng đề xuất ("yes to all") và yêu cầu triển khai, merge, deploy.
-- Issue/PR: bổ sung khi mở PR
+- Issue/PR: #230
 - Owner và nhóm phối hợp: FE
 - Người/ngày phê duyệt: owner (Hoang Phong), cũng là Project Lead, 20/10/2026 (trong thread)
 - Nghiên cứu: `/mnt/project-files/specs/drafts/ux-r228-spec-notes.md` §9 (Notion `plain_text`, Teams `previewText` 150 ký
@@ -64,4 +64,12 @@ vào nhánh mình và giữ cả hai thay đổi.
 
 ## Kết quả review
 
-Bổ sung sau khi triển khai.
+Triển khai ở PR #230 (20/10/2026):
+
+- `previewText` trong `displayText.ts`; `max = Infinity` cho chữ đầy đủ không markdown ở tooltip. `shortTaskTitle` lấy dòng
+  đầu có chữ sau `previewText`, giữ luật câu đầu và 60 ký tự, cắt ở ranh giới từ.
+- Mọi chỗ ở §2 dùng helper. Dòng phụ câu hỏi trên thẻ việc ghim cắt phần câu hỏi (giữ ngoặc kép), tooltip là cả câu.
+- Thêm ngoài danh sách §2 vì cùng mục tiêu: tiêu đề hội thoại ở sidebar, widget hội thoại gần đây, trích câu hỏi ở câu
+  trả lời, menu `#`, tiêu đề chi tiết việc trong Inspector (chữ đầy đủ, chỉ bỏ markdown).
+- Kiểm chứng: Vitest (`displayText`, `StepCards`, thẻ ghim, dòng câu hỏi trong phòng, `ActionWidget`, chuông,
+  Inspector); browser pass trên DB tạm với model scripted (thẻ ghim, trang chủ, chuông, Tasks, Inspector, sidebar).

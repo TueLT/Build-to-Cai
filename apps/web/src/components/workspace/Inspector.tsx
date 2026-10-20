@@ -87,7 +87,8 @@ function TaskInspector({ task, devUser, loading, error, onReload, onChanged, onO
       />
       <div className="flex flex-1 flex-col gap-5">
         <div className="space-y-2">
-          <h2 className="text-base font-semibold leading-snug">{task.objective}</h2>
+          {/* Spec 097: tiêu đề là chữ đầy đủ không còn markdown (không cắt). */}
+          <h2 className="text-base font-semibold leading-snug">{previewText(task.objective, Infinity)}</h2>
           <div className="flex flex-wrap items-center gap-1.5">
             <span className={`status ${TASK_STATUS_TONE[task.status]}`}><span className="dot" /><span>{taskStatusLabel(task.status)}</span></span>
             <AssigneeKindBadge kind={task.assignee_kind} />

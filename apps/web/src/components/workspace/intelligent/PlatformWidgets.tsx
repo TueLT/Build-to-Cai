@@ -353,7 +353,7 @@ export function RecentWidget({ size, conversations, refLabel, onOpen }: {
 }) {
   const { t } = useTranslation();
   if (!conversations.length) return <p className="py-2 text-xs text-[var(--muted-foreground)]">{t('workspace.noConversations')}</p>;
-  const titleOf = (item: ConversationView) => item.title ?? refLabel(item.target_agent_id);
+  const titleOf = (item: ConversationView) => previewText(item.title) || refLabel(item.target_agent_id);
 
   if (size === 's') {
     // Tiếp tục nhanh: hội thoại mới nhất thành thẻ lớn, vài hội thoại kế tiếp chỉ còn một dòng.
