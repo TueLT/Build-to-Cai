@@ -1,7 +1,7 @@
 # SPEC 096 — "Cần bạn xử lý" là danh sách việc còn mở, chuông là lịch sử
 
 - Trạng thái: **Approved** 20/10/2026. Owner duyệt hướng đề xuất ("yes to all") và yêu cầu triển khai, merge, deploy.
-- Issue/PR: bổ sung khi mở PR
+- Issue/PR: [PR #235](https://github.com/HoangPhong210703/vsf-cAI-prj/pull/235)
 - Owner và nhóm phối hợp: BE (notification), FE (trang chủ, chuông)
 - Người/ngày phê duyệt: owner (Hoang Phong), cũng là Project Lead, 20/10/2026 (trong thread)
 - Quyết định nền: [Spec 059](059-batch-authorization-read-paths.md) (đọc inbox một lô kiểm quyền),
