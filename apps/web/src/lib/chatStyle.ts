@@ -1,18 +1,21 @@
 import { useSyncExternalStore } from 'react';
 
 /**
- * Style của luồng tin (Spec 099), theo từng trình duyệt như bố cục (`lib/chatLayout`; lưu localStorage, lỗi thì mặc định).
+ * Style của app (Spec 099), theo từng trình duyệt như bố cục (`lib/chatLayout`; lưu localStorage, lỗi thì mặc định).
  * Chọn riêng với bố cục: mỗi style dùng được với cả ba bố cục.
- * - `minimal` (Style 1, kiểu Slack tối giản): tin không có khung, rê chuột không tô nền. Mặc định — giao diện trước Spec 099.
+ * - `minimal` (Style 1, kiểu Slack tối giản): tin không có khung, rê chuột không tô nền; bảng màu xám gốc. Mặc định —
+ *   giao diện trước Spec 099.
  * - `bubble` (Style 2, VinUni): bong bóng chat (tin của mình nền Delf Blue chữ trắng, tin người khác và agent nền xám) và
  *   màu VinUni cho hover, mục đang chọn ở sidebar, thẻ, nút.
- * ConversationView ghi giá trị vào `data-chat-style` (bong bóng); module này ghi `data-app-style` lên <html> (màu toàn app).
- * CSS trong styles.css đọc hai thuộc tính đó.
+ * - `ink` (Style 3, "Mực" — hướng A, canvas cAI Style Redesign 20/10/2026): tin như Style 1; sidebar mực, nền giấy ấm, mực
+ *   cho trạng thái chọn, cam `--decide` chỉ cho chỗ cần con người quyết định.
+ * ConversationView ghi giá trị vào `data-chat-style` (bong bóng; Style 3 dùng nó cho hình xem trước); module này ghi
+ * `data-app-style` lên <html> (màu toàn app). CSS trong styles.css đọc hai thuộc tính đó.
  */
-export type ChatStyle = 'minimal' | 'bubble';
+export type ChatStyle = 'minimal' | 'bubble' | 'ink';
 
 export const CHAT_STYLE_KEY = 'cai-chat-style';
-export const CHAT_STYLES: ChatStyle[] = ['minimal', 'bubble'];
+export const CHAT_STYLES: ChatStyle[] = ['minimal', 'bubble', 'ink'];
 const DEFAULT_STYLE: ChatStyle = 'minimal';
 
 function readStored(): ChatStyle {

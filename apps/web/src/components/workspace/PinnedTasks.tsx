@@ -199,8 +199,7 @@ function PinnedTaskCard({ task, runs, viewer, onSelect, extras }: {
             className={`flex h-6 flex-none items-center gap-1 rounded-md px-2 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${
               action.pressed
                 ? 'border border-[var(--decide)] text-[var(--decide)] hover:bg-[var(--card)]'
-                : needsYou ? 'bg-[var(--decide)] text-[var(--decide-foreground)] hover:opacity-85'
-                : 'bg-[var(--foreground)] text-[var(--background)] hover:opacity-85'}`}>
+                : `bg-[var(--foreground)] text-[var(--background)] hover:opacity-85 ${needsYou ? 'needs-you-action' : ''}`}`}>
             {action.label}
             {action.pressed && <MorphIcon icon={X} size={12} />}
           </button>

@@ -472,8 +472,8 @@ const SidebarView: React.FC<SidebarProps> = ({
                 <span>{item.icon}</span>
                 <span className="rail-label flex-1 text-left">{item.label}</span>
                 {item.badge !== undefined && item.badge > 0 && (
-                  // Số việc giao cho mình đang chờ nhận/chờ mình (App.tsx `pendingTaskCount`) — chỗ con người quyết định.
-                  <span className="count bg-[var(--decide)] text-[var(--decide-foreground)] font-semibold text-xs px-1.5 py-0.5 rounded-full">
+                  // Số việc giao cho mình đang chờ nhận/chờ mình (App.tsx `pendingTaskCount`); Style 3 Mực tô cam (`decide-count`).
+                  <span className="count decide-count bg-[var(--secondary)] text-[var(--muted-foreground)] font-medium text-xs px-1.5 py-0.5 rounded-full">
                     {item.badge}
                   </span>
                 )}
