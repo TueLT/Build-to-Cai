@@ -184,14 +184,24 @@ sequenceDiagram
 
 ## Verification
 
-Dự kiến, chưa chạy:
+Đã chạy 20/10/2026 trên nhánh đã merge `main` (cloud, PostgreSQL 16 + pgvector):
 
-- `npm run test:api` (unit: cookie ký, slug, cấu hình, route table), `npm run test:db` (integration: §1–§3, hai yêu cầu
-  cùng lúc, đổi ngày, audit), `npm test` (FE: `/signup` còn suất và hết suất), `npm run build`.
-- Browser pass (rule của owner): Playwright với Google giả lập ở test; chụp `/signup` (còn suất, hết suất) và lần vào đầu
-  của admin mới.
-- Thử với Google thật trên deployment demo: một Gmail chưa liên kết tạo org, đăng xuất, đăng nhập lại.
+- `npm run build`: qua. `npm test`: 912 test qua (có `SignupView.test.tsx`, `LoginView.test.tsx`).
+- `npm run test:api`: 2523 qua (có `tests/unit/test_signup_ticket.py`: cookie ký, giả mạo, hết hạn, secret khác, slug,
+  mốc đầu ngày giờ Việt Nam, cấu hình; route table).
+- `npm run test:db`: 1046 qua, 3 lỗi: `test_debate_flow::test_tree_budget_mid_debate…` lỗi y hệt trên `main`;
+  `test_meeting_flow` và `test_tool_error_boundary_flow` lỗi khi chạy song song, chạy riêng thì qua (lần chạy trước đó,
+  `test_queue::test_parallel_claims_never_exceed_cap` cũng lỗi trên `main`). `tests/integration/test_self_signup.py` (3 test)
+  qua: tài khoản lạ → `/signup` → org mới, `org-admin`, email + `sub`, phiên, mời kết nối Google, đăng nhập lại vào thẳng
+  org; 4 yêu cầu song song với giới hạn 2 → đúng 2 org, còn lại 429; `org:create` không tính; sang ngày mới tạo được;
+  cookie sai/hết hạn → 401; email đã thuộc người khác → 409, không tạo org; giới hạn `0` → `google_not_linked` và 404.
+- Browser pass (Playwright, Google giả, `CAI_SIGNUP_DAILY_LIMIT=1`): `/mnt/project-files/reviews/self-serve-signup/README.md`
+  (form, tạo org, màn đồng ý Google giả, Tổng quan của org mới với thẻ "Dựng tổ chức của bạn", hết suất, màn điện thoại,
+  cookie hết hạn).
+- Chưa chạy: Google thật trên deployment demo (một Gmail chưa liên kết tạo org, đăng xuất, đăng nhập lại).
 
 ## Kết quả review
 
-Chưa có.
+Tự review của thread: không còn vấn đề chặn. Giới hạn đã biết (không làm, theo Ngoài phạm vi): không captcha hay giới hạn
+theo IP; org tự đăng ký dùng chung khóa model của deployment; mỗi org mới kết nối Drive/Calendar tốn một suất trong trần
+100 người của app Google chưa xác minh (§4).
