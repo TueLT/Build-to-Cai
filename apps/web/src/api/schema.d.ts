@@ -716,9 +716,24 @@ export interface paths {
   "/api/v1/notifications": {
     /**
      * List Notifications
-     * @description Recipient resolve từ identity, không nhận từ query.
+     * @description Recipient resolve từ identity, không nhận từ query. Thông báo có việc đi kèm mà việc đã đóng được đánh dấu đã đọc
+     * trước khi đọc (Spec 096 §1).
      */
     get: operations["list_notifications"];
+  };
+  "/api/v1/notifications/read-all": {
+    /**
+     * Mark All Notifications Read
+     * @description Đánh dấu đọc mọi thông báo chưa đọc của viewer trong một request (Spec 096 §2); đã đọc thì giữ read_at lần đầu.
+     */
+    post: operations["mark_all_notifications_read"];
+  };
+  "/api/v1/notifications/unread-count": {
+    /**
+     * Count Unread Notifications
+     * @description Số trên chuông (Spec 096 §2): cùng bước dọn và cùng lọc với danh sách `unread=true`.
+     */
+    get: operations["count_unread_notifications"];
   };
   "/api/v1/notifications/{notification_id}/read": {
     /**
@@ -4611,8 +4626,29 @@ export interface components {
       /** Next Cursor */
       next_cursor?: string | null;
     };
+    /**
+     * NotificationReadAllResult
+     * @description Spec 096 §2: số thông báo vừa được "Đọc tất cả" đánh dấu đã đọc.
+     */
+    NotificationReadAllResult: {
+      /** Marked */
+      marked: number;
+    };
+    /**
+     * NotificationUnreadCount
+     * @description Spec 096 §2: số thông báo chưa đọc của viewer, sau bước dọn; khớp danh sách `unread=true`.
+     */
+    NotificationUnreadCount: {
+      /** Unread */
+      unread: number;
+    };
     /** NotificationView */
     NotificationView: {
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
       /** Kind */
       kind: string;
       /** Notification Id */
@@ -13014,12 +13050,15 @@ export interface operations {
   };
   /**
    * List Notifications
-   * @description Recipient resolve từ identity, không nhận từ query.
+   * @description Recipient resolve từ identity, không nhận từ query. Thông báo có việc đi kèm mà việc đã đóng được đánh dấu đã đọc
+   * trước khi đọc (Spec 096 §1).
    */
   list_notifications: {
     parameters: {
       query?: {
         cursor?: string | null;
+        /** @description Spec 096: chỉ thông báo chưa đọc */
+        unread?: boolean;
         limit?: number | null;
       };
       header?: {
@@ -13031,6 +13070,111 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["NotificationPage"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Mark All Notifications Read
+   * @description Đánh dấu đọc mọi thông báo chưa đọc của viewer trong một request (Spec 096 §2); đã đọc thì giữ read_at lần đầu.
+   */
+  mark_all_notifications_read: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["NotificationReadAllResult"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Count Unread Notifications
+   * @description Số trên chuông (Spec 096 §2): cùng bước dọn và cùng lọc với danh sách `unread=true`.
+   */
+  count_unread_notifications: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["NotificationUnreadCount"];
         };
       };
       /** @description Unauthorized */

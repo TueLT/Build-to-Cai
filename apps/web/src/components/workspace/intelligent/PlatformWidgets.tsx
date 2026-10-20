@@ -1,9 +1,9 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertCircle, Bell, CircleHelp, Hash, Hourglass, PauseCircle, XCircle } from 'lucide';
+import { AlertCircle, CircleHelp, Hash, Hourglass, PauseCircle, Ticket } from 'lucide';
 import type { ConversationView, NotificationView, TaskView } from '../../../api/client';
 import { agentMascotColor } from '../../../lib/agentMascotColor';
-import { uiLocale } from '../../../lib/locale';
+import { formatRelativeTime } from '../../../lib/locale';
 import { MorphIcon } from '../../common/MorphIcon';
 import { Mascot } from './AgentsWidget';
 import { WidgetBody } from './WidgetBlocks';
@@ -18,23 +18,44 @@ import type { WidgetBlock, WidgetSize } from './widgetSpec';
 
 // ---------- Cần bạn xử lý ----------
 
-type ActionCategory = 'approve' | 'answer' | 'failed' | 'info' | 'waiting';
+type ActionCategory = 'approve' | 'answer' | 'ticket' | 'waiting';
 
-const CATEGORY_ORDER: ActionCategory[] = ['approve', 'answer', 'failed', 'info', 'waiting'];
+const CATEGORY_ORDER: ActionCategory[] = ['approve', 'answer', 'ticket', 'waiting'];
 
 const CATEGORY_VIEW: Record<ActionCategory, { icon: typeof AlertCircle; text: string; soft: string }> = {
   approve: { icon: AlertCircle, text: 'text-[var(--amber)]', soft: 'bg-[var(--amber-soft)]' },
   answer: { icon: CircleHelp, text: 'text-[var(--amber)]', soft: 'bg-[var(--amber-soft)]' },
-  failed: { icon: XCircle, text: 'text-[var(--red)]', soft: 'bg-[var(--red-soft)]' },
-  info: { icon: Bell, text: 'text-[var(--info)]', soft: 'bg-[var(--info-soft)]' },
+  ticket: { icon: Ticket, text: 'text-[var(--info)]', soft: 'bg-[var(--info-soft)]' },
   waiting: { icon: Hourglass, text: 'text-[var(--muted-foreground)]', soft: 'bg-[var(--secondary)]' },
 };
 
-/** `approval.requested`, `access.requested` → cần duyệt; `*.failed` → lỗi; còn lại là thông báo. */
-function notificationCategory(kind: string): ActionCategory {
-  if (kind.endsWith('.requested')) return 'approve';
-  if (kind.endsWith('.failed')) return 'failed';
-  return 'info';
+/**
+ * Spec 096 §3: thông báo nào là việc cần làm (server tự đánh dấu đọc khi việc đóng) và thuộc nhóm nào. Duyệt và ticket mới
+ * không có nguồn trực tiếp khác. Câu hỏi trong phòng và chờ quyền đã có dòng hội thoại đang chờ khi hội thoại nằm trong danh
+ * sách hội thoại riêng; hội thoại phòng không có ở đó nên thông báo của nó là dòng thay thế. `task.assigned` đã có dòng task;
+ * thông báo thông tin (kết quả, lỗi, nhắc tên…) chỉ ở chuông.
+ */
+const TODO_KINDS: Record<string, ActionCategory> = {
+  'approval.requested': 'approve',
+  'access.requested': 'answer',
+  'room.question': 'answer',
+  'ticket.created': 'ticket',
+};
+
+/** Mỗi việc một dòng: khóa theo đích (proposal, hội thoại, ticket). */
+const todoKey = (category: ActionCategory, target: string) => `${category}:${target}`;
+
+/** Thông báo chưa đọc còn là việc cần làm, bỏ trùng theo đích với nhau và với `taken` (dòng đã có); mới nhất trước. */
+export function todoNotifications(unread: NotificationView[], taken: Set<string> = new Set()): NotificationView[] {
+  const seen = new Set(taken);
+  return [...unread].sort((a, b) => b.sequence - a.sequence).filter((item) => {
+    const category = TODO_KINDS[item.kind];
+    if (!category || item.read_at) return false;
+    const key = todoKey(category, item.target_ref);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 interface ActionItem {
@@ -56,9 +77,8 @@ export function ActionWidget({ size, unread, waiting, asking = [], humanize, ref
   onOpenConversation?: (conversationId: string) => void;
 }) {
   const { t } = useTranslation();
-  // Thông báo "chờ quyền" của hội thoại đã có trong nhóm "Chờ bạn trả lời" thì không lặp lại.
-  const askingIds = new Set(asking.map((item) => item.conversation_id));
-  const notes = unread.filter((item) => !(item.kind === 'access.requested' && askingIds.has(item.target_ref)));
+  // Hội thoại đang chờ người xem đã là một dòng: thông báo câu hỏi/chờ quyền của cùng hội thoại không lặp lại.
+  const notes = todoNotifications(unread, new Set(asking.map((item) => todoKey('answer', item.conversation_id))));
   if (!notes.length && !waiting.length && !asking.length) {
     return <p className="py-2 text-xs text-[var(--muted-foreground)]">{t('workspace.noActionItems')}</p>;
   }
@@ -72,7 +92,7 @@ export function ActionWidget({ size, unread, waiting, asking = [], humanize, ref
       open: () => onOpenConversation?.(item.conversation_id), openLabel: t('workspace.openChat'),
     })),
     ...notes.map((item) => ({
-      key: item.notification_id, category: notificationCategory(item.kind), text: humanize(item.summary),
+      key: item.notification_id, category: TODO_KINDS[item.kind], text: humanize(item.summary),
       open: () => onOpenNotification(item), openLabel: t('workspace.notification.open'),
     })),
     ...waiting.map((task) => ({
@@ -322,20 +342,6 @@ export function OverviewWidget({ size, tasks, refLabel }: { size: WidgetSize; ta
 
 // ---------- Cuộc trò chuyện gần đây ----------
 
-/** "3 giờ trước", "hôm qua"… theo ngôn ngữ giao diện. */
-function relativeTime(value: string): string {
-  const diff = (new Date(value).getTime() - Date.now()) / 1000;
-  if (Number.isNaN(diff)) return '';
-  const format = new Intl.RelativeTimeFormat(uiLocale(), { numeric: 'auto' });
-  const steps: [Intl.RelativeTimeFormatUnit, number][] = [['minute', 60], ['hour', 3600], ['day', 86400], ['week', 604800]];
-  if (Math.abs(diff) < 60) return format.format(0, 'minute');
-  for (let i = steps.length - 1; i >= 0; i--) {
-    const [unit, seconds] = steps[i];
-    if (Math.abs(diff) >= seconds) return format.format(Math.round(diff / seconds), unit);
-  }
-  return format.format(Math.round(diff / 60), 'minute');
-}
-
 function ConversationIcon({ item, pixel }: { item: ConversationView; pixel: number }) {
   if (item.kind === 'room') {
     return <span className="flex flex-none items-center justify-center text-[var(--muted-foreground)]" style={{ width: 14 * pixel, height: 14 * pixel }}>
@@ -361,7 +367,7 @@ export function RecentWidget({ size, conversations, refLabel, onOpen }: {
           <ConversationIcon item={latest} pixel={2.2} />
           <span className="min-w-0 flex-1">
             <span className="line-clamp-2 text-[13px] font-medium leading-snug text-[var(--foreground)]">{titleOf(latest)}</span>
-            <span className="block truncate text-[11px] text-[var(--muted-foreground)]">{refLabel(latest.target_agent_id)} · {relativeTime(latest.created_at)}</span>
+            <span className="block truncate text-[11px] text-[var(--muted-foreground)]">{refLabel(latest.target_agent_id)} · {formatRelativeTime(latest.created_at)}</span>
           </span>
         </button>
         <ul>
@@ -402,7 +408,7 @@ export function RecentWidget({ size, conversations, refLabel, onOpen }: {
                     className="w-full rounded-md px-1.5 py-2 text-left transition hover:bg-[var(--secondary)]">
                     <span className="line-clamp-2 text-[13px] leading-snug text-[var(--foreground)]">{titleOf(item)}</span>
                     <span className="flex items-center gap-2 text-[11px] text-[var(--muted-foreground)]">
-                      {relativeTime(item.created_at)}
+                      {formatRelativeTime(item.created_at)}
                       {Boolean(item.thread_count) && <span>{t('intelligentWs.recent.threads', { count: item.thread_count })}</span>}
                       {item.paused_at && <span className="flex items-center gap-0.5 text-[var(--amber)]"><MorphIcon icon={PauseCircle} size={11} />{t('intelligentWs.recent.paused')}</span>}
                     </span>
@@ -428,7 +434,7 @@ export function RecentWidget({ size, conversations, refLabel, onOpen }: {
               <span className="block truncate text-[13px] text-[var(--foreground)]">{titleOf(item)}</span>
               {item.title && <span className="block truncate text-[var(--muted-foreground)]">{refLabel(item.target_agent_id)}</span>}
             </span>
-            <span className="flex-none text-[11px] text-[var(--muted-foreground)]">{relativeTime(item.created_at)}</span>
+            <span className="flex-none text-[11px] text-[var(--muted-foreground)]">{formatRelativeTime(item.created_at)}</span>
           </button>
         </li>
       ))}

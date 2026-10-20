@@ -37,6 +37,7 @@ from persistence.audit import UNKNOWN_ORG_ID, PgAuditSink
 from persistence.approvals import ApprovalConflict, PgApprovalStore
 from persistence.effect import effect_payload_of
 from persistence.identity import NotOrgMember, PgContextResolver, PgIdentityStore, UnknownPrincipal
+from persistence.notification_lifecycle import close_resolved_notifications
 from persistence.queue import ConversationNotFound, IdempotencyConflict, TurnQueue
 from persistence.replies import ReplyIdempotencyConflict, RunReplyStore, WaitAlreadyAnswered
 from persistence.schema import (
@@ -2340,25 +2341,31 @@ class PlatformServices:
 
     # --- Notification ---
 
-    def list_notifications(self, verified_user_id: str) -> list[dict[str, Any]]:
+    def list_notifications(self, verified_user_id: str, *, unread: bool = False) -> list[dict[str, Any]]:
         context = self.viewer(verified_user_id)
         # Spec 059: một lô kiểm quyền cho cả inbox (notification.read + task/source của notification trỏ tới task).
         with self.authorization_batch(context):
-            return self._list_notifications(context, verified_user_id)
+            return self._list_notifications(context, verified_user_id, unread=unread)
 
-    def _list_notifications(self, context: ExecutionContext, verified_user_id: str) -> list[dict[str, Any]]:
+    def count_unread_notifications(self, verified_user_id: str) -> int:
+        """Spec 096 §2: số chưa đọc khớp danh sách `unread=true` (cùng bước dọn, cùng lọc task không đọc được)."""
+        return len(self.list_notifications(verified_user_id, unread=True))
+
+    def _list_notifications(self, context: ExecutionContext, verified_user_id: str, *,
+                            unread: bool = False) -> list[dict[str, Any]]:
         # Inbox của chính viewer (recipient resolve từ identity); grant `notification.read` trên
         # resource = viewer (owner rule S2) vẫn phải có, như conversation/request.
         self.authorize(context, Action.NOTIFICATION_READ, ResourceType.NOTIFICATION, verified_user_id)
-        with self._engine.connect() as conn:
-            rows = conn.execute(
-                select(notifications)
-                .where(
-                    notifications.c.org_id == context.org_id,
-                    notifications.c.recipient_id == verified_user_id,  # recipient resolve từ identity
-                )
-                .order_by(notifications.c.sequence)
-            ).all()
+        statement = select(notifications).where(
+            notifications.c.org_id == context.org_id,
+            notifications.c.recipient_id == verified_user_id,  # recipient resolve từ identity
+        ).order_by(notifications.c.sequence)
+        if unread:
+            statement = statement.where(notifications.c.read_at.is_(None))
+        with self._engine.begin() as conn:
+            # Spec 096: thông báo có việc đi kèm mà việc đã đóng thành đã đọc trước khi đọc (dọn lúc đọc).
+            close_resolved_notifications(conn, context.org_id, verified_user_id)
+            rows = conn.execute(statement).all()
         readable = self._readable_tasks(context, verified_user_id,
                                         {row.target_ref for row in rows if row.kind in TASK_NOTIFICATION_KINDS})
         return [dict(row._mapping) for row in rows
@@ -2422,6 +2429,27 @@ class PlatformServices:
         if row.kind == "task.assigned":
             self._read_task(context, verified_user_id, row.target_ref)
         return dict(row._mapping)
+
+    def mark_all_notifications_read(self, verified_user_id: str) -> int:
+        """Spec 096 §2: "Đọc tất cả" một request — đánh dấu đọc đúng các thông báo chưa đọc viewer thấy trong danh sách
+        (thông báo task không đọc được vẫn ẩn và giữ nguyên); trả số đã đánh dấu."""
+        context = self.viewer(verified_user_id)
+        with self.authorization_batch(context):
+            ids = [row["notification_id"] for row in self._list_notifications(context, verified_user_id, unread=True)]
+        # Effect nhỏ như đánh dấu một thông báo: bind đúng tập thông báo (Spec 005 §3).
+        digest = proposal_content_digest(action="notification.mark_read", recipient_ref=verified_user_id,
+                                         canonical_payload={"notification_ids": ids})
+        self.authorize(context, Action.NOTIFICATION_MARK_READ, ResourceType.NOTIFICATION, verified_user_id,
+                       payload_digest=digest)
+        if not ids:
+            return 0
+        with self._engine.begin() as conn:
+            return conn.execute(update(notifications).where(
+                notifications.c.org_id == context.org_id,
+                notifications.c.recipient_id == verified_user_id,
+                notifications.c.notification_id.in_(ids),
+                notifications.c.read_at.is_(None),
+            ).values(read_at=func.now())).rowcount
 
     # --- Setup demo ---
 

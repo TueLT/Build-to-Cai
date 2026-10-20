@@ -135,7 +135,8 @@ def test_cancel_request_requires_request_cancel_grant_and_is_audited(env):
 def test_notifications_require_read_and_mark_read_grants(env):
     e = env
     client, engine, org, owner = e["client"], e["engine"], e["org"], e["owner"]
-    mine, theirs = notify(engine, org, owner), notify(engine, org, e["outsider"])
+    # Thông báo thông tin: không tự đóng khi đọc danh sách (Spec 096), nên kiểm được "chưa đánh dấu" sau khi bị từ chối.
+    mine, theirs = notify(engine, org, owner, "agent.message"), notify(engine, org, e["outsider"], "agent.message")
 
     listed = client.get("/api/v1/notifications", headers=headers(owner, False))
     assert listed.status_code == 200 and [n["notification_id"] for n in listed.json()["items"]] == [mine]

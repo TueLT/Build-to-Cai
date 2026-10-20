@@ -112,6 +112,8 @@ from api.schemas.views import (
     RoomPage,
     RoomView,
     NotificationPage,
+    NotificationReadAllResult,
+    NotificationUnreadCount,
     NotificationView,
     ReplyReceipt,
     RequestPage,
@@ -924,12 +926,39 @@ def get_effect(
     tags=["notifications"],
 )
 def list_notifications(
-    caller: Caller, services: Services, cursor: PageCursor = None, limit: PageLimit = None
+    caller: Caller, services: Services, cursor: PageCursor = None, limit: PageLimit = None,
+    unread: Annotated[bool, Query(description="Spec 096: chỉ thông báo chưa đọc")] = False,
 ) -> NotificationPage:
-    """Recipient resolve từ identity, không nhận từ query."""
-    page = paginate_authorized(services.list_notifications(caller), limit=limit, kind="notifications", cursor=cursor,
+    """Recipient resolve từ identity, không nhận từ query. Thông báo có việc đi kèm mà việc đã đóng được đánh dấu đã đọc
+    trước khi đọc (Spec 096 §1)."""
+    page = paginate_authorized(services.list_notifications(caller, unread=unread), limit=limit,
+        kind="notifications:unread" if unread else "notifications", cursor=cursor,
         key_of=lambda row: {"sequence": row["sequence"]})
     return NotificationPage(items=[mappers.notification_view(row) for row in page.items], next_cursor=page.next_cursor)
+
+
+@router.get(
+    "/notifications/unread-count",
+    response_model=NotificationUnreadCount,
+    responses=_READ_ERRORS,
+    tags=["notifications"],
+)
+def count_unread_notifications(caller: Caller, services: Services) -> NotificationUnreadCount:
+    """Số trên chuông (Spec 096 §2): cùng bước dọn và cùng lọc với danh sách `unread=true`."""
+    return NotificationUnreadCount(unread=services.count_unread_notifications(caller))
+
+
+@router.post(
+    "/notifications/read-all",
+    response_model=NotificationReadAllResult,
+    responses=_MUTATION_ERRORS,
+    tags=["notifications"],
+)
+def mark_all_notifications_read(
+    idempotency_key: IdempotencyKey, caller: Caller, services: Services
+) -> NotificationReadAllResult:
+    """Đánh dấu đọc mọi thông báo chưa đọc của viewer trong một request (Spec 096 §2); đã đọc thì giữ read_at lần đầu."""
+    return NotificationReadAllResult(marked=services.mark_all_notifications_read(caller))
 
 
 @router.post(

@@ -7,6 +7,7 @@ import { LoadingRegion, SkeletonList } from '../common/Loading';
 import { MorphIcon } from '../common/MorphIcon';
 import { Bell, ArrowRight, X } from 'lucide';
 import { useHumanizeRefs } from './identityDisplay';
+import { formatDateTime, formatRelativeTime } from '../../lib/locale';
 
 /** Kind notification platform hiển thị (Spec 011 §3); kind lạ dùng nhãn chung. */
 // Spec 063 §3: `agent.message` (agent gọi `notify`), `routine.failed` (routine chạy lỗi).
@@ -43,8 +44,12 @@ const KIND_TONE: Record<string, string> = {
 const BELL_COUNT_MAX = 99;
 
 interface NotificationBellProps {
-  /** Dữ liệu thật từ GET /api/v1/notifications (recipient resolve từ X-Dev-User). */
+  /** Dữ liệu thật từ GET /api/v1/notifications (recipient resolve từ X-Dev-User): cả mục đã đọc (lịch sử). */
   notifications: NotificationView[];
+  /** Số trên chuông từ GET /api/v1/notifications/unread-count (Spec 096 §2), không đếm từ danh sách. */
+  unreadCount: number;
+  /** Bảng thông báo mở/đóng: App chỉ đọc lại lịch sử khi bảng đang mở và đọc lại số khi mở. */
+  onOpenChange?: (open: boolean) => void;
   notificationsLoading: boolean;
   notificationsError: ApiError | null;
   onReloadNotifications: () => void;
@@ -58,6 +63,8 @@ interface NotificationBellProps {
 
 const NotificationBellView: React.FC<NotificationBellProps> = ({
   notifications,
+  unreadCount,
+  onOpenChange,
   notificationsLoading,
   notificationsError,
   onReloadNotifications,
@@ -77,6 +84,10 @@ const NotificationBellView: React.FC<NotificationBellProps> = ({
   const notificationPanelRef = useRef<HTMLDivElement>(null);
   const notificationsTitleId = useId();
   const unreadDescriptionId = useId();
+  const onOpenChangeRef = useRef(onOpenChange);
+  onOpenChangeRef.current = onOpenChange;
+
+  useEffect(() => { onOpenChangeRef.current?.(isNotificationsOpen); }, [isNotificationsOpen]);
 
   const FOCUSABLE_SELECTOR =
     'button:not([disabled]), [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
@@ -125,9 +136,6 @@ const NotificationBellView: React.FC<NotificationBellProps> = ({
       notificationBellRef.current?.focus();
     };
   }, [isNotificationsOpen]);
-
-  // Đếm theo thông báo chưa đọc thật (read_at == null), không suy từ dữ liệu mô phỏng.
-  const unreadCount = notifications.filter((item) => !item.read_at).length;
 
   return (
     <div ref={notificationRef} className="relative">
@@ -217,8 +225,11 @@ const NotificationBellView: React.FC<NotificationBellProps> = ({
                     {humanize(item.summary)}
                   </p>
                   {/* Bấm thông báo là đánh dấu đã đọc (App.handleOpenNotificationTarget), không cần nút riêng. */}
-                  <div className={`mt-1 text-xs ${KIND_TONE[item.kind] ?? 'text-[var(--muted-foreground)]'}`}>
-                    {t(notificationKindKey(item.kind))}
+                  <div className="mt-1 flex items-baseline justify-between gap-2 text-xs">
+                    <span className={KIND_TONE[item.kind] ?? 'text-[var(--muted-foreground)]'}>{t(notificationKindKey(item.kind))}</span>
+                    {/* Spec 096 §3: giờ tương đối, giờ đầy đủ khi rê chuột. */}
+                    <time dateTime={item.created_at} title={formatDateTime(item.created_at)}
+                      className="flex-none text-[11px] text-[var(--muted-foreground)]">{formatRelativeTime(item.created_at)}</time>
                   </div>
                 </div>
               ))}

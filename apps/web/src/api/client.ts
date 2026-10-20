@@ -61,6 +61,8 @@ export type Observation = Schemas['Observation'];
 export type Hypothesis = Schemas['Hypothesis'];
 export type NotificationView = Schemas['NotificationView'];
 export type NotificationPage = Schemas['NotificationPage'];
+export type NotificationUnreadCount = Schemas['NotificationUnreadCount'];
+export type NotificationReadAllResult = Schemas['NotificationReadAllResult'];
 
 export const API_V1_PREFIX = '/api/v1';
 export const DEV_USER_HEADER = 'X-Dev-User';
@@ -483,8 +485,20 @@ export function getEffect(
 
 // --- Notifications ---
 
-export function listNotifications(options: CallOptions): Promise<NotificationPage> {
-  return listAllPages<NotificationView>('/notifications', options);
+/** `unread`: chỉ thông báo chưa đọc (Spec 096 — "Cần bạn xử lý"); không truyền: cả lịch sử (chuông). */
+export function listNotifications(options: CallOptions & { unread?: boolean }): Promise<NotificationPage> {
+  const { unread, ...call } = options;
+  return listAllPages<NotificationView>('/notifications', call, unread ? { unread: 'true' } : {});
+}
+
+/** Số trên chuông (Spec 096 §2): server đếm sau khi dọn thông báo có việc đã đóng. */
+export function getUnreadNotificationCount(options: CallOptions): Promise<NotificationUnreadCount> {
+  return request<NotificationUnreadCount>('/notifications/unread-count', options);
+}
+
+/** "Đọc tất cả" một request (Spec 096 §2). */
+export function markAllNotificationsRead(options: CallOptions): Promise<NotificationReadAllResult> {
+  return request<NotificationReadAllResult>('/notifications/read-all', { ...options, method: 'POST', body: {} });
 }
 
 export function markNotificationRead(
