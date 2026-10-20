@@ -16,7 +16,7 @@ import { useTranslation } from 'react-i18next';
 import type { AgentThreadSummary, Message, RequestView, RunView } from '../../api/client';
 import { planProgressMeta, runTreeKey, useRunPlan } from './PlanCard';
 import { descendantRuns, formatElapsed } from './runTree';
-import { stripCitations } from './displayText';
+import { previewText } from './displayText';
 import { AgentAvatarBox } from './MessageRow';
 import { useRefDisplay } from './identityDisplay';
 import { TERMINAL_RUN_STATUSES } from './apiLabels';
@@ -99,6 +99,11 @@ export function hashNote(message: Message, requests: RequestView[]): { key: 'not
   return { key: 'notRunning', number: parsed.number };
 }
 
+/** Dòng đầu tin mở việc, bỏ các @nhắc ở đầu (tên việc dự phòng khi chưa có kế hoạch). */
+function openingLine(task: OwnTask): string {
+  return (task.opening?.text ?? '').replace(/^(?:\s*@\S+)+\s*/, '').split('\n')[0];
+}
+
 function useNow(active: boolean): number {
   const [now, setNow] = React.useState(() => Date.now());
   React.useEffect(() => {
@@ -132,6 +137,8 @@ export interface TaskCardAction {
 export interface TaskCardExtras {
   /** Dòng phụ dưới thẻ: câu agent hỏi, gợi ý nhập chỉ dẫn khi tạm dừng. */
   detail?: string;
+  /** Chữ đầy đủ của dòng phụ cho tooltip khi `detail` là bản xem trước (Spec 097); không có = `detail`. */
+  detailTitle?: string;
   action?: TaskCardAction;
 }
 
@@ -147,10 +154,11 @@ function PinnedTaskCard({ task, runs, viewer, onSelect, extras }: {
   const root = task.root;
   const { plan } = useRunPlan(root?.has_plan ? root : undefined, viewer, root ? runTreeKey(root, runs) : '');
   const version = plan?.approved ?? plan?.pending;
-  const title = (version ? stripCitations(version.title) : '')
-    || (task.opening?.text ?? '').replace(/^(?:\s*@\S+)+\s*/, '').split('\n')[0].trim()
+  // Spec 097: tên việc là chữ thường một dòng (tiêu đề kế hoạch hoặc dòng đầu tin yêu cầu), không còn markdown.
+  const title = previewText(version?.title)
+    || previewText(openingLine(task))
     || t('taskCards.untitled', { name: refDisplay(task.request.target_agent_id).label });
-  const short = title.length <= 60 ? title : `${title.slice(0, 59).trimEnd()}…`;
+  const short = previewText(title, 59);
   const progress = plan ? planProgressMeta(plan) : null;
   const status = task.state === 'working' && progress
     ? t('taskCards.status.progress', progress) : t(`taskCards.status.${task.state}`);
@@ -198,7 +206,7 @@ function PinnedTaskCard({ task, runs, viewer, onSelect, extras }: {
         )}
       </div>
       {extras?.detail && (
-        <p data-testid="pinned-task-detail" title={extras.detail}
+        <p data-testid="pinned-task-detail" title={extras.detailTitle ?? extras.detail}
           className="truncate px-2.5 pb-1.5 text-[var(--muted-foreground)]">{extras.detail}</p>
       )}
     </div>
@@ -237,9 +245,7 @@ export function HashTaskMenu({ tasks, onPick }: { tasks: OwnTask[]; onPick: (tas
           onMouseDown={(event) => event.preventDefault()} onClick={() => onPick(task)}
           className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-[var(--secondary)]">
           <span className="font-semibold">#{task.number}</span>
-          <span className="min-w-0 flex-1 truncate text-[var(--muted-foreground)]">
-            {(task.opening?.text ?? '').replace(/^(?:\s*@\S+)+\s*/, '').split('\n')[0]}
-          </span>
+          <span className="min-w-0 flex-1 truncate text-[var(--muted-foreground)]">{previewText(openingLine(task))}</span>
           <span className={`flex-none text-xs ${TONE[task.state]}`}>{t(`taskCards.status.${task.state}`)}</span>
         </button>
       ))}

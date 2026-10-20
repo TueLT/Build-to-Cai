@@ -9095,6 +9095,17 @@
             "title": "Limitations",
             "type": "array"
           },
+          "missing_capability": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Capability"
+          },
           "observations": {
             "default": [],
             "items": {

@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { listAgentThreads, type AgentThreadStatus, type AgentThreadSummary } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
 import { useStreamUpdates } from '../../api/useWorkspaceStream';
+import { previewText } from './displayText';
 import { useRefDisplay } from './identityDisplay';
 
 export function threadPath(conversationId: string, threadId: string): string {
@@ -160,7 +161,7 @@ export function SidebarThreadList({ conversationId, viewer, activeThreadId, onOp
               type="button"
               aria-current={active ? 'page' : undefined}
               onClick={() => onOpenThread(conversationId, thread.thread_id)}
-              title={thread.objective_preview}
+              title={previewText(thread.objective_preview, Infinity)}
               className={`conversation !py-1 text-xs ${active ? 'active' : ''}`}
             >
               <span className="flex min-w-0 flex-1 flex-col">
@@ -205,7 +206,7 @@ export function ChildResultRows({ threads, viewer, onOpenThread }: {
               <ThreadStatusBadge status={thread.status} />
             </span>
             <span className="line-clamp-2 text-xs text-[var(--muted-foreground)]" data-testid="result-excerpt">
-              {thread.result_preview ?? t('threads.noResult')}
+              {previewText(thread.result_preview) || t('threads.noResult')}
             </span>
             <ThreadHolder thread={thread} viewer={viewer} />
           </button>

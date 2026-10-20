@@ -5,6 +5,7 @@ import type { ConversationView, Message, RoomView } from '../../api/client';
 import { AvatarGroup } from '../common/AvatarGroup';
 import { toast } from '../common/Toaster';
 import { MorphIcon } from '../common/MorphIcon';
+import { previewText } from './displayText';
 import { useRefDisplay } from './identityDisplay';
 import { AgentAvatarBox, PersonAvatar } from './MessageRow';
 import { MentionColorProvider, usePersonHue } from './Mentions';
@@ -255,7 +256,9 @@ export function RoomBar({ room, viewer, running, children }: {
                   <AgentAvatarBox agentRef={item.agentRef} size={24} />
                   <span className="flex min-w-0 flex-col text-[length:var(--chat-small)]">
                     <span className="truncate font-semibold text-[var(--foreground)]">{refDisplay(item.agentRef).label}</span>
-                    <span className="truncate text-[var(--foreground)]">{item.title}</span>
+                    <span className="truncate text-[var(--foreground)]" title={previewText(item.title, Infinity)}>
+                      {previewText(item.title)}
+                    </span>
                     <span className="truncate text-[var(--muted-foreground)]">{item.status}</span>
                   </span>
                 </button>

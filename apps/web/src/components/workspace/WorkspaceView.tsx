@@ -17,6 +17,7 @@ import { MorphIcon } from '../common/MorphIcon';
 import { AlertCircle, ArrowRight, ArrowUp, Bell, ChevronDown, MessageSquare, Pause } from 'lucide';
 import { MultiAgentArchitectureDiagram, agentMascotColor, type DiagramAgent } from './MultiAgentArchitectureDiagram';
 import { taskStatusLabel, TASK_STATUS_TONE } from './apiLabels';
+import { previewText } from './displayText';
 import { useHumanizeRefs, useRefDisplay } from './identityDisplay';
 import { useSkillSlashMenu, type LoadSkills } from './SkillSlashMenu';
 import { agentStatus } from './RegistryAgentProfile';
@@ -190,8 +191,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
                       <li key={`paused:${item.conversation_id}`} className="flex items-center gap-3 py-2.5">
                         <MorphIcon icon={Pause} size={16} className="flex-none text-[var(--amber)]" />
                         <div className="min-w-0 flex-1">
-                          <div className="truncate text-[13px] font-medium text-[var(--foreground)]" title={item.title ?? undefined}>
-                            {item.title ?? refDisplay(item.target_agent_id).label}
+                          <div className="truncate text-[13px] font-medium text-[var(--foreground)]" title={previewText(item.title, Infinity) || undefined}>
+                            {previewText(item.title) || refDisplay(item.target_agent_id).label}
                           </div>
                           <div className="text-xs font-medium text-[var(--amber)]">{pausedSince(item.paused_at!)}</div>
                         </div>
@@ -206,7 +207,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
                         <li key={item.notification_id} className="flex items-center gap-3 py-2.5">
                           <MorphIcon icon={AlertCircle} size={16} className="flex-none text-[var(--amber)]" />
                           <div className="min-w-0 flex-1">
-                            <div className="truncate text-[13px] font-medium text-[var(--foreground)]" title={humanize(item.summary)}>{humanize(item.summary)}</div>
+                            <div className="truncate text-[13px] font-medium text-[var(--foreground)]" title={previewText(humanize(item.summary), Infinity)}>
+                              {previewText(humanize(item.summary))}
+                            </div>
                             <div className="text-xs text-[var(--muted-foreground)]">
                               {t(key ? `workspace.notification.${key}.label` : notificationKindKey(item.kind))}
                             </div>
@@ -224,7 +227,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
                       <li key={task.task_id} className="flex items-center gap-3 py-2.5">
                         <span className="status waiting flex-none"><span className="dot" /></span>
                         <div className="min-w-0 flex-1">
-                          <div className="truncate text-[13px] font-medium text-[var(--foreground)]">{task.objective}</div>
+                          <div className="truncate text-[13px] font-medium text-[var(--foreground)]" title={previewText(task.objective, Infinity)}>
+                            {previewText(task.objective)}
+                          </div>
                           <div className="text-xs text-[var(--muted-foreground)]">
                             {t('workspace.waitingTask')} · {refDisplay(task.assignee_ref).label}
                           </div>
@@ -273,7 +278,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
                           <span>{taskStatusLabel(task.status)}</span>
                         </span>
                         <button type="button" onClick={() => onSelectTask(task)} className="min-w-0 flex-1 text-left">
-                          <div className="truncate text-[13px] font-medium text-[var(--foreground)] hover:underline">{task.objective}</div>
+                          <div className="truncate text-[13px] font-medium text-[var(--foreground)] hover:underline"
+                            title={previewText(task.objective, Infinity)}>{previewText(task.objective)}</div>
                           <div className="truncate text-xs text-[var(--muted-foreground)]">
                             {refDisplay(task.requester_ref).label} → {refDisplay(task.assignee_ref).label}
                             {task.conversation_id && pausedAtOf.has(task.conversation_id) && (
@@ -314,8 +320,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
                         className="flex w-full min-w-0 flex-col rounded-md px-1.5 py-1.5 text-left text-xs hover:bg-[var(--secondary)]"
                       >
                         {/* Spec 020: tiêu đề từ tin nhắn đầu; chưa có thì chỉ hiện agent. */}
-                        <span className="w-full truncate text-[var(--foreground)]" title={item.title ?? undefined}>
-                          {item.title ?? refDisplay(item.target_agent_id).label}
+                        <span className="w-full truncate text-[var(--foreground)]" title={previewText(item.title, Infinity) || undefined}>
+                          {previewText(item.title) || refDisplay(item.target_agent_id).label}
                         </span>
                         {item.title && (
                           <span className="w-full truncate text-xs text-[var(--muted-foreground)]">
