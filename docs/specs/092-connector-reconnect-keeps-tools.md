@@ -1,7 +1,7 @@
 # SPEC 092 — Ngắt và kết nối lại tài khoản không đụng tới tool của agent
 
 - Trạng thái: **Approved** 20/10/2026. Owner duyệt hướng đề xuất ("yes to all") và yêu cầu triển khai, merge, deploy.
-- Issue/PR: bổ sung khi mở PR
+- Issue/PR: PR #233
 - Owner và nhóm phối hợp: BE (connector), FE (màn Kết nối)
 - Người/ngày phê duyệt: owner (Hoang Phong), cũng là Project Lead, 20/10/2026 (trong thread)
 - Quyết định nền: [Spec 016](016-google-workspace-mcp-and-connector-directory.md) (màn Kết nối, bật/tắt),
@@ -103,4 +103,17 @@ Sản phẩm khác (Zapier, Make, Power Automate, Copilot Studio) đều tách h
 
 ## Kết quả review
 
-Bổ sung sau khi triển khai.
+- Triển khai ở PR #233: `disable` của connector có tài khoản chỉ thu hồi token (org: `_unlink_account`, user:
+  `_unlink_user_accounts`), không ghi version, receipt `tool_ids: []`; `used_elsewhere` trên `GET /connectors`
+  (`_other_definitions`, `connector_usage`); limitation `ORG_ACCOUNT_NOTE` ở gateway cho binding `account: org`; màn Kết nối
+  có mục "Đang dùng ở", nút theo §2, hộp thoại ngắt mới.
+- Khác so với bản spec:
+  - Limitation ghi "Cài đặt › Kết nối" (đường dẫn thật của màn Kết nối) thay cho "Quản trị › Kết nối".
+  - Máy chủ connector không truy cập được khi ngắt tài khoản org → 503 `connector_unreachable`, không đổi gì.
+  - Connector chỉ Template khác dùng hiện nhãn "Template khác đang dùng" thay cho "Chưa bật".
+- Test: `tests/integration/test_connectors.py` (ngắt org giữ binding và version, connector không tài khoản gỡ tool như cũ,
+  run pin gặp `google_not_connected` có limitation, máy chủ tắt → 503), `test_connectors_personal.py` (ngắt user giữ
+  binding, lần hai 409, tool cá nhân không có limitation org), `test_spaces.py` (`used_elsewhere` ở org gốc, space trả
+  rỗng), Vitest `ConnectionsView.test.tsx`.
+- Browser pass (không model thật): `/mnt/project-files/reviews/spec-092-browser-pass/README.md`.
+- Chưa kiểm: tài khoản Google thật và model thật gặp `google_not_connected`.

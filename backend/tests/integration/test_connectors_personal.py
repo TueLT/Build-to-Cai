@@ -17,6 +17,7 @@ from harness.coordination import runner
 from harness.runtime.types import (
     DelegateOutcome, DelegationRequest, FinalOutcome, ToolCallOutcome,
 )
+from integrations import mcp_gateway
 from persistence.checkpoint import postgres_checkpointer
 from persistence.schema import audit_events
 from task_services import connectors as connectors_module
@@ -195,12 +196,21 @@ def test_disable_revokes_every_linked_account(personal, engine):
                            json={"expected_template_version": current}, headers=headers(ADMIN_B))
     assert response.status_code == 200, response.text
     receipt = response.json()
-    assert receipt["account_unlinked"] is True
+    # Spec 092 §1: chỉ thu hồi token, không ghi version; binding tool cá nhân giữ nguyên.
+    assert (receipt["account_unlinked"], receipt["template_version"], receipt["enabled"], receipt["tool_ids"]) == (
+        True, current, True, [])
+    assert version(client, headers, ADMIN_B) == current
     unlinked = audits(engine, "connector.account_unlinked")
     # Fake OAuth dùng chung một email demo nên hai dòng audit trùng resource_id; so với trước disable có đúng +2 dòng.
     assert len(unlinked) - before_unlinked == 2
     # Token đã bị xóa khỏi server: link lại được và trạng thái của từng user về not_connected.
-    assert my_listing(client, headers, DESK_HEAD).json()["items"][0]["account"]["status"] == "not_connected"
+    mine = my_listing(client, headers, DESK_HEAD).json()["items"][0]
+    assert (mine["account"]["status"], mine["enabled"], mine["tool_ids"]) == (
+        "not_connected", True, ["personal_drive_search"])
+    # Không còn ai liên kết: không có gì để ngắt → 409.
+    again = client.post(f"/api/v1/connectors/{PERSONAL}/disable",
+                        json={"expected_template_version": current}, headers=headers(ADMIN_B))
+    assert again.status_code == 409, again.text
 
 
 # --- Run với tool personal: subject = initiator, không fallback (acceptance 3, 5) ---
@@ -236,10 +246,13 @@ def test_personal_tool_fails_closed_without_linked_requester_account(personal, e
     (row,) = [r for r in audits(engine, "tool_call") if r["run_id"] == child_id]
     assert (row["decision"], row["reason_code"], row["subject_id"]) == ("allow", "tool_error", DESK_HEAD)
     child_context = [c for c in PersonalModel.contexts if c.agent_id == KB_RESEARCHER][-1]
-    (error,) = [result.error for result in child_context.tool_results if result.error]
+    (failed,) = [result for result in child_context.tool_results if result.error]
+    error = failed.error
     # DESK_HEAD chưa link account cá nhân: lỗi có cấu trúc user_account_not_connected, KHÔNG fallback org token.
     assert error.code == "tool_error" and "user_account_not_connected" in error.message
     assert "google_not_connected" not in error.message
+    # Spec 092: câu "admin kết nối lại" chỉ dành cho tài khoản của tổ chức.
+    assert mcp_gateway.ORG_ACCOUNT_NOTE not in failed.limitations
 
 
 def test_personal_tool_runs_with_linked_requester_account(personal, engine):

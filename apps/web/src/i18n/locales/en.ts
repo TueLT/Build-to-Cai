@@ -1472,6 +1472,16 @@ export const en: Translations = {
     enabled: 'Enabled',
     notEnabled: 'Not enabled',
     enableTools: 'Enable tools…',
+    // Spec 092: the tool picker only adds tools to the Template the org runs, unlike signing in again.
+    addTools: 'Add tools to this Template',
+    usedElsewhere: 'Used by another Template',
+    usedIn: {
+      title: 'Used in',
+      thisTemplate: 'This Template: {{agents}}',
+      definition: '{{name}} (v{{version}}): {{agents}}',
+      spaces: 'running in spaces: {{spaces}}',
+      noSpaces: 'no space runs it yet',
+    },
     riskTier: 'Risk tier: {{tier}}',
     origin: 'Server',
     tools: 'Enabled tools',
@@ -1521,6 +1531,7 @@ export const en: Translations = {
     cancel: 'Cancel',
     disconnectTitle: 'Disconnect {{name}}?',
     disconnectBody: 'A new Template version will remove these tools and detach them from every agent using them. Running runs keep their pinned version.',
+    disconnectAgents: 'Agents losing these tools: {{agents}}',
     confirmDisconnect: 'Disconnect',
     done: 'Saved Template version {{version}}.',
     account: {
@@ -1536,7 +1547,6 @@ export const en: Translations = {
       linkTitle: 'Connect an account for {{name}}',
       linkBody: 'Continue to open the sign-in screen and grant access to cAI. Read tools and write tools (if the connector allows them) are enabled on this page; each write only runs after it is approved. After allowing, you come back here to choose the tools to enable for the org.',
       proceed: 'Continue to sign in',
-      link: 'Connect account',
       reconnect: 'Reconnect',
       writeMissing: 'The account has not granted write access: write tools will be refused. Reconnect and allow write access (read tools keep working).',
       reconnectForWrite: 'Reconnect to grant write access',
@@ -1545,8 +1555,10 @@ export const en: Translations = {
       returnError: 'Connecting the account failed ({{reason}}). Try again.',
       returnMismatch: 'You chose a different Google account from the one you signed in with ({{email}}). Please choose the right account.',
       disconnectBody: 'Access for {{email}} will be revoked and removed from the connector server.',
+      // Spec 092: disconnecting a connector with an account keeps the agents' tools.
+      disconnectKeepsTools: 'Only the account is disconnected. Agents keep their tools; the tools report "not connected" until you click Reconnect.',
       unlinked: 'Account disconnected.',
-      unlinkFailed: 'Tools were removed but the account could not be revoked (connector server unreachable). Click Disconnect again once the server is back.',
+      unlinkFailed: 'The account could not be revoked (connector server unreachable). Click Disconnect again once the server is back.',
     },
     admin: {
       title: 'Manage connectors',
@@ -1564,7 +1576,7 @@ export const en: Translations = {
       disconnectTitle: 'Disconnect your personal account from {{name}}?',
       disconnectBody: 'Access for {{email}} will be revoked and removed from the connector server. The agent will no longer run personal tools with this account until you reconnect.',
       unlinked: 'Personal account disconnected.',
-      disconnectAllBody: 'Disabling the personal connector will revoke the personal Google accounts of {{count}} linked members.',
+      disconnectAllBody: 'Disconnecting will revoke the personal Google accounts of {{count}} linked members.',
       // Spec 057 Q14.
       freebusy: {
         label: 'Let colleagues see when I am free or busy',
