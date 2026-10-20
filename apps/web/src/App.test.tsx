@@ -126,8 +126,9 @@ describe('App — mục Phòng ở sidebar', () => {
     expect(screen.queryByTestId('sidebar-rooms')).toBeNull();
     const nav = screen.getByRole('navigation', { name: 'Điều hướng chính' });
     expect(within(nav).getAllByRole('button').map((button) => button.textContent?.trim())).toEqual(['Tổng quan', 'Template', 'Quản trị']);
-    // Chuông ở đầu sidebar (desktop) và viên nang nổi (mobile); CSS ẩn một trong hai theo bề rộng (jsdom không áp CSS).
-    expect(screen.getAllByRole('button', { name: 'Thông báo' }).length).toBeGreaterThan(0);
+    // Một chuông chung ngoài sidebar cho cả desktop và mobile.
+    expect(screen.getByRole('button', { name: 'Thông báo' })).toBeInTheDocument();
+    expect(within(document.querySelector('aside.sidebar')! as HTMLElement).queryByRole('button', { name: 'Thông báo' })).toBeNull();
   });
 
   it('admin vào Công việc / Trang chính thì chuyển về Tổng quan (/overview)', async () => {

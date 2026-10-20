@@ -91,7 +91,7 @@
 
   --sidebar-width: 264px;
   --inspector-width: 320px;
-    --chrome-top: 56px;
+  --chrome-top: 56px;
   --chrome-inset-x: 20px;
   --radius-glass: 9999px;
   --radius-glass-lg: 14px;
@@ -663,10 +663,8 @@ button.entity-chip:hover, button.mention.entity-agent:hover { text-decoration: u
    <main> không còn là vùng cuộn và trang bị cắt dưới overflow-hidden. */
 .main-column { position: relative; flex: 1; min-width: 0; height: 100dvh; display: flex; flex-direction: column; }
 .chrome-left { position: absolute; top: 8px; left: var(--chrome-inset-x); z-index: 20; }
-.chrome-right { position: absolute; top: 8px; right: var(--chrome-inset-x); z-index: 20; }
-/* Desktop: chuông thông báo nằm ở đầu sidebar, không còn viên nang nổi nào trên nội dung → chỉ chừa đệm 16px phía trên
-   (user 20/10: đầu trang thừa khoảng trắng). Mobile giữ 56px cho nút mở menu và chuông nổi. */
-@media (min-width: 768px) { :root { --chrome-top: 16px; } }
+/* Neo theo khung nhìn để chuông luôn ở ngoài cùng bên phải, kể cả khi mở Inspector. */
+.chrome-right { position: fixed; top: 8px; right: var(--chrome-inset-x); z-index: 20; }
 
 /* Không đặt position ở đây: popover thông báo dùng chung class với absolute/fixed của nó. ::before cần cha đã định vị
    (viên nang tự đặt relative). */
@@ -725,8 +723,10 @@ button.entity-chip:hover, button.mention.entity-agent:hover { text-decoration: u
   opacity: 0; transition: opacity var(--transition) var(--ease-out);
 }
 .scroll-edge[data-edge="top"] {
+  /* Mép trên trong hơn để vẫn đọc được nội dung cuộn qua vùng chuông thông báo. */
+  --edge-blur: .75px;
   top: 0; height: var(--edge-h, 24px);
-  background: linear-gradient(to bottom, color-mix(in oklch, var(--background) 85%, transparent), transparent);
+  background: linear-gradient(to bottom, color-mix(in oklch, var(--background) 12%, transparent), transparent);
   -webkit-mask-image: linear-gradient(to bottom, #000 50%, transparent);
   mask-image: linear-gradient(to bottom, #000 50%, transparent);
 }
@@ -738,8 +738,8 @@ button.entity-chip:hover, button.mention.entity-agent:hover { text-decoration: u
 }
 .scroll-edge[data-on] {
   opacity: 1;
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(var(--edge-blur, 8px));
+  backdrop-filter: blur(var(--edge-blur, 8px));
 }
 @media (prefers-reduced-transparency: reduce) {
   .scroll-edge[data-on] { -webkit-backdrop-filter: none; backdrop-filter: none; } /* còn lại gradient mờ dần */
@@ -893,6 +893,9 @@ button.entity-chip:hover, button.mention.entity-agent:hover { text-decoration: u
 .inspector-wrap.open .inspector {
   transform: translateX(0);
 }
+
+/* Desktop: chừa hàng chuông nổi để nút đóng Inspector không bị che. Mobile dùng drawer phủ lên chuông. */
+@media (min-width: 768px) { .inspector { padding-top: var(--chrome-top); } }
 
 /* Bóng chỉ khi panel đang nổi đè lên nội dung (lúc trượt), để mép panel tách khỏi nội dung bên dưới. */
 .inspector-wrap.open:not(.docked) .inspector {

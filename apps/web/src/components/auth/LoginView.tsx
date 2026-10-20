@@ -1,13 +1,16 @@
-import React, { useEffect, useId, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { ArrowRight, CircleAlert } from 'lucide';
 import { useTranslation } from 'react-i18next';
+import { CaiWorkspaceLogo } from '../common/CaiWorkspaceLogo';
 import { Dropdown } from '../common/Dropdown';
 import { GoogleLogo } from '../common/GoogleLogo';
-import { CaiWorkspaceLogo } from '../common/CaiWorkspaceLogo';
+import { MorphIcon } from '../common/MorphIcon';
 import {
   DEV_PERSONAS, ONBOARDING_PEOPLE, initialsOf, isSystemPrincipal, registerPersonas, shortOrgLabel,
 } from '../../api/identities';
 import { getAuthConfig, getDevPersonas, googleSignInUrl, type AuthConfigView, type DevPersonaOrg } from '../../api/client';
 import type { PersonaId } from '../../types/cai-workspace';
+import './LoginView.css';
 
 /**
  * Màn đăng nhập (Spec 057 §7, Spec 011 §3).
@@ -30,14 +33,65 @@ interface LoginViewProps {
   next?: string;
 }
 
+interface BlossomBurst {
+  id: number;
+  x: number;
+  y: number;
+}
+
 /** Lỗi đăng nhập Google mà server gắn khi đưa trình duyệt về `/login?error=…`. */
 function readSignInError(): string | null {
   if (typeof window === 'undefined') return null;
   return new URLSearchParams(window.location.search).get('error');
 }
 
+/** Cánh hoa trang trí: chuyển động bằng CSS, không bắt chuột hay đi vào accessibility tree. */
+function SakuraBackground() {
+  return (
+    <div className="login-sakura" aria-hidden="true">
+      {Array.from({ length: 30 }, (_, index) => (
+        <span key={index} className="login-sakura-petal" style={{
+          '--petal-left': `${(index * 47 + 7) % 103}%`,
+          '--petal-size': `${18 + (index * 7) % 19}px`,
+          '--petal-duration': `${17 + (index * 3) % 15}s`,
+          '--petal-delay': `${-((index * 7.3) % 32)}s`,
+          '--petal-drift': `${(index % 2 ? -1 : 1) * (35 + (index * 17) % 100)}px`,
+          '--petal-turn': `${index * 37}deg`,
+          '--petal-sway': `${3 + index % 4}s`,
+        } as React.CSSProperties}>
+          <svg className="login-sakura-petal-shape" viewBox="0 0 32 38" focusable="false">
+            <path d="M16 36C12 29 2 22 2 12C2 5 7 1 12 2L16 7L20 2C25 1 30 5 30 12C30 22 20 30 16 36Z" fill="currentColor" />
+            <path d="M16 31C18 22 19 15 17 10" fill="none" stroke="white" strokeOpacity=".3" strokeLinecap="round" />
+          </svg>
+        </span>
+      ))}
+    </div>
+  );
+}
+
 export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/workspace' }) => {
   const { t } = useTranslation();
+  const [blossomBursts, setBlossomBursts] = useState<BlossomBurst[]>([]);
+  const nextBurstId = useRef(0);
+  useEffect(() => {
+    const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    if (!motion) return undefined;
+    const clearBursts = () => { if (motion.matches) setBlossomBursts([]); };
+    motion.addEventListener('change', clearBursts);
+    return () => motion.removeEventListener('change', clearBursts);
+  }, []);
+  const moveGlow = (event: React.PointerEvent<HTMLElement>) => {
+    if (event.pointerType === 'touch') return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    event.currentTarget.style.setProperty('--login-pointer-x', `${event.clientX - bounds.left}px`);
+    event.currentTarget.style.setProperty('--login-pointer-y', `${event.clientY - bounds.top}px`);
+  };
+  const bloomAtPointer = (event: React.PointerEvent<HTMLElement>) => {
+    if (event.button !== 0 || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const burst = { id: nextBurstId.current++, x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+    setBlossomBursts((previous) => [...previous.slice(-5), burst]);
+  };
   const [config, setConfig] = useState<AuthConfigView | null>(null);
   const [signInError] = useState(readSignInError);
   useEffect(() => {
@@ -50,6 +104,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
     return () => controller.abort();
   }, []);
   const demoAccountId = useId();
+  const titleId = useId();
 
   const [demoAccount, setDemoAccount] = useState<PersonaId | ''>('');
   // Người mẫu từ DB; null = chưa tải hoặc backend chưa có route (dùng danh sách chép tay).
@@ -106,20 +161,58 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
       .map(persona => ({ value: persona.id, label: persona.full, icon: avatar(persona.initials) })));
 
   return (
-    <div className="login-shell">
-      <div className="login-card">
-        {/* Logo cAI Workspace (lockup) thay cho chip logo + dòng tên; chữ theo màu chữ của theme. */}
-        <div className="mb-6 flex flex-col items-start gap-4 text-[var(--foreground)]">
-          <CaiWorkspaceLogo height={40} className="-ml-1" />
-          <h1 className="text-[length:var(--text-lg)] font-semibold leading-tight">{t('auth.title', 'Đăng nhập')}</h1>
-        </div>
+    <main className="login-shell login-signin" onPointerMove={moveGlow} onPointerDown={bloomAtPointer}>
+      <SakuraBackground />
+      <div className="login-blossom-interactions" aria-hidden="true">
+        {blossomBursts.map((burst) => (
+          <span key={burst.id} className="login-blossom-burst" style={{ left: burst.x, top: burst.y }}
+            onAnimationEnd={(event) => {
+              if (event.target === event.currentTarget) {
+                setBlossomBursts((previous) => previous.filter((item) => item.id !== burst.id));
+              }
+            }}>
+            {Array.from({ length: 5 }, (_, index) => (
+              <span key={index} className="login-blossom-spark" style={{ '--spark-angle': `${index * 72}deg` } as React.CSSProperties} />
+            ))}
+          </span>
+        ))}
+      </div>
+      <div className="login-signin-layout">
+        <aside className="login-signin-story">
+          <CaiWorkspaceLogo height={38} className="login-signin-brand" />
+          <div className="login-signin-art" aria-hidden="true">
+            <div className="login-signin-orbit login-signin-orbit-outer" />
+            <div className="login-signin-orbit login-signin-orbit-inner" />
+            <div className="login-signin-art-core">
+              <CaiWorkspaceLogo variant="mark" height={96} title={null} />
+            </div>
+            <span className="login-signin-orbit-dot login-signin-orbit-dot-one" />
+            <span className="login-signin-orbit-dot login-signin-orbit-dot-two" />
+          </div>
+          <div className="login-signin-story-copy">
+            <p className="login-signin-eyebrow">{t('auth.workspaceLabel')}</p>
+            <h2 className="login-signin-story-title">
+              <span>{t('auth.storyTitle')}</span>
+              <span>{t('auth.storyTitleAccent')}</span>
+            </h2>
+            <p className="login-signin-story-description">{t('auth.storyDescription')}</p>
+          </div>
+        </aside>
+
+      <section className="login-signin-card" aria-labelledby={titleId}>
+        <CaiWorkspaceLogo height={36} className="login-signin-mobile-brand" />
+        <header className="login-signin-header">
+          <p className="login-signin-eyebrow">{t('auth.welcome')}</p>
+          <h1 id={titleId} className="login-signin-title">{t('auth.title', 'Đăng nhập')}</h1>
+          <p className="login-signin-intro">{t('auth.intro')}</p>
+        </header>
 
         {signInError && (
-          <p role="alert" data-testid="signin-error"
-            className="mb-4 rounded-[var(--radius-md)] border border-[var(--red)]/40 bg-[var(--red-soft)] p-2.5 text-[length:var(--text-sm)] text-[var(--red)]">
-            {signInError === 'google_not_linked' ? t('auth.googleNotLinked')
-              : signInError === 'signup_expired' ? t('auth.signupExpired') : t('auth.googleFailed')}
-          </p>
+          <div role="alert" data-testid="signin-error" className="login-signin-error">
+            <MorphIcon icon={CircleAlert} size={17} aria-hidden="true" />
+            <p>{signInError === 'google_not_linked' ? t('auth.googleNotLinked')
+              : signInError === 'signup_expired' ? t('auth.signupExpired') : t('auth.googleFailed')}</p>
+          </div>
         )}
 
         {config?.google_enabled && (
@@ -130,20 +223,20 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
         )}
 
         {config && !config.google_enabled && !config.dev_identity_enabled && (
-          <p role="status" className="text-[length:var(--text-sm)] text-[var(--muted-foreground)]">{t('auth.noMethod')}</p>
+          <p role="status" className="login-signin-status">{t('auth.noMethod')}</p>
         )}
 
         {config?.google_enabled && config.dev_identity_enabled && (
-          <div className="my-5 flex items-center gap-3 text-[length:var(--text-sm)] text-[var(--muted-foreground)]">
-            <span className="h-px flex-1 bg-[var(--border)]" />
+          <div className="login-signin-divider">
+            <span aria-hidden="true" />
             <span>{t('auth.orSample')}</span>
-            <span className="h-px flex-1 bg-[var(--border)]" />
+            <span aria-hidden="true" />
           </div>
         )}
 
         {config?.dev_identity_enabled && (
-        <div>
-          <label htmlFor={demoAccountId} className="block mb-2 text-[length:var(--text-sm)] font-medium text-[var(--foreground)]">
+        <div className="login-signin-demo">
+          <label htmlFor={demoAccountId} className="login-signin-label">
             {t('auth.demoAccount', 'Chọn tài khoản demo để test')}
           </label>
           <Dropdown<PersonaId>
@@ -153,6 +246,9 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
             size="lg"
             showCheckmark
             menuTextSize="sm"
+            placement="top"
+            className="login-persona-picker"
+            menuClassName="login-persona-menu"
             options={demoOptions}
             value={demoAccount || undefined}
             onChange={setDemoAccount}
@@ -160,15 +256,17 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
           />
           <button
             type="button"
-            className="btn block mt-2 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="login-signin-submit"
             disabled={!demoAccount}
             onClick={() => { if (demoAccount) onSuccess(demoAccount); }}
           >
-            {t('auth.demoEnter', 'Vào bằng tài khoản demo')}
+            <span>{t('auth.demoEnter', 'Vào bằng tài khoản demo')}</span>
+            <MorphIcon icon={ArrowRight} size={18} className="login-signin-arrow" aria-hidden="true" />
           </button>
         </div>
         )}
+      </section>
       </div>
-    </div>
+    </main>
   );
 };

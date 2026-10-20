@@ -2786,6 +2786,12 @@ export const en: Translations = {
   },
   auth: {
     title: 'Sign in',
+    intro: 'Continue your work in your workspace.',
+    welcome: 'Welcome back',
+    workspaceLabel: 'A shared workspace',
+    storyTitle: 'People and AI.',
+    storyTitleAccent: 'One team.',
+    storyDescription: 'Connect with colleagues, share ideas, and bring your work across the finish line.',
     demoAccount: 'Choose a sample person to test',
     demoPlaceholder: 'Choose a person…',
     demoEnter: 'Continue as sample person',

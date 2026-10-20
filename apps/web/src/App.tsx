@@ -50,7 +50,6 @@ import { useConversation } from './api/useConversation';
 import { listConversations } from './api/client';
 import { Sidebar } from './components/workspace/Sidebar';
 import { ShellChrome } from './components/workspace/ShellChrome';
-import { NotificationBell } from './components/workspace/NotificationBell';
 import { ScrollEdges } from './components/common/ScrollEdges';
 import { IntelligentWorkspaceView } from './components/workspace/intelligent/IntelligentWorkspaceView';
 import { ConversationView } from './components/workspace/ConversationView';
@@ -794,7 +793,7 @@ function WorkspaceApp({
     [handleMarkAllNotificationsRead]);
   const sidebarResizeHandle = useMemo(
     () => <PanelResizeHandle side="left" panel={sidebarWidth} label={t('common.resizeSidebar')} />, [sidebarWidth, t]);
-  // Chuông thông báo: desktop ở đầu sidebar, mobile nổi góc phải (ShellChrome). Cùng dữ liệu cho hai chỗ.
+  // Bước 6 / Spec 011, 096: một chuông chung nổi góc phải khung nhìn trên desktop và mobile.
   const bellProps = {
     notifications,
     unreadCount: unreadCountResource.data?.unread ?? 0,
@@ -810,7 +809,6 @@ function WorkspaceApp({
     onViewAllTasks: canViewAdmin ? (canUseTickets ? openTickets : undefined) : openAllTasks,
     viewAllLabel: canViewAdmin ? t('notifications.viewAllTickets') : undefined,
   };
-  const sidebarBell = <NotificationBell {...bellProps} placement="sidebar" />;
 
   const pendingTaskCount = tasks.filter(
     (task) => task.assignee_ref === devUser && (task.status === 'open' || task.status === 'waiting')
@@ -864,7 +862,6 @@ function WorkspaceApp({
                   rooms={canViewAdmin ? NO_ROOMS : rooms}
                   onOpenRoom={openRoomFromSidebar}
                   resizeHandle={sidebarResizeHandle}
-                  notificationBell={sidebarBell}
                 />
 
                 <div className="app-body">

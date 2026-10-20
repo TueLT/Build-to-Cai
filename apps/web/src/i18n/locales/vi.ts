@@ -2800,6 +2800,12 @@ export const vi = {
   },
   auth: {
     title: 'Đăng nhập',
+    intro: 'Tiếp tục công việc trong không gian của bạn.',
+    welcome: 'Chào mừng trở lại',
+    workspaceLabel: 'Không gian làm việc chung',
+    storyTitle: 'Con người và AI.',
+    storyTitleAccent: 'Cùng một đội ngũ.',
+    storyDescription: 'Kết nối đồng nghiệp, trao đổi ý tưởng và cùng đưa công việc về đích.',
     demoAccount: 'Chọn người dùng mẫu',
     demoPlaceholder: 'Chọn người dùng mẫu',
     demoEnter: 'Vào bằng người mẫu',

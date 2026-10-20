@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { LoginView } from './LoginView';
 import { DEV_PERSONAS } from '../../api/identities';
@@ -51,9 +51,13 @@ describe('LoginView', () => {
     const onSuccess = vi.fn();
     render(<LoginView onSuccess={onSuccess} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Chọn người dùng mẫu' }));
-    const options = await within(screen.getByRole('listbox')).findAllByRole('option');
-    expect(options.map((option) => option.getAttribute('data-value'))).toEqual([
-      'user-fleet-manager', 'user-fleet-reporter', 'user-new-admin', 'user-gv-01', 'user-sv-01']);
+    // Menu có thể hiện danh sách dự phòng trước khi request người mẫu từ DB hoàn tất.
+    const options = await waitFor(() => {
+      const loaded = within(screen.getByRole('listbox')).getAllByRole('option');
+      expect(loaded.map((option) => option.getAttribute('data-value'))).toEqual([
+        'user-fleet-manager', 'user-fleet-reporter', 'user-new-admin', 'user-gv-01', 'user-sv-01']);
+      return loaded;
+    });
     const byId = (id: string) => options.find((option) => option.getAttribute('data-value') === id)!;
     const headers = within(screen.getByRole('listbox')).getAllByRole('presentation').map((row) => row.textContent);
     expect(headers).toEqual(['GSM', 'Trường CS101']);
