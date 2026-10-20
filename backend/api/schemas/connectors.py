@@ -69,6 +69,22 @@ class ConnectorAccountView(ContractModel):
     linked_accounts: int | None = None
 
 
+class ConnectorUsageAgent(ContractModel):
+    agent_id: OpaqueId
+    name: str
+
+
+class ConnectorUsageView(ContractModel):
+    """Spec 092 §1: một định nghĩa Template org sở hữu (khác Template org đang chạy, version mới nhất) có binding của
+    connector: agent dùng tool của connector và tên các space đang chạy định nghĩa đó."""
+
+    template_id: OpaqueId
+    name: str
+    version: Version
+    agents: list[ConnectorUsageAgent] = []
+    spaces: list[str] = []
+
+
 class ConnectorView(ContractModel):
     """Một mục danh mục: đã bật cho org chưa (có binding trong Template hiện hành), truy cập được không."""
 
@@ -92,6 +108,8 @@ class ConnectorView(ContractModel):
     scope_kind: str | None = None
     scope_required: bool = False
     agent_scopes: list[AgentScopeView] = []
+    # Spec 092 §1: định nghĩa khác của org dùng connector (org con/space: rỗng).
+    used_elsewhere: list[ConnectorUsageView] = []
 
 
 class ConnectorDirectoryView(ContractModel):
@@ -137,17 +155,23 @@ class DisableConnectorCommand(CommandModel):
 
 
 class ConnectorReceipt(ContractModel):
-    """Kết quả bật/tắt: Template version mới đã đặt hiện hành."""
+    """Kết quả bật/tắt: Template version hiện hành sau thao tác.
+
+    Spec 092 §1: tắt connector có tài khoản (`org_oauth`/`user_oauth`) chỉ ngắt tài khoản, không ghi version:
+    `template_version` = version hiện hành, `enabled` = Template còn binding của connector, `tool_ids` và
+    `removed_from_agents` rỗng."""
 
     connector_id: OpaqueId
     template_version: Version
     enabled: bool
     tool_ids: list[OpaqueId]
-    # Tắt: agent bị gỡ tool của connector (hoặc effect tool trỏ tới tool đó) trong cùng version.
+    # Tắt connector không có tài khoản: agent bị gỡ tool của connector (hoặc effect tool trỏ tới tool đó) trong cùng
+    # version.
     removed_from_agents: list[OpaqueId]
-    # Tắt: effect `kind: tool` trỏ tới tool của connector bị gỡ khỏi Template (Spec 022).
+    # Tắt connector không có tài khoản: effect `kind: tool` trỏ tới tool của connector bị gỡ khỏi Template (Spec 022).
     removed_effects: list[OpaqueId] = []
-    # Tắt connector `org_oauth` (Spec 018): server đã thu hồi + xóa token của org chưa; None = không áp dụng.
+    # Tắt connector có tài khoản: server đã thu hồi + xóa token (của org, hoặc của mọi user đã link) chưa; None = không
+    # áp dụng.
     account_unlinked: bool | None = None
 
 
