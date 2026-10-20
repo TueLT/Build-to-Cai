@@ -1189,7 +1189,7 @@ export function AdminOverviewPage({ devUser }: { devUser: string }) {
   const { t } = useTranslation();
   return (
     <section className="space-y-4" aria-label={t('nav.overview')}>
-      <NewOrgSetupCard />
+      <NewOrgSetupCard devUser={devUser} />
       <OverviewTab devUser={devUser} />
     </section>
   );

@@ -74,8 +74,9 @@ def people_text(people: dict[str, Any]) -> str:
     return dump_yaml({**people, "people": rows})
 
 
-def file_tree(definition: TemplateDefinition, people: dict[str, Any]) -> dict[str, TreeFile]:
-    """Cây file của định nghĩa + `people.yaml`, theo thứ tự export."""
+def file_tree(definition: TemplateDefinition, people: dict[str, Any] | None) -> dict[str, TreeFile]:
+    """Cây file của định nghĩa + `people.yaml` (không có khi `people` là None: định nghĩa org không dùng), theo thứ tự
+    export."""
     probe = template_from_content(render_content(definition.content, PROBE_ORG, probe_values(definition.slots)))
     hints = {f"{AGENTS_DIR}/{agent.member_id}.yaml": agent.display_name + (" (đang tắt)" if agent.disabled else "")
              for agent in probe.agents}
@@ -85,8 +86,9 @@ def file_tree(definition: TemplateDefinition, people: dict[str, Any]) -> dict[st
     for item in definition_files(definition):
         editable = item.text is not None and is_editable(item.path)
         tree[item.path] = TreeFile(item.path, item.text, item.size, editable, hints.get(item.path, ""))
-    text = people_text(people)
-    tree[PEOPLE_FILE] = TreeFile(PEOPLE_FILE, text, len(text.encode("utf-8")), True)
+    if people is not None:
+        text = people_text(people)
+        tree[PEOPLE_FILE] = TreeFile(PEOPLE_FILE, text, len(text.encode("utf-8")), True)
     return tree
 
 

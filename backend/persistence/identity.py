@@ -7,13 +7,16 @@ vì quyền và scope có thể đã đổi.
 
 import uuid
 from collections.abc import Iterable
+from dataclasses import dataclass
 
-from sqlalchemy import Engine, insert, or_, select
+from sqlalchemy import Connection, Engine, exists, insert, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from governance.auth.actions import Action
 from governance.auth.context import ExecutionContext, ExecutionScope, ScopeEntry
-from persistence.schema import execution_scopes, orgs, principals, runs, scope_entries
+from persistence.schema import (
+    execution_scopes, orgs, principals, role_memberships, runs, scope_entries, template_current,
+)
 
 
 class UnknownPrincipal(LookupError):
@@ -26,6 +29,46 @@ class NotOrgMember(LookupError):
     def __init__(self, verified_user_id: str, org_id: str) -> None:
         super().__init__(f"{verified_user_id} không thuộc org {org_id}")
         self.org_id = org_id
+
+
+@dataclass(frozen=True)
+class OrgMembership:
+    org_id: str
+    name: str | None
+    parent_org_id: str | None
+    holds_role: bool
+
+
+def user_memberships(conn: Connection, principal_id: str) -> list[OrgMembership]:
+    """Org người dùng là thành viên active (Spec 087 §7), org gốc trước rồi theo thời gian vào; space bị tắt bị bỏ.
+
+    `holds_role`: người giữ ít nhất một role ở version Template hiện hành của org đó. Org gốc chỉ giữ Template và quản trị
+    (Spec 087 §11, 19/10/2026): người làm việc trong space là thành viên org gốc (đăng nhập, kết nối Google) nhưng không
+    giữ role ở đó."""
+    holds = exists().where(
+        role_memberships.c.org_id == principals.c.org_id, role_memberships.c.principal_id == principals.c.principal_id,
+        role_memberships.c.template_version == template_current.c.version)
+    rows = conn.execute(
+        select(principals.c.org_id, orgs.c.name, orgs.c.parent_org_id, holds.label("holds_role"))
+        .outerjoin(orgs, orgs.c.org_id == principals.c.org_id)
+        .outerjoin(template_current, template_current.c.org_id == principals.c.org_id)
+        .where(
+            principals.c.principal_id == principal_id,
+            principals.c.kind == "user",
+            principals.c.status == "active",
+            # Space bị tắt (Spec 087 §6) không chọn được; org không có dòng `orgs` vẫn dùng được.
+            or_(orgs.c.status.is_(None), orgs.c.status == "active"),
+        )
+        .order_by(orgs.c.parent_org_id.is_not(None), principals.c.created_at, principals.c.org_id)
+    ).all()
+    return [OrgMembership(row.org_id, row.name, row.parent_org_id, bool(row.holds_role)) for row in rows]
+
+
+def working_orgs(memberships: list[OrgMembership]) -> list[OrgMembership]:
+    """Org hiện ở bộ chuyển org và org mặc định (phần tử đầu): các org người đó giữ role; không giữ role ở đâu thì mọi
+    org. Người chỉ có role ở space không thấy org gốc (chỉ là nơi admin giữ Template), và vào thẳng space của mình."""
+    with_role = [item for item in memberships if item.holds_role]
+    return with_role or memberships
 
 
 class PgContextResolver:
@@ -98,26 +141,15 @@ class PgContextResolver:
         """Org của request lấy từ record principal (Spec 087 §7): người có thể là thành viên nhiều org (org gốc và space).
 
         `requested_org` (header `X-CAI-Org`) chỉ chọn trong các org người đó là thành viên active, không cấp gì thêm;
-        org khác → `NotOrgMember`. Không chọn → org gốc của người đó (org không có org cha; nhiều org gốc thì org vào
-        sớm nhất)."""
+        org khác → `NotOrgMember`. Không chọn → org đầu tiên người đó giữ role (org gốc trước; chỉ có role ở space thì
+        space, `working_orgs`)."""
         with self._engine.connect() as conn:
-            rows = conn.execute(
-                select(principals.c.org_id)
-                .outerjoin(orgs, orgs.c.org_id == principals.c.org_id)
-                .where(
-                    principals.c.principal_id == verified_user_id,
-                    principals.c.kind == "user",
-                    principals.c.status == "active",
-                    # Space bị tắt (Spec 087 §6) không chọn được; org không có dòng `orgs` vẫn dùng được.
-                    or_(orgs.c.status.is_(None), orgs.c.status == "active"),
-                )
-                .order_by(orgs.c.parent_org_id.is_not(None), principals.c.created_at, principals.c.org_id)
-            ).scalars().all()
-        if not rows:
+            memberships = user_memberships(conn, verified_user_id)
+        if not memberships:
             raise UnknownPrincipal(verified_user_id)
         if requested_org is None:
-            return rows[0]
-        if requested_org not in rows:
+            return working_orgs(memberships)[0].org_id
+        if requested_org not in {item.org_id for item in memberships}:
             raise NotOrgMember(verified_user_id, requested_org)
         return requested_org
 

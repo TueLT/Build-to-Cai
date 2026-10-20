@@ -20,9 +20,9 @@ from harness.coordination import runner
 from persistence.checkpoint import postgres_checkpointer
 from persistence.schema import assignments, audit_events, run_files, runs, template_current
 from tests.template_fixtures import load_template_dir
-from template.people import bind_people, load_people_file
+from template.people import bind_people
 from template.store import TemplateStore
-from tests.fleet_support import FLEET_PEOPLE, FLEET_TEMPLATE, fleet_db_session, set_clock
+from tests.fleet_support import FLEET_TEMPLATE, fleet_db_session, fleet_people, set_clock
 from tests.sandbox_support import (
     FakeOpenAI, code_call, container_of, function_call, native_response, request_context, request_text,
 )
@@ -112,7 +112,7 @@ def seed_fleet(engine) -> None:
     with engine.connect() as conn:
         seeded = conn.execute(select(template_current.c.version).where(
             template_current.c.org_id == ORG)).scalar_one_or_none()
-    TemplateStore(engine).seed(template, bind_people(load_people_file(FLEET_PEOPLE), template), created_by="test",
+    TemplateStore(engine).seed(template, bind_people(fleet_people(), template), created_by="test",
                                force_new_version=seeded is not None)
 
 

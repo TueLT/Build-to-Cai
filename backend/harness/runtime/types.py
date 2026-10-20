@@ -616,6 +616,9 @@ class TemplateReadArgs(_Model):
     path: str | None = Field(default=None, max_length=300,
                              description="File cần đọc (vd agents/a01.yaml, roles.yaml, people.yaml); null = danh sách file")
     from_line: int | None = Field(default=None, ge=1, description="Đọc từ dòng này (file dài); null = từ đầu")
+    template_id: str | None = Field(default=None, max_length=100,
+                                    description="Template org sở hữu mà không dùng (Template của space); null = Template "
+                                                "org đang dùng")
 
 
 class TraceReadArgs(_Model):
@@ -686,6 +689,9 @@ class TemplateUpdateArgs(_Model):
     edits: list[TemplateFileEdit] = Field(min_length=1, max_length=20)
     note: str = Field(min_length=1, max_length=400, description="Ghi chú của version (lý do thay đổi)")
     ticket_ids: list[str] = Field(default=[], max_length=20, description="Ticket được xử lý (T-3…)")
+    template_id: str | None = Field(default=None, max_length=100,
+                                    description="Template org sở hữu mà không dùng (Template của space); null = Template "
+                                                "org đang dùng")
 
 
 class SkillQuery(_Model):

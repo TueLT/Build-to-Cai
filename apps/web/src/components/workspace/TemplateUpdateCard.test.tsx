@@ -23,6 +23,17 @@ describe('thẻ duyệt template_update (Spec 090 §6)', () => {
     expect(within(card).queryByTestId('template-update-outdated')).toBeNull();
   });
 
+  it('Template của space (org không dùng) ghi tên Template và việc nâng version ở tab Spaces', () => {
+    render(<TemplateUpdateCard update={{
+      status: 'ok', base_version: 4, template_id: 'green_sm_fleet', template_name: 'GSM Fleet Intelligence',
+      files: [{ path: 'agents/a01.yaml', change: 'update', diff: '+instructions: ngắn hơn' }],
+    }} />);
+    const intro = screen.getByTestId('template-update').querySelector('p')?.textContent ?? '';
+    expect(intro).toContain('GSM Fleet Intelligence');
+    expect(intro).toContain('v4');
+    expect(intro).toContain('Spaces');
+  });
+
   it('đề xuất dạng cũ (theo mục) hiện cảnh báo không áp được', () => {
     render(<TemplateUpdateCard update={{
       status: 'ok', base_version: 3, items: [{ section: 'roles', id: 'kho', change: 'add', diff: '+role_id: kho' }],

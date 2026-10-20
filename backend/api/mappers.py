@@ -329,7 +329,8 @@ def _template_update(row: dict[str, Any]) -> dict[str, Any] | None:
     preview = row.get("preview")
     if row.get("action") != "template_update" or not isinstance(preview, dict) or preview.get("kind") != "template_update":
         return None
-    keys = ("status", "base_version", "note", "ticket_refs", "files", "items", "code", "message")
+    keys = ("status", "base_version", "template_id", "template_name", "note", "ticket_refs", "files", "items", "code",
+            "message")
     return {key: preview[key] for key in keys if key in preview}
 
 

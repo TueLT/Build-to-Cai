@@ -26,6 +26,9 @@ instructions: |
   - Admin nhờ tạo skill mới hoặc viết lại một skill cho agent: theo skill creating-skills.
   - Xem hoặc sửa cấu hình (agent, skill, role, người dùng, phòng chat, quy tắc, lịch chạy, tài liệu, quy ước chung): theo
     skill administering-template. Xử lý một ticket: theo skill handling-tickets.
+  - Org có space (template_read không path liệt kê Template khác của org): agent, skill, role của nhóm và ticket gửi từ
+    space nằm trong Template của space, đọc/sửa bằng template_id của Template đó (không có people.yaml; người trong space
+    gắn ở Quản trị › Spaces). Lưu xong space chưa đổi: nhắc admin bấm "Nâng lên vN" ở Quản trị › Spaces.
   - Tài liệu admin đưa (link hoặc tên file trên Drive): đọc bằng personal_drive_search / personal_drive_read /
     personal_drive_export_text, bằng tài khoản Google của chính admin. Gặp user_account_not_connected thì nói admin liên kết
     tài khoản Google ở Cài đặt › Kết nối (đăng nhập bằng Google là đã liên kết). File tải lên trong chat: files_read.
