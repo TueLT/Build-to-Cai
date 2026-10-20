@@ -19,6 +19,7 @@ import { THEME_PREFERENCES, setThemePreference, useThemePreference } from '../..
 import { changeLanguage } from '../../i18n';
 import { useApprovalMode } from '../../api/useApprovalMode';
 import { CHAT_LAYOUTS, setChatLayout, useChatLayout, type ChatLayout } from '../../lib/chatLayout';
+import { CHAT_STYLES, setChatStyle, useChatStyle, type ChatStyle } from '../../lib/chatStyle';
 import { useApiResource, type ApiResource } from '../../api/useApiResource';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { toast, toastApiError, toastSuccess } from '../common/Toaster';
@@ -529,7 +530,80 @@ export function ChatAppearanceSettings() {
         ))}
       </div>
     </section>
+    <ChatStyleSettings layout={layout} />
     </div>
+  );
+}
+
+/** Hai tin mẫu dựng bằng đúng lớp của luồng chat (`.msg-row`, `.msg-bubble`) trong `data-chat-style` của style đó, nên
+    hình xem trước giống hội thoại thật; tin của mình căn theo bố cục đang chọn. */
+function StylePreview({ style, layout }: { style: ChatStyle; layout: ChatLayout }) {
+  const { t } = useTranslation();
+  const split = layout === 'split';
+  const avatar = (hue: string, letter: string) => (
+    <span className="person-avatar flex h-9 w-9 flex-none items-center justify-center rounded-md text-sm font-semibold"
+      style={{ '--person-hue': hue } as React.CSSProperties}>{letter}</span>
+  );
+  const head = (name: string, time: string) => (
+    <div className="flex flex-wrap items-baseline gap-x-2">
+      <span className="font-bold text-[var(--foreground)]">{name}</span>
+      <time className="text-[length:var(--chat-meta)] text-[var(--muted-foreground)]">{time}</time>
+    </div>
+  );
+  return (
+    <div aria-hidden="true" data-chat-style={style} data-testid={`style-preview-${style}`}
+      className="chat-stream rounded-lg bg-[var(--background)] pb-3 [&_.msg-row]:px-3">
+      <div className="msg-row msg-head-row">
+        <div className="msg-avatar flex justify-end">{avatar('150', 'X')}</div>
+        <div className="msg-body min-w-0">
+          {head(t('settings.appearance.preview.other'), '14:58')}
+          <div className="msg-bubble agent"><div className="leading-6">{t('settings.appearance.preview.hello')}</div></div>
+        </div>
+      </div>
+      <div className={`msg-row msg-head-row ${split ? 'msg-own' : ''}`}>
+        <div className="msg-avatar flex justify-end">{split ? null : avatar('260', 'B')}</div>
+        <div className="msg-body min-w-0">
+          {!split && head(t('settings.appearance.preview.me'), '15:00')}
+          <div className="msg-bubble own"><div className="msg-prose leading-6">{t('settings.appearance.preview.reply')}</div></div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Style của luồng tin (Spec 099, `lib/chatStyle`): Style 1 tối giản hoặc Style 2 bong bóng; chọn riêng với bố cục. */
+function ChatStyleSettings({ layout }: { layout: ChatLayout }) {
+  const { t } = useTranslation();
+  const style = useChatStyle();
+  return (
+    <section className={sectionClass} aria-label={t('settings.chatStyle.title')}>
+      <h3 className={sectionHeadingClass}>{t('settings.chatStyle.title')}</h3>
+      <p className="text-xs text-[var(--muted-foreground)]">{t('settings.chatStyle.intro')}</p>
+      <div role="radiogroup" aria-label={t('settings.chatStyle.title')} className="grid gap-2 sm:grid-cols-2">
+        {CHAT_STYLES.map((value) => (
+          <label key={value} className={`${choiceCardClass(style === value)} block space-y-3`}>
+            <span className="flex items-start gap-2">
+              <input type="radio" name="chat-style" className="mt-0.5" value={value} checked={style === value}
+                onChange={() => { setChatStyle(value); toastSuccess(t('settings.appearance.saved')); }} />
+              <span>
+                <span className="flex items-center gap-2 font-medium">
+                  {t(`settings.chatStyle.styles.${value}.label`)}
+                  {/* Hai màu chính của VinUni (Delf Blue, Mahogany Red) cạnh tên Style 2. */}
+                  {value === 'bubble' && (
+                    <span aria-hidden="true" className="flex gap-1">
+                      <span className="h-2.5 w-2.5 rounded-full bg-[var(--vin-blue)]" />
+                      <span className="h-2.5 w-2.5 rounded-full bg-[var(--vin-red)]" />
+                    </span>
+                  )}
+                </span>
+                <span className="block text-xs text-[var(--muted-foreground)]">{t(`settings.chatStyle.styles.${value}.description`)}</span>
+              </span>
+            </span>
+            <StylePreview style={value} layout={layout} />
+          </label>
+        ))}
+      </div>
+    </section>
   );
 }
 

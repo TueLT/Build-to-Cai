@@ -294,6 +294,103 @@ a:focus-visible,
   color: var(--muted-foreground);
 }
 .msg-tool:hover { background: var(--secondary); color: var(--foreground); }
+/* Spec 099 — Style 2 "VinUni" (`lib/chatStyle`). Màu chính của VinUni: Delf Blue #35426E và Mahogany Red #C4232A.
+   Style 1 (`minimal`) là các rule sẵn có, không có rule riêng. Hai phạm vi:
+   - `data-chat-style="bubble"` trên gốc ConversationView (và hình xem trước trong Cài đặt): bong bóng chat.
+   - `data-app-style="bubble"` trên <html>: màu VinUni cho hover, mục đang chọn ở sidebar, thẻ, nút, focus.
+   Token --vin-* luôn khai (sáng/tối) nhưng chỉ hai phạm vi trên dùng tới. Bản tối: chữ/viền dùng bản sáng hơn của hai màu để
+   đủ tương phản trên nền tối; nền tô dùng Delf Blue pha trong suốt. */
+:root {
+  --vin-blue: #35426E;
+  --vin-red: #C4232A;
+  --vin-ink: #35426E;                     /* chữ, icon, viền nhấn */
+  --vin-red-ink: #C4232A;
+  --vin-hover: #f1f3f8;                   /* nền khi rê chuột */
+  --vin-active: #e3e7f1;                  /* nền mục đang chọn */
+  --vin-glow: 0 6px 20px -8px rgb(53 66 110 / .45);
+  --bubble-own: var(--vin-blue);          /* chữ trắng trên #35426E: 10:1 */
+  --bubble-own-foreground: #fff;
+  --bubble-other: oklch(.955 .006 270);
+}
+[data-theme="dark"] {
+  --vin-ink: #a9b4dc;
+  --vin-red-ink: #ef6b70;
+  --vin-hover: rgb(53 66 110 / .32);
+  --vin-active: rgb(53 66 110 / .58);
+  --vin-glow: 0 6px 22px -8px rgb(0 0 0 / .7), 0 0 0 1px rgb(169 180 220 / .18);
+  --bubble-other: oklch(.3 .012 270);
+}
+
+/* Bong bóng: chỉ bọc phần chữ (file đính kèm, nút "Áp dụng", thẻ việc/duyệt nằm ngoài). Tin của mình góc dưới phía người gửi
+   bo ít hơn (đuôi bong bóng); bố cục hai phía thì đuôi ở bên phải. */
+[data-chat-style="bubble"] { --msg-hover: var(--vin-hover); }
+[data-chat-style="bubble"] .msg-bubble:is(.own, .other) > .msg-prose,
+[data-chat-style="bubble"] .msg-bubble.agent {
+  width: fit-content;
+  padding: 8px 14px;
+  border-radius: 18px 18px 18px 6px;
+  background: var(--bubble-other);
+}
+[data-chat-style="bubble"] .msg-bubble.own > .msg-prose {
+  background: var(--bubble-own);
+  color: var(--bubble-own-foreground);
+  box-shadow: 0 1px 2px rgb(53 66 110 / .25);
+}
+[data-chat-style="bubble"] .msg-own .msg-bubble.own > .msg-prose { border-radius: 18px 18px 6px 18px; }
+[data-chat-style="bubble"] .msg-bubble.own > .msg-prose :is(.mention, a) { color: inherit; }
+/* Hàng tin: nền xanh rất nhạt và vạch đỏ VinUni ở mép trái khi rê chuột hoặc focus. */
+[data-chat-style="bubble"] .msg-row:is(:hover, :focus-within) {
+  background-color: var(--msg-hover);
+  box-shadow: inset 2px 0 0 var(--vin-red);
+}
+[data-chat-style="bubble"] .msg-tool:hover { background: var(--vin-active); color: var(--vin-ink); }
+
+/* Toàn app: token vai trò sang màu VinUni (tab, công tắc, thẻ đang chọn, focus, nút chính). */
+:root[data-app-style="bubble"] {
+  --selected: var(--vin-ink);
+  --selected-soft: var(--vin-active);
+  --ring: var(--vin-ink);
+  --primary: var(--vin-blue);
+  --primary-foreground: #fff;
+}
+:root[data-app-style="bubble"][data-theme="dark"] { --primary: #4c5c99; }
+/* Sidebar: rê chuột tô xanh nhạt; mục đang chọn nền xanh, chữ Delf Blue và vạch đỏ bo tròn bên trái. */
+:root[data-app-style="bubble"] :is(.nav-item, .conversation) { position: relative; transition: background var(--transition), color var(--transition); }
+:root[data-app-style="bubble"] :is(.nav-item, .conversation):hover { background: var(--vin-hover); color: var(--vin-ink); }
+:root[data-app-style="bubble"] :is(.nav-item.active, .conversation.active) { background: var(--vin-active); color: var(--vin-ink); }
+:root[data-app-style="bubble"] :is(.nav-item.active, .conversation.active)::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 3px;
+  height: 60%;
+  max-height: 20px;
+  border-radius: 0 3px 3px 0;
+  background: var(--vin-red);
+  transform: translateY(-50%);
+}
+/* Nút ghim đè mép phải dòng agent: nền trùng nền dòng khi rê chuột (như Style 1). */
+:root[data-app-style="bubble"] .agent-toggle ~ button { background: var(--vin-hover); }
+:root[data-app-style="bubble"] .account-menu-item:is(:hover, :focus-visible) { background: var(--vin-hover); color: var(--vin-ink); }
+/* Nút và nút icon. */
+:root[data-app-style="bubble"] .btn:not(.primary, .danger):hover { background: var(--vin-hover); border-color: var(--vin-ink); color: var(--vin-ink); }
+:root[data-app-style="bubble"] .composer-tool:hover:not(:disabled) { background: var(--vin-hover); color: var(--vin-ink); }
+/* Thẻ: rê chuột thì viền Delf Blue, đổ bóng xanh và nhấc nhẹ. Gồm thẻ việc, khung widget trang chủ và các thẻ đang dùng tiện
+   ích Tailwind `hover:border-[var(--muted-foreground)]` / `hover:bg-[var(--secondary)]` (bắt theo tên class để không phải
+   sửa từng component; specificity 0,3,0 thắng tiện ích 0,2,0). */
+:root[data-app-style="bubble"] :is(.task-card, [data-widget-id]) {
+  transition: border-color var(--transition), box-shadow var(--transition), transform var(--transition);
+}
+:root[data-app-style="bubble"] :is(.task-card, [data-widget-id], [class*="hover:border-[var(--muted-foreground)]"]):hover {
+  border-color: var(--vin-ink);
+  box-shadow: var(--vin-glow);
+}
+:root[data-app-style="bubble"] :is(.task-card, [data-widget-id]):hover { transform: translateY(-1px); }
+:root[data-app-style="bubble"] [class*="hover:bg-[var(--secondary)]"]:hover { background: var(--vin-hover); }
+@media (prefers-reduced-motion: reduce) {
+  :root[data-app-style="bubble"] :is(.task-card, [data-widget-id]):hover { transform: none; }
+}
 .agent-badge {
   display: inline-block;
   color: var(--muted-foreground);

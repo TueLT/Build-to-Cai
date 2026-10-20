@@ -44,8 +44,8 @@ quyền của một run = requester ∩ agent ∩ task.
 ## Brand Commitments
 
 - Giữ mascot pixel nhiều màu của từng agent (`CaiMascot`, `lib/caiMascotSprite.ts`).
-- Logo cAI Workspace "Signature c" (thay logo cũ 15/10/2026): component `CaiWorkspaceLogo` (lockup / mark / wordmark, chữ theo
-  `currentColor`), bản tĩnh ở `public/brand/`, favicon và icon app ở `public/`.
+- Logo cAI Workspace 04 "Lời nói" (chữ C bong bóng thoại + chấm `--blue`, thay "Signature c" 20/10/2026): component `CaiWorkspaceLogo` (lockup / mark / wordmark, chữ theo
+  `currentColor`, chữ c của "Workspace" một nét liền cùng màu chữ; điểm màu duy nhất là chấm), bản tĩnh ở `public/brand/`, favicon và icon app ở `public/`.
 - Giữ font hệ thống theo ADR 015 (SF Pro trên macOS/iOS, Segoe UI Variable trên Windows; mono JetBrains Mono).
 - Bố cục điều hướng hiện tại (sidebar trái + nội dung + panel phải) **không** bắt buộc giữ.
 - Hướng hình ảnh (user chọn 14/10/2026, sau hai lượt chia lại): chuẩn ngành làm ở mức hoàn thiện cao, không ẩn dụ

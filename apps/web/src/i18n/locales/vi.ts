@@ -1428,6 +1428,17 @@ export const vi = {
       preview: { me: 'Bạn', other: 'Agent tổng hợp', hello: 'Báo cáo tuần đã sẵn sàng.', reply: 'Cảm ơn, mình xem lúc 15:00.' },
       saved: 'Đã lưu.',
     },
+    chatStyle: {
+      title: 'Style hội thoại',
+      intro: 'Chọn riêng với bố cục ở trên. Áp dụng ngay, chỉ trên trình duyệt này.',
+      styles: {
+        minimal: { label: 'Style 1 · Tối giản', description: 'Chữ nằm thẳng trên nền, không khung. Mặc định.' },
+        bubble: {
+          label: 'Style 2 · VinUni',
+          description: 'Bong bóng chat; màu Delf Blue và Mahogany Red của VinUni khi rê chuột, ở mục đang chọn, thẻ và nút.',
+        },
+      },
+    },
     approval: {
       title: 'Chế độ duyệt',
       modes: {

@@ -1423,6 +1423,17 @@ export const en: Translations = {
       preview: { me: 'You', other: 'Summary agent', hello: 'The weekly report is ready.', reply: 'Thanks, I will review it at 15:00.' },
       saved: 'Saved.',
     },
+    chatStyle: {
+      title: 'Chat style',
+      intro: 'Chosen separately from the layout above. Applies immediately, on this browser only.',
+      styles: {
+        minimal: { label: 'Style 1 · Minimal', description: 'Text sits directly on the background, no bubbles. Default.' },
+        bubble: {
+          label: 'Style 2 · VinUni',
+          description: 'Chat bubbles; VinUni Delf Blue and Mahogany Red on hover, selected items, cards and buttons.',
+        },
+      },
+    },
     approval: {
       title: 'Approval mode',
       modes: {
