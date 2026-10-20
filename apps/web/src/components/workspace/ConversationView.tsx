@@ -73,6 +73,7 @@ import { CaiMascot } from '../common/CaiMascot';
 import { agentMascotColor } from './MultiAgentArchitectureDiagram';
 import { MASCOT_COLORS } from '../../lib/caiMascotSprite';
 import { useChatLayout } from '../../lib/chatLayout';
+import { useChatStyle } from '../../lib/chatStyle';
 // Spec 055 §4 (slice 2): hàng đợi theo requester, @agent, Áp dụng; Điều hướng/Dừng chỉ còn cạnh khung soạn (run con chưa
 // có thẻ việc) — dòng lượt agent gốc đã bỏ hai nút (06/10).
 import { ActiveTaskControls } from './ActiveTaskControls';
@@ -293,6 +294,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 
   // Cài đặt › Giao diện chat: "Slack – sát trái" bỏ cột giữa, luồng tin và ô soạn trải hết chiều ngang (màn trống vẫn ở giữa).
   const chatLayout = useChatLayout();
+  // Spec 099: Style 1 (tối giản) / Style 2 (bong bóng), chọn riêng với bố cục; CSS đọc `data-chat-style`.
+  const chatStyle = useChatStyle();
   // Khung bên phải mặc định đóng; bấm agent mở hồ sơ/cấu hình agent, bấm việc mở luồng (không mở thêm cột).
   const [rightPane, setRightPane] = useState<RightPane>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -1714,7 +1717,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     <MentionColorProvider hueOf={personHue}>
     <OpenAgentProfileProvider onOpen={openAgentProfile}>
     <EntityChipsScope tokens={scopeTokens} render={renderScopedChip}>
-    <div ref={rootRef} data-chat-layout={chatLayout}
+    <div ref={rootRef} data-chat-layout={chatLayout} data-chat-style={chatStyle}
       className={`relative flex h-[calc(100dvh-var(--chrome-top)-0.75rem)] w-full gap-3 ${chatLayout === 'wide' && !isEmpty ? 'chat-wide' : ''}`}>
     {/* Spec 062 (D19, D22): nguồn của vết theo thời gian — không vẽ gì. */}
     {rootRuns.map((run) => (

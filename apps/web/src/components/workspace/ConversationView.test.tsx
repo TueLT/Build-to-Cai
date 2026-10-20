@@ -8,6 +8,7 @@ import { formatPausedSince } from './pausedSince';
 import { changeLanguage } from '../../i18n';
 import { ConversationView } from './ConversationView';
 import { setChatLayout } from '../../lib/chatLayout';
+import { setChatStyle } from '../../lib/chatStyle';
 import { formatClock } from './MessageRow';
 import { memberTone } from './RoomParts';
 import { PinnedAgentsContext, usePinnedAgentsState } from '../../api/usePinnedAgents';
@@ -401,6 +402,16 @@ describe('ConversationView — hàng tin kiểu Slack (wireframe 04/10)', () => 
     const agent = screen.getByRole('article', { name: 'Tin nhắn từ Điều phối mẫu' });
     expect(agent).not.toHaveClass('msg-own');
     expect(within(agent).getByTestId('agent-badge')).toBeInTheDocument();
+  });
+
+  it('Style hội thoại (Spec 099): mặc định Style 1 (minimal), chọn Style 2 thì gốc hội thoại có data-chat-style="bubble"', () => {
+    const first = view({ history: [USER_MESSAGE, AGENT_MESSAGE] });
+    expect(first.container.querySelector('[data-chat-layout]')).toHaveAttribute('data-chat-style', 'minimal');
+    first.unmount();
+    setChatStyle('bubble');
+    onTestFinished(() => setChatStyle('minimal'));
+    const { container } = view({ history: [USER_MESSAGE, AGENT_MESSAGE] });
+    expect(container.querySelector('[data-chat-layout]')).toHaveAttribute('data-chat-style', 'bubble');
   });
 
   it('bố cục Slack sát trái: luồng tin bỏ cột giữa (class chat-wide), tin của mình vẫn căn trái; màn trống vẫn ở giữa', () => {

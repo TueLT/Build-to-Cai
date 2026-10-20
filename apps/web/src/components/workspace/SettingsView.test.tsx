@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChatAppearanceSettings, ModelSettingsPanel, SettingsView } from './SettingsView';
 import { CHAT_LAYOUT_KEY, setChatLayout } from '../../lib/chatLayout';
+import { CHAT_STYLE_KEY, setChatStyle } from '../../lib/chatStyle';
 import { Sidebar } from './Sidebar';
 import { DEV_PERSONAS } from '../../api/identities';
 import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
@@ -234,7 +235,29 @@ describe('SettingsView (Spec 033)', () => {
 
 
 describe('ChatAppearanceSettings', () => {
-  afterEach(() => { setChatLayout('stream'); window.localStorage.removeItem(CHAT_LAYOUT_KEY); });
+  afterEach(() => {
+    setChatLayout('stream'); window.localStorage.removeItem(CHAT_LAYOUT_KEY);
+    setChatStyle('minimal'); window.localStorage.removeItem(CHAT_STYLE_KEY);
+  });
+
+  it('Style hội thoại (Spec 099): mặc định Style 1; chọn Style 2 thì lưu trên trình duyệt, mỗi style có hình xem trước', () => {
+    renderWithToaster(<ChatAppearanceSettings />);
+    const group = screen.getByRole('radiogroup', { name: 'Style hội thoại' });
+    const minimal = within(group).getByRole('radio', { name: /Style 1/ });
+    const bubble = within(group).getByRole('radio', { name: /Style 2/ });
+    expect(minimal).toBeChecked();
+    expect(screen.getByTestId('style-preview-minimal')).toHaveAttribute('data-chat-style', 'minimal');
+    expect(screen.getByTestId('style-preview-bubble')).toHaveAttribute('data-chat-style', 'bubble');
+
+    fireEvent.click(bubble);
+    expect(bubble).toBeChecked();
+    expect(window.localStorage.getItem(CHAT_STYLE_KEY)).toBe('bubble');
+    // Style 2 đổi màu toàn app (sidebar, thẻ, nút) qua thuộc tính trên <html>.
+    expect(document.documentElement).toHaveAttribute('data-app-style', 'bubble');
+    fireEvent.click(minimal);
+    expect(window.localStorage.getItem(CHAT_STYLE_KEY)).toBe('minimal');
+    expect(document.documentElement).toHaveAttribute('data-app-style', 'minimal');
+  });
 
   it('mặc định Slack cột giữa; chọn Slack sát trái / hai phía thì lưu trên trình duyệt, chọn lại cột giữa thì đổi lại', () => {
     renderWithToaster(<ChatAppearanceSettings />);
