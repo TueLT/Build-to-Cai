@@ -21,6 +21,7 @@ import { Dropdown } from '../common/Dropdown';
 import { LoadingRegion } from '../common/Loading';
 import { Modal } from '../common/Modal';
 import { MorphIcon } from '../common/MorphIcon';
+import { previewText } from './displayText';
 
 const STATUSES: TicketStatus[] = ['open', 'in_progress', 'resolved', 'rejected'];
 const TYPES: TicketType[] = ['wrong_answer', 'new_capability', 'access', 'data', 'other'];
@@ -263,7 +264,7 @@ export function TicketsView({ devUser, selected, onSelect, draft = null, onDraft
                     className={`w-full space-y-1 rounded-[var(--radius-md)] border px-3 py-2 text-left text-xs ${item.number === selected
                       ? 'border-[var(--foreground)] bg-[var(--secondary)]' : 'border-[var(--border)] hover:bg-[var(--secondary)]'}`}>
                     <span className="flex items-center justify-between gap-2">
-                      <span className="min-w-0 truncate font-semibold">{item.title}</span>
+                      <span className="min-w-0 truncate font-semibold" title={previewText(item.title, Infinity)}>{previewText(item.title)}</span>
                       <StatusBadge status={item.status} />
                     </span>
                     <span className="flex flex-wrap gap-x-2 text-[11px] text-[var(--muted-foreground)]">
