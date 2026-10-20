@@ -1474,6 +1474,7 @@ export const en: Translations = {
     enableTools: 'Enable tools…',
     // Spec 092: the tool picker only adds tools to the Template the org runs, unlike signing in again.
     addTools: 'Add tools to this Template',
+    usedElsewhere: 'Used by another Template',
     usedIn: {
       title: 'Used in',
       thisTemplate: 'This Template: {{agents}}',

@@ -636,8 +636,10 @@ def connector_usage(definition: OtherDefinition, entry: DirectoryEntry) -> dict[
         return None
     users = {agent for tool_id in bound for agent in tool_users(template, tool_id)}
     names = {agent.member_id: agent.display_name for agent in template.agents}
+    agents = sorted(({"agent_id": agent, "name": names.get(agent, agent)} for agent in users),
+                    key=lambda item: (item["name"], item["agent_id"]))
     return {"template_id": definition.template_id, "name": definition.name, "version": definition.version,
-            "agents": [{"agent_id": agent, "name": names.get(agent, agent)} for agent in sorted(users)],
+            "agents": agents,
             "spaces": list(definition.spaces)}
 
 

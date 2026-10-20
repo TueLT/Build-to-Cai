@@ -1479,6 +1479,7 @@ export const vi = {
     enableTools: 'Bật tool…',
     // Spec 092: hộp thoại chọn tool chỉ thêm tool vào Template org đang dùng, khác với đăng nhập lại.
     addTools: 'Thêm tool vào Template này',
+    usedElsewhere: 'Template khác đang dùng',
     usedIn: {
       title: 'Đang dùng ở',
       thisTemplate: 'Template này: {{agents}}',

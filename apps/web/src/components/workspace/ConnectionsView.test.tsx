@@ -376,6 +376,8 @@ describe('ConnectionsView — connector dùng ở Template của space (Spec 092
     expect(card).toHaveTextContent('Chưa kết nối tài khoản');
     expect(within(card).queryByRole('button', { name: 'Kết nối' })).not.toBeInTheDocument(); // không còn ＋ thêm tool
     const details = await openDetails(card, 'Google Drive và Sheets');
+    expect(details).toHaveTextContent('Template khác đang dùng');
+    expect(details).not.toHaveTextContent('Chưa bật');
     expect(within(details).getByLabelText('Đang dùng ở')).toHaveTextContent(
       'Ban Quản lý đội xe (v5): Điều phối đội xe, Theo dõi bảo dưỡng · space đang chạy: Ban Quản lý đội xe');
     expect(within(details).getByLabelText('Đang dùng ở')).not.toHaveTextContent('Template này');

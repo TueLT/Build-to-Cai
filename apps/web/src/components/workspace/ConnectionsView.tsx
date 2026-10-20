@@ -599,7 +599,9 @@ function ConnectorDetailDialog({ item, onClose, onConnect, onReconnect, onAddToo
     <Modal isOpen onClose={onClose} size="md" title={item.name} description={item.description} footer={actions}>
       <div className="space-y-3 text-sm">
         <div className="flex flex-wrap items-center gap-2">
-          <span className={`badge ${item.enabled ? 'green' : ''}`}>{t(item.enabled ? 'connections.enabled' : 'connections.notEnabled')}</span>
+          <span className={`badge ${item.enabled ? 'green' : ''}`}>
+            {t(item.enabled ? 'connections.enabled' : used ? 'connections.usedElsewhere' : 'connections.notEnabled')}
+          </span>
           <span className={`badge ${REACHABILITY_TONE[item.reachability] ?? ''}`}>
             {t(`connections.reachability.${item.reachability}`)}
           </span>
