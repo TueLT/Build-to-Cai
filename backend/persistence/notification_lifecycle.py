@@ -4,7 +4,7 @@ Dọn lúc đọc (danh sách, đếm) thay vì móc vào từng chỗ đổi tr
 hủy, trả lời, run dừng), không thêm cột. Mỗi loại một câu UPDATE, chỉ trên thông báo chưa đọc của một người nhận.
 """
 
-from sqlalchemy import Connection, String, cast, exists, func, not_, update
+from sqlalchemy import Connection, String, cast, exists, func, not_, text, update
 
 from persistence.schema import notifications, proposals, runs, tasks, tickets
 
@@ -69,6 +69,9 @@ def _rules():
 def close_resolved_notifications(conn: Connection, org_id: str, recipient_id: str) -> int:
     """Đánh dấu đã đọc thông báo có việc đi kèm mà việc đã đóng (Spec 096 §1); trả số thông báo vừa đóng. Chạy trong
     transaction của caller, trước khi đọc danh sách/đếm."""
+    # Các lần đọc song song của cùng người nhận (danh sách, số chưa đọc, chuông) dọn lần lượt: hai UPDATE nhiều dòng trên
+    # cùng các thông báo không khóa chéo nhau; lần sau chỉ còn thấy mục đã đọc.
+    conn.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": f"ntf-close:{org_id}:{recipient_id}"})
     closed = 0
     for kind, resolved in _rules().items():
         closed += conn.execute(update(notifications).where(
