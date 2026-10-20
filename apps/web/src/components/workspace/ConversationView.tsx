@@ -294,7 +294,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 
   // Cài đặt › Giao diện chat: "Slack – sát trái" bỏ cột giữa, luồng tin và ô soạn trải hết chiều ngang (màn trống vẫn ở giữa).
   const chatLayout = useChatLayout();
-  // Spec 099: Style 1 (tối giản) / Style 2 (bong bóng), chọn riêng với bố cục; CSS đọc `data-chat-style`.
+  // Spec 099: Style 1 (tối giản) / Style 2 (bong bóng) / Style 3 (Mực), chọn riêng với bố cục; CSS đọc `data-chat-style`.
   const chatStyle = useChatStyle();
   // Khung bên phải mặc định đóng; bấm agent mở hồ sơ/cấu hình agent, bấm việc mở luồng (không mở thêm cột).
   const [rightPane, setRightPane] = useState<RightPane>(null);

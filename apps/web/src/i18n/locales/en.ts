@@ -1404,14 +1404,6 @@ export const en: Translations = {
         dark: { label: 'Dark', description: 'Always use the dark theme.' },
       },
     },
-    palette: {
-      title: 'Color palette',
-      intro: 'Changes colors only; text sizes stay the same. Applies immediately, on this browser only.',
-      options: {
-        ink: { label: 'Ink', description: 'Ink sidebar on warm paper; orange only where you need to decide. Default.' },
-        classic: { label: 'Classic gray', description: 'The previous neutral gray palette.' },
-      },
-    },
     language: {
       title: 'Language',
       intro: 'Applies immediately, on this browser only.',
@@ -1432,13 +1424,17 @@ export const en: Translations = {
       saved: 'Saved.',
     },
     chatStyle: {
-      title: 'Chat style',
-      intro: 'Chosen separately from the layout above. Applies immediately, on this browser only.',
+      title: 'Style',
+      intro: 'Message style and app colors. Chosen separately from the layout above. Applies immediately, on this browser only.',
       styles: {
         minimal: { label: 'Style 1 · Minimal', description: 'Text sits directly on the background, no bubbles. Default.' },
         bubble: {
           label: 'Style 2 · VinUni',
           description: 'Chat bubbles; VinUni Delf Blue and Mahogany Red on hover, selected items, cards and buttons.',
+        },
+        ink: {
+          label: 'Style 3 · Ink',
+          description: 'Unboxed messages like Minimal; ink sidebar on warm paper, orange only where you need to decide.',
         },
       },
     },

@@ -230,7 +230,8 @@ export const TasksView: React.FC<TasksViewProps> = ({
               <tbody>
                 {filteredTasks.map((task) => {
                   const tone = TASK_STATUS_TONE[task.status];
-                  // Việc giao cho mình đang chờ nhận / chờ mình (cùng điều kiện số trên sidebar): tô màu `--decide`.
+                  // Việc giao cho mình đang chờ nhận / chờ mình (cùng điều kiện số trên sidebar): Style 3 Mực tô cam
+                  // (`needs-me-row`, `needs-me` trong styles.css); Style 1/2 không đổi.
                   const needsMe = task.assignee_ref === devUser && (task.status === 'open' || task.status === 'waiting');
                   return (
                     <tr
@@ -238,7 +239,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
                       onClick={() => onSelectTask(task)}
                       aria-selected={selectedTaskId === task.task_id}
                       className={`border-b border-[var(--border)] last:border-b-0 hover:bg-[var(--secondary)]/60 cursor-pointer transition-colors ${
-                        selectedTaskId === task.task_id ? 'bg-[var(--secondary)]/60' : needsMe ? 'bg-[var(--decide-soft)]' : ''}`}
+                        selectedTaskId === task.task_id ? 'bg-[var(--secondary)]/60' : needsMe ? 'needs-me-row' : ''}`}
                     >
                       <td className="tasks-cell-objective py-2.5 pl-4 pr-3">
                         {/* Mã task (task_ + hex) không hiện cho người dùng; rê chuột vào mục tiêu để xem khi cần tra log. */}
@@ -257,7 +258,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
                       </td>
                       <td className="tasks-cell-kind py-2.5 px-3"><AssigneeKindBadge kind={task.assignee_kind} /></td>
                       <td className="tasks-cell-status py-2.5 pl-3 pr-4">
-                        <span className={`badge ${needsMe ? 'decide' : STATUS_TONE_BADGE_CLASS[tone]}`}>{taskStatusLabel(task.status)}</span>
+                        <span className={`badge ${STATUS_TONE_BADGE_CLASS[tone]} ${needsMe ? 'needs-me' : ''}`}>{taskStatusLabel(task.status)}</span>
                       </td>
                     </tr>
                   );

@@ -606,8 +606,9 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
 
             <aside
               aria-label={t('approval.panel.decision')}
-              className={`min-w-0 space-y-5 border-t p-5 md:overflow-y-auto md:border-l md:border-t-0 ${canDecide
-                ? 'border-[var(--decide-border)] bg-[var(--decide-soft)]' : 'border-[var(--border)] bg-[var(--sidebar)]'}`}
+              // `decide-aside`: Style 3 Mực tô cột quyết định màu cam nhạt khi bạn được quyết định (styles.css).
+              className={`min-w-0 space-y-5 border-t border-[var(--border)] bg-[var(--sidebar)] p-5 md:overflow-y-auto md:border-l md:border-t-0 ${
+                canDecide ? 'decide-aside' : ''}`}
             >
               {kind !== 'step' && kind !== 'plan' && !toolEffect && recipient && (
                 <section aria-label={t(kind === 'assignment' ? 'approval.panel.assignTo' : 'approval.panel.handoffTo')}>

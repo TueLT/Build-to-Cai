@@ -1409,14 +1409,6 @@ export const vi = {
         dark: { label: 'Tối', description: 'Luôn dùng giao diện tối.' },
       },
     },
-    palette: {
-      title: 'Bảng màu',
-      intro: 'Chỉ đổi màu, cỡ chữ giữ nguyên. Áp dụng ngay và chỉ trên trình duyệt này.',
-      options: {
-        ink: { label: 'Mực', description: 'Sidebar màu mực, nền giấy ấm; màu cam chỉ dùng cho chỗ cần bạn quyết định. Mặc định.' },
-        classic: { label: 'Xám cổ điển', description: 'Bảng màu xám trung tính trước đây.' },
-      },
-    },
     language: {
       title: 'Ngôn ngữ',
       intro: 'Áp dụng ngay, chỉ trên trình duyệt này.',
@@ -1437,13 +1429,17 @@ export const vi = {
       saved: 'Đã lưu.',
     },
     chatStyle: {
-      title: 'Style hội thoại',
-      intro: 'Chọn riêng với bố cục ở trên. Áp dụng ngay, chỉ trên trình duyệt này.',
+      title: 'Style',
+      intro: 'Kiểu tin nhắn và màu của app. Chọn riêng với bố cục ở trên. Áp dụng ngay, chỉ trên trình duyệt này.',
       styles: {
         minimal: { label: 'Style 1 · Tối giản', description: 'Chữ nằm thẳng trên nền, không khung. Mặc định.' },
         bubble: {
           label: 'Style 2 · VinUni',
           description: 'Bong bóng chat; màu Delf Blue và Mahogany Red của VinUni khi rê chuột, ở mục đang chọn, thẻ và nút.',
+        },
+        ink: {
+          label: 'Style 3 · Mực',
+          description: 'Tin không khung như kiểu tối giản; sidebar màu mực, nền giấy ấm, màu cam chỉ dùng cho chỗ cần bạn quyết định.',
         },
       },
     },

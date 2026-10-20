@@ -20,7 +20,6 @@ import { changeLanguage } from '../../i18n';
 import { useApprovalMode } from '../../api/useApprovalMode';
 import { CHAT_LAYOUTS, setChatLayout, useChatLayout, type ChatLayout } from '../../lib/chatLayout';
 import { CHAT_STYLES, setChatStyle, useChatStyle, type ChatStyle } from '../../lib/chatStyle';
-import { PALETTES, setPalette, usePalette } from '../../lib/palette';
 import { useApiResource, type ApiResource } from '../../api/useApiResource';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { toast, toastApiError, toastSuccess } from '../common/Toaster';
@@ -478,31 +477,6 @@ function ThemeSettings() {
   );
 }
 
-/** Bảng màu của riêng trình duyệt này (`lib/palette`): Mực (hướng A, mặc định) hoặc xám cổ điển; áp dụng ngay như Chủ đề. */
-function PaletteSettings() {
-  const { t } = useTranslation();
-  const palette = usePalette();
-  return (
-    <section className={sectionClass} aria-label={t('settings.palette.title')}>
-      <h3 className={sectionHeadingClass}>{t('settings.palette.title')}</h3>
-      <p className="text-xs text-[var(--muted-foreground)]">{t('settings.palette.intro')}</p>
-      <div role="radiogroup" aria-label={t('settings.palette.title')} className="space-y-2">
-        {PALETTES.map((value) => (
-          <label key={value} className={`flex cursor-pointer items-start gap-2 rounded-lg border p-3 text-sm transition-colors ${
-            palette === value ? 'border-[var(--selected)] bg-[var(--selected-soft)]' : 'border-[var(--border)] hover:bg-[var(--secondary)]'}`}>
-            <input type="radio" name="palette" className="mt-0.5" value={value} checked={palette === value}
-              onChange={() => setPalette(value)} />
-            <span>
-              <span className="block font-medium">{t(`settings.palette.options.${value}.label`)}</span>
-              <span className="block text-xs text-[var(--muted-foreground)]">{t(`settings.palette.options.${value}.description`)}</span>
-            </span>
-          </label>
-        ))}
-      </div>
-    </section>
-  );
-}
-
 /** Ngôn ngữ giao diện (vi/en) của riêng trình duyệt này (`i18n`): áp dụng ngay, không toast (như Chủ đề). */
 const LANGUAGES = ['vi', 'en'] as const;
 function LanguageSettings() {
@@ -539,7 +513,6 @@ export function ChatAppearanceSettings() {
   return (
     <div className="max-w-2xl space-y-8">
     <ThemeSettings />
-    <PaletteSettings />
     <LanguageSettings />
     <section className={sectionClass} aria-label={t('settings.appearance.title')}>
       <h3 className={sectionHeadingClass}>{t('settings.appearance.title')}</h3>
@@ -598,7 +571,7 @@ function StylePreview({ style, layout }: { style: ChatStyle; layout: ChatLayout 
   );
 }
 
-/** Style của luồng tin (Spec 099, `lib/chatStyle`): Style 1 tối giản hoặc Style 2 bong bóng; chọn riêng với bố cục. */
+/** Style của app (Spec 099, `lib/chatStyle`): Style 1 tối giản, Style 2 bong bóng VinUni hoặc Style 3 Mực; chọn riêng với bố cục. */
 function ChatStyleSettings({ layout }: { layout: ChatLayout }) {
   const { t } = useTranslation();
   const style = useChatStyle();
@@ -620,6 +593,13 @@ function ChatStyleSettings({ layout }: { layout: ChatLayout }) {
                     <span aria-hidden="true" className="flex gap-1">
                       <span className="h-2.5 w-2.5 rounded-full bg-[var(--vin-blue)]" />
                       <span className="h-2.5 w-2.5 rounded-full bg-[var(--vin-red)]" />
+                    </span>
+                  )}
+                  {/* Màu mực và màu cam "cần bạn quyết định" cạnh tên Style 3. */}
+                  {value === 'ink' && (
+                    <span aria-hidden="true" className="flex gap-1">
+                      <span className="h-2.5 w-2.5 rounded-full bg-[#2b3255]" />
+                      <span className="h-2.5 w-2.5 rounded-full bg-[#c2410c]" />
                     </span>
                   )}
                 </span>

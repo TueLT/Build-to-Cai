@@ -16,39 +16,38 @@
   --font-weight-semibold: 600;
   --font-weight-bold: 700;
 
-  /* Hướng A "Mực & Tín hiệu" (canvas cAI Style Redesign, 20/10/2026): vùng làm việc giấy ấm, sidebar mực đậm (token
-     của sidebar khai lại trên `.sidebar`), mực cho trạng thái chọn; không dùng màu xanh làm màu nhấn. */
-  --background: #fbfaf7;
-  --foreground: #1a1c24;
-  --card: #ffffff;
-  --primary: #2b3255;
-  --primary-foreground: #ffffff;
-  --secondary: #f2f0ea;
-  --muted: #f2f0ea;
-  --muted-foreground: #5c6070;
-  --border: #e7e4dc;
-  /* Nền phụ sáng (canvas sơ đồ, skeleton…); tấm sidebar thật dùng bản mực khai trên `.sidebar`. */
-  --sidebar: #f5f3ee;
-  --sidebar-accent: #ebe8e0;
-  --input: #d9d5ca;
-  /* Viền focus bàn phím: tương phản ≥3:1 với --background, --sidebar, --secondary (WCAG 2.4.11). */
-  --ring: #7b7f8e;
+  /* Bảng màu mặc định (Style 1/2): xám trung tính. Style 3 "Mực" (hướng A) chỉ bật khi người dùng chọn ở Cài đặt ›
+     Giao diện › Style (`lib/chatStyle`, khối `:root[data-app-style="ink"]` bên dưới). */
+  --background: oklch(1 0 0);
+  --foreground: oklch(.145 0 0);
+  --card: oklch(1 0 0);
+  --primary: oklch(.205 0 0);
+  --primary-foreground: oklch(.985 0 0);
+  --secondary: oklch(.97 0 0);
+  --muted: oklch(.97 0 0);
+  --muted-foreground: oklch(.47 0 0);
+  --border: oklch(.922 0 0);
+  --sidebar: oklch(.985 0 0);
+  --sidebar-accent: oklch(.935 0 0);
+  --input: oklch(.85 0 0);
+  /* Viền focus bàn phím: xám trung tính, tương phản ≥3:1 với --background, --sidebar, --secondary (WCAG 2.4.11). */
+  --ring: oklch(.6 0 0);
 
   /* Token theo VAI TRÒ — component chỉ dùng các token này, không gọi thẳng --blue (xem DESIGN.md).
      Đổi màu của một vai trò chỉ cần sửa một chỗ ở đây. */
-  --selected: #2b3255;                  /* tab active, tùy chọn đã chọn, công tắc bật, thẻ đang chọn */
-  --selected-soft: #eceef5;
+  --selected: var(--foreground);        /* tab active, tùy chọn đã chọn, công tắc bật, thẻ đang chọn */
+  --selected-soft: var(--secondary);
   --pending: var(--amber);              /* chưa lưu / nháp */
   --pending-soft: var(--amber-soft);
-  --link: #2b3255;                      /* link và hành động dạng chữ; luôn kèm gạch chân */
-  --info: #2b3255;                      /* "đang chạy", badge thông tin; "đang chạy" phân biệt bằng chấm nhấp nháy */
-  --info-soft: #eceef5;
-  /* Chỗ cần con người quyết định (duyệt, trả lời, cấp quyền) — màu nhấn duy nhất của hướng A, không dùng trang trí. */
-  --decide: #c2410c;
-  --decide-soft: #fff4ec;
-  --decide-border: #f3c4a3;
-  --decide-foreground: #ffffff;
-  --chart-1: #2b3255;                   /* chuỗi chính của biểu đồ: mực; tách khỏi --blue */
+  --link: var(--foreground);            /* link và hành động dạng chữ; luôn kèm gạch chân */
+  --info: var(--foreground);            /* "đang chạy", badge thông tin — hướng A (trung tính); "đang chạy" phân biệt bằng chấm nhấp nháy */
+  --info-soft: var(--secondary);
+  /* Chỗ chờ con người quyết định (duyệt, trả lời, cấp quyền). Style 1/2 giữ màu vàng như trước; Style 3 "Mực" đổi sang cam. */
+  --decide: var(--amber);
+  --decide-soft: var(--amber-soft);
+  --decide-border: var(--amber);
+  --decide-foreground: var(--background);
+  --chart-1: var(--foreground);         /* chuỗi chính của biểu đồ: trung tính (hướng A); tách khỏi --blue */
   --chart-2: var(--green);
   --chart-3: var(--amber);
   --chart-4: var(--red);
@@ -166,28 +165,18 @@
   --glass-shadow: 0 8px 24px rgb(0 0 0 / .45), 0 1px 3px rgb(0 0 0 / .3);
   --glass-filter: blur(14px) saturate(170%) brightness(.92);
   color-scheme: dark;
-  --background: #14161d;
-  --foreground: #ecedf1;
-  --card: #1b1e27;
-  --primary: #c9cde0;
-  --primary-foreground: #14161d;
-  --secondary: #232733;
-  --muted: #232733;
-  --muted-foreground: #a3a7b5;
-  --border: #2a2e3a;
-  --sidebar: #181b23;
-  --sidebar-accent: #2a2e3a;
-  --input: #3a3f4e;
-  --selected: #c9cde0;
-  --selected-soft: #252b4a;
-  --link: #c9cde0;
-  --info: #c9cde0;
-  --info-soft: #252b4a;
-  --decide: #fb8a4c;
-  --decide-soft: #2a1a10;
-  --decide-border: #6b3417;
-  --decide-foreground: #1f1208;
-  --chart-1: #c9cde0;
+  --background: oklch(.22 0 0);
+  --foreground: oklch(.96 0 0);
+  --card: oklch(.26 0 0);
+  --primary: oklch(.93 0 0);
+  --primary-foreground: oklch(.2 0 0);
+  --secondary: oklch(.30 0 0);
+  --muted: oklch(.30 0 0);
+  --muted-foreground: oklch(.78 0 0);
+  --border: oklch(.36 0 0);
+  --sidebar: oklch(.19 0 0);
+  --sidebar-accent: oklch(.32 0 0);
+  --input: oklch(.46 0 0);
   --blue: #91b6ff;
   --blue-soft: #222e44;
   --green: #7ed9aa;
@@ -203,7 +192,7 @@
   --red: #fda29b;
   --red-soft: #452623;
   --connector: #676b73;
-  --ring: #8a90a3;
+  --ring: oklch(.708 0 0);
   --backdrop: rgb(0 0 0 / .6);
   --shadow-dialog: 0 24px 56px rgb(0 0 0 / .5);
   --code-bg: oklch(.17 0 0);
@@ -213,53 +202,79 @@
   --code-inline-bg: oklch(.32 0 0);
 }
 
-/* Bảng màu `classic` (`lib/palette`): bảng xám trung tính trước hướng A, người dùng chọn ở Cài đặt › Giao diện. Chỉ đổi
-   màu; thang chữ dùng chung. Chỗ cần quyết định (`--decide`) về lại màu vàng như trước, nút quyết định về lại nút chính. */
-:root[data-palette="classic"] {
-  --background: oklch(1 0 0);
-  --foreground: oklch(.145 0 0);
-  --card: oklch(1 0 0);
-  --primary: oklch(.205 0 0);
-  --primary-foreground: oklch(.985 0 0);
-  --secondary: oklch(.97 0 0);
-  --muted: oklch(.97 0 0);
-  --muted-foreground: oklch(.47 0 0);
-  --border: oklch(.922 0 0);
-  --sidebar: oklch(.985 0 0);
-  --sidebar-accent: oklch(.935 0 0);
-  --input: oklch(.85 0 0);
-  --ring: oklch(.6 0 0);
-  --selected: var(--foreground);
-  --selected-soft: var(--secondary);
-  --link: var(--foreground);
-  --info: var(--foreground);
-  --info-soft: var(--secondary);
-  --chart-1: var(--foreground);
-  --decide: var(--amber);
-  --decide-soft: var(--amber-soft);
-  --decide-border: color-mix(in srgb, var(--amber) 35%, transparent);
-  --decide-foreground: var(--background);
-  --msg-hover: oklch(.975 0 0);
-  --iw-canvas: oklch(.965 .003 250);
-}
-:root[data-palette="classic"][data-theme="dark"] {
-  --background: oklch(.22 0 0);
-  --foreground: oklch(.96 0 0);
-  --card: oklch(.26 0 0);
-  --primary: oklch(.93 0 0);
-  --primary-foreground: oklch(.2 0 0);
-  --secondary: oklch(.30 0 0);
-  --muted: oklch(.30 0 0);
-  --muted-foreground: oklch(.78 0 0);
-  --border: oklch(.36 0 0);
-  --sidebar: oklch(.19 0 0);
-  --sidebar-accent: oklch(.32 0 0);
-  --input: oklch(.46 0 0);
-  --ring: oklch(.708 0 0);
-  --msg-hover: oklch(.25 0 0);
+/* Style 3 "Mực" — hướng A "Mực & Tín hiệu" (canvas cAI Style Redesign, 20/10/2026), chọn ở Cài đặt › Giao diện › Style
+   (`lib/chatStyle` ghi `data-app-style="ink"`). Vùng làm việc giấy ấm, sidebar mực (token khai lại trên `.sidebar` bên
+   dưới), mực cho trạng thái chọn, cam `--decide` chỉ cho chỗ cần con người quyết định; không dùng xanh làm màu nhấn.
+   `[data-chat-style="ink"]`: hình xem trước Style 3 trong Cài đặt mang đúng màu dù app đang ở style khác. */
+:root[data-app-style="ink"],
+[data-chat-style="ink"] {
+  --background: #fbfaf7;
+  --foreground: #1a1c24;
+  --card: #ffffff;
+  --primary: #2b3255;
+  --primary-foreground: #ffffff;
+  --secondary: #f2f0ea;
+  --muted: #f2f0ea;
+  --muted-foreground: #5c6070;
+  --border: #e7e4dc;
+  --sidebar: #f5f3ee;
+  --sidebar-accent: #ebe8e0;
+  --input: #d9d5ca;
+  --ring: #7b7f8e;
+  --selected: #2b3255;
+  --selected-soft: #eceef5;
+  --link: #2b3255;
+  --info: #2b3255;
+  --info-soft: #eceef5;
+  --decide: #c2410c;
+  --decide-soft: #fff4ec;
+  --decide-border: #f3c4a3;
+  --decide-foreground: #ffffff;
+  --chart-1: #2b3255;
+  --msg-hover: #f5f3ee;
   --iw-canvas: var(--background);
 }
-:root[data-palette="classic"] .btn.decide { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+:root[data-app-style="ink"][data-theme="dark"],
+[data-theme="dark"] [data-chat-style="ink"] {
+  --background: #14161d;
+  --foreground: #ecedf1;
+  --card: #1b1e27;
+  --primary: #c9cde0;
+  --primary-foreground: #14161d;
+  --secondary: #232733;
+  --muted: #232733;
+  --muted-foreground: #a3a7b5;
+  --border: #2a2e3a;
+  --sidebar: #181b23;
+  --sidebar-accent: #2a2e3a;
+  --input: #3a3f4e;
+  --ring: #8a90a3;
+  --selected: #c9cde0;
+  --selected-soft: #252b4a;
+  --link: #c9cde0;
+  --info: #c9cde0;
+  --info-soft: #252b4a;
+  --decide: #fb8a4c;
+  --decide-soft: #2a1a10;
+  --decide-border: #6b3417;
+  --decide-foreground: #1f1208;
+  --chart-1: #c9cde0;
+  --msg-hover: #1b1e27;
+  --iw-canvas: var(--background);
+}
+/* Các bề mặt "cần bạn quyết định" chỉ có ở Style 3; Style 1/2 giữ nguyên giao diện cũ (không thêm khung, nền). */
+:root[data-app-style="ink"] .btn.decide { background: var(--decide); border-color: var(--decide); color: var(--decide-foreground); }
+:root[data-app-style="ink"] .decide-panel {
+  padding: 12px; border: 1px solid var(--decide-border); border-radius: 12px; background: var(--decide-soft);
+}
+:root[data-app-style="ink"] .decide-aside { border-color: var(--decide-border); background: var(--decide-soft); }
+:root[data-app-style="ink"] .needs-me-row { background: var(--decide-soft); }
+:root[data-app-style="ink"] .badge.needs-me { color: var(--decide); background: var(--decide-soft); }
+:root[data-app-style="ink"] .count.decide-count { background: var(--decide); color: var(--decide-foreground); font-weight: 600; }
+:root[data-app-style="ink"] .needs-you-action { background: var(--decide); color: var(--decide-foreground); }
+:root[data-app-style="ink"] .bell-count { background: var(--selected); }
+:root[data-app-style="ink"] [data-widget-id="platform:action"] { border-color: var(--decide-border); }
+:root[data-app-style="ink"] [data-widget-id="platform:action"] > header { background: var(--decide-soft); color: var(--decide); }
 
 body {
   margin: 0;
@@ -292,7 +307,7 @@ a:focus-visible,
    13px (giờ, nhãn phụ), 14px (dòng lượt, thẻ việc, meta), 15px (nội dung tin, tên), 17px (tiêu đề khung luồng) — thang
    hướng A; không chữ nào dưới 12px; một màu xám cho meta (`--muted-foreground`).
    Bản tối giản: chữ chạy tối đa 880px, bảng/code tối đa 1040px; cách 20px giữa hai người nói; không tô
-   nền khi rê chuột; màu chỉ cho link/"N trả lời" (mực), chờ người (vàng), lỗi (đỏ). */
+   nền khi rê chuột; màu chỉ cho link/"N trả lời" (xanh lam), chờ người (vàng), lỗi (đỏ). */
 :root {
   --chat-meta: 13px;
   --chat-small: 14px;
@@ -301,10 +316,10 @@ a:focus-visible,
   --prose-max: 880px;
   --wide-max: 1040px;
   /* Nền xám rất nhạt cho khối phụ (brief trong khung luồng). Hàng tin không tô nền khi rê chuột (user bỏ 08/10). */
-  --msg-hover: #f5f3ee;
+  --msg-hover: oklch(.975 0 0);
 }
 [data-theme="dark"] {
-  --msg-hover: #1b1e27;
+  --msg-hover: oklch(.25 0 0);
 }
 .chat-stream { font-size: var(--chat-body); line-height: 1.6; }
 /* Một tin (hoặc một mục của nhóm tin cùng người): avatar 36px · nội dung. Hàng icon thao tác dưới nội dung chỉ hiện khi rê
@@ -672,11 +687,11 @@ button.entity-chip:hover, button.mention.entity-agent:hover { text-decoration: u
 .app-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .workspace-container { display: flex; flex: 1; min-height: 100dvh; }
 
-/* Hướng A: tấm sidebar là nền mực ở cả hai giao diện. Khai lại token ngay trên `.sidebar` (không sửa từng component) để
+/* Style 3 Mực (hướng A): tấm sidebar là nền mực ở cả hai giao diện. Khai lại token ngay trên `.sidebar` (không sửa từng component) để
    mọi thứ bên trong — mục menu, hàng hội thoại, badge, chuông và popover thông báo nằm trong sidebar — tự đổi sang bộ màu
    trên nền tối. Màu trạng thái và kính dùng bản tối cho đủ tương phản. Menu tài khoản portal ra body nên giữ màu trang.
-   Chỉ áp cho bảng màu `ink` (`lib/palette`); bảng `classic` để sidebar dùng token của trang như trước hướng A. */
-:root:not([data-palette="classic"]) .sidebar {
+   Chỉ áp cho Style 3 "Mực" (`lib/chatStyle`); Style 1/2 để sidebar dùng token của trang như trước. */
+:root[data-app-style="ink"] .sidebar {
   --sidebar: #161a2e;
   --background: #161a2e;
   --foreground: #ffffff;
@@ -743,7 +758,7 @@ button.entity-chip:hover, button.mention.entity-agent:hover { text-decoration: u
   z-index: 30;
 }
 /* Giao diện tối: mực sâu hơn nền trang (#14161D) để sidebar vẫn tách khỏi vùng làm việc. */
-:root:not([data-palette="classic"])[data-theme="dark"] .sidebar {
+:root[data-app-style="ink"][data-theme="dark"] .sidebar {
   --sidebar: #0e1120;
   --background: #0e1120;
   --card: #161a2c;
@@ -1136,9 +1151,9 @@ button.entity-chip:hover, button.mention.entity-agent:hover { text-decoration: u
 /* Hành động xoá/đặt lại cần người dùng chắc chắn (hộp xác nhận). */
 .btn.danger { background: var(--red); border-color: var(--red); color: #fff; }
 .btn.danger:hover { background: var(--red); opacity: .88; }
-/* Hành động con người quyết định (duyệt, gửi quyết định) — màu `--decide` của hướng A. */
-.btn.decide { background: var(--decide); border-color: var(--decide); color: var(--decide-foreground); }
-.btn.decide:hover { background: var(--decide); opacity: .88; }
+/* Hành động con người quyết định (duyệt, gửi quyết định): Style 1/2 trông như nút chính; Style 3 Mực tô cam (khối ink). */
+.btn.decide { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+.btn.decide:hover { opacity: .88; }
 .btn.ghost {
   border-color: transparent;
   background: transparent;
@@ -1198,8 +1213,8 @@ button.entity-chip:hover, button.mention.entity-agent:hover { text-decoration: u
   color: var(--foreground);
 }
 
-/* Số chưa đọc trên chuông: nền đặc màu mực (chuông đếm cả thông báo thông tin, nên không dùng `--decide`); viền màu nền tách
-   badge khỏi icon. */
+/* Số chưa đọc trên chuông: nền đặc màu "cần chú ý" để nhận ra ngay; viền màu nền tách badge khỏi icon. Style 3 dùng nền mực
+   (chuông đếm cả thông báo thông tin, nên không dùng `--decide`). */
 .bell-count {
   position: absolute;
   top: -2px;
@@ -1207,7 +1222,7 @@ button.entity-chip:hover, button.mention.entity-agent:hover { text-decoration: u
   font-size: 10px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  background: var(--selected);
+  background: var(--amber);
   color: var(--background);
   min-width: 18px;
   height: 18px;
@@ -1778,13 +1793,10 @@ button:active > .mascot-grab.is-lifted {
 /* Workspace Intelligent UI (bản thử): khối hiện dần khi widget đang dựng, thanh số liệu mọc từ trái, viền sáng khi đang dựng. */
 @keyframes iw-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes iw-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
-/* Workspace Intelligent UI: nền giấy ấm của trang (hướng A) để thẻ trắng nổi lên; dark mode nền vốn tối hơn thẻ. */
-:root { --iw-canvas: var(--background); --iw-card-shadow: 0 1px 2px rgb(16 24 40 / .05), 0 6px 16px -6px rgb(16 24 40 / .10); }
+/* Workspace Intelligent UI: nền xám nhạt để thẻ trắng nổi lên; dark mode nền vốn tối hơn thẻ. */
+:root { --iw-canvas: oklch(.965 .003 250); --iw-card-shadow: 0 1px 2px rgb(16 24 40 / .05), 0 6px 16px -6px rgb(16 24 40 / .10); }
 [data-theme="dark"] { --iw-canvas: var(--background); --iw-card-shadow: 0 1px 2px rgb(0 0 0 / .4), 0 8px 20px -8px rgb(0 0 0 / .5); }
 .iw-card { box-shadow: var(--iw-card-shadow); }
-/* Hướng A: widget "Cần bạn xử lý" là chỗ con người quyết định nên khung và đầu thẻ mang màu `--decide`. */
-[data-widget-id="platform:action"] { border-color: var(--decide-border); }
-[data-widget-id="platform:action"] > header { background: var(--decide-soft); color: var(--decide); }
 .iw-card:hover { box-shadow: 0 1px 2px rgb(16 24 40 / .06), 0 10px 24px -8px rgb(16 24 40 / .16); }
 [data-theme="dark"] .iw-card:hover { box-shadow: 0 1px 2px rgb(0 0 0 / .5), 0 12px 28px -8px rgb(0 0 0 / .6); }
 /* Chấm "Trực tiếp" của widget platform. */
