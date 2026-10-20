@@ -44,6 +44,20 @@ describe('ActionWidget "Cần bạn xử lý"', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Mở chat' }));
     expect(onOpenConversation).toHaveBeenCalledWith('conv-1');
   });
+
+  it('Spec 097: thông báo và việc chờ hiện chữ thường, tooltip là chữ đầy đủ không markdown', () => {
+    // Spec 096: chỉ thông báo có việc đi kèm vào widget, nên mẫu markdown đặt ở thông báo duyệt.
+    const note = { notification_id: 'n1', kind: 'approval.requested', target_ref: 'prp-1', sequence: 1,
+      summary: '**Xe 51A** cần `bảo dưỡng`:\n- lốp\n- phanh [xem](cai:ticket/3)', created_at: '2026-10-14T01:00:00Z',
+      read_at: null };
+    const waiting = task({ task_id: 'task-1', objective: '## Kiểm tra **kho A**', status: 'open', assignee_ref: MANAGER });
+    render(
+      <ActionWidget size="m" unread={[note]} waiting={[waiting]} humanize={(text) => text} refLabel={(ref) => ref}
+        onOpenNotification={vi.fn()} onSelectTask={vi.fn()} />
+    );
+    expect(screen.getByTitle('Xe 51A cần bảo dưỡng: lốp phanh xem')).toHaveTextContent(/^Xe 51A cần bảo dưỡng: lốp phanh xem$/);
+    expect(screen.getByTitle('Kiểm tra kho A')).toHaveTextContent(/^Kiểm tra kho A · Chờ bạn nhận$/);
+  });
 });
 
 const note = (id: string, kind: string, target: string, overrides: Partial<NotificationView> = {}): NotificationView => ({

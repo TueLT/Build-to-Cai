@@ -1476,6 +1476,16 @@ export const vi = {
     enabled: 'Đã bật',
     notEnabled: 'Chưa bật',
     enableTools: 'Bật tool…',
+    // Spec 092: hộp thoại chọn tool chỉ thêm tool vào Template org đang dùng, khác với đăng nhập lại.
+    addTools: 'Thêm tool vào Template này',
+    usedElsewhere: 'Template khác đang dùng',
+    usedIn: {
+      title: 'Đang dùng ở',
+      thisTemplate: 'Template này: {{agents}}',
+      definition: '{{name}} (v{{version}}): {{agents}}',
+      spaces: 'space đang chạy: {{spaces}}',
+      noSpaces: 'chưa có space nào chạy',
+    },
     riskTier: 'Mức rủi ro: {{tier}}',
     origin: 'Máy chủ',
     tools: 'Tool đã bật',
@@ -1525,6 +1535,7 @@ export const vi = {
     cancel: 'Hủy',
     disconnectTitle: 'Ngắt kết nối {{name}}?',
     disconnectBody: 'Template version mới sẽ gỡ các tool này và gỡ chúng khỏi mọi agent đang dùng. Lượt chạy đang diễn ra giữ version đã pin.',
+    disconnectAgents: 'Agent bị gỡ tool: {{agents}}',
     confirmDisconnect: 'Ngắt kết nối',
     done: 'Đã lưu Template version {{version}}.',
     account: {
@@ -1540,7 +1551,6 @@ export const vi = {
       linkTitle: 'Kết nối tài khoản cho {{name}}',
       linkBody: 'Bấm tiếp tục để mở màn đăng nhập và cấp quyền cho cAI. Tool đọc và tool ghi (nếu connector cho phép) bật ở trang này; mỗi lần ghi chỉ chạy sau khi được duyệt. Sau khi cho phép, bạn quay về trang này để chọn tool sẽ bật cho org.',
       proceed: 'Tiếp tục đăng nhập',
-      link: 'Kết nối tài khoản',
       reconnect: 'Kết nối lại',
       writeMissing: 'Tài khoản chưa cấp quyền ghi: tool ghi sẽ bị từ chối. Bấm Kết nối lại và cho phép quyền ghi (tool đọc vẫn chạy).',
       reconnectForWrite: 'Kết nối lại để cấp quyền ghi',
@@ -1550,8 +1560,10 @@ export const vi = {
       // Spec 057 (sửa 06/10/2026): kết nối tài khoản cá nhân chỉ nhận đúng tài khoản Google đã đăng nhập.
       returnMismatch: 'Bạn đã chọn tài khoản Google khác với tài khoản đăng nhập ({{email}}). Hãy chọn đúng tài khoản.',
       disconnectBody: 'Tài khoản {{email}} sẽ bị thu hồi quyền truy cập và xóa khỏi máy chủ connector.',
+      // Spec 092: ngắt connector có tài khoản không gỡ tool khỏi agent.
+      disconnectKeepsTools: 'Chỉ ngắt tài khoản. Agent giữ nguyên tool; tool sẽ báo chưa kết nối cho tới khi bấm Kết nối lại.',
       unlinked: 'Đã ngắt tài khoản.',
-      unlinkFailed: 'Đã gỡ tool nhưng chưa thu hồi được tài khoản (máy chủ connector không truy cập được). Bấm Ngắt kết nối lần nữa khi máy chủ chạy lại.',
+      unlinkFailed: 'Chưa thu hồi được tài khoản (máy chủ connector không truy cập được). Bấm Ngắt kết nối lần nữa khi máy chủ chạy lại.',
     },
     admin: {
       title: 'Quản lý connector',
@@ -1569,7 +1581,7 @@ export const vi = {
       disconnectTitle: 'Ngắt tài khoản cá nhân khỏi {{name}}?',
       disconnectBody: 'Tài khoản {{email}} sẽ bị thu hồi quyền truy cập và xóa khỏi máy chủ connector. Agent sẽ không còn chạy được tool cá nhân với tài khoản này cho tới khi bạn kết nối lại.',
       unlinked: 'Đã ngắt tài khoản cá nhân.',
-      disconnectAllBody: 'Tắt connector cá nhân sẽ thu hồi tài khoản Google cá nhân của {{count}} người đã liên kết.',
+      disconnectAllBody: 'Ngắt kết nối sẽ thu hồi tài khoản Google cá nhân của {{count}} người đã liên kết.',
       // Spec 057 Q14.
       freebusy: {
         label: 'Cho đồng nghiệp xem lúc rảnh/bận',
@@ -1845,6 +1857,11 @@ export const vi = {
       tickets: 'Xử lý ticket: {{refs}}',
       note: 'Ghi chú version',
       unavailable: 'Không dựng được thay đổi ({{code}}): {{message}}. Duyệt sẽ thất bại.',
+      accessWarnings: {
+        title: 'Quyền chưa đủ',
+        gap: 'Sau thay đổi, {{role}} dùng được {{agent}} nhưng chưa đọc được tài liệu: {{corpora}}.',
+        hint: 'Muốn cấp, thêm role vào readers của corpus trong corpora.yaml. Cảnh báo này không chặn duyệt.',
+      },
       changes: {
         add: 'Thêm',
         update: 'Sửa',
@@ -2128,6 +2145,13 @@ export const vi = {
       accessTicket: 'Gửi ticket xin quyền',
       accessTicketTitle: 'Xin quyền truy cập để {{name}} làm tiếp việc',
       accessTicketBody: '{{question}}\n\nCuộc trò chuyện: {{link}}',
+    },
+    // Spec 094: câu trả lời của agent thiếu tool/nguồn (không phải người dùng thiếu quyền) → ticket `new_capability`.
+    missingTool: {
+      propose: 'Đề xuất cho admin',
+      hint: 'Đề xuất admin bổ sung cho agent: {{missing}}',
+      ticketTitle: 'Bổ sung cho {{name}}: {{missing}}',
+      ticketBody: '{{answer}}\n\nCuộc trò chuyện: {{link}}',
     },
     greeting: {
       help: 'Hôm nay <b>{{agent}}</b> giúp gì được cho bạn?',

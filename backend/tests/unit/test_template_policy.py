@@ -18,7 +18,7 @@ from governance.auth.scopes import derive_scope_entries, narrow_scope_entries
 from template.loader import template_digest
 from tests.template_fixtures import load_template_dir
 from template.people import bind_people, load_people_file
-from template.policy import Member, TemplatePolicyDocument, build_template_policy
+from template.policy import Member, TemplatePolicyDocument, access_gaps, build_template_policy
 from template.runtime import TemplateAgentRegistry
 from tests.template_fixtures import FIXTURE_PEOPLE, FIXTURE_TEMPLATES
 
@@ -379,3 +379,36 @@ def test_assign_to_role_rule_compiles_to_task_create_approval_without_granting()
     assert without.policy_version != policy.policy_version
     # Corpus cần duyệt không sinh approval rule policy (runtime dừng trước truy xuất theo Template đã pin).
     assert _policy("_sample_b").approval_rules == ()
+
+
+def _with(template, *, role=None, add=(), readers=None, disabled=()):
+    """Bản sửa của Template: thêm `agent.execute` cho `role`, đặt `readers` theo corpus, tắt agent."""
+    from template.model import Permission
+
+    roles = tuple(item.model_copy(update={"permissions": (*item.permissions, *(
+        Permission(action=Action.AGENT_EXECUTE, resource=f"agent:{agent}") for agent in add))})
+                  if item.role_id == role else item for item in template.roles)
+    corpora = tuple(item.model_copy(update={"readers": tuple(readers[item.corpus_id])})
+                    if readers and item.corpus_id in readers else item for item in template.corpora)
+    agents = tuple(item.model_copy(update={"disabled": True}) if item.member_id in disabled else item
+                   for item in template.agents)
+    return template.model_copy(update={"roles": roles, "corpora": corpora, "agents": agents})
+
+
+def test_access_gaps_role_runs_agent_without_reading_its_corpora():
+    """Spec 095 §1: `agent.execute` trực tiếp trên agent có corpus mà role không trong `readers` → (role, agent, corpus);
+    agent tắt và corpus role đã đọc được thì không."""
+    template, _ = _loaded("_sample")
+    assert access_gaps(template) == set()  # fixture: role chạy policy-reader đều đọc được stock-policy
+    granted = _with(template, role="area-director", add=(READER, ANALYST))
+    assert access_gaps(granted) == {("area-director", READER, "stock-policy")}  # stock-analyst không có corpus
+    assert access_gaps(_with(granted, readers={"stock-policy": ("ops-manager", "reviewer", "org-admin",
+                                                                "area-director")})) == set()
+    assert access_gaps(_with(granted, disabled=(READER,))) == set()
+    # Bớt reader cũng mở khoảng hở cho role vẫn chạy agent.
+    assert access_gaps(_with(template, readers={"stock-policy": ("org-admin",)})) == {
+        ("ops-manager", READER, "stock-policy")}
+
+    second, _ = _loaded("_sample_b")
+    tech = _with(second, role="field-tech", add=("kb-researcher",))
+    assert access_gaps(tech) == {("field-tech", "kb-researcher", "service-handbook")}  # đã đọc service-glossary

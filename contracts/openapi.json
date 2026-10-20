@@ -5167,7 +5167,7 @@
       },
       "ConnectorReceipt": {
         "additionalProperties": false,
-        "description": "Kết quả bật/tắt: Template version mới đã đặt hiện hành.",
+        "description": "Kết quả bật/tắt: Template version hiện hành sau thao tác.\n\nSpec 092 §1: tắt connector có tài khoản (`org_oauth`/`user_oauth`) chỉ ngắt tài khoản, không ghi version:\n`template_version` = version hiện hành, `enabled` = Template còn binding của connector, `tool_ids` và\n`removed_from_agents` rỗng.",
         "properties": {
           "account_unlinked": {
             "anyOf": [
@@ -5366,6 +5366,69 @@
         "title": "ConnectorToolView",
         "type": "object"
       },
+      "ConnectorUsageAgent": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_id": {
+            "minLength": 1,
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent_id",
+          "name"
+        ],
+        "title": "ConnectorUsageAgent",
+        "type": "object"
+      },
+      "ConnectorUsageView": {
+        "additionalProperties": false,
+        "description": "Spec 092 §1: một định nghĩa Template org sở hữu (khác Template org đang chạy, version mới nhất) có binding của\nconnector: agent dùng tool của connector và tên các space đang chạy định nghĩa đó.",
+        "properties": {
+          "agents": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ConnectorUsageAgent"
+            },
+            "title": "Agents",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "spaces": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Spaces",
+            "type": "array"
+          },
+          "template_id": {
+            "minLength": 1,
+            "title": "Template Id",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "template_id",
+          "name",
+          "version"
+        ],
+        "title": "ConnectorUsageView",
+        "type": "object"
+      },
       "ConnectorView": {
         "additionalProperties": false,
         "description": "Một mục danh mục: đã bật cho org chưa (có binding trong Template hiện hành), truy cập được không.",
@@ -5497,6 +5560,14 @@
               "$ref": "#/components/schemas/ConnectorToolView"
             },
             "title": "Tools",
+            "type": "array"
+          },
+          "used_elsewhere": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ConnectorUsageView"
+            },
+            "title": "Used Elsewhere",
             "type": "array"
           }
         },
@@ -9023,6 +9094,17 @@
             },
             "title": "Limitations",
             "type": "array"
+          },
+          "missing_capability": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Capability"
           },
           "observations": {
             "default": [],
@@ -15104,6 +15186,46 @@
         "title": "TemplateToolView",
         "type": "object"
       },
+      "TemplateUpdateAccessWarningView": {
+        "additionalProperties": false,
+        "description": "Khoảng hở quyền mới của `template_update` (Spec 095 §1): sau thay đổi role chạy được agent (`agent.execute`) nhưng\nkhông nằm trong `readers` của một corpus của agent. Chỉ là thông tin, không chặn duyệt.",
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "agent_name": {
+            "title": "Agent Name",
+            "type": "string"
+          },
+          "corpus_description": {
+            "title": "Corpus Description",
+            "type": "string"
+          },
+          "corpus_id": {
+            "title": "Corpus Id",
+            "type": "string"
+          },
+          "role_id": {
+            "title": "Role Id",
+            "type": "string"
+          },
+          "role_title": {
+            "title": "Role Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role_id",
+          "role_title",
+          "agent_id",
+          "agent_name",
+          "corpus_id",
+          "corpus_description"
+        ],
+        "title": "TemplateUpdateAccessWarningView",
+        "type": "object"
+      },
       "TemplateUpdateFileView": {
         "additionalProperties": false,
         "description": "Một file bị đổi của `template_update` (Spec 090 §6): unified diff giữa bản dựng chuẩn của base và của bản cuối.\n`change`: `create` = tạo agent, `enable`/`disable` = bật/tắt agent, `add`/`remove` = thêm/xóa file khác.",
@@ -15185,6 +15307,14 @@
         "additionalProperties": false,
         "description": "Thẻ duyệt `template_update` (Spec 065 §6, §7; Spec 090 §6): diff theo file dựng lúc đề xuất trên Template\n`base_version`. `items` (diff theo mục) chỉ có ở proposal trước Spec 090. `unavailable`: không dựng được (mã ở `code`, lý\ndo ở `message`) — duyệt sẽ thất bại.",
         "properties": {
+          "access_warnings": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/TemplateUpdateAccessWarningView"
+            },
+            "title": "Access Warnings",
+            "type": "array"
+          },
           "base_version": {
             "anyOf": [
               {

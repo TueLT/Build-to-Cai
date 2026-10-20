@@ -172,6 +172,9 @@ class MessageReportView(ContractModel):
     observations: list[MessageObservationView] = []
     hypotheses: list[MessageHypothesisView] = []
     limitations: list[str] = []
+    # Spec 094: agent trả lời mà còn thiếu tool/nguồn (`report_missing_tool`) — web hiện nút "Đề xuất cho admin". Câu trả lời
+    # của agent gốc chỉ mang field khi chính agent gốc báo thiếu (kết quả của agent con mang field của con).
+    missing_capability: str | None = None
 
 
 class MessageDecisionView(ContractModel):
@@ -1061,6 +1064,18 @@ class TemplateUpdateFileView(ContractModel):
     diff: str
 
 
+class TemplateUpdateAccessWarningView(ContractModel):
+    """Khoảng hở quyền mới của `template_update` (Spec 095 §1): sau thay đổi role chạy được agent (`agent.execute`) nhưng
+    không nằm trong `readers` của một corpus của agent. Chỉ là thông tin, không chặn duyệt."""
+
+    role_id: str
+    role_title: str
+    agent_id: str
+    agent_name: str
+    corpus_id: str
+    corpus_description: str
+
+
 class TemplateUpdateView(ContractModel):
     """Thẻ duyệt `template_update` (Spec 065 §6, §7; Spec 090 §6): diff theo file dựng lúc đề xuất trên Template
     `base_version`. `items` (diff theo mục) chỉ có ở proposal trước Spec 090. `unavailable`: không dựng được (mã ở `code`, lý
@@ -1075,6 +1090,8 @@ class TemplateUpdateView(ContractModel):
     ticket_refs: list[str] = []
     files: list[TemplateUpdateFileView] = []
     items: list[TemplateUpdateItemView] = []
+    # Spec 095 §2: cảnh báo quyền chưa đủ; proposal trước Spec 095 không có → rỗng.
+    access_warnings: list[TemplateUpdateAccessWarningView] = []
     code: str | None = None
     message: str | None = None
 

@@ -2954,7 +2954,11 @@ export interface components {
     };
     /**
      * ConnectorReceipt
-     * @description Kết quả bật/tắt: Template version mới đã đặt hiện hành.
+     * @description Kết quả bật/tắt: Template version hiện hành sau thao tác.
+     *
+     * Spec 092 §1: tắt connector có tài khoản (`org_oauth`/`user_oauth`) chỉ ngắt tài khoản, không ghi version:
+     * `template_version` = version hiện hành, `enabled` = Template còn binding của connector, `tool_ids` và
+     * `removed_from_agents` rỗng.
      */
     ConnectorReceipt: {
       /** Account Unlinked */
@@ -3021,6 +3025,36 @@ export interface components {
       /** Tool Id */
       tool_id: string;
     };
+    /** ConnectorUsageAgent */
+    ConnectorUsageAgent: {
+      /** Agent Id */
+      agent_id: string;
+      /** Name */
+      name: string;
+    };
+    /**
+     * ConnectorUsageView
+     * @description Spec 092 §1: một định nghĩa Template org sở hữu (khác Template org đang chạy, version mới nhất) có binding của
+     * connector: agent dùng tool của connector và tên các space đang chạy định nghĩa đó.
+     */
+    ConnectorUsageView: {
+      /**
+       * Agents
+       * @default []
+       */
+      agents?: components["schemas"]["ConnectorUsageAgent"][];
+      /** Name */
+      name: string;
+      /**
+       * Spaces
+       * @default []
+       */
+      spaces?: string[];
+      /** Template Id */
+      template_id: string;
+      /** Version */
+      version: number;
+    };
     /**
      * ConnectorView
      * @description Một mục danh mục: đã bật cho org chưa (có binding trong Template hiện hành), truy cập được không.
@@ -3073,6 +3107,11 @@ export interface components {
       scope_required?: boolean;
       /** Tools */
       tools: components["schemas"]["ConnectorToolView"][];
+      /**
+       * Used Elsewhere
+       * @default []
+       */
+      used_elsewhere?: components["schemas"]["ConnectorUsageView"][];
     };
     /**
      * ConversationFilePage
@@ -4370,6 +4409,8 @@ export interface components {
        * @default []
        */
       limitations?: string[];
+      /** Missing Capability */
+      missing_capability?: string | null;
       /**
        * Observations
        * @default []
@@ -6664,6 +6705,25 @@ export interface components {
       tool_id: string;
     };
     /**
+     * TemplateUpdateAccessWarningView
+     * @description Khoảng hở quyền mới của `template_update` (Spec 095 §1): sau thay đổi role chạy được agent (`agent.execute`) nhưng
+     * không nằm trong `readers` của một corpus của agent. Chỉ là thông tin, không chặn duyệt.
+     */
+    TemplateUpdateAccessWarningView: {
+      /** Agent Id */
+      agent_id: string;
+      /** Agent Name */
+      agent_name: string;
+      /** Corpus Description */
+      corpus_description: string;
+      /** Corpus Id */
+      corpus_id: string;
+      /** Role Id */
+      role_id: string;
+      /** Role Title */
+      role_title: string;
+    };
+    /**
      * TemplateUpdateFileView
      * @description Một file bị đổi của `template_update` (Spec 090 §6): unified diff giữa bản dựng chuẩn của base và của bản cuối.
      * `change`: `create` = tạo agent, `enable`/`disable` = bật/tắt agent, `add`/`remove` = thêm/xóa file khác.
@@ -6703,6 +6763,11 @@ export interface components {
      * do ở `message`) — duyệt sẽ thất bại.
      */
     TemplateUpdateView: {
+      /**
+       * Access Warnings
+       * @default []
+       */
+      access_warnings?: components["schemas"]["TemplateUpdateAccessWarningView"][];
       /** Base Version */
       base_version?: number | null;
       /** Code */

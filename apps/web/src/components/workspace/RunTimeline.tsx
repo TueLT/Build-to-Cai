@@ -7,6 +7,7 @@ import {
 } from '../../api/client';
 import { reasoningKey, useRunActivity, type ReasoningDrafts } from '../../api/useRunActivity';
 import { TERMINAL_RUN_STATUSES } from './apiLabels';
+import { previewText } from './displayText';
 import { useRefDisplay } from './identityDisplay';
 import { MorphIcon } from '../common/MorphIcon';
 import { LoadingText } from '../common/Loading';
@@ -218,8 +219,8 @@ function StepRow({ node, drafts, devUser, name, runs, threadLink }: {
           {t('timeline.delegated', { name: name(item.target_agent_ref ?? '') })}
         </span>
         {item.objective_preview && (
-          <span className="min-w-0 truncate text-xs text-[var(--muted-foreground)]" title={item.objective_preview}>
-            {item.objective_preview}
+          <span className="min-w-0 truncate text-xs text-[var(--muted-foreground)]" title={previewText(item.objective_preview, Infinity)}>
+            {previewText(item.objective_preview)}
           </span>
         )}
         {childPartial && <PartialBadge partial={childPartial} testId="timeline-child-partial" />}

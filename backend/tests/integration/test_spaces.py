@@ -415,6 +415,28 @@ def unused_definition(tmp_path: Path):
     return directory
 
 
+def test_space_template_change_warns_about_access_gaps(root, engine, tmp_path):
+    """Spec 095 AC4: đề xuất cho định nghĩa org gốc sở hữu mà không dùng (`template_id`) cũng có cảnh báo: field-tech
+    chạy được kb-researcher nhưng chưa đọc được service-handbook (đã là reader của service-glossary)."""
+    from task_services.template_update import plan_update, read_file
+
+    client, org = root
+    definition = load_definition_dir(unused_definition(tmp_path))
+    TemplateStore(engine).add_definition(definition.render(org, probe_values(definition.slots)), definition,
+                                         created_by="test")
+    with acting_in_org(org):
+        roles = read_file(client.app.state.services, ADMIN, "roles.yaml", template_id="_sample_b").split("\n", 1)[1]
+    data = yaml.safe_load(roles)
+    next(item for item in data["roles"] if item["role_id"] == "field-tech").setdefault("permissions", []).append(
+        {"action": "agent.execute", "resource": "agent:kb-researcher"})
+    fields = _update({"path": "roles.yaml", "old_str": roles,
+                      "new_str": yaml.safe_dump(data, allow_unicode=True, sort_keys=False)})
+    preview = plan_update(engine, org, fields, ADMIN).preview()
+    assert preview["template_id"] == "_sample_b"
+    assert [(item["role_id"], item["agent_id"], item["corpus_id"]) for item in preview["access_warnings"]] == [
+        ("field-tech", "kb-researcher", "service-handbook")]
+
+
 def test_cli_adds_a_template_the_root_does_not_use_and_exports_it(root, engine, database_url, tmp_path, monkeypatch):
     """`template:seed --definition-only` ghi định nghĩa mà không ghim hay dựng; seed lại cùng nội dung không ghi gì;
     Template org đang dùng bị từ chối; `template:export --template` ghi lại đúng định nghĩa."""
@@ -500,6 +522,30 @@ def test_template_picker_edits_a_template_the_root_does_not_use(root, engine, tm
     assert next(a for a in space.agents if a.member_id == "kb-researcher").display_name == "Tra cứu sổ tay (sửa)"
     choices = client.get(CONFIG, headers=h(ADMIN, org)).json()["templates"]
     assert [(item["template_id"], item["spaces"]) for item in choices] == [("_sample", 0), ("_sample_b", 1)]
+
+
+def test_connections_page_lists_templates_and_spaces_using_a_connector(root, engine, tmp_path, monkeypatch,
+                                                                       mcp_fixture_server):
+    """Spec 092 §1: trang Kết nối của org gốc liệt kê định nghĩa khác org sở hữu có binding của connector (agent dùng
+    tool hoặc effect của nó, space đang chạy định nghĩa); Template org đang chạy không tính; space không có danh sách."""
+    client, org = root
+    use_directory(monkeypatch, tmp_path, {"servicedesk": mcp_fixture_server.url})
+    definition = load_definition_dir(unused_definition(tmp_path))
+    TemplateStore(engine).add_definition(definition.render(org, probe_values(definition.slots)), definition,
+                                         created_by="test")
+    opened = client.post(V1, headers=h(ADMIN, org), json={
+        "name": "Bàn dịch vụ", "template_id": "_sample_b", "slot_values": {"so_tay": "folder-desk"},
+        "members": [{"member_id": TEACHER_B, "role_ids": []}]})
+    assert opened.status_code == 201, opened.text
+    listing = client.get("/api/v1/connectors", headers=h(ADMIN, org))
+    assert listing.status_code == 200, listing.text
+    items = {item["connector_id"]: item for item in listing.json()["items"]}
+    assert items["servicedesk"]["enabled"] is False  # _sample (org đang chạy) không bind servicedesk
+    assert items["servicedesk"]["used_elsewhere"] == [{
+        "template_id": "_sample_b", "name": "Mẫu bàn dịch vụ kỹ thuật (test)", "version": 1,
+        "agents": [{"agent_id": "kb-researcher", "name": "Tra cứu sổ tay dịch vụ"}], "spaces": ["Bàn dịch vụ"]}]
+    services = PlatformServices(engine, policies=policy_repository(engine))
+    assert ConnectorServices(services)._other_definitions(opened.json()["org_id"], "_sample_b") == []
 
 
 def _update(*edits, template_id="_sample_b", note="Sửa Template của space"):
