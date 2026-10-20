@@ -2135,6 +2135,13 @@ export const vi = {
       accessTicketTitle: 'Xin quyền truy cập để {{name}} làm tiếp việc',
       accessTicketBody: '{{question}}\n\nCuộc trò chuyện: {{link}}',
     },
+    // Spec 094: câu trả lời của agent thiếu tool/nguồn (không phải người dùng thiếu quyền) → ticket `new_capability`.
+    missingTool: {
+      propose: 'Đề xuất cho admin',
+      hint: 'Đề xuất admin bổ sung cho agent: {{missing}}',
+      ticketTitle: 'Bổ sung cho {{name}}: {{missing}}',
+      ticketBody: '{{answer}}\n\nCuộc trò chuyện: {{link}}',
+    },
     greeting: {
       help: 'Hôm nay <b>{{agent}}</b> giúp gì được cho bạn?',
       listen: 'Cứ hỏi thẳng — <b>{{agent}}</b> đang nghe đây.',

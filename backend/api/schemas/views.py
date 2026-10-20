@@ -172,6 +172,9 @@ class MessageReportView(ContractModel):
     observations: list[MessageObservationView] = []
     hypotheses: list[MessageHypothesisView] = []
     limitations: list[str] = []
+    # Spec 094: agent trả lời mà còn thiếu tool/nguồn (`report_missing_tool`) — web hiện nút "Đề xuất cho admin". Câu trả lời
+    # của agent gốc chỉ mang field khi chính agent gốc báo thiếu (kết quả của agent con mang field của con).
+    missing_capability: str | None = None
 
 
 class MessageDecisionView(ContractModel):

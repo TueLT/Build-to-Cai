@@ -4355,6 +4355,8 @@ export interface components {
        * @default []
        */
       limitations?: string[];
+      /** Missing Capability */
+      missing_capability?: string | null;
       /**
        * Observations
        * @default []
