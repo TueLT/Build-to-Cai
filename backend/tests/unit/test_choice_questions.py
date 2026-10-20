@@ -15,6 +15,7 @@ import test_harness_topology as topo
 from api.schemas.commands import RunReplyCommand
 from domain.choices import (
     InvalidChoiceAnswer,
+    answer_items,
     answer_text,
     check_answers,
     model_answer_text,
@@ -76,6 +77,14 @@ def test_answers_build_one_line_per_question_with_other_text():
     assert answer_text([AUDIENCE, CHANNELS], answers) == "Đối tượng: Quản lý\nKênh: Chat, FIXTURE tin nhắn"
     assert model_answer_text([AUDIENCE, CHANNELS], answers) == (
         "FIXTURE skill dành cho ai? → Quản lý\nFIXTURE gửi qua kênh nào? → Chat, FIXTURE tin nhắn")
+
+
+def test_answer_items_keep_question_and_choices_for_the_answer_card():
+    answers = [answer(1, 1, other="  FIXTURE   tin nhắn  "), answer(0, 0)]
+    assert answer_items([AUDIENCE, CHANNELS], answers) == [
+        {"header": "Đối tượng", "question": "FIXTURE skill dành cho ai?", "answers": ["Quản lý"], "other_text": None},
+        {"header": "Kênh", "question": "FIXTURE gửi qua kênh nào?", "answers": ["Chat"], "other_text": "FIXTURE tin nhắn"},
+    ]
 
 
 def test_other_text_is_the_answer_not_the_word_other():

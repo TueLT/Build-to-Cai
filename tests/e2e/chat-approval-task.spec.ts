@@ -14,13 +14,10 @@ test('chat → phê duyệt → task cho người nhận', async ({ page }) => {
   // Delegation: orchestrator giao song song hai specialist; run gốc dừng chờ requester duyệt.
   const activity = page.getByRole('region', { name: 'Hoạt động của Điều phối rà soát kho' });
   await expect(activity).toContainText('Chờ bạn duyệt đề xuất · 2/2 xong');
-  // Khối hoạt động và bảng tiến độ mặc định thu gọn/đóng: mở ra để xem run con.
+  // Khối hoạt động mặc định thu gọn: mở ra để xem run con (bảng Tiến độ đã bỏ 20/10/2026).
   await activity.getByTestId('activity-summary').click();
   await expect(activity).toContainText('Phân tích số liệu kho');
   await expect(activity).toContainText('Đọc quy định kho');
-  await page.getByRole('button', { name: 'Hiện bảng tiến độ' }).click();
-  const steps = page.getByRole('complementary', { name: 'Tiến độ, đầu ra và ngữ cảnh' });
-  await expect(steps).toContainText('Phân tích số liệu kho');
 
   const dialog = await approveFromConversation(page);
   await expect(dialog.getByTestId('approval-kind')).toHaveText('Effect của Template');

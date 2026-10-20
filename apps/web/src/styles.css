@@ -228,15 +228,15 @@ a:focus-visible,
 /* Phòng/hội thoại kiểu Slack (wireframe đã duyệt 04/10; MessageRow.tsx). Bốn cỡ chữ cho luồng chính và khung luồng:
    12px (giờ, nhãn phụ), 13px (dòng lượt, thẻ việc, meta), 14px (nội dung tin, tên), 16px (tiêu đề khung luồng); không
    chữ nào dưới 12px; một màu xám cho meta (`--muted-foreground`).
-   Bản tối giản: chữ chạy tối đa 680px (~75 ký tự/dòng), bảng/code tối đa 900px; cách 20px giữa hai người nói; không tô
+   Bản tối giản: chữ chạy tối đa 880px, bảng/code tối đa 1040px; cách 20px giữa hai người nói; không tô
    nền khi rê chuột; màu chỉ cho link/"N trả lời" (xanh lam), chờ người (vàng), lỗi (đỏ). */
 :root {
   --chat-meta: 12px;
   --chat-small: 13px;
   --chat-body: 14px;
   --chat-title: 16px;
-  --prose-max: 680px;
-  --wide-max: 900px;
+  --prose-max: 880px;
+  --wide-max: 1040px;
   /* Nền xám rất nhạt cho khối phụ (brief trong khung luồng). Hàng tin không tô nền khi rê chuột (user bỏ 08/10). */
   --msg-hover: oklch(.975 0 0);
 }
@@ -302,13 +302,13 @@ a:focus-visible,
   line-height: 18px;
   letter-spacing: .04em;
 }
-/* Chữ chạy của tin tối đa 680px cho dễ đọc; bảng, code (khối `div` của markdown) tối đa 900px, tự cuộn ngang. */
+/* Chữ chạy của tin tối đa 880px (user 20/10: chữ trải sang khoảng trống bên phải); bảng, code (khối `div` của markdown)
+   tối đa 1040px, tự cuộn ngang. */
 /* min(100%, …): rule này đứng sau tiện ích Tailwind nên đè `max-w-full`; không có 100% thì dòng việc dài tràn cột tin ở
    màn hẹp (thanh cuộn ngang ở 375px). */
 .msg-prose { max-width: min(100%, var(--prose-max)); }
-/* Đoạn chữ của tin: 75ch là ý định "~75 ký tự/dòng" ở trên — 680px thực tế ra ~97 ký tự/dòng. Chỉ giới hạn khối chữ,
-   không đổi bề rộng cột chat (--prose-max vẫn quyết định cột, thẻ, bảng). */
-.msg-body .markdown > :is(p, ul, ol, h3, h4, h5, h6, blockquote) { max-width: min(var(--prose-max), 75ch); }
+/* Đoạn chữ của tin theo --prose-max (bỏ giới hạn 75ch, user 20/10). */
+.msg-body .markdown > :is(p, ul, ol, h3, h4, h5, h6, blockquote) { max-width: var(--prose-max); }
 .msg-body .markdown > div { max-width: var(--wide-max); }
 .chat-stream .markdown { font-size: var(--chat-body); line-height: 1.65; }
 /* Phản hồi #8: luồng chính và khung luồng chỉ dùng 12/13/14/16px. Tiêu đề, bảng, code trong câu trả lời theo thang này;
@@ -354,9 +354,9 @@ a:focus-visible,
 .task-card:hover { border-color: var(--connector); }
 .task-card[aria-pressed="true"] { border-color: var(--selected); box-shadow: 0 0 0 1px var(--selected); }
 /* Cột giữa của màn chat (luồng tin, dải "đang làm", ô soạn, đầu hội thoại): lề 20px hai bên + avatar 36px + khoảng 10px
-   + chữ 680px; màn rộng thì cột nằm giữa thay vì dồn sang trái. */
+   + chữ 880px; màn rộng thì cột nằm giữa thay vì dồn sang trái. */
 .chat-column { box-sizing: border-box; width: 100%; max-width: calc(40px + 36px + 10px + var(--prose-max)); margin-inline: auto; }
-/* Cột ô soạn: rộng bằng avatar + khoảng cách + chữ của tin (36 + 10 + 680px). */
+/* Cột ô soạn: rộng bằng avatar + khoảng cách + chữ của tin (36 + 10 + 880px). */
 .composer-column { width: 100%; max-width: calc(36px + 10px + var(--prose-max)); }
 /* Bố cục "Slack – sát trái" (Cài đặt › Giao diện chat): bỏ cột giữa, luồng tin và ô soạn bám mép trái, trải hết chiều
    ngang. Chữ của tin vẫn giới hạn --prose-max để dễ đọc. */
@@ -567,6 +567,9 @@ button.entity-chip:hover, button.mention.entity-agent:hover { text-decoration: u
 .main-column { position: relative; flex: 1; min-width: 0; height: 100dvh; display: flex; flex-direction: column; }
 .chrome-left { position: absolute; top: 8px; left: var(--chrome-inset-x); z-index: 20; }
 .chrome-right { position: absolute; top: 8px; right: var(--chrome-inset-x); z-index: 20; }
+/* Desktop: chuông thông báo nằm ở đầu sidebar, không còn viên nang nổi nào trên nội dung → chỉ chừa đệm 16px phía trên
+   (user 20/10: đầu trang thừa khoảng trắng). Mobile giữ 56px cho nút mở menu và chuông nổi. */
+@media (min-width: 768px) { :root { --chrome-top: 16px; } }
 
 /* Không đặt position ở đây: popover thông báo dùng chung class với absolute/fixed của nó. ::before cần cha đã định vị
    (viên nang tự đặt relative). */

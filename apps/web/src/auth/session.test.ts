@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { SESSION_STORAGE_KEY, clearSession, loadSession, saveSession } from './session';
+import { SESSION_PERSONA_KEY, SESSION_STORAGE_KEY, clearSession, loadSession, saveSession } from './session';
+import { DEV_PERSONAS, registerPersonas } from '../api/identities';
 
 describe('auth/session', () => {
   beforeEach(() => {
@@ -42,5 +43,15 @@ describe('auth/session', () => {
     expect(loadSession()).toBeNull();
     expect(() => saveSession('user-sample-manager')).not.toThrow();
     expect(() => clearSession()).not.toThrow();
+  });
+
+  it('F5 giữ phiên của người mẫu lấy từ DB (không có trong danh sách chép tay)', () => {
+    registerPersonas([{ id: 'user-db-only', name: 'Người từ DB', org: 'org-db' }]);
+    saveSession('user-db-only');
+    delete DEV_PERSONAS['user-db-only'];
+    expect(loadSession()).toBe('user-db-only');
+    expect(DEV_PERSONAS['user-db-only']).toMatchObject({ name: 'Người từ DB', org: 'org-db' });
+    clearSession();
+    expect(window.sessionStorage.getItem(SESSION_PERSONA_KEY)).toBeNull();
   });
 });

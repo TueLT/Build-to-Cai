@@ -798,22 +798,6 @@ describe('ConversationView — tin nhắn của run con (Spec 037)', () => {
     expect(await screen.findByTestId('follow-up-error')).toHaveTextContent(text);
     expect(screen.getByTestId('follow-up-pending')).toHaveTextContent('Xem them kho c');
   });
-
-  it('bảng Tiến độ/Đầu ra: mỗi kết quả con một dòng (agent, trạng thái, trích đoạn) mở trao đổi, không chép toàn văn', () => {
-    const onOpenThread = vi.fn();
-    const done = run({ run_id: 'run-child', agent_ref: CHILD, status: 'succeeded' });
-    view({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': root, 'run-child': done }, onOpenThread,
-      threads: [{ ...thread, status: 'done', wait_reason: null, with_state: 'done', with_ref: null,
-        result_preview: 'So lieu kho a on dinh' }] });
-    fireEvent.click(screen.getByRole('button', { name: 'Hiện bảng tiến độ' }));
-    const rows = screen.getByRole('list', { name: 'Kết quả của agent con' });
-    expect(within(rows).getByTestId('result-excerpt')).toHaveTextContent('So lieu kho a on dinh');
-    expect(within(rows).getByTestId('thread-status')).toHaveTextContent('xong');
-    stubFetch(() => undefined);
-    fireEvent.click(within(rows).getByRole('button'));
-    expect(screen.getByRole('complementary', { name: 'Việc của agent' })).toBeInTheDocument();
-    expect(onOpenThread).not.toHaveBeenCalled();
-  });
 });
 
 describe('ConversationView — hội thoại chính gọn (Spec 040)', () => {
@@ -893,54 +877,26 @@ describe('ConversationView — hội thoại chính gọn (Spec 040)', () => {
   });
 
   describe('một khung bên phải', () => {
-    const PROGRESS = 'Tiến độ, đầu ra và ngữ cảnh';
     const TASK = 'Việc của agent';
     const panes = () => screen.queryAllByRole('complementary');
     const renderWithThreads = () => {
       stubFetch(() => undefined);
       view({ history: [USER_MESSAGE, answer], requests: [REQUEST], runs: RUNS, threads: THREADS, onOpenThread: vi.fn() });
     };
-    const openFromProgress = () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Hiện bảng tiến độ' }));
-      const rows = within(screen.getByRole('complementary', { name: PROGRESS })).getByRole('list', { name: 'Kết quả của agent con' });
-      fireEvent.click(within(rows).getAllByRole('button')[0]);
-    };
 
-    it('đang mở Tiến độ, mở một luồng → chỉ còn một khung, và đó là luồng', () => {
+    it('không còn bảng Tiến độ (20/10/2026): không có nút mở bảng', () => {
       renderWithThreads();
-      openFromProgress();
-      expect(panes()).toHaveLength(1);
-      expect(panes()[0]).toHaveAccessibleName(TASK);
+      expect(screen.queryByRole('button', { name: 'Hiện bảng tiến độ' })).toBeNull();
+      expect(panes()).toHaveLength(0);
     });
 
-    it('luồng mở từ Tiến độ có nút "← Tiến độ"; bấm thì khung quay về Tiến độ', () => {
-      renderWithThreads();
-      openFromProgress();
-      fireEvent.click(within(screen.getByRole('complementary', { name: TASK })).getByRole('button', { name: 'Quay lại Tiến độ' }));
-      expect(panes()).toHaveLength(1);
-      expect(panes()[0]).toHaveAccessibleName(PROGRESS);
-    });
-
-    it('luồng mở từ chat không có nút quay lại; nút Tiến độ ở header chuyển khung về Tiến độ', () => {
+    it('luồng mở từ chat: một khung, không có nút quay lại; ✕ đóng hẳn', () => {
       renderWithThreads();
       fireEvent.click(within(screen.getByTestId('task-line')).getByRole('button'));
+      expect(panes()).toHaveLength(1);
       const task = screen.getByRole('complementary', { name: TASK });
       expect(within(task).queryByRole('button', { name: 'Quay lại Tiến độ' })).toBeNull();
-      const toggle = screen.getByRole('button', { name: 'Hiện bảng tiến độ' });
-      expect(toggle).toHaveAttribute('aria-pressed', 'false');
-      fireEvent.click(toggle);
-      expect(panes()).toHaveLength(1);
-      expect(panes()[0]).toHaveAccessibleName(PROGRESS);
-      expect(screen.getByRole('button', { name: 'Ẩn bảng tiến độ' })).toHaveAttribute('aria-pressed', 'true');
-    });
-
-    it('✕ đóng hẳn khung bên phải, cả Tiến độ lẫn luồng', () => {
-      renderWithThreads();
-      fireEvent.click(screen.getByRole('button', { name: 'Hiện bảng tiến độ' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Đóng bảng tiến độ' }));
-      expect(panes()).toHaveLength(0);
-      openFromProgress();
-      fireEvent.click(within(screen.getByRole('complementary', { name: TASK })).getByRole('button', { name: 'Đóng khung việc' }));
+      fireEvent.click(within(task).getByRole('button', { name: 'Đóng khung việc' }));
       expect(panes()).toHaveLength(0);
     });
   });
@@ -973,45 +929,6 @@ describe('ConversationView — hội thoại chính gọn (Spec 040)', () => {
     // Mở khối: không còn cây bước "Xem các bước · N bước" (user yêu cầu 06/10).
     fireEvent.click(screen.getByTestId('activity-summary'));
     expect(screen.queryByTestId('timeline-summary')).toBeNull();
-  });
-});
-
-describe('ConversationView — bảng tiến độ ở màn hẹp', () => {
-  it('nút bảng tiến độ nằm trong khung chat ở cả chat riêng và phòng', () => {
-    render(<WithDirectory>
-      <ConversationView {...props({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': run() } })} />
-    </WithDirectory>);
-    const toggle = screen.getByRole('button', { name: 'Hiện bảng tiến độ' });
-    fireEvent.click(toggle);
-    expect(screen.getByRole('complementary', { name: 'Tiến độ, đầu ra và ngữ cảnh' })).toBeInTheDocument();
-  });
-
-  it('màn hẹp: bảng đóng mặc định; mở thì chiếm toàn trang, ngoài vùng tin nhắn, có ✕ để đóng', () => {
-    view({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': run() } });
-    expect(screen.queryByRole('complementary', { name: 'Tiến độ, đầu ra và ngữ cảnh' })).toBeNull();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Hiện bảng tiến độ' }));
-    const panel = screen.getByRole('complementary', { name: 'Tiến độ, đầu ra và ngữ cảnh' });
-    const composerForm = screen.getByRole('combobox', { name: 'Nhập yêu cầu gửi cho agent…' }).closest('form')!;
-    expect(panel.contains(composerForm)).toBe(false);
-    expect(screen.getByRole('log').parentElement!.contains(panel)).toBe(false);
-    expect(panel).toHaveClass('fixed', 'inset-0');
-    expect(within(panel).getByRole('heading', { name: 'Tiến độ' })).toBeInTheDocument();
-    fireEvent.click(within(panel).getByRole('button', { name: 'Đóng bảng tiến độ' }));
-    expect(screen.queryByRole('complementary', { name: 'Tiến độ, đầu ra và ngữ cảnh' })).toBeNull();
-  });
-
-  it('màn rộng: bảng cũng đóng mặc định; mở thì nằm cạnh khung chat, ngoài vùng tin nhắn', () => {
-    vi.stubGlobal('matchMedia', (query: string) => ({
-      matches: true, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn(),
-    }));
-    view({ history: [USER_MESSAGE], requests: [REQUEST], runs: { 'run-1': run() } });
-    expect(screen.queryByRole('complementary', { name: 'Tiến độ, đầu ra và ngữ cảnh' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Hiện bảng tiến độ' }));
-    const panel = screen.getByRole('complementary', { name: 'Tiến độ, đầu ra và ngữ cảnh' });
-    expect(screen.getByRole('log').parentElement!.contains(panel)).toBe(false);
-    expect(screen.getByRole('button', { name: 'Ẩn bảng tiến độ' })).toHaveAttribute('aria-pressed', 'true');
-    vi.unstubAllGlobals();
   });
 });
 
@@ -2567,6 +2484,26 @@ describe('Spec 086: thẻ trắc nghiệm trong tin câu hỏi', () => {
     expect(card()).not.toHaveTextContent('Kiểm kho nào trước?');
     expect(screen.queryByTestId('choice-card')).toBeNull();
     expect(screen.getAllByTestId('message-text').map((node) => node.textContent)).toContain('Kho: Kho B');
+  });
+
+  it('tin trả lời trên thẻ trắc nghiệm hiện thành một thẻ hỏi–đáp: mỗi câu hai dòng (câu hỏi, lựa chọn), không phải chữ', () => {
+    const reply = message({ message_id: 'msg-reply', text: 'Kho: Kho B', sequence: 3, run_id: 'run-1',
+      choice_answers: [{ header: 'Kho', question: 'Kiểm kho nào trước?', answers: ['Kho B'], other_text: 'cả kho C' }] });
+    view({ history: [USER_MESSAGE, question(), reply], requests: [REQUEST], runs: { 'run-1': run() },
+      onChoiceReply: vi.fn(async () => null) });
+    const answerCard = screen.getByTestId('choice-answer-card');
+    const item = within(answerCard).getByTestId('choice-answer');
+    expect([...item.children].map((node) => node.textContent)).toEqual(['Kiểm kho nào trước?', '→Kho B, Khác: cả kho C']);
+    expect(screen.getAllByTestId('message-text').map((node) => node.textContent)).not.toContain('Kho: Kho B');
+    // Thu gọn: chỉ còn một dòng tóm tắt câu trả lời; bấm lại thì mở.
+    const toggle = within(answerCard).getByTestId('choice-answer-toggle');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(within(answerCard).queryByTestId('choice-answer')).toBeNull();
+    expect(toggle).toHaveTextContent('Câu trả lời của bạn · 1 câuKho B, Khác: cả kho C');
+    fireEvent.click(toggle);
+    expect(within(answerCard).getByTestId('choice-answer')).toBeInTheDocument();
   });
 
   it('không có `onChoiceReply`: thẻ chỉ xem, nút "Trả lời" như cũ', () => {

@@ -19,11 +19,12 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+from pydantic import ValidationError
 from sqlalchemy import Engine, and_, func, or_, select, update
 
 from domain.approval import TEMPLATE_CHANGE_ACTION
 from domain.canonical import proposal_content_digest
-from domain.choices import InvalidChoiceAnswer, answer_text, render_choices_text
+from domain.choices import InvalidChoiceAnswer, answer_items, answer_text, render_choices_text
 from domain.sources import evidence_refs, parse_file_source_id, source_resource_id
 from persistence.sandbox import has_executions
 from harness.runtime.messages import platform_message
@@ -55,6 +56,7 @@ from persistence.schema import (
     run_config_snapshots,
     run_debates,
     run_plans,
+    run_replies,
     tasks,
     turn_requests,
 )
@@ -834,6 +836,7 @@ class PlatformServices:
         with self._engine.connect() as conn:
             rows = [dict(row._mapping) for row in conn.execute(statement).all()]
             self._attach_decisions(conn, context.org_id, rows)
+            self._attach_choice_answers(conn, context.org_id, rows)
             self._attach_room_fields(conn, context.org_id, verified_user_id, rows, room=conversation.get("kind") == "room")
         for row in rows:
             run_thread_id = row.pop("run_thread_id")
@@ -856,6 +859,39 @@ class PlatformServices:
             kind=self.MESSAGE_CURSOR,
             key_of=lambda row: {"sequence": row["sequence"]},
         )
+
+    @staticmethod
+    def _attach_choice_answers(conn, org_id: str, rows: list[dict[str, Any]]) -> None:
+        """Spec 086: tin trả lời trên thẻ trắc nghiệm mang câu hỏi + lựa chọn (`choice_answers`) dựng từ
+        `run_replies.choice_answers` và phương án của đúng tin câu hỏi (`msg:<run>:wait:<wait>:<revision>`), để web hiện
+        thẻ hỏi–đáp. Tin câu hỏi nằm cùng hội thoại nên quyền đọc đã kiểm ở `list_messages`; dữ liệu lưu sai dạng thì bỏ
+        qua (web hiện chữ như cũ)."""
+        for row in rows:
+            row["choice_answers"] = None
+        by_message = {row["message_id"]: row for row in rows}
+        if not by_message:
+            return
+        replies = conn.execute(select(
+            run_replies.c.message_id, run_replies.c.run_id, run_replies.c.wait_id, run_replies.c.wait_revision,
+            run_replies.c.choice_answers,
+        ).where(run_replies.c.org_id == org_id, run_replies.c.message_id.in_(list(by_message)),
+                run_replies.c.choice_answers.is_not(None))).all()
+        if not replies:
+            return
+        question_ids = {reply.message_id: f"msg:{reply.run_id}:wait:{reply.wait_id}:{reply.wait_revision}"
+                        for reply in replies}
+        questions = {row.message_id: row for row in conn.execute(
+            select(messages.c.message_id, messages.c.choices).where(
+                messages.c.org_id == org_id, messages.c.message_id.in_(list(question_ids.values()))))}
+        for reply in replies:
+            question = questions.get(question_ids[reply.message_id])
+            if question is None or not question.choices:
+                continue
+            try:
+                items = answer_items(question.choices, reply.choice_answers)
+            except (InvalidChoiceAnswer, ValidationError):
+                continue
+            by_message[reply.message_id]["choice_answers"] = items
 
     @staticmethod
     def _attach_decisions(conn, org_id: str, rows: list[dict[str, Any]]) -> None:

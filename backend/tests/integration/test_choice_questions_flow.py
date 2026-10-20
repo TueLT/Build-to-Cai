@@ -60,6 +60,12 @@ def test_choice_card_reply_end_to_end(chat):
     reply = chat.history()[-1]
     assert reply["author_ref"] == chat.owner and reply["choices"] is None
     assert reply["text"] == "Đối tượng: Tài xế\nKênh: Email, FIXTURE nhóm Zalo"
+    # Web hiện thẻ hỏi–đáp: từng câu hỏi kèm lựa chọn (không dựng lại từ chữ).
+    assert reply["choice_answers"] == [
+        {"header": "Đối tượng", "question": "FIXTURE skill dành cho ai?", "answers": ["Tài xế"], "other_text": None},
+        {"header": "Kênh", "question": "FIXTURE gửi qua kênh nào?", "answers": ["Email"],
+         "other_text": "FIXTURE nhóm Zalo"}]
+    assert question["choice_answers"] is None
     (stored,) = stored_replies(chat, run["run_id"])
     assert stored.choice_answers == [{"question_index": 0, "selected": [1], "other_text": None},
                                      {"question_index": 1, "selected": [0], "other_text": "FIXTURE nhóm Zalo"}]
@@ -112,6 +118,8 @@ def test_typed_reply_to_a_choice_question_is_accepted(chat):
     assert response.status_code == 202, response.text
     (stored,) = stored_replies(chat, run["run_id"])
     assert stored.choice_answers is None
+    # Trả lời bằng chữ: tin thường, không có thẻ hỏi–đáp.
+    assert chat.history()[-1]["choice_answers"] is None
     with chat.worker(model) as worker:
         (resumed,) = worker.resume_replied_runs()
     assert resumed.status == "succeeded"

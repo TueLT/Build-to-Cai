@@ -45,6 +45,29 @@ class AuthMembershipsView(ContractModel):
     items: list[OrgMembershipView]
 
 
+class DevPersonaView(ContractModel):
+    """Một người mẫu: principal, tên hiển thị, tên các role theo Template hiện hành của org."""
+
+    principal_id: OpaqueId
+    display_name: str
+    roles: list[str]
+
+
+class DevPersonaOrgView(ContractModel):
+    """Người mẫu của một org gốc; `template_name` là tên Template org đang dùng (None khi org chưa có Template)."""
+
+    org_id: OpaqueId
+    org_name: str
+    template_name: str | None = None
+    people: list[DevPersonaView]
+
+
+class DevPersonasView(ContractModel):
+    """Công khai khi bật dev identity: người mẫu cho bộ chọn ở màn đăng nhập, lấy từ DB thay vì chép tay ở web."""
+
+    items: list[DevPersonaOrgView]
+
+
 class LogoutReceipt(ContractModel):
     """`signed_out` = có phiên Google bị thu hồi; cookie luôn bị xóa."""
 

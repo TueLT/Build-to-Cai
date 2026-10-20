@@ -1,12 +1,12 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Eye, EyeOff } from 'lucide';
-import { MorphIcon } from '../common/MorphIcon';
 import { Dropdown } from '../common/Dropdown';
 import { GoogleLogo } from '../common/GoogleLogo';
 import { CaiWorkspaceLogo } from '../common/CaiWorkspaceLogo';
-import { DEV_PERSONAS, isKnownPersona, isSystemPrincipal } from '../../api/identities';
-import { getAuthConfig, googleSignInUrl, type AuthConfigView } from '../../api/client';
+import {
+  DEV_PERSONAS, ONBOARDING_PEOPLE, initialsOf, isSystemPrincipal, registerPersonas, shortOrgLabel,
+} from '../../api/identities';
+import { getAuthConfig, getDevPersonas, googleSignInUrl, type AuthConfigView, type DevPersonaOrg } from '../../api/client';
 import type { PersonaId } from '../../types/cai-workspace';
 
 /**
@@ -14,17 +14,15 @@ import type { PersonaId } from '../../types/cai-workspace';
  *
  * - **Đăng nhập bằng Google** (khi `GET /auth/config` báo `google_enabled`): liên kết thường tới
  *   `/api/v1/auth/google/start?next=` — server lo PKCE/state, quay về với cookie phiên; lỗi quay về `/login?error=`.
- * - **Người mẫu** (chỉ khi `dev_identity_enabled`, tức local/test/demo): không phải xác thực — mật khẩu chỉ được kiểm
- *   độ dài, tên đăng nhập đối chiếu với người mẫu của people file local (`api/identities.ts`).
+ * - **Người mẫu** (chỉ khi `dev_identity_enabled`, tức local/test/demo): không phải xác thực, chọn một người trong danh
+ *   sách rồi vào; không có ô tên đăng nhập/mật khẩu (20/10/2026). Danh sách lấy từ DB (`GET /auth/dev-personas`): người của mỗi org gốc, mỗi org một nhóm có dòng tiêu đề nhỏ
+ *   (tên ngắn của Template/org, vd "GSM"), dòng phụ là role. Backend chưa có route → dùng danh sách chép tay (`api/identities.ts`).
  *
  * Không đọc được config (backend cũ chưa có route, lỗi mạng): giữ luồng người mẫu như trước, ẩn nút Google.
  * `?error=signup_expired`: màn tạo tổ chức (Spec 098) mất cookie `cai_signup` (hết 30 phút), đăng nhập Google lại.
  */
 
-const MIN_PASSWORD_LENGTH = 6;
 const CONFIG_FALLBACK: AuthConfigView = { google_enabled: false, dev_identity_enabled: true };
-
-type ErrorField = 'username' | 'password';
 
 interface LoginViewProps {
   onSuccess: (principalId: PersonaId) => void;
@@ -51,58 +49,61 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
       .catch(() => { if (!controller.signal.aborted) setConfig(CONFIG_FALLBACK); });
     return () => controller.abort();
   }, []);
-  const usernameId = useId();
-  const passwordId = useId();
   const demoAccountId = useId();
-  const usernameRef = useRef<HTMLInputElement>(null);
-  const passwordRef = useRef<HTMLInputElement>(null);
 
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
   const [demoAccount, setDemoAccount] = useState<PersonaId | ''>('');
-  const [error, setError] = useState<{ field: ErrorField; message: string } | null>(null);
-  // Giữ thứ tự nhóm theo org; mỗi mục chỉ hiện avatar và tên người mẫu.
-  const orgs = [...new Set(Object.values(DEV_PERSONAS).map(persona => persona.org))];
-  const demoOptions = orgs.flatMap(org => Object.values(DEV_PERSONAS)
-    .filter(persona => persona.org === org && !isSystemPrincipal(persona.id))
-    .map(persona => ({
-      value: persona.id,
-      label: persona.full,
-      icon: (
-        <span className="flex h-6 w-6 flex-none items-center justify-center rounded-full bg-[var(--info-soft)] text-xs font-semibold text-[var(--info)]">
-          {persona.initials}
-        </span>
-      ),
-    })));
+  // Người mẫu từ DB; null = chưa tải hoặc backend chưa có route (dùng danh sách chép tay).
+  const [dbPersonas, setDbPersonas] = useState<DevPersonaOrg[] | null>(null);
+  useEffect(() => {
+    if (!config?.dev_identity_enabled) return undefined;
+    const controller = new AbortController();
+    getDevPersonas(controller.signal)
+      .then((page) => {
+        registerPersonas(page.items.flatMap((org) => org.people.map((person) => (
+          { id: person.principal_id, name: person.display_name, org: org.org_id }))));
+        setDbPersonas(page.items);
+      })
+      .catch(() => { /* backend cũ hoặc lỗi mạng: giữ danh sách chép tay */ });
+    return () => controller.abort();
+  }, [config?.dev_identity_enabled]);
 
-  const fail = (field: ErrorField, message: string) => {
-    setError({ field, message });
-    (field === 'username' ? usernameRef : passwordRef).current?.focus();
-  };
-
-  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const name = username.trim();
-
-    if (!name) {
-      fail('username', t('auth.errorUsernameRequired', 'Vui lòng nhập tên đăng nhập'));
-      return;
-    }
-    if (password.length < MIN_PASSWORD_LENGTH) {
-      fail('password', t('auth.errorPasswordTooShort', 'Mật khẩu tối thiểu 6 ký tự'));
-      return;
-    }
-    if (!isKnownPersona(name)) {
-      fail('username', t('auth.errorInvalidCredentials', 'Tên đăng nhập hoặc mật khẩu không đúng'));
-      return;
-    }
-
-    setError(null);
-    onSuccess(name);
-  };
-
-  const inputClass = (field: ErrorField) => `control w-full ${error?.field === field ? '!border-[var(--red)]' : ''}`;
+  const avatar = (initials: string) => (
+    <span className="flex h-6 w-6 flex-none items-center justify-center rounded-full bg-[var(--info-soft)] text-xs font-semibold text-[var(--info)]">
+      {initials}
+    </span>
+  );
+  const demoOptions = dbPersonas
+    ? dbPersonas.flatMap((org) => {
+      // Dòng tiêu đề nhỏ của nhóm: tên ngắn của Template/org (vd "GSM").
+      const group = shortOrgLabel(org.template_name ?? org.org_name);
+      const listed = new Set(org.people.map((person) => person.principal_id));
+      // Người chờ onboard (chưa là principal) vẫn chọn được để demo luồng onboard.
+      const pending = ONBOARDING_PEOPLE.filter((person) => person.org === org.org_id && !listed.has(person.id));
+      return [
+        ...org.people.filter((person) => !isSystemPrincipal(person.principal_id)).map((person) => {
+          const roles = person.roles.join(', ');
+          return {
+            value: person.principal_id,
+            label: person.display_name,
+            // Role trùng tên tài khoản thì không lặp lại.
+            sublabel: !roles ? t('auth.noRole', 'Chưa có role') : roles === person.display_name ? undefined : roles,
+            icon: avatar(initialsOf(person.display_name)),
+            group,
+          };
+        }),
+        ...pending.map((person) => ({
+          value: person.id,
+          label: person.name,
+          sublabel: t('auth.pendingOnboard', 'Chờ onboard, chưa có role'),
+          icon: avatar(initialsOf(person.name)),
+          group,
+        })),
+      ];
+    })
+    // Dự phòng: nhóm theo org của danh sách chép tay.
+    : [...new Set(Object.values(DEV_PERSONAS).map(persona => persona.org))].flatMap(org => Object.values(DEV_PERSONAS)
+      .filter(persona => persona.org === org && !isSystemPrincipal(persona.id))
+      .map(persona => ({ value: persona.id, label: persona.full, icon: avatar(persona.initials) })));
 
   return (
     <div className="login-shell">
@@ -140,71 +141,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
           </div>
         )}
 
-        {config?.dev_identity_enabled && (<>
-        <form onSubmit={handleSubmit} noValidate aria-label={t('auth.title', 'Đăng nhập')}>
-          <label
-            htmlFor={usernameId}
-            className="block mb-1.5 text-[length:var(--text-sm)] font-medium text-[var(--foreground)]"
-          >
-            {t('auth.username', 'Tên đăng nhập')}
-          </label>
-          <input
-            id={usernameId}
-            ref={usernameRef}
-            type="text"
-            autoComplete="username"
-            placeholder={t('auth.usernamePlaceholder', 'Nhập tên đăng nhập')}
-            value={username}
-            onChange={(event) => setUsername(event.target.value)}
-            aria-invalid={error?.field === 'username' ? true : undefined}
-            className={inputClass('username')}
-          />
-
-          <label
-            htmlFor={passwordId}
-            className="block mt-4 mb-1.5 text-[length:var(--text-sm)] font-medium text-[var(--foreground)]"
-          >
-            {t('auth.password', 'Mật khẩu')}
-          </label>
-          <div className="relative">
-            <input
-              id={passwordId}
-              ref={passwordRef}
-              type={showPassword ? 'text' : 'password'}
-              autoComplete="current-password"
-              placeholder={t('auth.passwordPlaceholder', 'Nhập mật khẩu')}
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              aria-invalid={error?.field === 'password' ? true : undefined}
-              className={`${inputClass('password')} pr-9`}
-            />
-            <button
-              type="button"
-              onClick={() => setShowPassword((value) => !value)}
-              aria-label={
-                showPassword ? t('auth.hidePassword', 'Ẩn mật khẩu') : t('auth.showPassword', 'Hiện mật khẩu')
-              }
-              className="icon-button password-toggle"
-            >
-              <MorphIcon icon={showPassword ? EyeOff : Eye} size={15} />
-            </button>
-          </div>
-
-          {error && (
-            <p
-              role="alert"
-              className="mt-2 text-[length:var(--text-sm)] text-[var(--red)]"
-            >
-              {error.message}
-            </p>
-          )}
-
-          <button type="submit" className="btn primary block mt-5">
-            {t('auth.submit', 'Đăng nhập')}
-          </button>
-        </form>
-
-        <div className="mt-5 pt-4 border-t border-[var(--border)]">
+        {config?.dev_identity_enabled && (
+        <div>
           <label htmlFor={demoAccountId} className="block mb-2 text-[length:var(--text-sm)] font-medium text-[var(--foreground)]">
             {t('auth.demoAccount', 'Chọn tài khoản demo để test')}
           </label>
@@ -213,8 +151,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
             aria-label={t('auth.demoAccount', 'Chọn tài khoản demo để test')}
             width="full"
             size="lg"
-            placement="top"
             showCheckmark
+            menuTextSize="sm"
             options={demoOptions}
             value={demoAccount || undefined}
             onChange={setDemoAccount}
@@ -229,7 +167,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
             {t('auth.demoEnter', 'Vào bằng tài khoản demo')}
           </button>
         </div>
-        </>)}
+        )}
       </div>
     </div>
   );

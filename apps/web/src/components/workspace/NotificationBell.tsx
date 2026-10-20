@@ -60,6 +60,9 @@ interface NotificationBellProps {
   onViewAllTasks?: () => void;
   /** Nhãn nút footer thay cho "Xem tất cả công việc" (admin: "Mở Tickets" — trang Công việc không mở được với admin). */
   viewAllLabel?: string;
+  /** `sidebar`: nút icon ở đầu sidebar (desktop), panel mở sang phải; mặc định `chrome`: viên nang kính nổi góc phải
+   * (mobile), panel mở sang trái. */
+  placement?: 'chrome' | 'sidebar';
 }
 
 const NotificationBellView: React.FC<NotificationBellProps> = ({
@@ -73,6 +76,7 @@ const NotificationBellView: React.FC<NotificationBellProps> = ({
   onMarkAllNotificationsRead,
   onViewAllTasks,
   viewAllLabel,
+  placement = 'chrome',
 }) => {
   const { t } = useTranslation();
   // Dòng thông báo có thể chứa id agent (tiêu đề phiếu do platform dựng): hiện tên hiển thị.
@@ -144,7 +148,9 @@ const NotificationBellView: React.FC<NotificationBellProps> = ({
         ref={notificationBellRef}
         type="button"
         onClick={() => setIsNotificationsOpen((prev) => !prev)}
-        className={`chrome-bubble glass relative ${isNotificationsOpen ? 'glass-strong' : ''}`}
+        className={placement === 'sidebar'
+          ? `icon-button relative ${isNotificationsOpen ? 'bg-[var(--secondary)] text-[var(--foreground)]' : ''}`
+          : `chrome-bubble glass relative ${isNotificationsOpen ? 'glass-strong' : ''}`}
         aria-label={t('common.notifications', 'Notifications')}
         // Số chưa đọc đọc kèm tên nút (aria-label che chữ "3" trong badge).
         aria-describedby={unreadCount > 0 ? unreadDescriptionId : undefined}
@@ -165,7 +171,8 @@ const NotificationBellView: React.FC<NotificationBellProps> = ({
         <div
           ref={notificationPanelRef}
           // < 640px: panel neo theo khung nhìn (cách mép 8px) — neo theo nút chuông thì bề ngang 320px tràn mép trái.
-          className={`glass glass-strong fixed inset-x-2 top-[calc(var(--chrome-top)+0.5rem)] sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96 rounded-[var(--radius-glass-lg)] z-50 overflow-hidden ${
+          className={`glass glass-strong fixed inset-x-2 top-[calc(var(--chrome-top)+0.5rem)] sm:absolute sm:inset-x-auto ${
+            placement === 'sidebar' ? 'sm:left-0' : 'sm:right-0'} sm:top-full sm:mt-2 sm:w-96 rounded-[var(--radius-glass-lg)] z-50 overflow-hidden ${
             notificationsPresence.closing ? 'animate-fadeOut pointer-events-none' : 'animate-fadeIn'}`}
           role={notificationsPresence.closing ? undefined : 'dialog'}
           aria-modal={notificationsPresence.closing ? undefined : 'true'}

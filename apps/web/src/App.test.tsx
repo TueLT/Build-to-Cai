@@ -126,7 +126,8 @@ describe('App — mục Phòng ở sidebar', () => {
     expect(screen.queryByTestId('sidebar-rooms')).toBeNull();
     const nav = screen.getByRole('navigation', { name: 'Điều hướng chính' });
     expect(within(nav).getAllByRole('button').map((button) => button.textContent?.trim())).toEqual(['Tổng quan', 'Template', 'Quản trị']);
-    expect(screen.getByRole('button', { name: 'Thông báo' })).toBeInTheDocument();
+    // Chuông ở đầu sidebar (desktop) và viên nang nổi (mobile); CSS ẩn một trong hai theo bề rộng (jsdom không áp CSS).
+    expect(screen.getAllByRole('button', { name: 'Thông báo' }).length).toBeGreaterThan(0);
   });
 
   it('admin vào Công việc / Trang chính thì chuyển về Tổng quan (/overview)', async () => {
@@ -187,10 +188,10 @@ describe('App — thu/hiện sidebar trên desktop', () => {
 });
 
 describe('App — route /login', () => {
-  async function loginWithUsername() {
-    fireEvent.change(await screen.findByLabelText('Tên đăng nhập'), { target: { value: MANAGER } });
-    fireEvent.change(screen.getByLabelText('Mật khẩu'), { target: { value: 'abcdef' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Đăng nhập' }));
+  async function loginAsSample() {
+    fireEvent.click(await screen.findByRole('button', { name: 'Chọn người dùng mẫu' }));
+    fireEvent.click(screen.getAllByRole('option').find((option) => option.getAttribute('data-value') === MANAGER)!);
+    fireEvent.click(screen.getByRole('button', { name: 'Vào bằng người mẫu' }));
   }
 
   it('chưa đăng nhập: chuyển sang /login giữ trang đang mở trong next, đăng nhập xong quay lại', async () => {
@@ -201,7 +202,7 @@ describe('App — route /login', () => {
 
     await waitFor(() => expect(window.location.pathname).toBe('/login'));
     expect(new URLSearchParams(window.location.search).get('next')).toBe('/tasks?tab=mine');
-    await loginWithUsername();
+    await loginAsSample();
     await waitFor(() => expect(`${window.location.pathname}${window.location.search}`).toBe('/tasks?tab=mine'));
   });
 

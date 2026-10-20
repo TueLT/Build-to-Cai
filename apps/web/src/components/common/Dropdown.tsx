@@ -13,6 +13,8 @@ export interface DropdownOption<T = string> {
   icon?: React.ReactNode;
   badge?: React.ReactNode;
   disabled?: boolean;
+  /** Tên nhóm: option liền nhau cùng nhóm hiện dưới một dòng tiêu đề nhỏ, các nhóm ngăn bằng một vạch mảnh. */
+  group?: string;
 }
 
 export interface DropdownProps<T = string> {
@@ -27,6 +29,8 @@ export interface DropdownProps<T = string> {
   align?: 'left' | 'right';
   placement?: 'top' | 'bottom';
   showCheckmark?: boolean;
+  /** Cỡ chữ của menu: `xs` (mặc định) hoặc `sm` cho màn thoáng như đăng nhập. */
+  menuTextSize?: 'xs' | 'sm';
   width?: 'auto' | 'full' | string;
   className?: string;
   menuClassName?: string;
@@ -51,6 +55,7 @@ export function Dropdown<T extends string = string>({
   align = 'left',
   placement = 'bottom',
   showCheckmark = false,
+  menuTextSize = 'xs',
   width = 'auto',
   className = '',
   menuClassName = '',
@@ -165,17 +170,28 @@ export function Dropdown<T extends string = string>({
           {options.map((option, idx) => {
             const isSelected = option.value === value;
             const isActive = idx === activeIndex;
+            const startsGroup = option.group !== undefined && option.group !== options[idx - 1]?.group;
 
             return (
+              <React.Fragment key={String(option.value)}>
+              {startsGroup && (
+                <li
+                  role="presentation"
+                  className={`px-2.5 pb-1 pt-1.5 ${menuTextSize === 'sm' ? 'text-xs' : 'text-[10px]'} font-semibold text-[var(--muted-foreground)] select-none ${
+                    idx > 0 ? 'mt-1 border-t border-[var(--border)] pt-2' : ''
+                  }`}
+                >
+                  {option.group}
+                </li>
+              )}
               <li
-                key={String(option.value)}
                 role="option"
                 data-value={option.value}
                 aria-selected={isSelected}
                 aria-disabled={option.disabled}
                 onClick={() => activateOption(option)}
                 onMouseEnter={() => !option.disabled && setActiveIndex(idx)}
-                className={`flex items-center justify-between px-2.5 py-1.5 rounded-[var(--radius-md)] text-xs cursor-pointer select-none transition-colors ${
+                className={`flex items-center justify-between px-2.5 py-1.5 rounded-[var(--radius-md)] ${menuTextSize === 'sm' ? 'text-sm' : 'text-xs'} cursor-pointer select-none transition-colors ${
                   option.disabled
                     ? 'opacity-40 cursor-not-allowed text-[var(--muted-foreground)]'
                     : isSelected
@@ -213,6 +229,7 @@ export function Dropdown<T extends string = string>({
                   )}
                 </div>
               </li>
+              </React.Fragment>
             );
           })}
         </ul>
