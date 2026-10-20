@@ -253,6 +253,8 @@ PLATFORM_MESSAGES: dict[str, str] = {
     "budget.reason.provider_unavailable": "dịch vụ model tạm thời không phản hồi",
     "budget.reason.stopped_by_user": "người yêu cầu đã bấm Dừng phần việc này",
     "budget.partial_limitation": "Dừng sớm vì {reason} — đây là kết quả một phần.",
+    # Spec 094: agent trả lời bằng `report_missing_tool` (thiếu tool/nguồn, không phải requester thiếu quyền).
+    "capability.missing_limitation": "Agent chưa có: {missing}",
     # Lỗi tạm thời của provider (Spec 051 §4): hết lịch chờ provider.
     "provider.partial_limitation": "Dịch vụ model tạm thời không phản hồi — đây là kết quả một phần.",
     "provider.unavailable": "Dịch vụ model không phản hồi sau nhiều lần thử; chưa có kết quả nào. Hãy gửi lại yêu cầu.",

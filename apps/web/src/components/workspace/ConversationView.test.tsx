@@ -264,6 +264,28 @@ describe('ConversationView — trả lời agent đang chờ (Spec 030 B3)', () 
     expect(onRequestAccessTicket).toHaveBeenCalledWith(expect.objectContaining({ type: 'access' }));
   });
 
+  it('Spec 094: câu trả lời agent thiếu tool có nút "Đề xuất cho admin" mở ticket new_capability điền sẵn', () => {
+    const answer = message({ message_id: 'msg:run-1:final', kind: 'result', author_ref: AGENT, sequence: 2, run_id: 'run-1',
+      text: 'Chưa đọc được thư mục Drive vì agent chưa có tool đó.',
+      report: { observations: [], hypotheses: [], limitations: ['Agent chưa có: đọc thư mục Drive'],
+        missing_capability: 'đọc thư mục Drive' } });
+    const done = { history: [USER_MESSAGE, answer], requests: [{ ...REQUEST, status: 'completed' } as RequestView],
+      runs: { 'run-1': run({ status: 'succeeded' }) } };
+    const onRequestAccessTicket = vi.fn();
+    const { update } = view({ ...done, onRequestAccessTicket });
+    expect(screen.queryByTestId('reply-to')).toBeNull();  // không còn chờ quyền
+    fireEvent.click(screen.getByRole('button', { name: 'Đề xuất cho admin' }));
+    expect(onRequestAccessTicket).toHaveBeenCalledWith({
+      type: 'new_capability', title: 'Bổ sung cho Điều phối mẫu: đọc thư mục Drive',
+      description: expect.stringContaining('Chưa đọc được thư mục Drive vì agent chưa có tool đó.\n\nCuộc trò chuyện: '),
+    });
+    // Người không gửi được ticket: không có nút; câu trả lời thường cũng không có.
+    update({ ...done, onRequestAccessTicket: undefined });
+    expect(screen.queryByRole('button', { name: 'Đề xuất cho admin' })).toBeNull();
+    update({ ...done, history: [USER_MESSAGE, { ...answer, report: null }], onRequestAccessTicket });
+    expect(screen.queryByRole('button', { name: 'Đề xuất cho admin' })).toBeNull();
+  });
+
   it('run chờ câu trả lời của người khác, hoặc chờ duyệt: tin gửi đi vẫn là tin nhắn mới (xếp hàng)', () => {
     const onReply = vi.fn();
     const onSendMessage = vi.fn();

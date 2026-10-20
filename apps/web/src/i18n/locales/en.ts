@@ -2121,6 +2121,12 @@ export const en: Translations = {
       accessTicketTitle: 'Access needed so {{name}} can continue',
       accessTicketBody: '{{question}}\n\nConversation: {{link}}',
     },
+    missingTool: {
+      propose: 'Suggest to admin',
+      hint: 'Suggest that an admin adds this for the agent: {{missing}}',
+      ticketTitle: 'Add for {{name}}: {{missing}}',
+      ticketBody: '{{answer}}\n\nConversation: {{link}}',
+    },
     greeting: {
       help: 'What can <b>{{agent}}</b> help you with today?',
       listen: 'Ask away — <b>{{agent}}</b> is listening.',
