@@ -18,17 +18,17 @@
 import { useTranslation } from 'react-i18next';
 import type { AgentThreadSummary, PlanStepStatus, PlanStepView, PlanView, RunView } from '../../api/client';
 import { useRefDisplay } from './identityDisplay';
-import { stripCitations } from './displayText';
+import { previewText, stripCitations } from './displayText';
 import { AgentAvatarBox } from './MessageRow';
 
 type StepStatus = NonNullable<PlanStepStatus>;
 
-/** Tên ngắn của một việc giao không theo kế hoạch (D5): câu đầu của brief, bỏ markdown, tối đa `limit` ký tự. */
+/** Tên ngắn của một việc giao không theo kế hoạch (D5): câu đầu của dòng đầu có chữ trong brief, bỏ markdown
+ * (`previewText`, Spec 097), tối đa `limit` ký tự, cắt ở ranh giới từ. */
 export function shortTaskTitle(text: string | null | undefined, limit = 60): string {
-  const line = (text ?? '').split('\n').map((item) => item.trim()).find(Boolean) ?? '';
-  const plain = stripCitations(line).replace(/\*\*|__|`/g, '').replace(/^[#>*\-\s]+/, '').trim();
+  const plain = (text ?? '').split('\n').map((item) => previewText(item, Infinity)).find(Boolean) ?? '';
   const sentence = plain.split(/(?<=[.!?…])\s/)[0].trim().replace(/[\s.!?:;]+$/, '');
-  return sentence.length <= limit ? sentence : `${sentence.slice(0, limit - 1).trimEnd()}…`;
+  return sentence.length <= limit ? sentence : previewText(sentence, limit - 1);
 }
 
 export function StepCard({ number, title, agentRef, ownerRef, thread, status = 'pending', removed = false, removedIn,

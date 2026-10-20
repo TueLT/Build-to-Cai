@@ -13,6 +13,7 @@ import {
   taskStatusLabel,
   TASK_STATUS_TONE,
 } from './apiLabels';
+import { previewText } from './displayText';
 import { RefName } from './identityDisplay';
 
 export type TaskScope = 'mine' | 'requested' | 'all';
@@ -241,7 +242,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
                         {/* Mã task (task_ + hex) không hiện cho người dùng; rê chuột vào mục tiêu để xem khi cần tra log. */}
                         <button type="button" title={task.task_id} className="font-semibold text-xs text-left text-[var(--foreground)] hover:underline line-clamp-1"
                           onClick={(event) => { event.stopPropagation(); onSelectTask(task); }}>
-                          {task.objective}
+                          {previewText(task.objective)}
                         </button>
                       </td>
                       <td className="tasks-cell-requester py-2.5 px-3 text-xs text-[var(--muted-foreground)]">
@@ -295,13 +296,13 @@ export const TasksView: React.FC<TasksViewProps> = ({
                       key={task.task_id}
                       type="button"
                       onClick={() => onSelectTask(task)}
-                      title={task.objective}
+                      title={previewText(task.objective, Infinity)}
                       aria-pressed={selectedTaskId === task.task_id}
                       className={`${BOARD_CARD} w-full text-left space-y-2.5 hover:border-[var(--input)] hover:shadow-sm transition-[border-color,box-shadow] ${
                         selectedTaskId === task.task_id ? 'border-[var(--selected)] ring-1 ring-[var(--selected)]' : ''}`}
                     >
                       {/* Mục tiêu là thứ phân biệt các thẻ; mã task không hiện cho người dùng (giống bảng). */}
-                      <p className="text-xs font-semibold text-[var(--foreground)] line-clamp-2">{task.objective}</p>
+                      <p className="text-xs font-semibold text-[var(--foreground)] line-clamp-2">{previewText(task.objective)}</p>
                       <div className="flex items-center justify-between gap-2 min-w-0">
                         <RefName refId={task.assignee_ref} className="text-xs text-[var(--muted-foreground)]" />
                         {task.status === 'cancelled'

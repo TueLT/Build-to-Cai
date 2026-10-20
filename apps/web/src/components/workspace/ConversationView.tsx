@@ -23,6 +23,7 @@ import type { ComposerAttachment } from '../../api/useConversation';
 import { MessageAttachments } from './FileAttachments';
 import { toast } from '../common/Toaster';
 import { useHumanizeRefs, useRefDisplay } from './identityDisplay';
+import { previewText } from './displayText';
 import { useAnswerDrafts } from '../../api/useAnswerDrafts';
 import { MessageDetails, SHOW_ANSWER_DETAILS } from './MessageDetails';
 import {
@@ -946,7 +947,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                 </button>
               )}
               {waitQuestion && !replyPending && !debateJudgment && inputWait.wait_reason === 'input' && (
-                <span className="min-w-0 flex-1 truncate text-[var(--muted-foreground)]">“{waitQuestion}”</span>
+                <span data-testid="wait-question" title={previewText(humanize(waitQuestion), Infinity)}
+                  className="min-w-0 flex-1 truncate text-[var(--muted-foreground)]">“{previewText(humanize(waitQuestion))}”</span>
               )}
               {investigateGate && !replyPending && (
                 <span className="flex gap-1.5" role="group" aria-label={t('conversation.quickReplies')}>
@@ -1000,9 +1002,13 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       if (wait) {
         const question = waitQuestionOf(wait.run_id);
         const replying = !!inputWait && waitKey(inputWait) === waitKey(wait);
+        // Spec 097: câu hỏi ở dòng phụ là chữ thường cắt gọn; tooltip là cả câu (không markdown).
+        const asked = (max?: number) => question
+          ? t('taskCards.asked', { name: refDisplay(wait.agent_ref).label, question: previewText(humanize(question), max) })
+          : undefined;
         return {
-          detail: question ? t('taskCards.asked', { name: refDisplay(wait.agent_ref).label, question: humanize(question) })
-            : undefined,
+          detail: asked(),
+          detailTitle: asked(Infinity),
           action: replying
             ? { label: t('taskCards.action.replying'), pressed: true, onClick: () => {
               setDismissedWait(waitKey(wait));
@@ -1385,7 +1391,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
               <button type="button" data-testid="reply-quote" onClick={() => jumpToMessage(question.message_id)}
                 title={t('chat.jumpToQuestion')}
                 className="min-w-0 truncate text-left text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:underline">
-                · “{(question.text ?? '').replace(/\s+/g, ' ').trim()}”
+                · “{previewText(question.text)}”
               </button>
             )}
           </div>
