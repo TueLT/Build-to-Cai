@@ -58,8 +58,8 @@ function DocumentsCell({ space }: { space: SpaceView }) {
     .sort((a, b) => String(b.last_error?.at ?? '').localeCompare(String(a.last_error?.at ?? '')))[0]?.last_error;
   const hint = corpusHint(t, latest?.code, latest?.hint);
   return (
-    <div aria-label={label} className="max-w-64">
-      <div className="text-[var(--amber)]">
+    <div aria-label={label} className="min-w-44 max-w-64">
+      <div className="whitespace-nowrap text-[var(--amber)]">
         {t('admin.spaces.docsReady', { ready, total: corpora.length })} · {t('admin.spaces.docsPending', { count: pending.length })}
       </div>
       {hint && <div className="whitespace-normal text-xs text-[var(--muted-foreground)]">{hint}</div>}

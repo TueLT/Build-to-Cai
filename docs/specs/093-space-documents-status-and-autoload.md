@@ -1,6 +1,6 @@
 # SPEC 093 — Trạng thái tài liệu của space và tự nạp corpus
 
-- Trạng thái: **Approved** 20/10/2026. Owner duyệt hướng đề xuất ("yes to all") và yêu cầu triển khai, merge, deploy.
+- Trạng thái: **Đã duyệt, đã triển khai** 20/10/2026. Owner duyệt hướng đề xuất ("yes to all") và yêu cầu triển khai, merge, deploy.
 - Issue/PR: bổ sung khi mở PR
 - Owner và nhóm phối hợp: BE (corpus, space, worker), FE (Quản trị › Spaces, Tổng quan)
 - Người/ngày phê duyệt: owner (Hoang Phong), cũng là Project Lead, 20/10/2026 (trong thread)
@@ -106,4 +106,18 @@ test tương ứng.
 
 ## Kết quả review
 
-Bổ sung sau khi triển khai.
+Triển khai 20/10/2026. Chỗ spec để ngỏ, đã chọn như sau:
+
+- **"Chưa thử"** tính từ lúc tạo version Template hiện hành của org (`attempted` của `SpaceView.corpora`): corpus mới (mở
+  space, version mới thêm corpus) chưa có `last_attempt_at`; corpus đổi nguồn ở version mới (đổi slot, nâng space) có
+  snapshot cũ không khớp nguồn và lần thử cũ trước version đó, nên cũng được nạp ngay. Hệ quả: corpus đang lỗi được thử lại
+  một lần khi org có version mới (ví dụ đổi người của space).
+- **Hai trường thêm** ở mục `attention`: `pending`, `total` (số corpus chưa sẵn sàng / tổng) để FE ghép câu theo ngôn ngữ;
+  `detail` là mã (lỗi nạp gần nhất, hoặc trạng thái tài khoản), `hint` là câu của server. FE dùng câu riêng theo mã đã biết
+  (vi, en), mã lạ thì hiện `hint` của server.
+- **Hàng Spaces**: "4/7 sẵn sàng · 3 chưa nạp" (vàng) kèm gợi ý của lỗi gần nhất; "7/7 sẵn sàng" (xanh); "Đang nạp…" khi mọi
+  corpus chưa sẵn sàng đều chưa thử; "—" khi space không có corpus Drive.
+- **Vòng tự nạp** bỏ qua space đã tắt và theo giới hạn org của worker (`org_id` của runner: chỉ org đó và space của nó).
+  Lỗi không đến từ nguồn (tham số hỏng, lỗi DB) ghi mã `autoload_error` để áp nhịp 15 phút thay vì thử lại mỗi lượt. Không
+  ghi audit cho lần tự nạp; snapshot do vòng này tạo có `created_by = system:corpus-autoload`.
+
