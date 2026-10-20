@@ -351,6 +351,14 @@ export interface paths {
      */
     get: operations["get_auth_config"];
   };
+  "/api/v1/auth/dev-personas": {
+    /**
+     * Get Dev Personas
+     * @description Công khai, chỉ khi dev identity bật (local/test/demo): người mẫu của mỗi org gốc kèm tên Template và role, cho bộ
+     * chọn người mẫu ở màn đăng nhập. Tắt → 404 `dev_identity_disabled` (không lộ ai tồn tại).
+     */
+    get: operations["get_dev_personas"];
+  };
   "/api/v1/auth/google/calendar-return": {
     /**
      * Finish Calendar Chain
@@ -3759,6 +3767,40 @@ export interface components {
       digest: string;
       /** Template Version */
       template_version: number;
+    };
+    /**
+     * DevPersonaOrgView
+     * @description Người mẫu của một org gốc; `template_name` là tên Template org đang dùng (None khi org chưa có Template).
+     */
+    DevPersonaOrgView: {
+      /** Org Id */
+      org_id: string;
+      /** Org Name */
+      org_name: string;
+      /** People */
+      people: components["schemas"]["DevPersonaView"][];
+      /** Template Name */
+      template_name?: string | null;
+    };
+    /**
+     * DevPersonaView
+     * @description Một người mẫu: principal, tên hiển thị, tên các role theo Template hiện hành của org.
+     */
+    DevPersonaView: {
+      /** Display Name */
+      display_name: string;
+      /** Principal Id */
+      principal_id: string;
+      /** Roles */
+      roles: string[];
+    };
+    /**
+     * DevPersonasView
+     * @description Công khai khi bật dev identity: người mẫu cho bộ chọn ở màn đăng nhập, lấy từ DB thay vì chép tay ở web.
+     */
+    DevPersonasView: {
+      /** Items */
+      items: components["schemas"]["DevPersonaOrgView"][];
     };
     /** DisableConnectorCommand */
     DisableConnectorCommand: {
@@ -10254,6 +10296,27 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["AuthConfigView"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Dev Personas
+   * @description Công khai, chỉ khi dev identity bật (local/test/demo): người mẫu của mỗi org gốc kèm tên Template và role, cho bộ
+   * chọn người mẫu ở màn đăng nhập. Tắt → 404 `dev_identity_disabled` (không lộ ai tồn tại).
+   */
+  get_dev_personas: {
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["DevPersonasView"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
         };
       };
     };

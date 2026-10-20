@@ -181,3 +181,28 @@ def test_worker_and_explicit_org_resolve_the_run_org(client):
     with acting_in_org(ORG_B):
         assert services.viewer(BOTH).org_id == ORG_B
     assert services.viewer(BOTH).org_id == ORG_A
+
+
+def test_dev_personas_list_people_per_root_org_with_template_and_role_titles(client):
+    test_client, _ = client
+    response = test_client.get("/api/v1/auth/dev-personas")
+    assert response.status_code == 200
+    groups = {group["org_id"]: group for group in response.json()["items"]}
+    assert {ORG_A, ORG_B} <= set(groups)
+    titles = {role.role_id: role.title for role in template_for(ORG_A).roles}
+    people_a = {person["principal_id"]: person for person in groups[ORG_A]["people"]}
+    assert set(people_a) == {BOTH, ONLY_A}
+    assert people_a[BOTH] == {"principal_id": BOTH, "display_name": "Người hai org", "roles": [titles["ops-manager"]]}
+    people_b = {person["principal_id"]: person["roles"] for person in groups[ORG_B]["people"]}
+    assert people_b[BOTH] == [titles["reviewer"]] and people_b[ADMIN_B] == [titles["org-admin"]]
+    assert groups[ORG_A]["template_name"] == template_for(ORG_A).name
+    # Agent không phải người mẫu.
+    assert LEAD not in people_a
+
+
+def test_dev_personas_are_hidden_when_dev_identity_is_off(client, monkeypatch):
+    test_client, _ = client
+    monkeypatch.delenv("CAI_DEV_IDENTITY")
+    response = test_client.get("/api/v1/auth/dev-personas")
+    assert response.status_code == 404
+    assert response.json()["code"] == "dev_identity_disabled"

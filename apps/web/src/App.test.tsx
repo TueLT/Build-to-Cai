@@ -187,10 +187,10 @@ describe('App — thu/hiện sidebar trên desktop', () => {
 });
 
 describe('App — route /login', () => {
-  async function loginWithUsername() {
-    fireEvent.change(await screen.findByLabelText('Tên đăng nhập'), { target: { value: MANAGER } });
-    fireEvent.change(screen.getByLabelText('Mật khẩu'), { target: { value: 'abcdef' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Đăng nhập' }));
+  async function loginAsSample() {
+    fireEvent.click(await screen.findByRole('button', { name: 'Chọn người dùng mẫu' }));
+    fireEvent.click(screen.getAllByRole('option').find((option) => option.getAttribute('data-value') === MANAGER)!);
+    fireEvent.click(screen.getByRole('button', { name: 'Vào bằng người mẫu' }));
   }
 
   it('chưa đăng nhập: chuyển sang /login giữ trang đang mở trong next, đăng nhập xong quay lại', async () => {
@@ -201,7 +201,7 @@ describe('App — route /login', () => {
 
     await waitFor(() => expect(window.location.pathname).toBe('/login'));
     expect(new URLSearchParams(window.location.search).get('next')).toBe('/tasks?tab=mine');
-    await loginWithUsername();
+    await loginAsSample();
     await waitFor(() => expect(`${window.location.pathname}${window.location.search}`).toBe('/tasks?tab=mine'));
   });
 

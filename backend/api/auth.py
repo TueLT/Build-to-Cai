@@ -1,6 +1,6 @@
 """Route đăng nhập `/api/v1/auth` (Spec 057 §1).
 
-- `GET /config`, `GET /google/start`, `GET /google/callback` là **công khai** (chưa có danh tính: trang đăng nhập và
+- `GET /config`, `GET /dev-personas` (chỉ khi dev identity bật), `GET /google/start`, `GET /google/callback` là **công khai** (chưa có danh tính: trang đăng nhập và
   trình duyệt quay về từ Google); không trả dữ liệu nghiệp vụ. start/callback trả 404 `google_signin_disabled` khi thiếu
   cấu hình. Callback luôn chuyển trình duyệt về web (`next` tương đối hoặc `/login?error=<mã>`), không lộ người nào tồn
   tại.
@@ -26,12 +26,12 @@ from fastapi.responses import RedirectResponse, Response
 from api.deps import get_services
 from api.dev_identity import dev_identity_enabled, verified_user_id
 from api.errors import ApiError
-from api.schemas.auth import AuthConfigView, AuthMembershipsView, AuthMeView, LogoutReceipt
+from api.schemas.auth import AuthConfigView, AuthMembershipsView, AuthMeView, DevPersonasView, LogoutReceipt
 from api.schemas.common import ErrorBody
 from runtime_config import SESSION_TTL_SECONDS, SIGNIN_STATE_TTL_SECONDS, google_signin_settings
 from task_services.auth import (
     SESSION_COOKIE, STATE_COOKIE, STATE_COOKIE_PATH, AuthServices, GoogleSigninDisabled, calendar_return,
-    secure_cookies,
+    dev_personas, secure_cookies,
 )
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"], generate_unique_id_function=lambda route: route.name)
@@ -55,6 +55,15 @@ def get_auth_config() -> AuthConfigView:
     """Công khai: đăng nhập Google có bật không (đủ biến môi trường), bộ chọn người mẫu có bật không."""
     return AuthConfigView(google_enabled=google_signin_settings() is not None,
                           dev_identity_enabled=dev_identity_enabled())
+
+
+@router.get("/dev-personas", response_model=DevPersonasView, responses={404: {"model": ErrorBody}})
+def get_dev_personas(services: Services) -> DevPersonasView:
+    """Công khai, chỉ khi dev identity bật (local/test/demo): người mẫu của mỗi org gốc kèm tên Template và role, cho bộ
+    chọn người mẫu ở màn đăng nhập. Tắt → 404 `dev_identity_disabled` (không lộ ai tồn tại)."""
+    if not dev_identity_enabled():
+        raise ApiError(404, "dev_identity_disabled", "Đăng nhập bằng người mẫu đang tắt.")
+    return DevPersonasView.model_validate({"items": dev_personas(services.engine)})
 
 
 @router.get("/me", response_model=AuthMeView, responses=ERRORS)

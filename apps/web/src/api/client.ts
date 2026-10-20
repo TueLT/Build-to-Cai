@@ -1054,6 +1054,11 @@ export function googleSignInUrl(next: string): string {
 
 export const getAuthConfig = (signal?: AbortSignal) => request<AuthConfigView>('/auth/config', { devUser: '', signal });
 
+export type DevPersonaOrg = Schemas['DevPersonaOrgView'];
+/** Người mẫu theo org gốc (lấy từ DB) cho màn đăng nhập; chỉ có khi dev identity bật, tắt thì 404. */
+export const getDevPersonas = (signal?: AbortSignal) =>
+  request<Schemas['DevPersonasView']>('/auth/dev-personas', { devUser: '', signal });
+
 /**
  * Phiên hiện hành theo cookie (không gửi `X-Dev-User` để người mẫu không bị nhận nhầm là phiên). Chấp nhận cả tên
  * field `principal`/`org` phòng contract đặt tên khác — chuẩn hóa về `AuthMeView`.

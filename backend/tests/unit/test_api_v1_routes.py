@@ -277,6 +277,7 @@ MUTATIONS = [
 # phiên của cookie đang gửi (không cần Idempotency-Key); me cần danh tính như route đọc khác.
 AUTH_ROUTES = [
     ("get", "/api/v1/auth/config"),
+    ("get", "/api/v1/auth/dev-personas"),
     ("get", "/api/v1/auth/me"),
     ("get", "/api/v1/auth/memberships"),
     ("post", "/api/v1/auth/logout"),

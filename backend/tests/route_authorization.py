@@ -42,6 +42,9 @@ PUBLIC_ROUTES: dict[tuple[str, str], str] = {
     # state/nonce một lần rồi chuyển tới Google; callback do Google chuyển trình duyệt về, xác minh ID token rồi mới tạo
     # phiên (không khớp → /login?error=google_not_linked, không lộ người nào tồn tại). Thiếu cấu hình → 404.
     ("GET", "/api/v1/auth/config"): "Cờ đăng nhập Google / người mẫu cho trang đăng nhập; không dữ liệu nghiệp vụ.",
+    # Bộ chọn người mẫu: chỉ khi CAI_DEV_IDENTITY=1 (local/test/demo, demo sau access gate) — ở đó ai cũng đăng nhập được
+    # bằng mọi người mẫu qua X-Dev-User, nên danh sách không lộ gì thêm. Dev identity tắt → 404 dev_identity_disabled.
+    ("GET", "/api/v1/auth/dev-personas"): "Người mẫu cho màn đăng nhập; chỉ khi bật dev identity (local/test/demo).",
     ("GET", "/api/v1/auth/google/start"): "Bắt đầu đăng nhập Google (chưa có danh tính); chỉ chuyển trình duyệt.",
     ("GET", "/api/v1/auth/google/callback"): "Google chuyển trình duyệt về; danh tính chỉ có sau khi xác minh ID token.",
     ("POST", "/api/v1/auth/logout"): ("Chỉ thu hồi phiên của cookie chính request gửi; có phiên hợp lệ → authorize "

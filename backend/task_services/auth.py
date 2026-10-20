@@ -39,7 +39,9 @@ from integrations.google_signin import GoogleSigninClient, SigninError, authoriz
 from persistence.audit import UNKNOWN_ORG_ID, append_audit
 from persistence.google_identities import by_email, by_sub, identities_of, store_sub
 from persistence.orgs import root_org
-from persistence.schema import google_signin_states, orgs, principals, user_sessions
+from persistence.schema import (
+    google_signin_states, member_profiles, orgs, principals, role_memberships, template_current, user_sessions,
+)
 from runtime_config import (
     SESSION_TTL_SECONDS, SIGNIN_STATE_TTL_SECONDS, GoogleSigninSettings, deployment_environment,
     google_signin_settings, session_secret,
@@ -157,6 +159,50 @@ def resolve_session(engine, token: str) -> ResolvedSession | None:
     if row is None:
         return None
     return ResolvedSession(session_id=row.session_id, org_id=row.org_id, principal_id=row.principal_id)
+
+
+def dev_personas(engine) -> list[dict[str, Any]]:
+    """Người mẫu cho màn đăng nhập (chỉ gọi khi dev identity bật): người (kind `user`, active) của mỗi org gốc active,
+    nhóm theo org, kèm tên Template và tên role theo version hiện hành; org chưa có Template bị bỏ qua. Space không
+    liệt kê riêng: thành viên space luôn là thành viên org gốc (Spec 087 Q2) và chọn space bằng bộ chuyển org sau khi
+    đăng nhập."""
+    from template.repository import load_template
+
+    out: list[dict[str, Any]] = []
+    with engine.connect() as conn:
+        roots = conn.execute(
+            select(orgs.c.org_id, orgs.c.name, template_current.c.version)
+            .outerjoin(template_current, template_current.c.org_id == orgs.c.org_id)
+            .where(orgs.c.parent_org_id.is_(None), orgs.c.status == "active")
+            .order_by(orgs.c.created_at, orgs.c.org_id)
+        ).all()
+        for org_id, org_name, version in roots:
+            if version is None:
+                continue
+            # Chỉ người có trong Template hiện hành (hồ sơ thành viên của version này): bỏ principal cũ còn sót khi
+            # people file đổi (vd gateway Telegram đã thành legacy).
+            people = conn.execute(
+                select(principals.c.principal_id, principals.c.display_name)
+                .join(member_profiles, (member_profiles.c.org_id == principals.c.org_id)
+                      & (member_profiles.c.principal_id == principals.c.principal_id)
+                      & (member_profiles.c.template_version == version))
+                .where(principals.c.org_id == org_id, principals.c.kind == "user", principals.c.status == "active")
+                .order_by(principals.c.created_at, principals.c.principal_id)
+            ).all()
+            if not people:
+                continue
+            template = load_template(conn, org_id, version)
+            titles = {role.role_id: role.title for role in template.roles}
+            roles: dict[str, list[str]] = {}
+            for principal_id, role_id in conn.execute(
+                    select(role_memberships.c.principal_id, role_memberships.c.role_id)
+                    .where(role_memberships.c.org_id == org_id, role_memberships.c.template_version == version)
+                    .order_by(role_memberships.c.role_id)):
+                roles.setdefault(principal_id, []).append(titles.get(role_id, role_id))
+            out.append({"org_id": org_id, "org_name": org_name or org_id, "template_name": template.name,
+                        "people": [{"principal_id": row.principal_id, "display_name": row.display_name or row.principal_id,
+                                    "roles": roles.get(row.principal_id, [])} for row in people]})
+    return out
 
 
 class AuthServices:
