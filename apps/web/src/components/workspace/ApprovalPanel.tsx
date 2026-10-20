@@ -57,7 +57,7 @@ const STATUS_BADGE_TONE: Record<ApprovalView['status'], string> = {
   approved: 'green',
   rejected: 'red',
   superseded: '',
-  pending: 'amber',
+  pending: 'decide',
 };
 
 /** Hành động cụ thể của bước (tool/giao việc) ở dạng đọc được; không dựng nội dung ngoài payload. */
@@ -222,7 +222,7 @@ function ToolWritePreview({ preview }: { preview: ToolWritePreviewData }) {
     <section aria-label={t('approval.toolEffect.preview.title')} data-testid="tool-preview" className="space-y-1.5">
       <h5 className="text-xs font-semibold text-[var(--muted-foreground)]">{t('approval.toolEffect.preview.title')}</h5>
       <p className="text-xs text-[var(--muted-foreground)]">{t('approval.toolEffect.preview.intro')}</p>
-      {preview.summary && <p className="text-[12px]">{preview.summary}</p>}
+      {preview.summary && <p className="text-2xs">{preview.summary}</p>}
       {preview.target && (
         <p className="text-xs">
           {t('approval.toolEffect.preview.target')}: <span className="mono">{preview.target}</span>
@@ -477,7 +477,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
         <header className="flex-none space-y-2 border-b border-[var(--border)] bg-[var(--sidebar)] px-5 py-4">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-[var(--muted-foreground)]">
-              <MorphIcon icon={ShieldCheck} size={16} className="text-[var(--amber)]" />
+              <MorphIcon icon={ShieldCheck} size={16} className="text-[var(--decide)]" />
               <h2 className="text-xs font-semibold">{t('approval.panel.title')}</h2>
             </div>
             <button type="button" onClick={onClose} className="icon-button" aria-label={t('common.close')}>
@@ -606,7 +606,8 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
 
             <aside
               aria-label={t('approval.panel.decision')}
-              className="min-w-0 space-y-5 border-t border-[var(--border)] bg-[var(--sidebar)] p-5 md:overflow-y-auto md:border-l md:border-t-0"
+              className={`min-w-0 space-y-5 border-t p-5 md:overflow-y-auto md:border-l md:border-t-0 ${canDecide
+                ? 'border-[var(--decide-border)] bg-[var(--decide-soft)]' : 'border-[var(--border)] bg-[var(--sidebar)]'}`}
             >
               {kind !== 'step' && kind !== 'plan' && !toolEffect && recipient && (
                 <section aria-label={t(kind === 'assignment' ? 'approval.panel.assignTo' : 'approval.panel.handoffTo')}>
@@ -782,7 +783,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                 type="button"
                 onClick={() => void submit()}
                 disabled={submitting || !choice}
-                className="btn primary text-xs"
+                className="btn decide text-xs"
               >
                 {submitting ? t('approval.panel.submitting') : t(choice ? `approval.panel.submitChoice.${choice}` : 'approval.panel.submitPick')}
               </button>

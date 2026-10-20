@@ -24,7 +24,7 @@ import { toastApiError, toastSuccess, toastWarning } from '../common/Toaster';
 import { useTemplateVersionUpdates } from './templateVersionSync';
 
 const CARD = 'rounded-xl border border-[var(--border)] bg-[var(--background)] overflow-hidden';
-const TH = 'text-left font-medium text-[13px] whitespace-nowrap text-[var(--muted-foreground)] py-2.5 px-3 border-b border-[var(--border)]';
+const TH = 'text-left font-medium text-xs whitespace-nowrap text-[var(--muted-foreground)] py-2.5 px-3 border-b border-[var(--border)]';
 const TD = 'py-2.5 px-3 align-middle';
 
 type Form =

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChatAppearanceSettings, ModelSettingsPanel, SettingsView } from './SettingsView';
 import { CHAT_LAYOUT_KEY, setChatLayout } from '../../lib/chatLayout';
 import { CHAT_STYLE_KEY, setChatStyle } from '../../lib/chatStyle';
+import { PALETTE_KEY, setPalette } from '../../lib/palette';
 import { Sidebar } from './Sidebar';
 import { DEV_PERSONAS } from '../../api/identities';
 import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
@@ -238,6 +239,24 @@ describe('ChatAppearanceSettings', () => {
   afterEach(() => {
     setChatLayout('stream'); window.localStorage.removeItem(CHAT_LAYOUT_KEY);
     setChatStyle('minimal'); window.localStorage.removeItem(CHAT_STYLE_KEY);
+    setPalette('ink'); window.localStorage.removeItem(PALETTE_KEY);
+  });
+
+  it('Bảng màu: mặc định Mực (hướng A); chọn Xám cổ điển thì lưu trên trình duyệt và ghi data-palette lên <html>', () => {
+    renderWithToaster(<ChatAppearanceSettings />);
+    const group = screen.getByRole('radiogroup', { name: 'Bảng màu' });
+    const ink = within(group).getByRole('radio', { name: /Mực/ });
+    const classic = within(group).getByRole('radio', { name: /Xám cổ điển/ });
+    expect(ink).toBeChecked();
+    expect(document.documentElement).toHaveAttribute('data-palette', 'ink');
+
+    fireEvent.click(classic);
+    expect(classic).toBeChecked();
+    expect(window.localStorage.getItem(PALETTE_KEY)).toBe('classic');
+    expect(document.documentElement).toHaveAttribute('data-palette', 'classic');
+    fireEvent.click(ink);
+    expect(window.localStorage.getItem(PALETTE_KEY)).toBe('ink');
+    expect(document.documentElement).toHaveAttribute('data-palette', 'ink');
   });
 
   it('Style hội thoại (Spec 099): mặc định Style 1; chọn Style 2 thì lưu trên trình duyệt, mỗi style có hình xem trước', () => {

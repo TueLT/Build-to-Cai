@@ -53,7 +53,7 @@ export const AvatarGroup: React.FC<AvatarGroupProps> = ({ items, max = 4, size =
       ))}
       {overflow > 0 && (
         <span data-testid="avatar-group-overflow"
-          className={`inline-flex flex-none select-none items-center justify-center bg-[var(--border)] text-[11px] font-semibold text-[var(--foreground)] ${ring}`}
+          className={`inline-flex flex-none select-none items-center justify-center bg-[var(--border)] text-2xs font-semibold text-[var(--foreground)] ${ring}`}
           style={{ width: size, height: size, marginLeft: -overlap, zIndex: 0 }}>
           +{overflow}
         </span>

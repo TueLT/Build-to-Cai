@@ -50,7 +50,7 @@ function DiffBlock({ label, change, diff }: { label: string; change: string; dif
         <span className="badge">{t(`approval.templateUpdate.changes.${change}`)}</span>
         <span className="mono font-medium">{label}</span>
       </p>
-      <pre className="max-h-72 overflow-auto rounded border border-[var(--border)] bg-[var(--background)] p-2 text-[11px] leading-5"
+      <pre className="max-h-72 overflow-auto rounded border border-[var(--border)] bg-[var(--background)] p-2 text-2xs leading-5"
         aria-label={label}>
         {lines.map((line, index) => <div key={index} className={`whitespace-pre-wrap break-words ${lineClass(line)}`}>{line || ' '}</div>)}
       </pre>

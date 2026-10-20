@@ -23,19 +23,19 @@ export function notificationKindKey(kind: string): string {
   return `notifications.kinds.${KNOWN_KINDS.includes(kind) ? kind.replace('.', '_') : 'other'}`;
 }
 
-/** Màu chữ của nhãn kind (không dùng badge nền); kind khác dùng màu chữ phụ. Việc chờ người xử lý (phê duyệt, quyền,
- * ticket mới) dùng amber. */
+/** Màu chữ của nhãn kind (không dùng badge nền); kind khác dùng màu chữ phụ. Việc chờ chính bạn quyết định (phê duyệt,
+ * quyền, câu hỏi trong phòng) dùng `--decide` (hướng A); ticket mới vẫn dùng amber. */
 const KIND_TONE: Record<string, string> = {
   'request.failed': 'text-[var(--red)]',
   'task.cancelled': 'text-[var(--red)]',
-  'approval.requested': 'text-[var(--amber)]',
-  'access.requested': 'text-[var(--amber)]',
+  'approval.requested': 'text-[var(--decide)]',
+  'access.requested': 'text-[var(--decide)]',
   'task.assigned': 'text-[var(--info)]',
   'task.result': 'text-[var(--info)]',
   'routine.alert': 'text-[var(--green)]',
   'routine.failed': 'text-[var(--red)]',
   'agent.message': 'text-[var(--info)]',
-  'room.question': 'text-[var(--amber)]',
+  'room.question': 'text-[var(--decide)]',
   'room.mention': 'text-[var(--info)]',
   'ticket.created': 'text-[var(--amber)]',
   'ticket.updated': 'text-[var(--info)]',
@@ -237,7 +237,7 @@ const NotificationBellView: React.FC<NotificationBellProps> = ({
                     <span className={KIND_TONE[item.kind] ?? 'text-[var(--muted-foreground)]'}>{t(notificationKindKey(item.kind))}</span>
                     {/* Spec 096 §3: giờ tương đối, giờ đầy đủ khi rê chuột. */}
                     <time dateTime={item.created_at} title={formatDateTime(item.created_at)}
-                      className="flex-none text-[11px] text-[var(--muted-foreground)]">{formatRelativeTime(item.created_at)}</time>
+                      className="flex-none text-2xs text-[var(--muted-foreground)]">{formatRelativeTime(item.created_at)}</time>
                   </div>
                 </div>
               ))}

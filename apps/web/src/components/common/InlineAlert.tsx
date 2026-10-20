@@ -38,7 +38,7 @@ export function InlineAlert({ severity = 'info', children, action, onClose, live
   const tone = TONE[severity];
   return (
     <div role={live} data-severity={severity}
-      className={`flex items-center gap-2.5 rounded-[var(--radius-md)] border border-s-[3px] py-2 pe-2 ps-3 text-[13px] text-[var(--foreground)] ${className}`}
+      className={`flex items-center gap-2.5 rounded-[var(--radius-md)] border border-s-[3px] py-2 pe-2 ps-3 text-xs text-[var(--foreground)] ${className}`}
       style={{
         background: tone.soft,
         borderColor: `color-mix(in srgb, ${tone.color} 22%, transparent)`,

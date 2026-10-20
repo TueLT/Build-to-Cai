@@ -300,7 +300,7 @@ export function ActivityBlock({
             <TurnGlyph tone={tone} />
             <span data-testid="activity-title" className="min-w-0 truncate">
               {body && <span className={tone === 'waiting' && waitingThread?.with_ref === viewer
-                ? 'font-medium text-[var(--amber)]' : ''}>{body}</span>}
+                ? 'font-medium text-[var(--decide)]' : ''}>{body}</span>}
             </span>
             {current && providerWait && <ProviderDownStatus run={providerWait} className="flex-none" />}
           </div>

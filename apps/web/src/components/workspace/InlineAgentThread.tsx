@@ -70,7 +70,7 @@ export function TaskStatus({ thread, runs, viewer, variant = 'card' }: {
   } else if (thread.status === 'waiting_human') {
     icon = <WaitClock />;
     body = holderLabel(thread);
-    tone = thread.with_ref === viewer ? 'font-medium text-[var(--amber)]' : 'text-[var(--amber)]';
+    tone = thread.with_ref === viewer ? 'font-medium text-[var(--decide)]' : 'text-[var(--amber)]';
   } else if (thread.status === 'failed') {
     icon = <span aria-hidden="true" className="text-[var(--red)]">✕</span>;
     body = thread.with_state === 'stopped' ? t('room.stopped') : t('room.failed');
