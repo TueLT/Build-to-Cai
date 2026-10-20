@@ -6,6 +6,7 @@ import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { LoadingRegion, SkeletonList } from '../common/Loading';
 import { MorphIcon } from '../common/MorphIcon';
 import { Bell, ArrowRight, X } from 'lucide';
+import { previewText } from './displayText';
 import { useHumanizeRefs } from './identityDisplay';
 
 /** Kind notification platform hiển thị (Spec 011 §3); kind lạ dùng nhãn chung. */
@@ -195,7 +196,7 @@ const NotificationBellView: React.FC<NotificationBellProps> = ({
                   role="button"
                   tabIndex={0}
                   data-kind={item.kind}
-                  aria-label={`${t(notificationKindKey(item.kind))}: ${humanize(item.summary)}${
+                  aria-label={`${t(notificationKindKey(item.kind))}: ${previewText(humanize(item.summary), Infinity)}${
                     item.read_at ? '' : `, ${t('notifications.unread')}`}`}
                   onClick={() => {
                     onOpenNotificationTarget(item);
@@ -211,10 +212,10 @@ const NotificationBellView: React.FC<NotificationBellProps> = ({
                 >
                   {/* Chấm = chưa đọc; đã đọc thì chữ nhạt đi, không cần icon trạng thái. */}
                   {!item.read_at && <span aria-hidden className="absolute left-2.5 top-[15px] h-1.5 w-1.5 rounded-full bg-[var(--info)]" />}
-                  <p className={`line-clamp-2 break-words text-xs leading-snug group-hover:underline ${
+                  <p title={previewText(humanize(item.summary), Infinity)} className={`line-clamp-2 break-words text-xs leading-snug group-hover:underline ${
                     item.read_at ? 'text-[var(--muted-foreground)]' : 'font-medium text-[var(--foreground)]'
                   }`}>
-                    {humanize(item.summary)}
+                    {previewText(humanize(item.summary))}
                   </p>
                   {/* Bấm thông báo là đánh dấu đã đọc (App.handleOpenNotificationTarget), không cần nút riêng. */}
                   <div className={`mt-1 text-xs ${KIND_TONE[item.kind] ?? 'text-[var(--muted-foreground)]'}`}>

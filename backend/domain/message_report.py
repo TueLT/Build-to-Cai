@@ -1,7 +1,8 @@
 """Report của tin kết quả/chờ duyệt (Spec 054 §4): observation, giả thuyết, giới hạn tách khỏi chữ của tin.
 
 - `message_report`: phần report lưu kèm message (`messages.report`), web hiện trong "Chi tiết & nguồn". Chỉ giữ field
-  hiển thị (câu, loại claim, nguồn của claim, cơ sở/phần cần xác minh của giả thuyết, giới hạn); None khi rỗng.
+  hiển thị (câu, loại claim, nguồn của claim, cơ sở/phần cần xác minh của giả thuyết, giới hạn, thứ agent còn thiếu —
+  Spec 094); None khi rỗng.
 - `text_with_report`: chữ của tin + report nối dòng như trước Spec 054 — dùng cho kênh chỉ có chữ (Telegram) và history
   đưa vào model ở lượt sau, để hai nơi đó không mất thông tin khi tin hiển thị chỉ còn `summary`.
 
@@ -24,6 +25,7 @@ def message_report(*reports: Mapping[str, Any] | None) -> dict[str, Any] | None:
     observations: list[dict[str, Any]] = []
     hypotheses: list[dict[str, Any]] = []
     limitations: list[str] = []
+    missing: str | None = None
     seen: set[tuple[str, str]] = set()
 
     def fresh(kind: str, statement: str) -> bool:
@@ -50,9 +52,13 @@ def message_report(*reports: Mapping[str, Any] | None) -> dict[str, Any] | None:
             statement = _text(item)
             if fresh("limitation", statement):
                 limitations.append(statement)
-    if not (observations or hypotheses or limitations):
+        missing = missing or _text(report.get("missing_capability")) or None
+    if not (observations or hypotheses or limitations or missing):
         return None
-    return {"observations": observations, "hypotheses": hypotheses, "limitations": limitations}
+    merged: dict[str, Any] = {"observations": observations, "hypotheses": hypotheses, "limitations": limitations}
+    if missing:
+        merged["missing_capability"] = missing
+    return merged
 
 
 def report_lines(report: Mapping[str, Any] | None) -> list[str]:

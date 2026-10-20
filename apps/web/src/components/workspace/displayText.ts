@@ -6,6 +6,7 @@
  *   (source_refs), không phụ thuộc chữ trong văn bản.
  * - `replaceRefs`: thay id agent/member (ví dụ `gsm-quan-ly-doi-xe` trong tiêu đề phiếu do platform dựng) bằng tên hiển
  *   thị lấy từ danh bạ; id không có trong danh bạ giữ nguyên (không bịa tên).
+ * - `previewText` (Spec 097): chữ xem trước một dòng, không còn markdown, cắt ở ranh giới từ.
  */
 
 // Một mã nguồn: id evidence (32 hex, có thể kèm `:n`), id có tiền tố provider, hoặc `<corpus>/<file>#<mục>`.
@@ -30,4 +31,39 @@ export function replaceRefs(text: string, names: ReadonlyMap<string, string>): s
   ids.sort((a, b) => b.length - a.length);
   const pattern = new RegExp(`(?<![\\w-])(?:${ids.map(escapeRegExp).join('|')})(?![\\w-])`, 'g');
   return text.replace(pattern, (id) => names.get(id) ?? id);
+}
+
+/**
+ * Chữ xem trước một dòng (Spec 097): bỏ markdown (code fence giữ nội dung, backtick, nhấn mạnh, gạch ngang, đầu dòng
+ * tiêu đề/trích dẫn/danh sách, link và ảnh còn nhãn, thẻ HTML, `|` của bảng, mã trích dẫn), gộp khoảng trắng thành một
+ * dấu cách, dài hơn `max` thì cắt ở ranh giới từ gần nhất và thêm "…". `max = Infinity`: không cắt (chữ đầy đủ cho
+ * title/tooltip). Chữ lưu ở backend và chỗ hiện đầy đủ giữ markdown.
+ */
+export function previewText(text: string | null | undefined, max = 150): string {
+  if (!text) return '';
+  let plain = text
+    .replace(/(`{3,}|~{3,})[^\n]*\n?([\s\S]*?)(?:\1|$)/g, '$2')
+    .replace(CITATION, '')
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/<((?:https?|mailto):[^>\s]+)>/g, '$1')
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<\/?[A-Za-z][\w-]*(?:\s[^<>]*)?\/?>/g, '')
+    .replace(/`/g, '')
+    .split('\n')
+    .filter((line) => !/^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$/.test(line) && !/^\s*([*_-])(?:\s*\1){2,}\s*$/.test(line))
+    .map((line) => line
+      .replace(/^\s*(?:>\s?)*\s*(?:#{1,6}\s+|[-*+]\s+(?:\[[ xX]\]\s+)?|\d{1,3}[.)]\s+)?/, '')
+      .replace(/\|/g, ' '))
+    .join('\n')
+    .replace(/\*\*|__|~~/g, '')
+    .replace(/(^|[^\p{L}\p{N}*])\*(?=\S)([^*\n]*?\S)\*(?![\p{L}\p{N}*])/gu, '$1$2')
+    .replace(/(^|[^\p{L}\p{N}_])_(?=\S)([^_\n]*?\S)_(?![\p{L}\p{N}_])/gu, '$1$2')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (plain.length <= max) return plain;
+  const head = plain.slice(0, max + 1);
+  const space = head.lastIndexOf(' ');
+  plain = (space > 0 ? head.slice(0, space) : plain.slice(0, max)).replace(/[\s.,;:–—-]+$/, '');
+  return `${plain}…`;
 }

@@ -502,6 +502,30 @@ def test_template_picker_edits_a_template_the_root_does_not_use(root, engine, tm
     assert [(item["template_id"], item["spaces"]) for item in choices] == [("_sample", 0), ("_sample_b", 1)]
 
 
+def test_connections_page_lists_templates_and_spaces_using_a_connector(root, engine, tmp_path, monkeypatch,
+                                                                       mcp_fixture_server):
+    """Spec 092 §1: trang Kết nối của org gốc liệt kê định nghĩa khác org sở hữu có binding của connector (agent dùng
+    tool hoặc effect của nó, space đang chạy định nghĩa); Template org đang chạy không tính; space không có danh sách."""
+    client, org = root
+    use_directory(monkeypatch, tmp_path, {"servicedesk": mcp_fixture_server.url})
+    definition = load_definition_dir(unused_definition(tmp_path))
+    TemplateStore(engine).add_definition(definition.render(org, probe_values(definition.slots)), definition,
+                                         created_by="test")
+    opened = client.post(V1, headers=h(ADMIN, org), json={
+        "name": "Bàn dịch vụ", "template_id": "_sample_b", "slot_values": {"so_tay": "folder-desk"},
+        "members": [{"member_id": TEACHER_B, "role_ids": []}]})
+    assert opened.status_code == 201, opened.text
+    listing = client.get("/api/v1/connectors", headers=h(ADMIN, org))
+    assert listing.status_code == 200, listing.text
+    items = {item["connector_id"]: item for item in listing.json()["items"]}
+    assert items["servicedesk"]["enabled"] is False  # _sample (org đang chạy) không bind servicedesk
+    assert items["servicedesk"]["used_elsewhere"] == [{
+        "template_id": "_sample_b", "name": "Mẫu bàn dịch vụ kỹ thuật (test)", "version": 1,
+        "agents": [{"agent_id": "kb-researcher", "name": "Tra cứu sổ tay dịch vụ"}], "spaces": ["Bàn dịch vụ"]}]
+    services = PlatformServices(engine, policies=policy_repository(engine))
+    assert ConnectorServices(services)._other_definitions(opened.json()["org_id"], "_sample_b") == []
+
+
 def _update(*edits, template_id="_sample_b", note="Sửa Template của space"):
     return {"edits": json.dumps(list(edits)), "note": note, "ticket_ids": "", "template_id": template_id}
 

@@ -13,6 +13,7 @@ import { TabPanel } from '../common/TabPanel';
 import { MessageSquare, Plug, Settings, X } from 'lucide';
 import { taskStatusLabel, TASK_STATUS_TONE } from './apiLabels';
 import { AGENT_STATUS_VIEW, agentMascotColor, type DiagramAgentStatus } from './MultiAgentArchitectureDiagram';
+import { previewText } from './displayText';
 import { RefName } from './identityDisplay';
 import { RoutinePanel } from './RoutinePanel';
 import { AgentMemoryPanel } from './AgentMemoryPanel';
@@ -225,7 +226,7 @@ export function RegistryAgentProfile({
                 <span className="dot" />
                 <span>{taskStatusLabel(task.status)}</span>
               </span>
-              <strong className="text-xs">{task.objective}</strong>
+              <strong className="text-xs">{previewText(task.objective)}</strong>
             </button>
           )) : (
             <p className="text-xs text-[var(--muted-foreground)]">{t('inspector.noAgentTasks')}</p>
