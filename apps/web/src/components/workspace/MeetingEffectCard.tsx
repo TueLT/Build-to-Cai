@@ -133,7 +133,7 @@ export function MeetingEffectCard({ action, args }: { action: CalendarAction; ar
     || args.add_meet_link === 'true';
   const when = start ? formatMeetingWhen(start, end, i18n.language ?? 'vi', { allDay: t('meeting.allDay') }) : '';
   const minutes = start && end ? meetingMinutes(start, end) : null;
-  const row = 'grid grid-cols-[108px,1fr] gap-2 border-t border-[var(--border)] py-2 text-[13px]';
+  const row = 'grid grid-cols-[108px,1fr] gap-2 border-t border-[var(--border)] py-2 text-xs';
   const label = 'text-xs text-[var(--muted-foreground)]';
 
   return (
@@ -144,7 +144,7 @@ export function MeetingEffectCard({ action, args }: { action: CalendarAction; ar
         {eventId && action !== 'create' && <span className="mono truncate" title={eventId}>{eventId}</span>}
       </div>
       {action === 'delete' ? (
-        <p className="border-t border-[var(--border)] py-2 text-[13px]">
+        <p className="border-t border-[var(--border)] py-2 text-xs">
           {summary ? t('meeting.deleteNamed', { title: summary }) : t('meeting.deleteBody')}
         </p>
       ) : (

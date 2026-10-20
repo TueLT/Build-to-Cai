@@ -1404,6 +1404,14 @@ export const en: Translations = {
         dark: { label: 'Dark', description: 'Always use the dark theme.' },
       },
     },
+    palette: {
+      title: 'Color palette',
+      intro: 'Changes colors only; text sizes stay the same. Applies immediately, on this browser only.',
+      options: {
+        ink: { label: 'Ink', description: 'Ink sidebar on warm paper; orange only where you need to decide. Default.' },
+        classic: { label: 'Classic gray', description: 'The previous neutral gray palette.' },
+      },
+    },
     language: {
       title: 'Language',
       intro: 'Applies immediately, on this browser only.',

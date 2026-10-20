@@ -140,7 +140,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             disabled={disabled}
             autoFocus={autoFocus}
             className={`min-w-0 flex-1 resize-none border-0 bg-transparent text-[var(--foreground)] outline-none placeholder:truncate placeholder:text-[var(--muted-foreground)] disabled:cursor-not-allowed disabled:opacity-60 ${
-              compact ? 'py-1 text-[13px] leading-5' : 'py-1.5 text-sm leading-6'
+              compact ? 'py-1 text-xs leading-5' : 'py-1.5 text-sm leading-6'
             }`}
           />
           {trailing}

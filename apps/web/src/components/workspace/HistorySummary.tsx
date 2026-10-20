@@ -65,7 +65,7 @@ export function HistorySummaryMarker({ summary, agentLabel }: { summary: Convers
       </div>
       {open && (
         <section id={panelId} aria-label={t('conversation.summary.title')}
-          className="rounded-lg border border-[var(--border)] bg-[var(--card)] p-3 text-[13px] leading-5">
+          className="rounded-lg border border-[var(--border)] bg-[var(--card)] p-3 text-xs leading-5">
           <p className="mb-2 text-xs text-[var(--muted-foreground)]">{t('conversation.summary.readOnly')}</p>
           {summary.lines.length === 0 ? (
             <p className="text-xs text-[var(--muted-foreground)]">{t('conversation.summary.empty')}</p>

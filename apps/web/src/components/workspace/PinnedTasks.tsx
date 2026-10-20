@@ -117,8 +117,8 @@ function useNow(active: boolean): number {
 
 const TONE: Record<TaskState, string> = {
   working: 'text-[var(--muted-foreground)]',
-  asking: 'font-semibold text-[var(--amber)]',
-  approval: 'font-semibold text-[var(--amber)]',
+  asking: 'font-semibold text-[var(--decide)]',
+  approval: 'font-semibold text-[var(--decide)]',
   pausing: 'text-[var(--muted-foreground)]',
   paused: 'text-[var(--muted-foreground)]',
   queued: 'text-[var(--muted-foreground)]',
@@ -172,7 +172,7 @@ function PinnedTaskCard({ task, runs, viewer, onSelect, extras }: {
   return (
     <div data-testid="pinned-task" data-state={task.state} data-number={task.number}
       className={`flex w-full min-w-0 flex-col rounded-lg border text-[length:var(--chat-small)] ${
-        needsYou ? 'border-[var(--amber)] bg-[var(--amber-soft)]' : 'border-[var(--border)] bg-[var(--card)]'}`}>
+        needsYou ? 'border-[var(--decide-border)] bg-[var(--decide-soft)]' : 'border-[var(--border)] bg-[var(--card)]'}`}>
       {/* Thẻ rộng bằng khung soạn: tên việc co theo chỗ trống, trạng thái · thời lượng · nút luôn ở mép phải. */}
       <div className="flex min-w-0 items-center gap-1 pr-1">
         <button type="button" title={t('taskCards.insertHint', { number: task.number })}
@@ -198,7 +198,8 @@ function PinnedTaskCard({ task, runs, viewer, onSelect, extras }: {
             aria-pressed={action.pressed ?? undefined}
             className={`flex h-6 flex-none items-center gap-1 rounded-md px-2 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${
               action.pressed
-                ? 'border border-[var(--amber)] text-[var(--amber)] hover:bg-[var(--card)]'
+                ? 'border border-[var(--decide)] text-[var(--decide)] hover:bg-[var(--card)]'
+                : needsYou ? 'bg-[var(--decide)] text-[var(--decide-foreground)] hover:opacity-85'
                 : 'bg-[var(--foreground)] text-[var(--background)] hover:opacity-85'}`}>
             {action.label}
             {action.pressed && <MorphIcon icon={X} size={12} />}

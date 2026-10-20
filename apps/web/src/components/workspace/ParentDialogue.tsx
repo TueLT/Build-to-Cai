@@ -27,7 +27,7 @@ export function ParentDialogueItem({ item, name }: { item: AgentThreadItem; name
           className={`flex-none ${asking ? 'text-[var(--amber)]' : 'text-[var(--info)]'}`} />
         <span className="min-w-0 truncate font-medium text-[var(--foreground)]">{label}</span>
       </div>
-      {item.text && <Markdown className="pl-5 text-[13px] leading-relaxed text-[var(--foreground)]">{item.text}</Markdown>}
+      {item.text && <Markdown className="pl-5 text-xs leading-relaxed text-[var(--foreground)]">{item.text}</Markdown>}
     </article>
   );
 }

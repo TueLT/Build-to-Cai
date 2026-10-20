@@ -106,7 +106,7 @@ export function SidebarAccountMenu({ persona, rail, onOpenSettings, onLogout, or
         <span className="rail-label min-w-0 flex-1 leading-tight">
           <span className="block truncate text-xs font-semibold text-[var(--foreground)]">{persona.full}</span>
           {currentOrg ? (
-            <span className="block truncate text-[11px] text-[var(--muted-foreground)]">{currentOrg.name}</span>
+            <span className="block truncate text-2xs text-[var(--muted-foreground)]">{currentOrg.name}</span>
           ) : null}
         </span>
         <MorphIcon icon={ChevronsUpDown} size={14} className="rail-hide flex-none text-[var(--muted-foreground)]" />
@@ -131,7 +131,7 @@ export function SidebarAccountMenu({ persona, rail, onOpenSettings, onLogout, or
           <div className="mx-1 mb-1 border-t border-[var(--border)]" aria-hidden="true" />
           {orgs.length > 1 && onSwitchOrg && (
             <div role="group" aria-label={t('nav.orgs')}>
-              <div className="px-2 pb-1 pt-0.5 text-[11px] font-medium text-[var(--muted-foreground)]">{t('nav.orgs')}</div>
+              <div className="px-2 pb-1 pt-0.5 text-2xs font-medium text-[var(--muted-foreground)]">{t('nav.orgs')}</div>
               {orgs.map((org) => (
                 <button key={org.org_id} type="button" role="menuitemradio" aria-checked={org.current}
                   onClick={() => run(() => { if (!org.current) onSwitchOrg(org.org_id); })} className="account-menu-item">
@@ -139,7 +139,7 @@ export function SidebarAccountMenu({ persona, rail, onOpenSettings, onLogout, or
                     className={`flex-none ${org.current ? 'text-[var(--foreground)]' : 'invisible'}`} />
                   <span className="min-w-0 flex-1 truncate">{org.name}</span>
                   {org.parent_org_id ? (
-                    <span className="flex-none text-[11px] text-[var(--muted-foreground)]">{t('nav.orgSpace')}</span>
+                    <span className="flex-none text-2xs text-[var(--muted-foreground)]">{t('nav.orgSpace')}</span>
                   ) : null}
                 </button>
               ))}

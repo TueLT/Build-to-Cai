@@ -187,10 +187,10 @@ function MemberRow({ member, selected, onSelect }: { member: MemberView; selecte
           <RowAvatar refId={member.member_id} agent={member.kind === 'agent'} size={32} />
         </span>
         <span className="min-w-0 flex-1">
-          <span className={`block truncate text-[13px] font-semibold`}>{member.display_name}</span>
+          <span className={`block truncate text-xs font-semibold`}>{member.display_name}</span>
         </span>
         {member.disabled ? <span className="badge amber flex-none">{t('agents.disabledBadge')}</span>
-          : unavailable && <span className="flex-none text-[11px] text-[var(--muted-foreground)]">{t('members.unavailableHint')}</span>}
+          : unavailable && <span className="flex-none text-2xs text-[var(--muted-foreground)]">{t('members.unavailableHint')}</span>}
       </button>
     </li>
   );
@@ -233,13 +233,13 @@ function ProfileSection({ title, children, first = false }: { title: string; chi
   const headingId = useId();
   return (
     <section aria-labelledby={headingId} className={`space-y-3 ${first ? '' : 'border-t border-[var(--border)] pt-5'}`}>
-      <h3 id={headingId} className="text-[13px] font-semibold">{title}</h3>
+      <h3 id={headingId} className="text-xs font-semibold">{title}</h3>
       {children}
     </section>
   );
 }
 
-const PROPERTY_LIST = 'grid grid-cols-[96px_minmax(0,1fr)] sm:grid-cols-[120px_minmax(0,1fr)] items-baseline gap-x-4 gap-y-3 text-[13px] [&_dt]:text-xs [&_dt]:text-[var(--muted-foreground)] [&_dd]:min-w-0';
+const PROPERTY_LIST = 'grid grid-cols-[96px_minmax(0,1fr)] sm:grid-cols-[120px_minmax(0,1fr)] items-baseline gap-x-4 gap-y-3 text-xs [&_dt]:text-xs [&_dt]:text-[var(--muted-foreground)] [&_dd]:min-w-0';
 
 /**
  * Cấu hình agent (model, tool, corpus…) chỉ đọc từ GET /members/{id}; chỉ trả khi người xem có `agent.read`. Có tab Cấu
@@ -308,13 +308,13 @@ function GoogleIdentitySection({ member, canManage, onEdit, onUnlink }: {
         <div className="min-w-0 flex-1 space-y-1">
           <p className="text-xs text-[var(--muted-foreground)]">{t('members.columns.google')}</p>
           {email ? (
-            <p className="flex flex-wrap items-center gap-2 text-[13px]">
+            <p className="flex flex-wrap items-center gap-2 text-xs">
               <span className="break-all">{email}</span>
               <span className={`badge ${member.google_linked ? 'green' : 'amber'}`}>
                 {t(member.google_linked ? 'members.google.linked' : 'members.google.neverSignedIn')}
               </span>
             </p>
-          ) : <p className="text-[13px] text-[var(--muted-foreground)]">{t('members.profile.noGoogle')}</p>}
+          ) : <p className="text-xs text-[var(--muted-foreground)]">{t('members.profile.noGoogle')}</p>}
         </div>
         {canManage && (
           <div className="flex flex-none gap-2">
@@ -393,7 +393,7 @@ function MemberProfile({ devUser, member, members, admin, onSelect, onBack, onEd
         </span>
         <div className="min-w-0 flex-1 space-y-1.5">
           <h2 className="text-lg font-semibold leading-tight">{member.display_name}</h2>
-          {subtitleOf(member) && <p className="text-[13px] text-[var(--muted-foreground)]">{subtitleOf(member)}</p>}
+          {subtitleOf(member) && <p className="text-xs text-[var(--muted-foreground)]">{subtitleOf(member)}</p>}
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className={`badge ${isAgent ? 'purple' : 'info'}`}>{t(isAgent ? 'common.agent' : 'common.user')}</span>
             {member.disabled ? <span className="badge amber">{t('agents.disabledBadge')}</span> : (
@@ -402,7 +402,7 @@ function MemberProfile({ devUser, member, members, admin, onSelect, onBack, onEd
                 <span>{t(available ? 'common.available' : 'common.unavailable')}</span>
               </span>
             )}
-            <span className="mono truncate text-[11px] text-[var(--muted-foreground)]">{member.member_id}</span>
+            <span className="mono truncate text-2xs text-[var(--muted-foreground)]">{member.member_id}</span>
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -504,7 +504,7 @@ function ProfileEmpty() {
   return (
     <div className="flex min-h-[320px] flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-[var(--border)] p-8 text-center">
       <MorphIcon icon={Users} size={20} className="text-[var(--muted-foreground)]" />
-      <p className="max-w-[34ch] text-[13px] leading-relaxed text-[var(--muted-foreground)]">{t('members.profile.empty')}</p>
+      <p className="max-w-[34ch] text-xs leading-relaxed text-[var(--muted-foreground)]">{t('members.profile.empty')}</p>
     </div>
   );
 }
@@ -719,7 +719,7 @@ function ChartTab({ devUser, selectedId, onSelect, onViewProfile }: {
           <div className="flex flex-wrap items-center gap-3">
             <RowAvatar refId={selected.member_id} agent={selected.kind === 'agent'} size={32} />
             <div className="min-w-0 flex-1">
-              <p className="truncate text-[13px] font-semibold">{selected.display_name}</p>
+              <p className="truncate text-xs font-semibold">{selected.display_name}</p>
               {subtitleOf(selected) && <p className="truncate text-xs text-[var(--muted-foreground)]">{subtitleOf(selected)}</p>}
             </div>
             <button type="button" className="btn small" onClick={onViewProfile}>{t('members.viewProfile')}</button>
@@ -744,7 +744,7 @@ function TemplateTab({ devUser, onSelectMember }: { devUser: string; onSelectMem
     <div className="space-y-8">
       <div className="space-y-1">
         <h2 className="text-xl font-semibold leading-tight">{view.name}</h2>
-        {view.description && <p className="max-w-[72ch] text-[13px] text-[var(--muted-foreground)]">{view.description}</p>}
+        {view.description && <p className="max-w-[72ch] text-xs text-[var(--muted-foreground)]">{view.description}</p>}
       </div>
       <TemplateCatalog devUser={devUser} view={view} onSelectMember={onSelectMember} />
     </div>

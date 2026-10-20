@@ -24,8 +24,8 @@ type ActionCategory = 'approve' | 'answer' | 'ticket' | 'waiting';
 const CATEGORY_ORDER: ActionCategory[] = ['approve', 'answer', 'ticket', 'waiting'];
 
 const CATEGORY_VIEW: Record<ActionCategory, { icon: typeof AlertCircle; text: string; soft: string }> = {
-  approve: { icon: AlertCircle, text: 'text-[var(--amber)]', soft: 'bg-[var(--amber-soft)]' },
-  answer: { icon: CircleHelp, text: 'text-[var(--amber)]', soft: 'bg-[var(--amber-soft)]' },
+  approve: { icon: AlertCircle, text: 'text-[var(--decide)]', soft: 'bg-[var(--decide-soft)]' },
+  answer: { icon: CircleHelp, text: 'text-[var(--decide)]', soft: 'bg-[var(--decide-soft)]' },
   ticket: { icon: Ticket, text: 'text-[var(--info)]', soft: 'bg-[var(--info-soft)]' },
   waiting: { icon: Hourglass, text: 'text-[var(--muted-foreground)]', soft: 'bg-[var(--secondary)]' },
 };
@@ -121,7 +121,7 @@ export function ActionWidget({ size, unread, waiting, asking = [], humanize, ref
         </div>
         <div className="flex flex-wrap gap-1.5">
           {counts.map(([category, count]) => (
-            <span key={category} className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${CATEGORY_VIEW[category].soft} ${CATEGORY_VIEW[category].text}`}>
+            <span key={category} className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-2xs font-medium ${CATEGORY_VIEW[category].soft} ${CATEGORY_VIEW[category].text}`}>
               <MorphIcon icon={CATEGORY_VIEW[category].icon} size={11} />{count} {t(`intelligentWs.action.${category}`)}
             </span>
           ))}
@@ -141,7 +141,7 @@ export function ActionWidget({ size, unread, waiting, asking = [], humanize, ref
           })}
         </ul>
         {items.length > top.length && (
-          <p className="mt-auto text-[11px] text-[var(--muted-foreground)]">{t('intelligentWs.action.more', { count: items.length - top.length })}</p>
+          <p className="mt-auto text-2xs text-[var(--muted-foreground)]">{t('intelligentWs.action.more', { count: items.length - top.length })}</p>
         )}
       </div>
     );
@@ -164,14 +164,14 @@ export function ActionWidget({ size, unread, waiting, asking = [], humanize, ref
                   <li key={item.key}>
                     <button type="button" onClick={item.open} title={item.openLabel}
                       className="w-full rounded-md px-1.5 py-2 text-left transition hover:bg-[var(--secondary)]">
-                      <span className="line-clamp-2 text-[13px] leading-snug text-[var(--foreground)]" title={item.full}>{item.text}</span>
-                      {item.meta && <span className="block truncate text-[11px] text-[var(--muted-foreground)]">{item.meta}</span>}
+                      <span className="line-clamp-2 text-xs leading-snug text-[var(--foreground)]" title={item.full}>{item.text}</span>
+                      {item.meta && <span className="block truncate text-2xs text-[var(--muted-foreground)]">{item.meta}</span>}
                     </button>
                   </li>
                 ))}
               </ul>
               {count > shown.length && (
-                <p className="px-1.5 pt-1 text-[11px] text-[var(--muted-foreground)]">{t('intelligentWs.action.more', { count: count - shown.length })}</p>
+                <p className="px-1.5 pt-1 text-2xs text-[var(--muted-foreground)]">{t('intelligentWs.action.more', { count: count - shown.length })}</p>
               )}
             </section>
           );
@@ -190,7 +190,7 @@ export function ActionWidget({ size, unread, waiting, asking = [], humanize, ref
           return (
             <li key={item.key} className="flex items-center gap-2.5 py-2">
               <MorphIcon icon={view.icon} size={15} className={`flex-none ${view.text}`} />
-              <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--foreground)]" title={item.full}>{item.text}
+              <span className="min-w-0 flex-1 truncate text-xs text-[var(--foreground)]" title={item.full}>{item.text}
                 {item.meta && <span className="text-xs text-[var(--muted-foreground)]"> · {item.meta}</span>}</span>
               <button type="button" className="btn ghost !h-6 text-xs" onClick={item.open}>{item.openLabel}</button>
             </li>
@@ -198,7 +198,7 @@ export function ActionWidget({ size, unread, waiting, asking = [], humanize, ref
         })}
       </ul>
       {items.length > shown.length && (
-        <p className="pt-1 text-[11px] text-[var(--muted-foreground)]">{t('intelligentWs.action.more', { count: items.length - shown.length })}</p>
+        <p className="pt-1 text-2xs text-[var(--muted-foreground)]">{t('intelligentWs.action.more', { count: items.length - shown.length })}</p>
       )}
     </div>
   );
@@ -302,7 +302,7 @@ export function OverviewWidget({ size, tasks, refLabel }: { size: WidgetSize; ta
             <span className="tabular-nums text-[var(--muted-foreground)]">{counts.completed}/{total} · {pct}%</span>
           </div>
           <StackedBar counts={counts} total={total} height={10} />
-          <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-[var(--muted-foreground)]">
+          <div className="flex flex-wrap gap-x-3 gap-y-1 text-2xs text-[var(--muted-foreground)]">
             {STATUS_ORDER.filter((status) => counts[status] > 0).map((status) => (
               <span key={status} className="flex items-center gap-1">
                 <span className="h-2 w-2 rounded-full" style={{ background: STATUS_FILL[status] }} />
@@ -370,8 +370,8 @@ export function RecentWidget({ size, conversations, refLabel, onOpen }: {
           className="flex w-full items-center gap-3 rounded-lg bg-[var(--secondary)] px-3 py-2.5 text-left transition hover:bg-[var(--sidebar-accent)]">
           <ConversationIcon item={latest} pixel={2.2} />
           <span className="min-w-0 flex-1">
-            <span className="line-clamp-2 text-[13px] font-medium leading-snug text-[var(--foreground)]">{titleOf(latest)}</span>
-            <span className="block truncate text-[11px] text-[var(--muted-foreground)]">{refLabel(latest.target_agent_id)} · {formatRelativeTime(latest.created_at)}</span>
+            <span className="line-clamp-2 text-xs font-medium leading-snug text-[var(--foreground)]">{titleOf(latest)}</span>
+            <span className="block truncate text-2xs text-[var(--muted-foreground)]">{refLabel(latest.target_agent_id)} · {formatRelativeTime(latest.created_at)}</span>
           </span>
         </button>
         <ul>
@@ -410,8 +410,8 @@ export function RecentWidget({ size, conversations, refLabel, onOpen }: {
                 <li key={item.conversation_id}>
                   <button type="button" onClick={() => onOpen(item.conversation_id)}
                     className="w-full rounded-md px-1.5 py-2 text-left transition hover:bg-[var(--secondary)]">
-                    <span className="line-clamp-2 text-[13px] leading-snug text-[var(--foreground)]">{titleOf(item)}</span>
-                    <span className="flex items-center gap-2 text-[11px] text-[var(--muted-foreground)]">
+                    <span className="line-clamp-2 text-xs leading-snug text-[var(--foreground)]">{titleOf(item)}</span>
+                    <span className="flex items-center gap-2 text-2xs text-[var(--muted-foreground)]">
                       {formatRelativeTime(item.created_at)}
                       {Boolean(item.thread_count) && <span>{t('intelligentWs.recent.threads', { count: item.thread_count })}</span>}
                       {item.paused_at && <span className="flex items-center gap-0.5 text-[var(--amber)]"><MorphIcon icon={PauseCircle} size={11} />{t('intelligentWs.recent.paused')}</span>}
@@ -435,10 +435,10 @@ export function RecentWidget({ size, conversations, refLabel, onOpen }: {
             className="flex w-full min-w-0 items-center gap-2.5 rounded-md px-1.5 py-1.5 text-left text-xs hover:bg-[var(--secondary)]">
             <ConversationIcon item={item} pixel={1.6} />
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[13px] text-[var(--foreground)]">{titleOf(item)}</span>
+              <span className="block truncate text-xs text-[var(--foreground)]">{titleOf(item)}</span>
               {item.title && <span className="block truncate text-[var(--muted-foreground)]">{refLabel(item.target_agent_id)}</span>}
             </span>
-            <span className="flex-none text-[11px] text-[var(--muted-foreground)]">{formatRelativeTime(item.created_at)}</span>
+            <span className="flex-none text-2xs text-[var(--muted-foreground)]">{formatRelativeTime(item.created_at)}</span>
           </button>
         </li>
       ))}

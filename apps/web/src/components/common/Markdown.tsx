@@ -63,7 +63,7 @@ function CodeBlock({ node, children }: { node?: HastNode; children?: React.React
           <span aria-live="polite">{copied ? t('markdown.copied') : t('markdown.copy')}</span>
         </button>
       </div>
-      <pre className="overflow-x-auto px-4 py-3.5 text-[13px] leading-[1.65]">{children}</pre>
+      <pre className="overflow-x-auto px-4 py-3.5 text-xs leading-[1.65]">{children}</pre>
     </div>
   );
 }

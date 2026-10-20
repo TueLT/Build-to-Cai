@@ -1409,6 +1409,14 @@ export const vi = {
         dark: { label: 'Tối', description: 'Luôn dùng giao diện tối.' },
       },
     },
+    palette: {
+      title: 'Bảng màu',
+      intro: 'Chỉ đổi màu, cỡ chữ giữ nguyên. Áp dụng ngay và chỉ trên trình duyệt này.',
+      options: {
+        ink: { label: 'Mực', description: 'Sidebar màu mực, nền giấy ấm; màu cam chỉ dùng cho chỗ cần bạn quyết định. Mặc định.' },
+        classic: { label: 'Xám cổ điển', description: 'Bảng màu xám trung tính trước đây.' },
+      },
+    },
     language: {
       title: 'Ngôn ngữ',
       intro: 'Áp dụng ngay, chỉ trên trình duyệt này.',
