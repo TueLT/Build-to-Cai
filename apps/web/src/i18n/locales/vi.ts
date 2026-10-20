@@ -2442,6 +2442,8 @@ export const vi = {
   // Spec 086: thẻ trắc nghiệm trên câu hỏi của agent; hàng "Khác: …" do platform luôn thêm.
   choice: {
     region: 'Câu hỏi trắc nghiệm',
+    answered: 'Câu trả lời trắc nghiệm',
+    answeredCount: 'Câu trả lời của bạn · {{count}} câu',
     multiHint: 'Chọn một hoặc nhiều',
     recommended: 'Đề xuất',
     other: 'Khác',

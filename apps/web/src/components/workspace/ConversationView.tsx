@@ -49,7 +49,7 @@ import { AutoApprovalNote } from './AutoApprovalNote';
 import { DECISION_MARK, OutcomeStatus, type OutcomeLine } from './StatusLine';
 import { SummarizingNotice, summaryMarkerPositions, useConversationSummaries, withSummaryMarkers } from './HistorySummary';
 import { DebatePanel } from './DebatePanel';
-import { ChoiceCard } from './ChoiceCard';
+import { ChoiceAnswerCard, ChoiceCard } from './ChoiceCard';
 import { PlanCard } from './PlanCard';
 import type { LoadSkills } from './SkillSlashMenu';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
@@ -1215,12 +1215,17 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       return { label, body: (
         <>
           {replyLabel && <div className={MESSAGE_LABEL}>{replyLabel}</div>}
-          <div className={`msg-bubble ${isOwnMessage ? 'own' : 'other'}`}>
-            <div data-testid="message-text" className="msg-prose whitespace-pre-wrap break-words text-[length:var(--chat-body)] leading-6 text-[var(--foreground)]">
-              <MentionText text={messageText} addressedTo={message.addressed_to} />
+          {message.choice_answers?.length ? (
+            // Spec 086: trả lời trên thẻ trắc nghiệm → thẻ hỏi–đáp (câu hỏi + lựa chọn), không phải chữ server dựng.
+            <ChoiceAnswerCard answers={message.choice_answers} />
+          ) : (
+            <div className={`msg-bubble ${isOwnMessage ? 'own' : 'other'}`}>
+              <div data-testid="message-text" className="msg-prose whitespace-pre-wrap break-words text-[length:var(--chat-body)] leading-6 text-[var(--foreground)]">
+                <MentionText text={messageText} addressedTo={message.addressed_to} />
+              </div>
+              <MessageAttachments attachments={message.attachments} devUser={currentPersona.id} />
             </div>
-            <MessageAttachments attachments={message.attachments} devUser={currentPersona.id} />
-          </div>
+          )}
           {applyTo && (
             <div className="mt-1">
               <ApplyGuidanceButton agentName={refDisplay(applyTo.run.agent_ref).label} disabled={sending}

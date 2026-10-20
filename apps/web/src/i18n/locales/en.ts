@@ -2429,6 +2429,8 @@ export const en: Translations = {
   // Spec 086: multiple-choice card on an agent question; the platform always adds the "Other: …" row.
   choice: {
     region: 'Multiple-choice question',
+    answered: 'Multiple-choice answer',
+    answeredCount: 'Your answers · {{count}}',
     multiHint: 'Choose one or more',
     recommended: 'Recommended',
     other: 'Other',

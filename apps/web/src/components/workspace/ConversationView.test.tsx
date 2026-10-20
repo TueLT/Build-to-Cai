@@ -2520,6 +2520,26 @@ describe('Spec 086: thẻ trắc nghiệm trong tin câu hỏi', () => {
     expect(screen.getAllByTestId('message-text').map((node) => node.textContent)).toContain('Kho: Kho B');
   });
 
+  it('tin trả lời trên thẻ trắc nghiệm hiện thành một thẻ hỏi–đáp: mỗi câu hai dòng (câu hỏi, lựa chọn), không phải chữ', () => {
+    const reply = message({ message_id: 'msg-reply', text: 'Kho: Kho B', sequence: 3, run_id: 'run-1',
+      choice_answers: [{ header: 'Kho', question: 'Kiểm kho nào trước?', answers: ['Kho B'], other_text: 'cả kho C' }] });
+    view({ history: [USER_MESSAGE, question(), reply], requests: [REQUEST], runs: { 'run-1': run() },
+      onChoiceReply: vi.fn(async () => null) });
+    const answerCard = screen.getByTestId('choice-answer-card');
+    const item = within(answerCard).getByTestId('choice-answer');
+    expect([...item.children].map((node) => node.textContent)).toEqual(['Kiểm kho nào trước?', '→Kho B, Khác: cả kho C']);
+    expect(screen.getAllByTestId('message-text').map((node) => node.textContent)).not.toContain('Kho: Kho B');
+    // Thu gọn: chỉ còn một dòng tóm tắt câu trả lời; bấm lại thì mở.
+    const toggle = within(answerCard).getByTestId('choice-answer-toggle');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(within(answerCard).queryByTestId('choice-answer')).toBeNull();
+    expect(toggle).toHaveTextContent('Câu trả lời của bạn · 1 câuKho B, Khác: cả kho C');
+    fireEvent.click(toggle);
+    expect(within(answerCard).getByTestId('choice-answer')).toBeInTheDocument();
+  });
+
   it('không có `onChoiceReply`: thẻ chỉ xem, nút "Trả lời" như cũ', () => {
     view({ history: [USER_MESSAGE, question()], requests: [REQUEST], runs: { 'run-1': waiting() } });
     expect(choiceCard()).toHaveAttribute('data-readonly', 'true');

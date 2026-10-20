@@ -156,6 +156,17 @@ def answer_text(choices: Sequence[Mapping[str, Any] | ChoiceQuestion],
                      for question, answer in zip(questions, checked))
 
 
+def answer_items(choices: Sequence[Mapping[str, Any] | ChoiceQuestion],
+                 answers: Sequence[Mapping[str, Any] | ChoiceAnswer]) -> list[dict[str, Any]]:
+    """Câu trả lời có cấu trúc cho thẻ hỏi–đáp trong chat: mỗi câu hỏi kèm nhãn đã chọn và chữ "Khác" (nếu có)."""
+    questions = parse_stored(choices)
+    checked = check_answers(questions, answers)
+    return [{"header": _one_line(question.header), "question": _one_line(question.question),
+             "answers": [question.options[item].label.strip() for item in answer.selected],
+             "other_text": answer.other_text}
+            for question, answer in zip(questions, checked)]
+
+
 def model_answer_text(choices: Sequence[Mapping[str, Any] | ChoiceQuestion],
                       answers: Sequence[Mapping[str, Any] | ChoiceAnswer]) -> str:
     """Bản cho history của model: mỗi câu một dòng `<câu hỏi> → <nhãn>[, <nhãn>]` (câu hỏi đầy đủ thay cho header)."""

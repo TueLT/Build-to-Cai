@@ -2768,6 +2768,20 @@ export interface components {
       /** Selected */
       selected?: number[];
     };
+    /**
+     * ChoiceAnswerView
+     * @description Câu trả lời của một câu trắc nghiệm (Spec 086): nhãn phương án đã chọn và chữ người gõ ở "Khác" (nếu có).
+     */
+    ChoiceAnswerView: {
+      /** Answers */
+      answers: string[];
+      /** Header */
+      header: string;
+      /** Other Text */
+      other_text?: string | null;
+      /** Question */
+      question: string;
+    };
     /** ChoiceOptionView */
     ChoiceOptionView: {
       /**
@@ -4248,6 +4262,8 @@ export interface components {
        * @default []
        */
       child_source_ids?: string[];
+      /** Choice Answers */
+      choice_answers?: components["schemas"]["ChoiceAnswerView"][] | null;
       /** Choices */
       choices?: components["schemas"]["ChoiceQuestionView"][] | null;
       /** Content Ref */

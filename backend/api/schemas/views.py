@@ -215,6 +215,15 @@ class ChoiceQuestionView(ContractModel):
     multi_select: bool = False
 
 
+class ChoiceAnswerView(ContractModel):
+    """Câu trả lời của một câu trắc nghiệm (Spec 086): nhãn phương án đã chọn và chữ người gõ ở "Khác" (nếu có)."""
+
+    header: str
+    question: str
+    answers: list[str]
+    other_text: str | None = None
+
+
 class Message(ContractModel):
     """Message có thể là progress/input request, không đồng nghĩa run completed."""
 
@@ -272,6 +281,9 @@ class Message(ContractModel):
     follow_up_assignment_id: OpaqueId | None = None
     # Spec 086: câu hỏi trắc nghiệm của tin câu hỏi (1–4 câu; `text` là câu dẫn); None với tin khác, tin cũ và tin bị ẩn.
     choices: list[ChoiceQuestionView] | None = None
+    # Spec 086: tin trả lời trên thẻ trắc nghiệm — từng câu hỏi kèm lựa chọn của người trả lời, để web hiện thẻ hỏi–đáp
+    # thay cho chữ server dựng (`text` vẫn giữ bản chữ). None với tin khác (kể cả trả lời bằng chữ).
+    choice_answers: list[ChoiceAnswerView] | None = None
 
     @model_validator(mode="after")
     def _text_or_content_ref(self) -> "Message":

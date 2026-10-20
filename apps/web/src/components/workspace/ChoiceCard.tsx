@@ -1,7 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ChevronDown } from 'lucide';
+import { MorphIcon } from '../common/MorphIcon';
 import {
-  asApiError, describeApiError, type ApiError, type ChoiceAnswerCommand, type ChoiceOptionView, type ChoiceQuestionView,
+  asApiError, describeApiError, type ApiError, type ChoiceAnswerCommand, type ChoiceAnswerView, type ChoiceOptionView,
+  type ChoiceQuestionView,
 } from '../../api/client';
 
 /** Lựa chọn đang soạn của một câu; `other`: đang chọn "Khác" (chữ ở `otherText`). */
@@ -112,6 +115,44 @@ function ChoiceList({ choices }: { choices: ChoiceQuestionView[] }) {
           </li>
         ))}
       </ol>
+    </div>
+  );
+}
+
+/**
+ * Tin trả lời trên thẻ trắc nghiệm (Spec 086): một thẻ hỏi–đáp trong chat thay cho chữ server dựng. Mỗi câu hai dòng:
+ * câu hỏi, rồi lựa chọn của người trả lời (chữ ở "Khác" ghi kèm nhãn "Khác"). Bấm dòng đầu để thu gọn thành một dòng tóm
+ * tắt các câu trả lời.
+ */
+export function ChoiceAnswerCard({ answers }: { answers: ChoiceAnswerView[] }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(true);
+  const bodyId = useId();
+  const valueOf = (item: ChoiceAnswerView) =>
+    [...item.answers, ...(item.other_text ? [`${t('choice.other')}: ${item.other_text}`] : [])].join(', ');
+  return (
+    <div role="group" aria-label={t('choice.answered')} data-testid="choice-answer-card"
+      className="mt-1 w-full max-w-[var(--prose-max)] rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-[length:var(--chat-body)]">
+      <button type="button" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen((value) => !value)}
+        data-testid="choice-answer-toggle"
+        className="flex w-full items-center gap-1.5 text-left text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]">
+        <span className="flex-none">{t('choice.answeredCount', { count: answers.length })}</span>
+        {!open && <span className="min-w-0 flex-1 truncate text-[var(--foreground)]">{answers.map(valueOf).join(' · ')}</span>}
+        <MorphIcon icon={ChevronDown} size={14} className={`ml-auto flex-none transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && (
+        <ul id={bodyId} className="mt-2 space-y-2.5">
+          {answers.map((item, index) => (
+            <li key={index} data-testid="choice-answer">
+              <p className="break-words text-[var(--muted-foreground)]">{item.question}</p>
+              <p className="flex gap-1.5 break-words font-medium">
+                <span aria-hidden="true" className="flex-none text-[var(--muted-foreground)]">→</span>
+                <span data-testid="choice-answer-value">{valueOf(item)}</span>
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

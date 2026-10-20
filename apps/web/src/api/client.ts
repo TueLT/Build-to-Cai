@@ -508,6 +508,7 @@ export type DebateJudgmentCommand = Schemas['DebateJudgmentCommand'];
 // Spec 086: thẻ trắc nghiệm trên tin câu hỏi (`Message.choices`); trả lời qua `postRunReply` với `choice_answers` thay
 // `text` (server dựng chữ của tin trả lời).
 export type ChoiceQuestionView = Schemas['ChoiceQuestionView'];
+export type ChoiceAnswerView = Schemas['ChoiceAnswerView'];
 export type ChoiceOptionView = Schemas['ChoiceOptionView'];
 export type ChoiceAnswerCommand = Schemas['ChoiceAnswerCommand'];
 export function getRunDebate(runId: string, options: CallOptions): Promise<DebateView> {

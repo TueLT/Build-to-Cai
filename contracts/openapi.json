@@ -4697,6 +4697,45 @@
         "title": "ChoiceAnswerCommand",
         "type": "object"
       },
+      "ChoiceAnswerView": {
+        "additionalProperties": false,
+        "description": "Câu trả lời của một câu trắc nghiệm (Spec 086): nhãn phương án đã chọn và chữ người gõ ở \"Khác\" (nếu có).",
+        "properties": {
+          "answers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Answers",
+            "type": "array"
+          },
+          "header": {
+            "title": "Header",
+            "type": "string"
+          },
+          "other_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Other Text"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "header",
+          "question",
+          "answers"
+        ],
+        "title": "ChoiceAnswerView",
+        "type": "object"
+      },
       "ChoiceOptionView": {
         "additionalProperties": false,
         "properties": {
@@ -8658,6 +8697,20 @@
             },
             "title": "Child Source Ids",
             "type": "array"
+          },
+          "choice_answers": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ChoiceAnswerView"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Choice Answers"
           },
           "choices": {
             "anyOf": [
