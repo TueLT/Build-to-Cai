@@ -87,8 +87,6 @@ import {
 import {
   CornerUpLeft,
   X,
-  PanelRight,
-  PanelRightClose,
   Pause,
   Play,
 } from 'lucide';
@@ -290,10 +288,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 
   // Cài đặt › Giao diện chat: "Slack – sát trái" bỏ cột giữa, luồng tin và ô soạn trải hết chiều ngang (màn trống vẫn ở giữa).
   const chatLayout = useChatLayout();
-  // Mặc định đóng ở mọi kích thước (khối hoạt động trong luồng tin đã có tiến độ); nút trên header mở Tiến độ, bấm việc
-  // mở luồng — luồng thay vào chỗ Tiến độ, không mở thêm cột.
+  // Khung bên phải mặc định đóng; bấm agent mở hồ sơ/cấu hình agent, bấm việc mở luồng (không mở thêm cột).
   const [rightPane, setRightPane] = useState<RightPane>(null);
-  const progressOpen = rightPane?.kind === 'progress';
   const scrollRef = useRef<HTMLDivElement>(null);
   // Người dùng đang ở đáy (hoặc vừa gửi tin) thì tin mới kéo theo; đã cuộn lên đọc tin cũ thì giữ nguyên chỗ.
   const stickToBottom = useRef(true);
@@ -309,16 +305,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   useEffect(() => {
     if (seenKey && latestSequence >= 0) writeSeen(seenKey, latestSequence);
   }, [seenKey, latestSequence]);
-
-  const messageByRunId = React.useMemo(() => {
-    const map = new Map<string, Message>();
-    // Spec 037: câu hỏi/duyệt của run con và câu người trả lời (có `thread_id`) không phải đầu ra của run.
-    for (const message of history) {
-      // Spec 054: câu tiến độ không phải đầu ra của run.
-      if (message.run_id && !message.thread_id && message.kind !== 'progress') map.set(message.run_id, message);
-    }
-    return map;
-  }, [history]);
 
   const threadById = React.useMemo(() => new Map(threads.map((thread) => [thread.thread_id, thread])), [threads]);
   /** Spec 066 §4: đoạn mới nhất của chuỗi việc tiếp nối chứa việc này (khung soạn/nhắn tiếp của luồng theo đoạn đó). */
@@ -525,9 +511,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   // Bấm agent trong chat (avatar/tên, @nhắc, danh sách agent của phòng): hồ sơ agent ở khung bên phải, như Workspace.
   const openAgentProfile = React.useCallback((agentId: string) => setRightPane({ kind: 'agent', id: agentId }), []);
   const openTask = (threadId: string) => setRightPane({ kind: 'thread', id: threadId });
-  // Việc lồng / việc cấp trên mở trong cùng khung: giữ nguồn mở (nút quay lại Tiến độ) của luồng đang mở.
-  const openNestedTask = (threadId: string) => setRightPane((current) =>
-    ({ kind: 'thread', id: threadId, from: current?.kind === 'thread' ? current.from : undefined }));
+  // Việc lồng / việc cấp trên mở trong cùng khung.
+  const openNestedTask = openTask;
 
   // Phòng (Spec 055 §6): menu "@" nhắc được agent của phòng và thành viên phòng (trừ chính mình); agent chính đứng đầu
   // (phản hồi #15). Chat riêng không có "@" (cả menu "+" lẫn gợi ý ô soạn): tin luôn gửi cho agent của hội thoại.
@@ -704,15 +689,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     }
     return null;
   }, [history, waitRunId]);
-
-  /* Run gốc của yêu cầu gần nhất: nguồn cho pop-up "Các bước / Đầu ra" trên thanh chat. */
-  const latestRootRun = React.useMemo(() => {
-    const latest = [...requests]
-      .sort((a, b) => b.enqueue_sequence - a.enqueue_sequence)
-      .find((request) => request.run_id && runs[request.run_id]);
-    return latest ? runs[latest.run_id!] : undefined;
-  }, [requests, runs]);
-
 
   /* Spec 045: request của viewer đang chạy → Esc tạm dừng; đang dừng → chờ cây tới điểm an toàn; đã dừng → chữ gửi đi là
      chỉ dẫn mới (tiếp tục cùng run), có nút Tiếp tục. Agent đang hỏi thì chữ vẫn là câu trả lời. Spec 062 (D12): thẻ việc
@@ -1668,23 +1644,6 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       )}
     </section>
   ) : null;
-  const progressToggle = latestRootRun ? (
-    <button
-      type="button"
-      // Đang mở luồng thì nút chuyển khung bên về Tiến độ.
-      onClick={() => setRightPane(progressOpen ? null : { kind: 'progress' })}
-      aria-pressed={progressOpen}
-      aria-label={progressOpen ? t('conversation.sidePanel.hide') : t('conversation.sidePanel.show')}
-      title={progressOpen ? t('conversation.sidePanel.hide') : t('conversation.sidePanel.show')}
-      className={`flex h-8 w-8 flex-none items-center justify-center rounded-lg transition ${
-        progressOpen
-          ? 'bg-[var(--info-soft)] text-[var(--info)]'
-          : 'text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]'
-      }`}
-    >
-      <MorphIcon icon={progressOpen ? PanelRightClose : PanelRight} size={16} />
-    </button>
-  ) : null;
   const roomBar = room ? (
     <RoomBar room={room} viewer={currentPersona.id} running={runningTasks}>
       {/* Spec 055 §3: "Lọc theo người" trong phòng. */}
@@ -1738,17 +1697,11 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     {/* Mặt chat một màu (--background) — vùng tin, dải "đang làm", thẻ việc ghim, khung soạn; --card ở chế độ tối khác màu,
         thành các dải riêng. */}
     <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--background)]">
-      {/* Nút bảng tiến độ: cùng một chỗ ở phòng và chat riêng — góc trên bên phải khung chat, nổi trên luồng tin. */}
-      {/* Nền đặc: ở màn hẹp nút nổi nằm trên chữ của tin, không có nền thì icon lẫn vào chữ. */}
-      {progressToggle && <div className="absolute right-3 top-1.5 z-10 rounded-lg bg-[var(--background)]">{progressToggle}</div>}
-      {/* Phòng: header trong khung chat gồm tên phòng và thanh phòng.
-          Hội thoại riêng: header mỏng (có ngay khi có tin, để không nhảy layout khi run đầu tiên bắt đầu) với nút bảng
-          tiến độ nằm trong luồng bố cục, không đè lên tin nhắn. */}
+      {/* Phòng: header trong khung chat gồm tên phòng và thanh phòng. Hội thoại riêng: không có header. */}
       {/* Phòng mà danh sách phòng chưa tải xong (`room` chưa có) vẫn là phòng: header phòng ở trạng thái đang tải, không
           rơi về header của hội thoại riêng. */}
-      {isRoom && <RoomHeader room={room} bar={roomBar} withProgressToggle={!!progressToggle} />}
+      {isRoom && <RoomHeader room={room} bar={roomBar} />}
 
-      {/* Lớp phủ bảng tiến độ (bố cục hẹp) nằm trong vùng tin nhắn, không bao giờ che khung soạn tin. */}
       <div className="relative flex min-h-0 flex-1 flex-col">
       <div ref={scrollRef} className={`flex-1 overflow-y-auto bg-[var(--background)] ${isEmpty ? 'px-5 pb-5 pt-6 md:px-8' : ''}`}>
         {/* Màn trống: mascot và một câu chào nằm sát trên khung soạn (không còn chữ "Chưa có cuộc trò chuyện" — user bỏ
@@ -1861,8 +1814,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       {isEmpty && <div aria-hidden="true" className="min-h-0 flex-1 bg-[var(--background)]" />}
     </div>
     <ConversationRightPane pane={rightPane} onChangePane={setRightPane}
-      conversationId={conversation?.conversation_id ?? null} latestRootRun={latestRootRun} runs={runs}
-      messageByRunId={messageByRunId} progressThreads={latestRootRun ? threadsOfRoot(latestRootRun.run_id) : NO_THREADS}
+      conversationId={conversation?.conversation_id ?? null} runs={runs}
       threads={threads} viewerId={currentPersona.id} palette={palette} steerFor={steerFor} onFollowUpTask={onFollowUpTask}
       sending={sending} followUpsOf={(threadId) => followUps.byThread.get(chainLatest(threadId))}
       pendingFollowUpsOf={(threadId) => outbox.filter((item) => item.followUpAssignmentId === chainLatest(threadId))}
