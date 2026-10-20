@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { maxOf } from '../../lib/numbers';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
 import { formatDateTime } from '../../lib/locale';
 import {
   asApiError,
@@ -20,6 +21,7 @@ import {
   listAdminRuns,
   listAdminTemplateVersions,
   updateAdminRole,
+  type AdminAttentionItem,
   type AdminQuery,
   type AdminRunView,
   type RoleAction,
@@ -44,7 +46,7 @@ import { TraceExplorer, type TraceHead } from './TraceExplorer';
 import { LangSmithStates, RunMonitoring } from './RunMonitoring';
 import { ROLE_ACTIONS } from './roleActions';
 import { TemplateChangesTab } from './TemplateChangesTab';
-import { SpacesTab } from './SpacesTab';
+import { SpacesTab, corpusHint } from './SpacesTab';
 import { TEMPLATE_CHANGE_REQUESTS_UI } from '../../lib/features';
 import { TemplateEditorView } from './templateEditor/TemplateEditorView';
 import { NewOrgSetupCard } from './adminAssistant';
@@ -256,6 +258,47 @@ function RangeFilter({ value, onChange }: { value: Range; onChange: (value: Rang
 
 // --- Tổng quan ---
 
+/**
+ * Mục "Cần chú ý" (Spec 093 §2, ẩn khi rỗng): tài liệu chưa nạp của org/space và kết nối Google cần kết nối lại. Mục tài
+ * liệu của space mở tab Spaces; của chính org (org gốc) và mục kết nối mở trang Kết nối.
+ */
+function AttentionList({ items, orgId }: { items: AdminAttentionItem[]; orgId: string }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  return (
+    <section aria-label={t('admin.overview.attention')} className="rounded-xl border border-[color-mix(in_srgb,var(--amber)_45%,var(--border))] bg-[var(--background)] overflow-hidden">
+      <h2 className="border-b border-[var(--border)] bg-[color-mix(in_srgb,var(--amber)_10%,var(--sidebar))] px-4 py-2.5 text-sm font-semibold">{t('admin.overview.attention')}</h2>
+      <ul className="divide-y divide-[var(--border)]">
+        {items.map((item) => {
+          const spaces = item.kind === 'documents_not_loaded' && item.org_id !== orgId;
+          const title = item.kind === 'documents_not_loaded'
+            ? t('admin.overview.attentionDocs', { name: item.name, pending: item.pending ?? 0, total: item.total ?? 0 })
+            : t('admin.overview.attentionConnection', {
+              name: item.name, state: t(`admin.overview.connectionState.${item.detail ?? 'unavailable'}`, { defaultValue: item.detail ?? '' }),
+            });
+          const hint = corpusHint(t, item.kind === 'documents_not_loaded' ? item.detail : {
+            not_connected: 'google_not_connected', reauth_required: 'google_reauth_required', unavailable: 'unavailable',
+          }[item.detail ?? ''], item.hint) ?? (item.kind === 'documents_not_loaded' ? t('admin.overview.attentionDocsLoading') : null);
+          return (
+            <li key={`${item.kind}:${item.org_id}:${item.name}`} className="flex flex-wrap items-center gap-3 px-4 py-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm text-[var(--amber)]">{title}</p>
+                {hint && <p className="text-xs text-[var(--muted-foreground)]">{hint}</p>}
+              </div>
+              <button type="button" className="btn ghost !px-2 !py-1 text-xs"
+                onClick={() => (spaces
+                  ? navigate('/admin', { state: { adminTab: 'spaces', nonce: Date.now() } })
+                  : navigate('/settings/connectors'))}>
+                {t(spaces ? 'admin.overview.openSpaces' : 'admin.overview.openConnections')}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 export function OverviewTab({ devUser }: AdminViewProps) {
   const { t } = useTranslation();
   const overview = useApiResource((signal) => getAdminOverview({ devUser, signal }), [devUser], undefined, `admin:overview:${devUser}`);
@@ -278,6 +321,7 @@ export function OverviewTab({ devUser }: AdminViewProps) {
   ];
   return (
     <div className="space-y-4">
+      {(data.attention ?? []).length > 0 && <AttentionList items={data.attention ?? []} orgId={data.org_id} />}
       <div className="grid gap-4 md:grid-cols-3">
         {columns.map((column) => (
           <section key={column.key} aria-label={t(`admin.overview.${column.key}`)} className="rounded-xl border border-[var(--border)] bg-[var(--background)] overflow-hidden">

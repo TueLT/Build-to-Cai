@@ -373,6 +373,88 @@
         "title": "AdminApprovalView",
         "type": "object"
       },
+      "AdminAttentionItem": {
+        "additionalProperties": false,
+        "description": "Việc cần admin chú ý (Spec 093 §2); chỉ số đếm và mã, không tên file hay nội dung của space.",
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Mã lỗi nạp gần nhất, hoặc trạng thái tài khoản",
+            "title": "Detail"
+          },
+          "hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Cách sửa",
+            "title": "Hint"
+          },
+          "kind": {
+            "enum": [
+              "documents_not_loaded",
+              "connection_needs_reconnect"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "description": "Tên org/space, hoặc tên connector",
+            "title": "Name",
+            "type": "string"
+          },
+          "org_id": {
+            "description": "Org có tài liệu chưa nạp, hoặc org kết nối (org gốc) của tài khoản",
+            "minLength": 1,
+            "title": "Org Id",
+            "type": "string"
+          },
+          "pending": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Số corpus Drive chưa sẵn sàng",
+            "title": "Pending"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Số corpus Drive của org",
+            "title": "Total"
+          }
+        },
+        "required": [
+          "kind",
+          "org_id",
+          "name"
+        ],
+        "title": "AdminAttentionItem",
+        "type": "object"
+      },
       "AdminAuditEventView": {
         "additionalProperties": false,
         "properties": {
@@ -1343,6 +1425,14 @@
             "minimum": 0.0,
             "title": "Approvals Pending",
             "type": "integer"
+          },
+          "attention": {
+            "description": "Mục cần chú ý (Spec 093 §2)",
+            "items": {
+              "$ref": "#/components/schemas/AdminAttentionItem"
+            },
+            "title": "Attention",
+            "type": "array"
           },
           "dead_letters": {
             "description": "Request chuyển failed trong 24 giờ (theo lần cập nhật cuối)",
@@ -13135,6 +13225,103 @@
         "title": "SpaceCorporaReceipt",
         "type": "object"
       },
+      "SpaceCorpusError": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "code": {
+            "description": "Mã lỗi lần nạp gần nhất (vd `google_reauth_required`)",
+            "title": "Code",
+            "type": "string"
+          },
+          "hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Cách sửa cho admin",
+            "title": "Hint"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "SpaceCorpusError",
+        "type": "object"
+      },
+      "SpaceCorpusView": {
+        "additionalProperties": false,
+        "description": "Trạng thái một corpus Drive của bản dựng hiện hành (Spec 093 §1); không tên file, không nội dung.",
+        "properties": {
+          "attempted": {
+            "description": "Đã thử nạp từ lúc có version hiện hành (false = đang chờ tự nạp)",
+            "title": "Attempted",
+            "type": "boolean"
+          },
+          "corpus_id": {
+            "title": "Corpus Id",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "documents": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Số tài liệu của snapshot hiện hành",
+            "title": "Documents"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpaceCorpusError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "enum": [
+              "ready",
+              "pending"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "corpus_id",
+          "description",
+          "status",
+          "attempted"
+        ],
+        "title": "SpaceCorpusView",
+        "type": "object"
+      },
       "SpaceMemberInput": {
         "additionalProperties": false,
         "properties": {
@@ -13383,6 +13570,14 @@
       "SpaceView": {
         "additionalProperties": false,
         "properties": {
+          "corpora": {
+            "description": "Corpus Drive của space (Spec 093 §1)",
+            "items": {
+              "$ref": "#/components/schemas/SpaceCorpusView"
+            },
+            "title": "Corpora",
+            "type": "array"
+          },
           "disabled_agents": {
             "description": "Agent tắt trong space: không ai giữ role giám sát",
             "items": {

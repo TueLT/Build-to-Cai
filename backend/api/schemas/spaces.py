@@ -28,6 +28,23 @@ class SpaceMemberView(ContractModel):
     role_ids: list[MemberSlug]
 
 
+class SpaceCorpusError(ContractModel):
+    code: str = Field(description="Mã lỗi lần nạp gần nhất (vd `google_reauth_required`)")
+    hint: str | None = Field(default=None, description="Cách sửa cho admin")
+    at: UtcDatetime | None = None
+
+
+class SpaceCorpusView(ContractModel):
+    """Trạng thái một corpus Drive của bản dựng hiện hành (Spec 093 §1); không tên file, không nội dung."""
+
+    corpus_id: str
+    description: str
+    status: Literal["ready", "pending"]
+    documents: int | None = Field(default=None, ge=0, description="Số tài liệu của snapshot hiện hành")
+    last_error: SpaceCorpusError | None = None
+    attempted: bool = Field(description="Đã thử nạp từ lúc có version hiện hành (false = đang chờ tự nạp)")
+
+
 class SpaceView(ContractModel):
     org_id: MemberSlug
     name: str
@@ -39,6 +56,7 @@ class SpaceView(ContractModel):
     slot_values: dict[str, SlotValue]
     members: list[SpaceMemberView]
     disabled_agents: list[MemberSlug] = Field(description="Agent tắt trong space: không ai giữ role giám sát")
+    corpora: list[SpaceCorpusView] = Field(default_factory=list, description="Corpus Drive của space (Spec 093 §1)")
     request_count: int = Field(ge=0)
     run_count: int = Field(ge=0)
     last_activity_at: UtcDatetime | None = None

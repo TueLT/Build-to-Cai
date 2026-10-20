@@ -1145,6 +1145,47 @@ export interface components {
        */
       status: "pending" | "approved" | "rejected" | "superseded";
     };
+    /**
+     * AdminAttentionItem
+     * @description Việc cần admin chú ý (Spec 093 §2); chỉ số đếm và mã, không tên file hay nội dung của space.
+     */
+    AdminAttentionItem: {
+      /**
+       * Detail
+       * @description Mã lỗi nạp gần nhất, hoặc trạng thái tài khoản
+       */
+      detail?: string | null;
+      /**
+       * Hint
+       * @description Cách sửa
+       */
+      hint?: string | null;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "documents_not_loaded" | "connection_needs_reconnect";
+      /**
+       * Name
+       * @description Tên org/space, hoặc tên connector
+       */
+      name: string;
+      /**
+       * Org Id
+       * @description Org có tài liệu chưa nạp, hoặc org kết nối (org gốc) của tài khoản
+       */
+      org_id: string;
+      /**
+       * Pending
+       * @description Số corpus Drive chưa sẵn sàng
+       */
+      pending?: number | null;
+      /**
+       * Total
+       * @description Số corpus Drive của org
+       */
+      total?: number | null;
+    };
     /** AdminAuditEventView */
     AdminAuditEventView: {
       /** Actor Id */
@@ -1519,6 +1560,11 @@ export interface components {
        * @description Proposal pending chưa quá hạn, bất kể lúc tạo
        */
       approvals_pending: number;
+      /**
+       * Attention
+       * @description Mục cần chú ý (Spec 093 §2)
+       */
+      attention?: components["schemas"]["AdminAttentionItem"][];
       /**
        * Dead Letters
        * @description Request chuyển failed trong 24 giờ (theo lần cập nhật cuối)
@@ -5858,6 +5904,47 @@ export interface components {
       /** Org Id */
       org_id: string;
     };
+    /** SpaceCorpusError */
+    SpaceCorpusError: {
+      /** At */
+      at?: string | null;
+      /**
+       * Code
+       * @description Mã lỗi lần nạp gần nhất (vd `google_reauth_required`)
+       */
+      code: string;
+      /**
+       * Hint
+       * @description Cách sửa cho admin
+       */
+      hint?: string | null;
+    };
+    /**
+     * SpaceCorpusView
+     * @description Trạng thái một corpus Drive của bản dựng hiện hành (Spec 093 §1); không tên file, không nội dung.
+     */
+    SpaceCorpusView: {
+      /**
+       * Attempted
+       * @description Đã thử nạp từ lúc có version hiện hành (false = đang chờ tự nạp)
+       */
+      attempted: boolean;
+      /** Corpus Id */
+      corpus_id: string;
+      /** Description */
+      description: string;
+      /**
+       * Documents
+       * @description Số tài liệu của snapshot hiện hành
+       */
+      documents?: number | null;
+      last_error?: components["schemas"]["SpaceCorpusError"] | null;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "ready" | "pending";
+    };
     /** SpaceMemberInput */
     SpaceMemberInput: {
       /**
@@ -5954,6 +6041,11 @@ export interface components {
     };
     /** SpaceView */
     SpaceView: {
+      /**
+       * Corpora
+       * @description Corpus Drive của space (Spec 093 §1)
+       */
+      corpora?: components["schemas"]["SpaceCorpusView"][];
       /**
        * Disabled Agents
        * @description Agent tắt trong space: không ai giữ role giám sát

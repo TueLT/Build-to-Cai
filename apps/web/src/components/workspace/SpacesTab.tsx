@@ -8,6 +8,7 @@ import {
   refreshSpaceCorpora,
   updateSpace,
   type ApiError,
+  type SpaceCorpusView,
   type SpaceMemberInput,
   type SpaceTemplateOption,
   type SpaceView,
@@ -29,6 +30,42 @@ const TD = 'py-2.5 px-3 align-middle';
 type Form =
   | { kind: 'open' }
   | { kind: 'members'; space: SpaceView };
+
+type Translate = ReturnType<typeof useTranslation>['t'];
+
+/** Gợi ý sửa của một mã lỗi nạp corpus (Spec 093): câu theo ngôn ngữ đang dùng, mã lạ thì dùng câu của server. */
+export function corpusHint(t: Translate, code: string | null | undefined, fallback?: string | null): string | null {
+  const text = code ? t(`admin.corpusHints.${code}`, { defaultValue: '' }) : '';
+  return text || fallback || null;
+}
+
+/** Ô "Tài liệu" (Spec 093 §1): số corpus Drive sẵn sàng, "Đang nạp…" khi chưa thử, hoặc số chưa nạp kèm gợi ý sửa. */
+function DocumentsCell({ space }: { space: SpaceView }) {
+  const { t } = useTranslation();
+  const corpora: SpaceCorpusView[] = space.corpora ?? [];
+  if (corpora.length === 0) return <span className="text-[var(--muted-foreground)]">—</span>;
+  const pending = corpora.filter((item) => item.status !== 'ready');
+  const ready = corpora.length - pending.length;
+  const label = t('admin.spaces.docsLabel', { name: space.name, ready, total: corpora.length });
+  if (pending.length === 0) {
+    return <span className="text-[var(--green)]" aria-label={label}>{t('admin.spaces.docsReady', { ready, total: corpora.length })}</span>;
+  }
+  if (pending.every((item) => !item.attempted)) {
+    return <span className="text-[var(--muted-foreground)]" aria-label={label}>{t('admin.spaces.docsLoading')}</span>;
+  }
+  // Lỗi gần nhất (theo lần thử) quyết định gợi ý.
+  const latest = pending.filter((item) => item.last_error)
+    .sort((a, b) => String(b.last_error?.at ?? '').localeCompare(String(a.last_error?.at ?? '')))[0]?.last_error;
+  const hint = corpusHint(t, latest?.code, latest?.hint);
+  return (
+    <div aria-label={label} className="max-w-64">
+      <div className="text-[var(--amber)]">
+        {t('admin.spaces.docsReady', { ready, total: corpora.length })} · {t('admin.spaces.docsPending', { count: pending.length })}
+      </div>
+      {hint && <div className="whitespace-normal text-xs text-[var(--muted-foreground)]">{hint}</div>}
+    </div>
+  );
+}
 
 /**
  * Tab Spaces (Spec 087 §6): admin org gốc mở org con (space) từ một version Template của org, điền slot, chọn người của
@@ -67,6 +104,7 @@ export function SpacesTab({ devUser }: { devUser: string }) {
         failed: failed.length, total: items.length, name: space.name,
         codes: [...new Set(failed.map((item) => item.error_code ?? 'error'))].join(', '),
       }));
+      data.reload();
     } catch (cause) {
       toastApiError(cause);
     } finally {
@@ -84,7 +122,7 @@ export function SpacesTab({ devUser }: { devUser: string }) {
     );
   }
   if (data.error) return <ApiErrorBanner error={data.error} onRetry={data.reload} />;
-  if (!data.data) return <LoadingRegion loading label={t('admin.loading')} skeleton={<SkeletonTable columns={6} />} />;
+  if (!data.data) return <LoadingRegion loading label={t('admin.loading')} skeleton={<SkeletonTable columns={7} />} />;
   const view = data.data;
   const templateName = (id: string) => view.templates.find((item) => item.template_id === id)?.name ?? id;
   return (
@@ -102,7 +140,7 @@ export function SpacesTab({ devUser }: { devUser: string }) {
           <table className="w-full text-sm">
             <thead>
               <tr>
-                {['name', 'template', 'members', 'activity', 'status', 'actions'].map((key) => (
+                {['name', 'template', 'members', 'documents', 'activity', 'status', 'actions'].map((key) => (
                   <th key={key} className={TH}>{t(`admin.spaces.columns.${key}`)}</th>
                 ))}
               </tr>
@@ -134,6 +172,9 @@ export function SpacesTab({ devUser }: { devUser: string }) {
                     {space.disabled_agents.length > 0 && (
                       <div className="text-xs text-[var(--amber)]">{t('admin.spaces.disabledAgents', { count: space.disabled_agents.length })}</div>
                     )}
+                  </td>
+                  <td className={`${TD} text-xs`}>
+                    <DocumentsCell space={space} />
                   </td>
                   <td className={`${TD} whitespace-nowrap text-xs text-[var(--muted-foreground)]`}>
                     <div>{t('admin.spaces.counts', { requests: space.request_count, runs: space.run_count })}</div>
