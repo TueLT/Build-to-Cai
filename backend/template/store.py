@@ -28,6 +28,7 @@ Spec 063 §3 (C1) + Spec 068 §2: mọi lần ghi version (`_insert_version`) đ
 không mang byte: digest phải đã có trong kho, thiếu thì từ chối (seed lại từ thư mục Template).
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -281,9 +282,11 @@ class TemplateStore:
         force_new_version: bool = False,
         definition: TemplateDefinition | None = None,
         slot_values: dict[str, str] | None = None,
+        in_transaction: Callable[[Connection], None] | None = None,
     ) -> SeedResult:
         """`template` là bản dựng cho org (Spec 087 §4). `definition` + `slot_values`: định nghĩa đọc từ thư mục và giá
-        trị slot đã dựng ra `template` (CLI); không có thì định nghĩa suy từ bản dựng (không slot)."""
+        trị slot đã dựng ra `template` (CLI); không có thì định nghĩa suy từ bản dựng (không slot). `in_transaction`: ghi
+        thêm trong cùng transaction sau khi đủ principal (Spec 098: liên kết Google của admin tự đăng ký)."""
         org_id = template.org_id
         with self._engine.begin() as conn:
             lock_org(conn, org_id)
@@ -303,6 +306,8 @@ class TemplateStore:
             if current is not None:
                 self._disable_dropped_agents(conn, org_id, current, {agent.member_id for agent in template.agents})
             self._sync_routines(conn, template, _agent_supervisors(profiles))
+            if in_transaction is not None:
+                in_transaction(conn)
         return SeedResult(org_id, template.template_id, version, digest, len(profiles))
 
     @staticmethod

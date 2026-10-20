@@ -12,6 +12,10 @@
 - `GET /google/calendar-return` (sửa 06/10/2026) **công khai**: trang MCP server Google đưa trình duyệt về sau bước kết
   nối Calendar nối tiếp đăng nhập; chỉ chuyển về `next` (đường dẫn tương đối) kèm `calendar=connected|skipped|error`,
   không đọc/ghi dữ liệu nào.
+- `GET /signup`, `POST /signup/orgs` (Spec 098) **công khai**: danh tính là cookie `cai_signup` (ký HMAC, từ ID token Google
+  đã xác minh, chưa liên kết với ai) do callback đặt; chưa có phiên hay org nào để kiểm grant. Tạo org mới (không vào org
+  có sẵn) dưới giới hạn mỗi ngày, ghi audit `org.self_signup` như `auth.signed_in`; quyền của admin sau đó sinh từ
+  Template khởi đầu. 404 `signup_disabled` khi `CAI_SIGNUP_DAILY_LIMIT=0` hoặc chưa cấu hình đăng nhập Google.
 
 Cookie phiên `cai_session`: httpOnly, `SameSite=Lax`, `Secure` khi `CAI_ENV` khác `local`, 7 ngày. Mutation khác vẫn cần
 header `Idempotency-Key` + JSON nên form của site khác không gửi được (SameSite=Lax cũng không gửi cookie khi POST chéo
@@ -20,24 +24,34 @@ site).
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import RedirectResponse, Response
+from fastapi import APIRouter, Depends, Header, Query, Request
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 
 from api.deps import get_services
 from api.dev_identity import dev_identity_enabled, verified_user_id
 from api.errors import ApiError
-from api.schemas.auth import AuthConfigView, AuthMembershipsView, AuthMeView, LogoutReceipt
-from api.schemas.common import ErrorBody
-from runtime_config import SESSION_TTL_SECONDS, SIGNIN_STATE_TTL_SECONDS, google_signin_settings
-from task_services.auth import (
-    SESSION_COOKIE, STATE_COOKIE, STATE_COOKIE_PATH, AuthServices, GoogleSigninDisabled, calendar_return,
-    secure_cookies,
+from api.schemas.auth import (
+    AuthConfigView, AuthMembershipsView, AuthMeView, CreateSignupOrgCommand, LogoutReceipt, SignupOrgCreated, SignupView,
 )
+from api.schemas.common import ErrorBody
+from runtime_config import (
+    SESSION_TTL_SECONDS, SIGNIN_STATE_TTL_SECONDS, SIGNUP_TICKET_TTL_SECONDS, google_signin_settings,
+)
+from task_services.auth import (
+    SESSION_COOKIE, SIGNUP_COOKIE, SIGNUP_COOKIE_PATH, STATE_COOKIE, STATE_COOKIE_PATH, AuthServices,
+    GoogleSigninDisabled, calendar_return, secure_cookies,
+)
+from task_services.signup import (
+    SignupDisabled, SignupEmailTaken, SignupLimitReached, SignupServices, SignupTicketInvalid,
+)
+from template.errors import TemplateError
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"], generate_unique_id_function=lambda route: route.name)
 Caller = Annotated[str, Depends(verified_user_id)]
 Services = Annotated[Any, Depends(get_services)]
 ERRORS: dict[int | str, dict[str, Any]] = {code: {"model": ErrorBody} for code in (401, 403, 404, 503)}
+SIGNUP_ERRORS: dict[int | str, dict[str, Any]] = {code: {"model": ErrorBody} for code in (401, 404, 409, 429, 503)}
+IdempotencyKey = Annotated[str, Header(alias="Idempotency-Key", min_length=1)]
 REDIRECT = {302: {"description": "Chuyển trình duyệt (Location)."}, 404: {"model": ErrorBody}, 503: {"model": ErrorBody}}
 
 
@@ -121,8 +135,52 @@ def finish_google_signin(
     if result.session_token is not None:
         response.set_cookie(SESSION_COOKIE, result.session_token, max_age=SESSION_TTL_SECONDS, path="/",
                             secure=secure_cookies(), httponly=True, samesite="lax")
+    if result.signup_ticket is not None:
+        response.set_cookie(SIGNUP_COOKIE, result.signup_ticket, max_age=SIGNUP_TICKET_TTL_SECONDS,
+                            path=SIGNUP_COOKIE_PATH, secure=secure_cookies(), httponly=True, samesite="lax")
     response.headers["Cache-Control"] = "no-store"
     response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+def _signup_error(error: Exception) -> ApiError:
+    if isinstance(error, SignupDisabled):
+        return ApiError(404, "signup_disabled", "Chưa mở tự đăng ký tổ chức.")
+    if isinstance(error, SignupTicketInvalid):
+        return ApiError(401, "signup_ticket_invalid", "Phiên tạo tổ chức đã hết hạn; đăng nhập Google lại.")
+    if isinstance(error, SignupLimitReached):
+        return ApiError(429, "signup_limit_reached", "Hôm nay đã đủ tổ chức mới; thử lại vào ngày mai.")
+    if isinstance(error, SignupEmailTaken):
+        return ApiError(409, "google_email_taken", "Tài khoản Google này đã thuộc một tổ chức.")
+    return ApiError(503, "signup_unavailable", "Chưa tạo được tổ chức lúc này; thử lại sau.", retryable=True)
+
+
+@router.get("/signup", response_model=SignupView, responses=SIGNUP_ERRORS)
+def get_signup(request: Request, services: Services) -> SignupView:
+    """Công khai (cookie `cai_signup`, Spec 098 §2): email Google chưa thuộc org nào, tên gợi ý, còn suất hôm nay không."""
+    try:
+        return SignupView.model_validate(SignupServices(services).view(request.cookies.get(SIGNUP_COOKIE)))
+    except (SignupDisabled, SignupTicketInvalid) as error:
+        raise _signup_error(error) from None
+
+
+@router.post("/signup/orgs", response_model=SignupOrgCreated, status_code=201, responses=SIGNUP_ERRORS)
+def create_signup_org(request: Request, body: CreateSignupOrgCommand, idempotency_key: IdempotencyKey,
+                      services: Services) -> Response:
+    """Công khai (cookie `cai_signup`, Spec 098 §3): tạo org mới từ Template khởi đầu, người gửi là admin; đặt phiên
+    `cai_session`, xóa `cai_signup`. 429 `signup_limit_reached` khi hôm nay (giờ Việt Nam) đã đủ
+    `CAI_SIGNUP_DAILY_LIMIT` org; 409 `google_email_taken` khi tài khoản Google đã thuộc một người."""
+    try:
+        created = SignupServices(services).create_org(request.cookies.get(SIGNUP_COOKIE), org_name=body.org_name,
+                                                      display_name=body.display_name)
+    except (SignupDisabled, SignupTicketInvalid, SignupLimitReached, SignupEmailTaken, TemplateError) as error:
+        raise _signup_error(error) from None
+    response = JSONResponse(SignupOrgCreated(org_id=created.org_id, next=created.next).model_dump(), status_code=201)
+    response.set_cookie(SESSION_COOKIE, created.session_token, max_age=SESSION_TTL_SECONDS, path="/",
+                        secure=secure_cookies(), httponly=True, samesite="lax")
+    response.delete_cookie(SIGNUP_COOKIE, path=SIGNUP_COOKIE_PATH, secure=secure_cookies(), httponly=True,
+                           samesite="lax")
+    response.headers["Cache-Control"] = "no-store"
     return response
 
 

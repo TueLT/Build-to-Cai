@@ -1,8 +1,13 @@
-"""Schema của `/api/v1/auth` (Spec 057 §1): cấu hình đăng nhập, danh tính hiện tại, đăng xuất."""
+"""Schema của `/api/v1/auth` (Spec 057 §1): cấu hình đăng nhập, danh tính hiện tại, đăng xuất; tự đăng ký org (Spec 098)."""
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from api.schemas.common import ContractModel, OpaqueId
+from pydantic import StringConstraints
+
+from api.schemas.common import CommandModel, ContractModel, OpaqueId
+
+# Spec 098 §2: tên tổ chức và tên người 1–80 ký tự (bỏ khoảng trắng đầu/cuối).
+SignupName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 
 
 class AuthConfigView(ContractModel):
@@ -44,3 +49,27 @@ class LogoutReceipt(ContractModel):
     """`signed_out` = có phiên Google bị thu hồi; cookie luôn bị xóa."""
 
     signed_out: bool
+
+
+class SignupView(ContractModel):
+    """Màn tạo tổ chức (Spec 098 §2): tài khoản Google vừa đăng nhập (chưa thuộc org nào); `available` = hôm nay còn suất
+    tự đăng ký."""
+
+    email: str
+    display_name: str
+    available: bool
+
+
+class CreateSignupOrgCommand(CommandModel):
+    """Tạo org mới; người gửi thành admin (`org-admin`). Không có trường chọn org có sẵn."""
+
+    org_name: SignupName
+    display_name: SignupName
+
+
+class SignupOrgCreated(ContractModel):
+    """Org vừa tạo; phiên `cai_session` đặt bằng cookie. `next`: đường dẫn web, hoặc URL đồng ý kết nối Calendar của
+    Google như lần đăng nhập đầu (Spec 057)."""
+
+    org_id: OpaqueId
+    next: str

@@ -637,6 +637,25 @@ def session_secret() -> str | None:
     return value if len(value) >= MIN_SESSION_SECRET_CHARS else None
 
 
+# --- Tự đăng ký org (Spec 098) ---
+
+SIGNUP_DAILY_LIMIT_ENV = "CAI_SIGNUP_DAILY_LIMIT"
+# Owner chốt 20/10/2026: tối đa 20 org tự đăng ký mỗi ngày trên cả deployment; 0 tắt tự đăng ký.
+DEFAULT_SIGNUP_DAILY_LIMIT = 20
+SIGNUP_DAILY_LIMIT_CEILING = 10_000
+# Cookie `cai_signup` giữa đăng nhập Google và form tạo tổ chức: 30 phút.
+SIGNUP_TICKET_TTL_SECONDS = 1800
+
+
+def signup_daily_limit() -> int:
+    """`CAI_SIGNUP_DAILY_LIMIT` (mặc định 20, 0–10000): số org tự đăng ký tối đa mỗi ngày (giờ Việt Nam) trên cả
+    deployment; 0 = tắt (tài khoản Google lạ vẫn về `google_not_linked`). Giá trị sai → từ chối khởi động (ADR 007)."""
+    value = _non_negative_int(SIGNUP_DAILY_LIMIT_ENV, DEFAULT_SIGNUP_DAILY_LIMIT)
+    if value > SIGNUP_DAILY_LIMIT_CEILING:
+        raise ConfigurationError(f"{SIGNUP_DAILY_LIMIT_ENV} không được vượt {SIGNUP_DAILY_LIMIT_CEILING}")
+    return value
+
+
 # --- Tìm giờ họp (Spec 057 §4): cấu hình org mặc định, không hardcode trong code nghiệp vụ ---
 
 MEETING_TIMEZONE_ENV = "CAI_MEETING_TIMEZONE"

@@ -18,6 +18,7 @@ import type { PersonaId } from '../../types/cai-workspace';
  *   độ dài, tên đăng nhập đối chiếu với người mẫu của people file local (`api/identities.ts`).
  *
  * Không đọc được config (backend cũ chưa có route, lỗi mạng): giữ luồng người mẫu như trước, ẩn nút Google.
+ * `?error=signup_expired`: màn tạo tổ chức (Spec 098) mất cookie `cai_signup` (hết 30 phút), đăng nhập Google lại.
  */
 
 const MIN_PASSWORD_LENGTH = 6;
@@ -115,7 +116,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
         {signInError && (
           <p role="alert" data-testid="signin-error"
             className="mb-4 rounded-[var(--radius-md)] border border-[var(--red)]/40 bg-[var(--red-soft)] p-2.5 text-[length:var(--text-sm)] text-[var(--red)]">
-            {signInError === 'google_not_linked' ? t('auth.googleNotLinked') : t('auth.googleFailed')}
+            {signInError === 'google_not_linked' ? t('auth.googleNotLinked')
+              : signInError === 'signup_expired' ? t('auth.signupExpired') : t('auth.googleFailed')}
           </p>
         )}
 

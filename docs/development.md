@@ -61,6 +61,11 @@ org trống `org-new` một lần (admin `user-new-admin` ở `configs/environme
 tắt bằng `CAI_DEV_NEW_ORG=off`. Đến khi Spec 087 giai đoạn 2 đổi khóa `principals` sang `(org_id, principal_id)`, mỗi
 deployment chỉ tạo được một org từ Template khởi đầu (id agent `admin-assistant` là toàn cục); org thứ hai báo lỗi rõ.
 
+Tự đăng ký trên web (Spec 098): khi đăng nhập Google đã cấu hình, tài khoản Google chưa thuộc org nào được đưa tới
+`/signup` để tạo org mới từ cùng Template khởi đầu và làm admin (email và `sub` Google liên kết luôn). Tối đa
+`CAI_SIGNUP_DAILY_LIMIT` org tự đăng ký mỗi ngày (mặc định 20, giờ Việt Nam, cả deployment; `0` tắt); org tạo bằng
+`org:create` không tính. Người dùng cuối vẫn do admin thêm.
+
 ### Template fixture test (`_sample*`) trên DB local
 
 Các Template fixture chỉ dành cho test, nhưng có thể seed vào DB local để thử tính năng platform chưa có trong Template thật:
