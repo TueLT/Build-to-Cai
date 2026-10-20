@@ -5,6 +5,7 @@ import type { ConversationView, NotificationView, TaskView } from '../../../api/
 import { agentMascotColor } from '../../../lib/agentMascotColor';
 import { uiLocale } from '../../../lib/locale';
 import { MorphIcon } from '../../common/MorphIcon';
+import { previewText } from '../displayText';
 import { Mascot } from './AgentsWidget';
 import { WidgetBody } from './WidgetBlocks';
 import type { WidgetBlock, WidgetSize } from './widgetSpec';
@@ -40,7 +41,9 @@ function notificationCategory(kind: string): ActionCategory {
 interface ActionItem {
   key: string;
   category: ActionCategory;
+  /** Chữ xem trước một dòng (Spec 097); `full` là chữ thường đầy đủ cho tooltip. */
   text: string;
+  full: string;
   meta?: string;
   open: () => void;
   openLabel: string;
@@ -63,20 +66,21 @@ export function ActionWidget({ size, unread, waiting, asking = [], humanize, ref
     return <p className="py-2 text-xs text-[var(--muted-foreground)]">{t('workspace.noActionItems')}</p>;
   }
 
+  const plain = (raw: string) => ({ text: previewText(raw), full: previewText(raw, Infinity) });
   const items: ActionItem[] = [
     ...asking.map((item) => ({
       key: `asking:${item.conversation_id}`, category: 'answer' as const,
-      text: t(item.waiting_reason === 'access' ? 'intelligentWs.action.accessWait' : 'intelligentWs.action.inputWait',
-        { name: refLabel(item.target_agent_id) }),
-      meta: item.title ?? undefined,
+      ...plain(t(item.waiting_reason === 'access' ? 'intelligentWs.action.accessWait' : 'intelligentWs.action.inputWait',
+        { name: refLabel(item.target_agent_id) })),
+      meta: previewText(item.title) || undefined,
       open: () => onOpenConversation?.(item.conversation_id), openLabel: t('workspace.openChat'),
     })),
     ...notes.map((item) => ({
-      key: item.notification_id, category: notificationCategory(item.kind), text: humanize(item.summary),
+      key: item.notification_id, category: notificationCategory(item.kind), ...plain(humanize(item.summary)),
       open: () => onOpenNotification(item), openLabel: t('workspace.notification.open'),
     })),
     ...waiting.map((task) => ({
-      key: task.task_id, category: 'waiting' as const, text: task.objective,
+      key: task.task_id, category: 'waiting' as const, ...plain(task.objective),
       meta: task.status === 'open' ? t('intelligentWs.action.toAccept') : refLabel(task.assignee_ref),
       open: () => onSelectTask(task), openLabel: t('workspace.view'),
     })),
@@ -107,7 +111,7 @@ export function ActionWidget({ size, unread, waiting, asking = [], humanize, ref
             const view = CATEGORY_VIEW[item.category];
             return (
               <li key={item.key}>
-                <button type="button" onClick={item.open} title={item.text}
+                <button type="button" onClick={item.open} title={item.full}
                   className="flex w-full items-start gap-2 rounded-lg border border-[var(--border)] px-2.5 py-2 text-left transition hover:bg-[var(--secondary)]">
                   <MorphIcon icon={view.icon} size={14} className={`mt-px flex-none ${view.text}`} />
                   <span className="line-clamp-2 min-w-0 flex-1 text-xs leading-snug text-[var(--foreground)]">{item.text}</span>
@@ -140,7 +144,7 @@ export function ActionWidget({ size, unread, waiting, asking = [], humanize, ref
                   <li key={item.key}>
                     <button type="button" onClick={item.open} title={item.openLabel}
                       className="w-full rounded-md px-1.5 py-2 text-left transition hover:bg-[var(--secondary)]">
-                      <span className="line-clamp-2 text-[13px] leading-snug text-[var(--foreground)]">{item.text}</span>
+                      <span className="line-clamp-2 text-[13px] leading-snug text-[var(--foreground)]" title={item.full}>{item.text}</span>
                       {item.meta && <span className="block truncate text-[11px] text-[var(--muted-foreground)]">{item.meta}</span>}
                     </button>
                   </li>
@@ -166,7 +170,7 @@ export function ActionWidget({ size, unread, waiting, asking = [], humanize, ref
           return (
             <li key={item.key} className="flex items-center gap-2.5 py-2">
               <MorphIcon icon={view.icon} size={15} className={`flex-none ${view.text}`} />
-              <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--foreground)]" title={item.text}>{item.text}
+              <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--foreground)]" title={item.full}>{item.text}
                 {item.meta && <span className="text-xs text-[var(--muted-foreground)]"> · {item.meta}</span>}</span>
               <button type="button" className="btn ghost !h-6 text-xs" onClick={item.open}>{item.openLabel}</button>
             </li>

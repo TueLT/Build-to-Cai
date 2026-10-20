@@ -8,6 +8,7 @@ import { MorphIcon } from '../common/MorphIcon';
 import { TabPanel } from '../common/TabPanel';
 import { X, Settings, MessageSquare } from 'lucide';
 import { taskStatusLabel, TASK_STATUS_TONE } from './apiLabels';
+import { previewText } from './displayText';
 import { RefAvatar, RefName, useRefDisplay } from './identityDisplay';
 import { RoutinePanel } from './RoutinePanel';
 import { TaskEvidenceSection } from './TaskDetailPanel';
@@ -286,7 +287,7 @@ function MemberInspector({ memberId, devUser, allTasks, onClose, onSelectMember,
           {memberTasks.length > 0 ? memberTasks.map((task) => (
             <button key={task.task_id} type="button" title={task.task_id} onClick={() => onSelectTask(task)} className="inspect-task text-left">
               <div className="flex items-start justify-between gap-2">
-                <strong className="min-w-0 text-xs">{task.objective}</strong>
+                <strong className="min-w-0 text-xs">{previewText(task.objective)}</strong>
                 <span className={`status flex-none ${TASK_STATUS_TONE[task.status]}`}><span className="dot" /><span>{taskStatusLabel(task.status)}</span></span>
               </div>
             </button>

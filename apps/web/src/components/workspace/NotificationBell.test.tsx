@@ -55,6 +55,17 @@ describe('NotificationBell', () => {
     expect(rows[1]).toHaveTextContent('Yêu cầu sửa Template chờ duyệt');
   });
 
+  it('Spec 097: tóm tắt có markdown hiện chữ thường một dòng', () => {
+    render(
+      <NotificationBell notifications={[notification('agent.message', { summary: '**Xe 51A** cần `bảo dưỡng`:\n- lốp' })]}
+        notificationsLoading={false} notificationsError={null} onReloadNotifications={vi.fn()} onOpenNotificationTarget={vi.fn()} />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Thông báo' }));
+    const panel = screen.getByRole('dialog', { name: 'Thông báo' });
+    expect(within(panel).getByText('Xe 51A cần bảo dưỡng: lốp')).toHaveAttribute('title', 'Xe 51A cần bảo dưỡng: lốp');
+    expect(panel.textContent).not.toMatch(/\*\*|`/);
+  });
+
   it('không hiện id đích, số thứ tự và nút tải lại', () => {
     renderBell();
     const panel = screen.getByRole('dialog', { name: 'Thông báo' });

@@ -4,6 +4,7 @@ import type { AgentThreadSummary, Message, RunActivityItem, RunView, TaskView } 
 import { useRunActivity } from '../../api/useRunActivity';
 import { usePlanDraft } from '../../api/usePlanDraft';
 import { taskStatusLabel } from './apiLabels';
+import { previewText } from './displayText';
 import { useHumanizeRefs, useRefDescription, useRefDisplay } from './identityDisplay';
 import { useHolderLabel } from './AgentThreads';
 import { MorphIcon } from '../common/MorphIcon';
@@ -274,8 +275,9 @@ export function ActivityBlock({
                   {agentName(task.assignee_ref)}
                 </span>
               )}
-              <span className="truncate text-[length:var(--chat-small)] text-[var(--muted-foreground)]">
-                {state} · {task.objective}
+              <span className="truncate text-[length:var(--chat-small)] text-[var(--muted-foreground)]"
+                title={previewText(task.objective, Infinity)}>
+                {state} · {previewText(task.objective)}
               </span>
             </span>
           </span>
