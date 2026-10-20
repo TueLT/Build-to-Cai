@@ -31,16 +31,16 @@ Hiện nay:
 ## Quyết định của owner (20/10/2026)
 
 1. **Ai cũng tự đăng ký được, không cần duyệt**, "limit to 1 per day so i dont get abused", rồi đổi thành
-   **5 org mỗi ngày** ("Change limit to 5 per day"). Owner đã cân nhắc rồi bỏ hai phương án: chỉ người vận hành tạo org,
+   5 ("Change limit to 5 per day") và cuối cùng **20 org mỗi ngày** ("Then up the limit to 20"). Owner đã cân nhắc rồi bỏ hai phương án: chỉ người vận hành tạo org,
    và tự đăng ký có owner duyệt.
 2. Người dùng cuối không tự đăng ký; admin của org thêm họ (giữ nguyên hiện nay).
 
 Mặc định thread chọn (owner có thể đổi khi duyệt spec):
 
-- "5 per day" = tối đa **5 org tự đăng ký mỗi ngày trên cả deployment**, ngày tính theo giờ Việt Nam
+- "20 per day" = tối đa **20 org tự đăng ký mỗi ngày trên cả deployment**, ngày tính theo giờ Việt Nam
   (`Asia/Ho_Chi_Minh`). Giới hạn theo từng người không chặn được lạm dụng vì ai cũng tạo được nhiều Gmail; mỗi tài khoản
   Google vốn chỉ thuộc một org (email duy nhất).
-- Con số nằm trong cấu hình deployment (`CAI_SIGNUP_DAILY_LIMIT`, mặc định `5`; `0` tắt tự đăng ký).
+- Con số nằm trong cấu hình deployment (`CAI_SIGNUP_DAILY_LIMIT`, mặc định `20`; `0` tắt tự đăng ký).
 - Org tự đăng ký luôn khởi đầu bằng Template khởi đầu (`templates/starter`, Spec 089). Org tạo bằng `npm run org:create`
   không tính vào giới hạn.
 
@@ -133,8 +133,8 @@ sequenceDiagram
 ### 4. Ảnh hưởng tới Google
 
 - Bước §1 chỉ xin `openid email profile` (scope không nhạy cảm), nên người chỉ ghé `/signup` không tính vào trần 100 người
-  của app Google chưa xác minh. Mỗi org tạo xong rồi kết nối Drive/Calendar tốn một suất của trần đó; với giới hạn 5 org
-  mỗi ngày, trần còn 90 suất (20/10) có thể hết sau 18 ngày đủ suất, chưa tính người dùng cuối; sau đó người mới vẫn
+  của app Google chưa xác minh. Mỗi org tạo xong rồi kết nối Drive/Calendar tốn một suất của trần đó; với giới hạn 20 org
+  mỗi ngày, trần còn 90 suất (20/10) có thể hết sau 5 ngày đủ suất, chưa tính người dùng cuối; sau đó người mới vẫn
   đăng nhập và tạo org được nhưng không kết nối được Drive/Calendar. Muốn quá trần phải
   xác minh app Google (ghi chú, không làm ở spec này).
 
@@ -163,11 +163,11 @@ sequenceDiagram
 ## Acceptance criteria
 
 1. `CAI_SIGNUP_DAILY_LIMIT=0`: tài khoản Google lạ vẫn thấy `google_not_linked`; hai route `/signup` trả 404.
-2. Mặc định (`5`): tài khoản Google lạ đăng nhập → `/signup`; chưa có phiên `cai_session`, chưa chuyển tới màn đồng ý
+2. Mặc định (`20`): tài khoản Google lạ đăng nhập → `/signup`; chưa có phiên `cai_session`, chưa chuyển tới màn đồng ý
    Drive/Calendar.
 3. Tạo org hợp lệ → org gốc mới chạy Template khởi đầu v1 (`created_by = 'self-signup'`), người này giữ `org-admin`, email
    và `sub` đã liên kết, có phiên; lần đăng nhập Google sau vào thẳng org đó và thấy thẻ "Dựng tổ chức của bạn".
-4. Org tự đăng ký thứ sáu trong cùng ngày (giờ Việt Nam), kể cả khi nhiều yêu cầu gửi cùng lúc → đúng năm org được tạo
+4. Org tự đăng ký thứ 21 trong cùng ngày (giờ Việt Nam), kể cả khi nhiều yêu cầu gửi cùng lúc → đúng 20 org được tạo
    trong ngày, yêu cầu còn lại nhận 429 `signup_limit_reached` và màn `/signup` hiện thông báo ngày mai. Sang ngày mới tạo được.
 5. `npm run org:create` không bị giới hạn và không làm giảm suất trong ngày.
 6. Cookie `cai_signup` sửa tay, hết hạn hoặc ký bằng secret khác → 401; email đã liên kết với người khác → 409.
