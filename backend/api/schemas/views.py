@@ -1168,11 +1168,25 @@ class NotificationView(ContractModel):
     target_ref: OpaqueId
     summary: str
     read_at: UtcDatetime | None = None
+    # Spec 096 §2: chuông hiện giờ tương đối của từng mục.
+    created_at: UtcDatetime
 
 
 class NotificationPage(ContractModel):
     items: list[NotificationView]
     next_cursor: Cursor | None = None
+
+
+class NotificationUnreadCount(ContractModel):
+    """Spec 096 §2: số thông báo chưa đọc của viewer, sau bước dọn; khớp danh sách `unread=true`."""
+
+    unread: int = Field(ge=0)
+
+
+class NotificationReadAllResult(ContractModel):
+    """Spec 096 §2: số thông báo vừa được "Đọc tất cả" đánh dấu đã đọc."""
+
+    marked: int = Field(ge=0)
 
 
 # --- Member và Template (Spec 009 §2, §10) ---

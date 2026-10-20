@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { ActionWidget, OverviewWidget } from './PlatformWidgets';
+import { ActionWidget, OverviewWidget, todoNotifications } from './PlatformWidgets';
+import type { NotificationView } from '../../../api/client';
 import { MANAGER, REVIEWER, task } from '../../../test/fixtures';
 
 describe('ActionWidget "Cần bạn xử lý"', () => {
@@ -45,7 +46,8 @@ describe('ActionWidget "Cần bạn xử lý"', () => {
   });
 
   it('Spec 097: thông báo và việc chờ hiện chữ thường, tooltip là chữ đầy đủ không markdown', () => {
-    const note = { notification_id: 'n1', kind: 'agent.message', target_ref: 'conv-1', sequence: 1,
+    // Spec 096: chỉ thông báo có việc đi kèm vào widget, nên mẫu markdown đặt ở thông báo duyệt.
+    const note = { notification_id: 'n1', kind: 'approval.requested', target_ref: 'prp-1', sequence: 1,
       summary: '**Xe 51A** cần `bảo dưỡng`:\n- lốp\n- phanh [xem](cai:ticket/3)', created_at: '2026-10-14T01:00:00Z',
       read_at: null };
     const waiting = task({ task_id: 'task-1', objective: '## Kiểm tra **kho A**', status: 'open', assignee_ref: MANAGER });
@@ -55,6 +57,43 @@ describe('ActionWidget "Cần bạn xử lý"', () => {
     );
     expect(screen.getByTitle('Xe 51A cần bảo dưỡng: lốp phanh xem')).toHaveTextContent(/^Xe 51A cần bảo dưỡng: lốp phanh xem$/);
     expect(screen.getByTitle('Kiểm tra kho A')).toHaveTextContent(/^Kiểm tra kho A · Chờ bạn nhận$/);
+  });
+});
+
+const note = (id: string, kind: string, target: string, overrides: Partial<NotificationView> = {}): NotificationView => ({
+  notification_id: id, kind, target_ref: target, sequence: Number(id.replace(/\D/g, '')) || 1, summary: `Tóm tắt ${id}`,
+  created_at: '2026-10-14T01:00:00Z', read_at: null, ...overrides,
+});
+
+describe('"Cần bạn xử lý" — Spec 096 §3', () => {
+  it('chỉ thông báo là việc: duyệt, ticket mới, câu hỏi/chờ quyền; bỏ task.assigned và thông báo thông tin', () => {
+    const kept = todoNotifications([
+      note('n1', 'approval.requested', 'prp-1'), note('n2', 'task.assigned', 'task-1'), note('n3', 'ticket.created', 'T-4'),
+      note('n4', 'agent.message', 'conv-9'), note('n5', 'request.failed', 'conv-9'), note('n6', 'room.question', 'conv-room'),
+      note('n7', 'ticket.updated', 'T-4'), note('n8', 'task.result', 'task-1'),
+    ]);
+    expect(kept.map((item) => item.notification_id)).toEqual(['n6', 'n3', 'n1']);
+  });
+
+  it('mỗi đích một dòng (mới nhất); đã có dòng hội thoại thì không lặp; đã đọc thì không vào', () => {
+    const kept = todoNotifications([
+      note('n1', 'approval.requested', 'prp-1'), note('n2', 'approval.requested', 'prp-1'),
+      note('n3', 'room.question', 'conv-1'), note('n4', 'access.requested', 'conv-2'), note('n5', 'room.question', 'conv-2'),
+      note('n6', 'ticket.created', 'T-1', { read_at: '2026-10-14T02:00:00Z' }),
+    ], new Set(['answer:conv-1']));
+    expect(kept.map((item) => item.notification_id)).toEqual(['n5', 'n2']);
+  });
+
+  it('ticket mới có nhóm riêng; thông báo thông tin không thành dòng', () => {
+    render(
+      <ActionWidget size="l" unread={[note('n1', 'ticket.created', 'T-2'), note('n2', 'agent.message', 'conv-1'),
+        note('n3', 'task.assigned', 'task-1')]} waiting={[]} humanize={(text) => text} refLabel={(ref) => ref}
+        onOpenNotification={vi.fn()} onSelectTask={vi.fn()} />
+    );
+    expect(screen.getByText('Ticket cần xử lý')).toBeInTheDocument();
+    expect(screen.getByText('Tóm tắt n1')).toBeInTheDocument();
+    expect(screen.queryByText('Tóm tắt n2')).not.toBeInTheDocument();
+    expect(screen.queryByText('Tóm tắt n3')).not.toBeInTheDocument();
   });
 });
 

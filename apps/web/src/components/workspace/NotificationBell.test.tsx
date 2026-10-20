@@ -5,8 +5,12 @@ import type { NotificationView } from '../../api/client';
 
 const notification = (kind: string, overrides: Partial<NotificationView> = {}): NotificationView => ({
   notification_id: `ntf-${kind}`, kind, summary: `Tóm tắt ${kind}`, target_ref: `target-${kind}`, sequence: 1, read_at: null,
+  created_at: new Date(Date.now() - 3 * 3600 * 1000).toISOString(),
   ...overrides,
 });
+
+/** Số chưa đọc server trả (Spec 096): ở test lấy đúng số mục chưa đọc của danh sách. */
+const unreadOf = (items: NotificationView[]) => items.filter((item) => !item.read_at).length;
 
 const NOTIFICATIONS = [
   notification('task.assigned'),
@@ -19,8 +23,8 @@ const NOTIFICATIONS = [
 
 function renderBell(onOpen = vi.fn()) {
   render(
-    <NotificationBell notifications={NOTIFICATIONS} notificationsLoading={false} notificationsError={null}
-      onReloadNotifications={vi.fn()} onOpenNotificationTarget={onOpen} />
+    <NotificationBell notifications={NOTIFICATIONS} unreadCount={unreadOf(NOTIFICATIONS)} notificationsLoading={false}
+      notificationsError={null} onReloadNotifications={vi.fn()} onOpenNotificationTarget={onOpen} />
   );
   fireEvent.click(screen.getByRole('button', { name: 'Thông báo' }));
   return { onOpen };
@@ -44,7 +48,7 @@ describe('NotificationBell', () => {
     const items = [notification('task.assigned', { sequence: 1 }), notification('approval.requested', { sequence: 2 }),
       notification('template_change.requested', { sequence: 3 }), notification('template_change.decided', { sequence: 4 })];
     render(
-      <NotificationBell notifications={items} notificationsLoading={false} notificationsError={null}
+      <NotificationBell notifications={items} unreadCount={unreadOf(items)} notificationsLoading={false} notificationsError={null}
         onReloadNotifications={vi.fn()} onOpenNotificationTarget={vi.fn()} />
     );
     fireEvent.click(screen.getByRole('button', { name: 'Thông báo' }));
@@ -58,7 +62,7 @@ describe('NotificationBell', () => {
   it('Spec 097: tóm tắt có markdown hiện chữ thường một dòng', () => {
     render(
       <NotificationBell notifications={[notification('agent.message', { summary: '**Xe 51A** cần `bảo dưỡng`:\n- lốp' })]}
-        notificationsLoading={false} notificationsError={null} onReloadNotifications={vi.fn()} onOpenNotificationTarget={vi.fn()} />
+        unreadCount={1} notificationsLoading={false} notificationsError={null} onReloadNotifications={vi.fn()} onOpenNotificationTarget={vi.fn()} />
     );
     fireEvent.click(screen.getByRole('button', { name: 'Thông báo' }));
     const panel = screen.getByRole('dialog', { name: 'Thông báo' });
@@ -89,7 +93,7 @@ describe('NotificationBell', () => {
     const props = { notificationsLoading: false, notificationsError: null,
       onReloadNotifications: vi.fn(), onOpenNotificationTarget: vi.fn(), onMarkAllNotificationsRead: onMarkAll,
       onViewAllTasks: vi.fn() };
-    const { unmount } = render(<NotificationBell {...props} notifications={NOTIFICATIONS} />);
+    const { unmount } = render(<NotificationBell {...props} notifications={NOTIFICATIONS} unreadCount={unreadOf(NOTIFICATIONS)} />);
     fireEvent.click(screen.getByRole('button', { name: 'Thông báo' }));
     const panel = screen.getByRole('dialog', { name: 'Thông báo' });
     const markAll = within(panel).getByRole('button', { name: 'Đọc tất cả' });
@@ -99,7 +103,8 @@ describe('NotificationBell', () => {
     expect(onMarkAll).toHaveBeenCalledTimes(1);
     unmount();
 
-    render(<NotificationBell {...props} notifications={[notification('routine.alert', { read_at: new Date().toISOString() })]} />);
+    render(<NotificationBell {...props} notifications={[notification('routine.alert', { read_at: new Date().toISOString() })]}
+      unreadCount={0} />);
     fireEvent.click(screen.getByRole('button', { name: 'Thông báo' }));
     expect(within(screen.getByRole('dialog', { name: 'Thông báo' })).queryByRole('button', { name: 'Đọc tất cả' })).toBeNull();
   });
@@ -111,16 +116,17 @@ describe('NotificationBell — chuông và footer', () => {
     onReloadNotifications: vi.fn(), onOpenNotificationTarget: vi.fn(),
   };
 
-  it('nút chuông đọc kèm số chưa đọc; badge quá 99 hiện "99+"', () => {
-    const many = Array.from({ length: 120 }, (_, index) => notification(`task.assigned`, { notification_id: `n${index}`, sequence: index }));
-    render(<NotificationBell {...base} notifications={many} />);
+  it('nút chuông đọc kèm số chưa đọc của server (không đếm từ danh sách); badge quá 99 hiện "99+"', () => {
+    const few = [notification('task.assigned')];
+    render(<NotificationBell {...base} notifications={few} unreadCount={120} />);
     const bell = screen.getByRole('button', { name: 'Thông báo' });
     expect(bell).toHaveAccessibleDescription('120 chưa đọc');
     expect(bell).toHaveTextContent('99+');
   });
 
   it('dòng chưa đọc ghi "chưa đọc" trong tên; ticket mới có nhãn màu việc chờ xử lý', () => {
-    render(<NotificationBell {...base} notifications={[notification('ticket.created'), notification('ticket.updated', { read_at: new Date().toISOString() })]} />);
+    render(<NotificationBell {...base} notifications={[notification('ticket.created'), notification('ticket.updated', { read_at: new Date().toISOString() })]}
+      unreadCount={1} />);
     fireEvent.click(screen.getByRole('button', { name: 'Thông báo' }));
     const panel = screen.getByRole('dialog', { name: 'Thông báo' });
     expect(within(panel).getByRole('heading', { name: 'Thông báo' })).toBeInTheDocument();
@@ -131,7 +137,8 @@ describe('NotificationBell — chuông và footer', () => {
 
   it('footer dùng nhãn truyền vào (admin: "Mở Tickets")', () => {
     const onViewAll = vi.fn();
-    render(<NotificationBell {...base} notifications={NOTIFICATIONS} onViewAllTasks={onViewAll} viewAllLabel="Mở Tickets" />);
+    render(<NotificationBell {...base} notifications={NOTIFICATIONS} unreadCount={unreadOf(NOTIFICATIONS)} onViewAllTasks={onViewAll}
+      viewAllLabel="Mở Tickets" />);
     fireEvent.click(screen.getByRole('button', { name: 'Thông báo' }));
     const panel = screen.getByRole('dialog', { name: 'Thông báo' });
     expect(within(panel).queryByRole('button', { name: /Xem tất cả công việc/ })).toBeNull();
@@ -146,7 +153,7 @@ describe('NotificationBell — đang tải', () => {
       notificationsError: null, onReloadNotifications: vi.fn(),
       onOpenNotificationTarget: vi.fn(),
     };
-    const { rerender } = render(<NotificationBell {...props} notifications={[]} notificationsLoading />);
+    const { rerender } = render(<NotificationBell {...props} notifications={[]} unreadCount={0} notificationsLoading />);
     fireEvent.click(screen.getByRole('button', { name: 'Thông báo' }));
     const panel = screen.getByRole('dialog', { name: 'Thông báo' });
     const busy = panel.querySelector('[aria-busy="true"]')!;
@@ -154,9 +161,40 @@ describe('NotificationBell — đang tải', () => {
     expect(busy.querySelectorAll('.skeleton').length).toBeGreaterThan(0);
     expect(within(panel).queryByText('Chưa có thông báo')).toBeNull();
 
-    rerender(<NotificationBell {...props} notifications={NOTIFICATIONS} notificationsLoading={false} />);
+    rerender(<NotificationBell {...props} notifications={NOTIFICATIONS} unreadCount={unreadOf(NOTIFICATIONS)} notificationsLoading={false} />);
     expect(panel.querySelector('[aria-busy="true"]')).toBeNull();
     expect(panel.querySelector('.skeleton')).toBeNull();
     expect(within(panel).getAllByRole('button').some((item) => item.getAttribute('data-kind') === 'task.assigned')).toBe(true);
+  });
+});
+
+describe('NotificationBell — Spec 096', () => {
+  const base = {
+    notificationsLoading: false, notificationsError: null,
+    onReloadNotifications: vi.fn(), onOpenNotificationTarget: vi.fn(),
+  };
+
+  it('mỗi mục có giờ tương đối, giờ đầy đủ khi rê chuột', () => {
+    const createdAt = new Date(Date.now() - 3 * 3600 * 1000).toISOString();
+    render(<NotificationBell {...base} notifications={[notification('approval.requested', { created_at: createdAt })]} unreadCount={1} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Thông báo' }));
+    const time = screen.getByRole('dialog', { name: 'Thông báo' }).querySelector('time')!;
+    expect(time).toHaveTextContent('3 giờ trước');
+    expect(time.getAttribute('datetime')).toBe(createdAt);
+    expect(time.getAttribute('title')).toBeTruthy();
+  });
+
+  it('báo App khi bảng mở/đóng; "Đọc tất cả" theo số của server', () => {
+    const onOpenChange = vi.fn();
+    const read = [notification('routine.alert', { read_at: new Date().toISOString() })];
+    render(<NotificationBell {...base} notifications={read} unreadCount={2} onOpenChange={onOpenChange}
+      onMarkAllNotificationsRead={vi.fn()} />);
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Thông báo' }));
+    expect(onOpenChange).toHaveBeenLastCalledWith(true);
+    // Danh sách đang hiện toàn mục đã đọc nhưng server còn đếm chưa đọc: vẫn có "Đọc tất cả".
+    expect(within(screen.getByRole('dialog', { name: 'Thông báo' })).getByRole('button', { name: 'Đọc tất cả' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng' }));
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
   });
 });

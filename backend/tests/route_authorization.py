@@ -170,6 +170,11 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         403, f"{V1}/approvals/{{proposal_id}}/effect", params={"revision": 1}),
     # --- Notification / stream ---
     ("GET", f"{V1}/notifications"): Expectation(200, f"{V1}/notifications", reason=OWN_ITEMS),
+    # Spec 096 §2: đếm/đọc hết chỉ trên inbox của chính viewer (recipient resolve từ identity, không nhận tham số người
+    # khác); member không role chỉ đếm/đánh dấu được inbox rỗng của mình.
+    ("GET", f"{V1}/notifications/unread-count"): Expectation(
+        200, f"{V1}/notifications/unread-count", reason=OWN_ITEMS),
+    ("POST", f"{V1}/notifications/read-all"): Expectation(200, f"{V1}/notifications/read-all", {}, reason=OWN_ITEMS),
     ("POST", f"{V1}/notifications/{{notification_id}}/read"): Expectation(
         404, f"{V1}/notifications/{{notification_id}}/read", reason=HIDDEN),
     ("GET", f"{V1}/stream"): Expectation(200, f"{V1}/stream", reason=(

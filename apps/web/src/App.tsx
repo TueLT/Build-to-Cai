@@ -25,7 +25,9 @@ import {
   deleteConversation,
   getAgentConfiguration,
   listNotifications,
+  getUnreadNotificationCount,
   markNotificationRead,
+  markAllNotificationsRead as markAllNotificationsReadApi,
   listRooms,
   openRoom,
   shareMessage,
@@ -77,6 +79,11 @@ const NO_CONVERSATIONS: ConversationResource[] = [];
 // Trang Thành viên có hồ sơ ngay trong trang (Danh bạ: danh sách + hồ sơ), không cần Inspector.
 const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['conversation', 'members', 'overview', 'admin', 'template', 'settings',
   'tickets'];
+
+/** Spec 065 §8: thông báo của yêu cầu sửa Template (Spec 058, UI đã tháo) ẩn theo cờ. */
+function withoutTemplateChanges(items: NotificationView[] | undefined): NotificationView[] {
+  return (items ?? []).filter((item) => TEMPLATE_CHANGE_REQUESTS_UI || !item.kind.startsWith('template_change.'));
+}
 
 // Notification trỏ tới conversation (target_ref = conversation_id).
 // Spec 055: agent hỏi thành viên phòng (`room.question`), người được @ trong phòng (`room.mention`).
@@ -470,15 +477,34 @@ function WorkspaceApp({
   );
   const tasks: TaskView[] = tasksResource.tasks;
 
+  // Spec 096: "Cần bạn xử lý" đọc thông báo chưa đọc; chuông đọc lại lịch sử chỉ khi bảng đang mở (đóng thì event không
+  // làm đọc lại), số trên chuông do server đếm. Mỗi lần đọc, server đánh dấu đọc thông báo mà việc đi kèm đã đóng.
+  const [bellOpen, setBellOpen] = useState(false);
+  const notificationPollMs = stream.status === 'fallback' ? POLL_INTERVAL_MS : undefined;
+  const unreadNotificationsResource = useApiResource(
+    (signal) => listNotifications({ devUser, signal, unread: true }),
+    [devUser, liveRevision], notificationPollMs, `notifications:unread:${devUser}`
+  );
   const notificationsResource = useApiResource(
     (signal) => listNotifications({ devUser, signal }),
-    [devUser, liveRevision], stream.status === 'fallback' ? POLL_INTERVAL_MS : undefined, `notifications:${devUser}`
+    [devUser, bellOpen ? liveRevision : 'closed'], bellOpen ? notificationPollMs : undefined, `notifications:${devUser}`
   );
+  const unreadCountResource = useApiResource(
+    (signal) => getUnreadNotificationCount({ devUser, signal }),
+    [devUser, liveRevision, bellOpen], notificationPollMs, `notifications:unread-count:${devUser}`
+  );
+  const { reload: reloadUnreadNotifications } = unreadNotificationsResource;
+  const { reload: reloadNotificationHistory } = notificationsResource;
+  const { reload: reloadUnreadCount } = unreadCountResource;
+  const reloadNotifications = useCallback(() => {
+    reloadUnreadNotifications(); reloadNotificationHistory(); reloadUnreadCount();
+  }, [reloadUnreadNotifications, reloadNotificationHistory, reloadUnreadCount]);
   // Spec 065 §8 (sửa đổi 12/10/2026): UI yêu cầu sửa Template của Spec 058 đã tháo → thông báo của nó (chuông, mục "Việc"
   // của Workspace) cũng ẩn theo cùng cờ; dữ liệu/route giữ nguyên.
-  const notifications: NotificationView[] = useMemo(() => (notificationsResource.data?.items ?? [])
-    .filter((item) => TEMPLATE_CHANGE_REQUESTS_UI || !item.kind.startsWith('template_change.')),
+  const notifications: NotificationView[] = useMemo(() => withoutTemplateChanges(notificationsResource.data?.items),
     [notificationsResource.data]);
+  const unreadNotifications: NotificationView[] = useMemo(
+    () => withoutTemplateChanges(unreadNotificationsResource.data?.items), [unreadNotificationsResource.data]);
 
   const selectedTaskId = selectedTask?.task_id ?? null;
   const taskDetailResource = useApiResource<TaskView | null>(
@@ -499,7 +525,7 @@ function WorkspaceApp({
   const defaultAgentId = defaultTargetAgent(directory.agents, directory.members,
     { lastUsed: readLastTargetAgent(devUser), pins: pinnedAgents.pins });
   const chat = useConversation(devUser, () => {
-    tasksResource.reload(); notificationsResource.reload(); conversationsResource.reload();
+    tasksResource.reload(); reloadNotifications(); conversationsResource.reload();
   }, { revision: liveRevision, fallback: stream.status === 'fallback' }, defaultAgentId);
   const { conversation, targetAgentId, setTargetAgentId, history, outbox, requests, runs,
     sending, error: conversationError, polling, pollExhausted, startPolling, sendMessage } = chat;
@@ -566,8 +592,6 @@ function WorkspaceApp({
   );
 
   const [notificationActionError, setNotificationActionError] = useState<ApiError | null>(null);
-  // `useApiResource` trả object mới mỗi render; callback chỉ phụ thuộc `reload` (ổn định) để ShellChrome memo có tác dụng.
-  const reloadNotifications = notificationsResource.reload;
 
   const handleMarkNotificationRead = useCallback(
     async (notificationId: string) => {
@@ -588,16 +612,15 @@ function WorkspaceApp({
     async () => {
       setNotificationActionError(null);
       try {
-        // Idempotent theo contract: mỗi thông báo chưa đọc một lời gọi, không có endpoint hàng loạt.
-        await Promise.all(notifications.filter((item) => !item.read_at)
-          .map((item) => markNotificationRead(item.notification_id, { devUser })));
+        // Spec 096 §2: một request cho mọi thông báo chưa đọc.
+        await markAllNotificationsReadApi({ devUser });
       } catch (cause) {
         setNotificationActionError(asApiError(cause));
       } finally {
         reloadNotifications();
       }
     },
-    [devUser, notifications, reloadNotifications]
+    [devUser, reloadNotifications]
   );
 
   // Chỉ tải + mở hội thoại theo id; điều hướng URL do goToConversation/effect đồng bộ bên dưới lo.
@@ -721,8 +744,8 @@ function WorkspaceApp({
   }, [devUser, openConversation, conversationsResource.reload]);
 
   const refreshTasks = useCallback(() => {
-    taskDetailResource.reload(); tasksResource.reload(); notificationsResource.reload();
-  }, [taskDetailResource.reload, tasksResource.reload, notificationsResource.reload]);
+    taskDetailResource.reload(); tasksResource.reload(); reloadNotifications();
+  }, [taskDetailResource.reload, tasksResource.reload, reloadNotifications]);
 
   // Prop ổn định cho Sidebar/ShellChrome (React.memo): arrow inline tạo hàm mới mỗi render làm memo vô tác dụng.
   const conversationItems = conversationsResource.data?.items ?? NO_CONVERSATIONS;
@@ -872,10 +895,10 @@ function WorkspaceApp({
                                     tasksLoading={tasksResource.loading}
                                     tasksError={tasksResource.error}
                                     onReloadTasks={tasksResource.reload}
-                                    notifications={notifications}
-                                    notificationsLoading={notificationsResource.loading}
-                                    notificationsError={notificationsResource.error}
-                                    onReloadNotifications={notificationsResource.reload}
+                                    notifications={unreadNotifications}
+                                    notificationsLoading={unreadNotificationsResource.loading}
+                                    notificationsError={unreadNotificationsResource.error}
+                                    onReloadNotifications={reloadUnreadNotifications}
                                     onOpenNotificationTarget={handleOpenNotificationTarget}
                                     onMarkNotificationRead={(id) => void handleMarkNotificationRead(id)}
                                     conversations={conversationsResource.data?.items ?? []}
@@ -1032,11 +1055,13 @@ function WorkspaceApp({
                       <ShellChrome
                         onToggleSidebar={toggleSidebar}
                         notifications={notifications}
+                        unreadCount={unreadCountResource.data?.unread ?? 0}
+                        onOpenChange={setBellOpen}
                         notificationsLoading={notificationsResource.loading}
                         // Chỉ lỗi đọc danh sách mới thay danh sách; lỗi thao tác (mở hội thoại/task, đánh dấu đã đọc)
                         // hiện ở vùng nội dung, không được che thông báo của danh tính hiện tại.
                         notificationsError={notificationsResource.error}
-                        onReloadNotifications={notificationsResource.reload}
+                        onReloadNotifications={reloadNotificationHistory}
                         onOpenNotificationTarget={handleOpenNotificationTarget}
                         onMarkAllNotificationsRead={markAllNotificationsRead}
                         // Admin không vào được trang Công việc (ADMIN_ALLOWED_PATHS) → footer mở Tickets; không có quyền ticket thì ẩn nút.
@@ -1110,7 +1135,7 @@ function WorkspaceApp({
                     onClose={() => {
                       setActiveProposalId(null);
                       tasksResource.reload();
-                      notificationsResource.reload();
+                      reloadNotifications();
                     }}
                   />
                 )}

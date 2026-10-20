@@ -26,6 +26,7 @@ READ_ROUTES = [
     ("get", "/api/v1/approvals/{proposal_id}"),
     ("get", "/api/v1/approvals/{proposal_id}/effect"),
     ("get", "/api/v1/notifications"),
+    ("get", "/api/v1/notifications/unread-count"),
     ("get", "/api/v1/stream"),
     ("get", "/api/v1/agents"),
     ("get", "/api/v1/agents/creation-options"),
@@ -178,6 +179,7 @@ MUTATIONS = [
         "/api/v1/notifications/n1/read",
         None,
     ),
+    ("post", "/api/v1/notifications/read-all", "/api/v1/notifications/read-all", None),
     (
         "post",
         "/api/v1/agents/{agent_id}/configuration-revisions",
@@ -331,6 +333,9 @@ IMPLEMENTED = {
     ("get", "/api/v1/approvals/{proposal_id}/effect"),
     ("get", "/api/v1/notifications"),
     ("post", "/api/v1/notifications/{notification_id}/read"),
+    # Spec 096 §2: đếm chưa đọc và "Đọc tất cả".
+    ("get", "/api/v1/notifications/unread-count"),
+    ("post", "/api/v1/notifications/read-all"),
     # SSE thật; thiếu DB hoặc thiếu tham số T08 đều trả 503 như route nghiệp vụ khác.
     ("get", "/api/v1/stream"),
     # Tab Role config (Spec 056): đã triển khai qua PlatformServices.authorize + TemplateStore.
@@ -398,6 +403,7 @@ READ_REQUESTS = [
     ("/api/v1/approvals/{proposal_id}", "/api/v1/approvals/p1"),
     ("/api/v1/approvals/{proposal_id}/effect", "/api/v1/approvals/p1/effect?revision=1"),
     ("/api/v1/notifications", "/api/v1/notifications"),
+    ("/api/v1/notifications/unread-count", "/api/v1/notifications/unread-count"),
     ("/api/v1/stream", "/api/v1/stream"),
     ("/api/v1/agents", "/api/v1/agents"),
     ("/api/v1/agents/creation-options", "/api/v1/agents/creation-options"),

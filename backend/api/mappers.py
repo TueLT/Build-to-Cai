@@ -353,6 +353,7 @@ def notification_view(row: dict[str, Any]) -> NotificationView:
         target_ref=row["target_ref"],
         summary=row["summary"],
         read_at=row["read_at"],
+        created_at=row["created_at"],
     )
 
 
