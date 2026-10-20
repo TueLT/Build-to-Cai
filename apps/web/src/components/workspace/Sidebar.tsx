@@ -162,8 +162,6 @@ interface SidebarProps {
   navPending?: boolean;
   /** Tay kéo đổi độ rộng (desktop), đặt ở mép phải sidebar. */
   resizeHandle?: React.ReactNode;
-  /** Chuông thông báo ở đầu sidebar (desktop). */
-  notificationBell?: React.ReactNode;
   /** Spec 037: trao đổi giữa agent đang mở và mở một trao đổi (dưới hội thoại của nó). */
   activeThreadId?: string | null;
   onOpenThread?: (conversationId: string, threadId: string) => void;
@@ -184,7 +182,7 @@ const SidebarView: React.FC<SidebarProps> = ({
   agents,
   activeConversationId,
   onSelectConversation, conversations, conversationsLoading, conversationsError, onReloadConversations, onNewConversation,
-  onDeleteConversation, isMobileOpen, onCloseMobile, onToggleSidebar, showAdmin = false, showSettings = false, showTickets = false, navPending = false, resizeHandle, notificationBell,
+  onDeleteConversation, isMobileOpen, onCloseMobile, onToggleSidebar, showAdmin = false, showSettings = false, showTickets = false, navPending = false, resizeHandle,
   activeThreadId = null, onOpenThread, rooms = [], onOpenRoom, orgs, onSwitchOrg,
 }) => {
   const { t } = useTranslation();
@@ -429,10 +427,8 @@ const SidebarView: React.FC<SidebarProps> = ({
         ) : (
           <>
             <span className="flex min-w-0 flex-1 items-center">
-              {/* Có chuông bên cạnh (desktop): logo thấp hơn một chút để vừa hàng 240px. */}
-              <CaiWorkspaceLogo height={notificationBell ? 34 : 40} className="flex-none" />
+              <CaiWorkspaceLogo height={40} className="flex-none" />
             </span>
-            {notificationBell && <span className="hidden flex-none md:block">{notificationBell}</span>}
             <button
               type="button"
               onClick={onToggleSidebar}
@@ -445,8 +441,6 @@ const SidebarView: React.FC<SidebarProps> = ({
           </>
         )}
       </div>
-      {/* Thu gọn: chuông thông báo dưới logo (desktop; mobile dùng chuông nổi của ShellChrome). */}
-      {rail && notificationBell && <div className="mb-2 hidden flex-none justify-center md:flex">{notificationBell}</div>}
 
       {/* Primary Navigation & Agent Sections (Scrollable) */}
       {/* Phản hồi #17: vùng cuộn chừa đáy (pb) và thẻ người dùng không co (flex-none) để mục cuối dưới agent không bị thẻ
