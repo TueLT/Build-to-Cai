@@ -30,9 +30,9 @@ Hiện nay:
 
 ## Quyết định của owner (20/10/2026)
 
-1. **Ai cũng tự đăng ký được, không cần duyệt**, "limit to 1 per day so i dont get abused", rồi đổi thành
-   5 ("Change limit to 5 per day") và cuối cùng **20 org mỗi ngày** ("Then up the limit to 20"). Owner đã cân nhắc rồi bỏ hai phương án: chỉ người vận hành tạo org,
-   và tự đăng ký có owner duyệt.
+1. **Ai cũng tự đăng ký được, không cần duyệt**, "limit to 1 per day so i dont get abused", rồi đổi thành 5
+   ("Change limit to 5 per day") và cuối cùng **20 org mỗi ngày** ("Then up the limit to 20"). Owner đã cân nhắc rồi
+   bỏ hai phương án: chỉ người vận hành tạo org, và tự đăng ký có owner duyệt.
 2. Người dùng cuối không tự đăng ký; admin của org thêm họ (giữ nguyên hiện nay).
 
 Mặc định thread chọn (owner có thể đổi khi duyệt spec):
