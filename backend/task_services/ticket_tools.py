@@ -229,7 +229,7 @@ def _trace_text(services, requester: str, run_id: str) -> str:
 
 def template_update_effect_caller(services):
     """Thực thi effect `template_update` đã duyệt (gọi trong `PgEffectPort`): áp dưới danh tính requester rồi ghi ticket."""
-    from task_services.template_update import UpdateError, apply_update, proposal_base_version
+    from task_services.template_update import UpdateError, access_warning_text, apply_update, proposal_base_version
 
     def call(request) -> RoutineEffectOutcome:
         tool_id, args = request.tool_id, dict(request.args)
@@ -268,8 +268,11 @@ def template_update_effect_caller(services):
         head = (f"Đã lưu Template {receipt['template_id']} v{version} (space dùng Template này chỉ đổi khi admin bấm "
                 f"\"Nâng lên v{version}\" ở Quản trị › Spaces): " if receipt.get("template_id")
                 else f"Đã áp Template v{version}: ")
+        # Spec 095 §1: role chạy được agent nhưng chưa đọc được corpus của agent — để trợ lý nói với admin.
+        warnings = receipt.get("access_warnings") or []
         return RoutineEffectOutcome(result=ToolCallResult(
             tool_id=tool_id, call_id=call_id, status="ok", args=args,
-            limitations=[head + json.dumps(payload, ensure_ascii=False)]))
+            limitations=[head + json.dumps(payload, ensure_ascii=False),
+                         *([access_warning_text(warnings)] if warnings else [])]))
 
     return call

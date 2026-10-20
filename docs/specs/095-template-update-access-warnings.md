@@ -1,7 +1,7 @@
 # SPEC 095 — Cảnh báo quyền chưa đủ trên thẻ duyệt thay đổi Template
 
 - Trạng thái: **Approved** 20/10/2026. Owner duyệt hướng đề xuất ("yes to all") và yêu cầu triển khai, merge, deploy.
-- Issue/PR: bổ sung khi mở PR
+- Issue/PR: #232
 - Owner và nhóm phối hợp: BE (template_update, policy), FE (thẻ duyệt), Template (skill trợ lý quản trị)
 - Người/ngày phê duyệt: owner (Hoang Phong), cũng là Project Lead, 20/10/2026 (trong thread)
 - Quyết định nền: [ADR 010](../decisions/010-knowledge-retrieval-strategies.md) (quyền theo corpus, `readers`),
@@ -86,4 +86,10 @@ test tương ứng.
 
 ## Kết quả review
 
-Bổ sung sau khi triển khai.
+Triển khai ở PR #232.
+
+- §1 làm đúng như spec; câu cho model nằm ở kết quả sau khi áp (`template_update_effect_caller`), vì lần đề xuất dừng run
+  chờ duyệt nên không có kết quả riêng trả model lúc đó. Admin thấy cảnh báo trên thẻ trước khi duyệt.
+- §2: khối cảnh báo gộp theo (role, agent), liệt kê id corpus, mô tả corpus ở tooltip.
+- §3: `administering-template` sát cap 2000 token, câu mới viết ngắn và bỏ hai cụm trùng ý để vừa cap.
+- Delegate của agent không tính vào khoảng hở (spec chỉ tính `agent.execute` trực tiếp và `corpora` của chính agent).

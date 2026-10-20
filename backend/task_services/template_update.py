@@ -7,7 +7,8 @@
   platform tự thêm như màn Agents: `agent.execute` cho supervisor_role, `delegates` của cha; người giám sát là requester),
   đổi `disabled` = bật/tắt, bớt agent bị chặn. Kiểm trên cả bản cuối như khi lưu: khóa của màn Template, `check_template`,
   người và người giám sát. Lỗi trả model sửa (không tạo thẻ duyệt). Diff theo file (unified diff giữa bản dựng chuẩn của
-  base và của bản cuối) lưu ở `proposals.preview` để thẻ duyệt hiện.
+  base và của bản cuối) lưu ở `proposals.preview` để thẻ duyệt hiện, kèm cảnh báo quyền chưa đủ (Spec 095): khoảng hở
+  (role, agent, corpus) mới so với base, chỉ là thông tin, không chặn duyệt.
 - **Áp (sau khi requester duyệt):** dựng lại trên Template hiện hành, version phải còn là version lúc đề xuất (không thì
   `template_changed`, đề xuất lại), rồi gọi đúng `TemplateConfigServices.save` của `PUT /admin/template-config` dưới danh tính
   requester, kèm agent tạo mới / bật tắt (Spec 090 §5): một transaction, một version, lỗi thì không ghi gì. `note` =
@@ -36,6 +37,7 @@ from task_services.template_files import (
     PEOPLE_FILE, FileEditError, TreeFile, apply_edits, file_tree, people_text, rebuild,
 )
 from template.loader import TemplateDefinition, definition_files, definition_of
+from template.policy import access_gaps
 from template.repository import current_pin
 
 NOTE_MAX_CHARS = 500
@@ -61,12 +63,15 @@ class UpdatePlan:
     # Định nghĩa org sở hữu mà không dùng (None = Template org đang dùng); tên để thẻ duyệt ghi rõ Template nào.
     template_id: str | None = None
     template_name: str | None = None
+    # Spec 095: role chạy được agent nhưng chưa đọc được corpus của agent — chỉ khoảng hở mới so với base.
+    access_warnings: list[dict[str, str]] = field(default_factory=list)
 
     def preview(self) -> dict[str, Any]:
         return {"status": "ok", "kind": "template_update", "base_version": self.base_version, "note": self.note,
                 "ticket_refs": [f"T-{number}" for number in self.tickets], "files": self.files,
                 "agents_created": self.created, "agents_toggled": self.toggled,
-                **({"template_id": self.template_id, "template_name": self.template_name} if self.template_id else {})}
+                **({"template_id": self.template_id, "template_name": self.template_name} if self.template_id else {}),
+                **({"access_warnings": self.access_warnings} if self.access_warnings else {})}
 
 
 @dataclass
@@ -193,6 +198,24 @@ def _file_items(state: _State, org: str, candidate, people: dict[str, Any], crea
     return items
 
 
+def access_warnings(base, candidate) -> list[dict[str, str]]:
+    """Spec 095 §1: khoảng hở của bản cuối không có ở base, sắp theo (role, agent, corpus), kèm tên để thẻ duyệt hiện."""
+    roles = {role.role_id: role.title for role in candidate.roles}
+    agents = {agent.member_id: agent.display_name for agent in candidate.agents}
+    corpora = {corpus.corpus_id: corpus.description for corpus in candidate.corpora}
+    return [{"role_id": role_id, "role_title": roles[role_id], "agent_id": agent_id, "agent_name": agents[agent_id],
+             "corpus_id": corpus_id, "corpus_description": corpora[corpus_id]}
+            for role_id, agent_id, corpus_id in sorted(access_gaps(candidate) - access_gaps(base))]
+
+
+def access_warning_text(warnings: list[dict[str, str]]) -> str:
+    """Câu cho model (kết quả đề xuất đã áp): nêu từng khoảng hở để trợ lý nói với admin và hỏi có cấp `readers` không."""
+    gaps = "; ".join(f"role {item['role_id']} dùng được agent {item['agent_id']} nhưng không đọc được corpus "
+                     f"{item['corpus_id']}" for item in warnings)
+    return (f"Cảnh báo quyền (không chặn): {gaps}. Corpus chỉ cấp qua readers trong corpora.yaml; báo admin và hỏi có thêm "
+            "role vào readers không (đề xuất mới).")
+
+
 def plan_update(engine, org: str, fields: dict[str, Any], requester: str | None = None) -> UpdatePlan:
     """Áp `edits` lên version hiện hành của `org` + kiểm như màn sửa Template + diff theo file. Lỗi → `UpdateError`.
     `requester`: người giám sát của agent tạo mới (người tạo, Spec 014)."""
@@ -275,7 +298,8 @@ def plan_update(engine, org: str, fields: dict[str, Any], requester: str | None 
     items = _file_items(state, org, candidate, _people(org, users, bound), created, toggled)
     return UpdatePlan(base_version=state.version, sections=sections, files=items, created=created,
                       toggled=list(toggled), note=note, tickets=numbers, template_id=state.template_id,
-                      template_name=base.name if state.unused else None)
+                      template_name=base.name if state.unused else None,
+                      access_warnings=access_warnings(base, candidate))
 
 
 def problem_of(engine, org: str, fields: dict[str, Any], requester: str | None = None) -> str | None:
@@ -325,7 +349,8 @@ def apply_update(services, requester: str, fields: dict[str, Any], *, idempotenc
     receipt = TemplateConfigServices(services).save(
         requester, body, idempotency_key, AgentChanges(created=tuple(plan.created), toggled=tuple(plan.toggled)))
     return {**receipt, "tickets": plan.tickets, "template_id": plan.template_id, "template_name": plan.template_name,
-            "files": [{key: item[key] for key in ("path", "change")} for item in plan.files]}
+            "files": [{key: item[key] for key in ("path", "change")} for item in plan.files],
+            "access_warnings": plan.access_warnings}
 
 
 # --- template_read ---
