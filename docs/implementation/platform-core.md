@@ -3196,6 +3196,12 @@ bảng/test 058 giữ nguyên. Code:
   mới / bật tắt, thêm phần platform tự thêm (`agent_lifecycle.with_agent_links`), kiểm khóa, `check_template`, người giám sát.
   Kiểm không tăng quyền (Spec 014) chạy lúc áp trong `save` (`_check_creations`). Proposal dạng cũ (`changes`) →
   `proposal_outdated`.
+- **Spec 095 (20/10/2026).** `template.policy.access_gaps` (thuần): (role, agent, corpus) khi role có `agent.execute` trực
+  tiếp trên agent bật mà không nằm trong `readers` của corpus của agent. `plan_update` ghi `access_warnings` = khoảng hở của
+  bản cuối trừ của base (kèm tên role/agent/mô tả corpus) vào preview → `ApprovalView.template_update.access_warnings`
+  (`TemplateUpdateCard.tsx` hiện khối cảnh báo trên diff, gộp theo role + agent). Không chặn duyệt; `apply_update` trả lại
+  danh sách, `template_update_effect_caller` thêm một câu "Cảnh báo quyền" vào kết quả cho model. Skill `handling-tickets`,
+  `administering-template`, `onboarding-teams` của `starter` dặn so `readers` khi cấp `agent.execute`.
 - **FE.** `TicketsView.tsx` (trang `/tickets`, `/tickets/:number`; `useTicketAccess` cho mục điều hướng), `App.tsx`
   (route + thông báo ticket), `Sidebar.tsx`, `Topbar.tsx` (kind mới), `TemplateUpdateCard.tsx` (thẻ diff trong
   `ApprovalDialog`/`ApprovalPanel`), ẩn UI 058 ở `AgentsView.tsx`/`AdminView.tsx`.

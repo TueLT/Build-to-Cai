@@ -15066,6 +15066,46 @@
         "title": "TemplateToolView",
         "type": "object"
       },
+      "TemplateUpdateAccessWarningView": {
+        "additionalProperties": false,
+        "description": "Khoảng hở quyền mới của `template_update` (Spec 095 §1): sau thay đổi role chạy được agent (`agent.execute`) nhưng\nkhông nằm trong `readers` của một corpus của agent. Chỉ là thông tin, không chặn duyệt.",
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "agent_name": {
+            "title": "Agent Name",
+            "type": "string"
+          },
+          "corpus_description": {
+            "title": "Corpus Description",
+            "type": "string"
+          },
+          "corpus_id": {
+            "title": "Corpus Id",
+            "type": "string"
+          },
+          "role_id": {
+            "title": "Role Id",
+            "type": "string"
+          },
+          "role_title": {
+            "title": "Role Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role_id",
+          "role_title",
+          "agent_id",
+          "agent_name",
+          "corpus_id",
+          "corpus_description"
+        ],
+        "title": "TemplateUpdateAccessWarningView",
+        "type": "object"
+      },
       "TemplateUpdateFileView": {
         "additionalProperties": false,
         "description": "Một file bị đổi của `template_update` (Spec 090 §6): unified diff giữa bản dựng chuẩn của base và của bản cuối.\n`change`: `create` = tạo agent, `enable`/`disable` = bật/tắt agent, `add`/`remove` = thêm/xóa file khác.",
@@ -15147,6 +15187,14 @@
         "additionalProperties": false,
         "description": "Thẻ duyệt `template_update` (Spec 065 §6, §7; Spec 090 §6): diff theo file dựng lúc đề xuất trên Template\n`base_version`. `items` (diff theo mục) chỉ có ở proposal trước Spec 090. `unavailable`: không dựng được (mã ở `code`, lý\ndo ở `message`) — duyệt sẽ thất bại.",
         "properties": {
+          "access_warnings": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/TemplateUpdateAccessWarningView"
+            },
+            "title": "Access Warnings",
+            "type": "array"
+          },
           "base_version": {
             "anyOf": [
               {

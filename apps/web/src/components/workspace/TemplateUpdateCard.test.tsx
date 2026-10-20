@@ -34,6 +34,34 @@ describe('thẻ duyệt template_update (Spec 090 §6)', () => {
     expect(intro).toContain('Spaces');
   });
 
+  it('cảnh báo quyền chưa đủ (Spec 095): một dòng mỗi (role, agent), nằm trên diff', () => {
+    const warning = { role_id: 'truong-xuong', role_title: 'Trưởng xưởng', agent_id: 'a03', agent_name: 'A03 Trạm sạc' };
+    render(<TemplateUpdateCard update={{
+      status: 'ok', base_version: 5, files: [{ path: 'roles.yaml', change: 'update', diff: '+- action: agent.execute' }],
+      access_warnings: [
+        { ...warning, corpus_id: 'gsm-tram-sac', corpus_description: 'Trạm sạc' },
+        { ...warning, corpus_id: 'gsm-dieu-phoi', corpus_description: 'Điều phối' },
+      ],
+    }} />);
+    const block = screen.getByTestId('template-update-access-warnings');
+    const lines = within(block).getAllByTestId('template-update-access-warning');
+    expect(lines).toHaveLength(1);
+    expect(lines[0].textContent).toContain('Trưởng xưởng');
+    expect(lines[0].textContent).toContain('A03 Trạm sạc');
+    expect(lines[0].textContent).toContain('gsm-tram-sac, gsm-dieu-phoi');
+    expect(block.textContent).toContain('corpora.yaml');
+    // Khối cảnh báo đứng trước diff.
+    const file = screen.getByTestId('template-update-file');
+    expect(block.compareDocumentPosition(file) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('không có khoảng hở thì không có khối cảnh báo', () => {
+    render(<TemplateUpdateCard update={{
+      status: 'ok', base_version: 5, files: [{ path: 'roles.yaml', change: 'update', diff: '+x' }],
+    }} />);
+    expect(screen.queryByTestId('template-update-access-warnings')).toBeNull();
+  });
+
   it('đề xuất dạng cũ (theo mục) hiện cảnh báo không áp được', () => {
     render(<TemplateUpdateCard update={{
       status: 'ok', base_version: 3, items: [{ section: 'roles', id: 'kho', change: 'add', diff: '+role_id: kho' }],

@@ -1839,6 +1839,11 @@ export const en: Translations = {
       tickets: 'Handles ticket: {{refs}}',
       note: 'Version note',
       unavailable: 'The change could not be built ({{code}}): {{message}}. Approving will fail.',
+      accessWarnings: {
+        title: 'Access not complete',
+        gap: 'After this change, {{role}} can use {{agent}} but cannot read its documents yet: {{corpora}}.',
+        hint: 'To grant it, add the role to the corpus readers in corpora.yaml. This warning does not block approval.',
+      },
       changes: {
         add: 'Add',
         update: 'Edit',

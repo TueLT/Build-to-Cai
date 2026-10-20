@@ -1846,6 +1846,11 @@ export const vi = {
       tickets: 'Xử lý ticket: {{refs}}',
       note: 'Ghi chú version',
       unavailable: 'Không dựng được thay đổi ({{code}}): {{message}}. Duyệt sẽ thất bại.',
+      accessWarnings: {
+        title: 'Quyền chưa đủ',
+        gap: 'Sau thay đổi, {{role}} dùng được {{agent}} nhưng chưa đọc được tài liệu: {{corpora}}.',
+        hint: 'Muốn cấp, thêm role vào readers của corpus trong corpora.yaml. Cảnh báo này không chặn duyệt.',
+      },
       changes: {
         add: 'Thêm',
         update: 'Sửa',
