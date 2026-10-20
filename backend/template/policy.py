@@ -347,3 +347,22 @@ def build_template_policy(
         withheld=frozenset(withheld),
     )
 
+
+
+def access_gaps(template: Template) -> set[tuple[str, str, str]]:
+    """Khoảng hở quyền (Spec 095 §1): (role, agent, corpus) khi role có `agent.execute` trực tiếp trên agent (`agent:<id>`)
+    nhưng không nằm trong `readers` của corpus bind cho agent đó. `agent.execute` chỉ kéo theo tool, corpus chỉ cấp qua
+    `readers` (ADR 010), nên role chạy được agent mà không đọc được tài liệu của nó. Agent tắt bỏ qua."""
+    agents = {agent.member_id: agent for agent in template.agents if not agent.disabled}
+    readers = {corpus.corpus_id: set(corpus.readers) for corpus in template.corpora}
+    gaps: set[tuple[str, str, str]] = set()
+    for role in template.roles:
+        for permission in role.permissions:
+            if permission.action is not Action.AGENT_EXECUTE or not permission.resource.startswith("agent:"):
+                continue
+            agent = agents.get(permission.resource.removeprefix("agent:"))
+            if agent is None:
+                continue
+            gaps |= {(role.role_id, agent.member_id, corpus_id) for corpus_id in agent.corpora
+                     if corpus_id in readers and role.role_id not in readers[corpus_id]}
+    return gaps

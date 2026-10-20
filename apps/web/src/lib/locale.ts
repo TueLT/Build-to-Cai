@@ -19,3 +19,17 @@ export function formatTime(value: Date | string, language?: string): string {
   const date = typeof value === 'string' ? new Date(value) : value;
   return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleTimeString(uiLocale(language));
 }
+
+/** "3 giờ trước", "hôm qua"… theo ngôn ngữ giao diện; chuỗi không phải ngày hợp lệ thì trả rỗng. */
+export function formatRelativeTime(value: string, language?: string): string {
+  const diff = (new Date(value).getTime() - Date.now()) / 1000;
+  if (Number.isNaN(diff)) return '';
+  const format = new Intl.RelativeTimeFormat(uiLocale(language), { numeric: 'auto' });
+  const steps: [Intl.RelativeTimeFormatUnit, number][] = [['minute', 60], ['hour', 3600], ['day', 86400], ['week', 604800]];
+  if (Math.abs(diff) < 60) return format.format(0, 'minute');
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const [unit, seconds] = steps[i];
+    if (Math.abs(diff) >= seconds) return format.format(Math.round(diff / seconds), unit);
+  }
+  return format.format(Math.round(diff / 60), 'minute');
+}

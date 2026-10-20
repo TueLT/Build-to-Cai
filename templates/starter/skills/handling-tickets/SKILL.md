@@ -17,6 +17,7 @@ required_tools: [ticket_read, ticket_comment, ticket_update_status, template_rea
 4. Ticket trùng một ticket khác (cùng vấn đề) → nói với admin "trùng T-n"; khi admin đồng ý thì bình luận "trùng T-n".
 5. Giải thích: nêu nguyên nhân khả dĩ bằng bằng chứng cụ thể (dòng instructions/skill nào, tool nào chạy/không chạy); bằng chứng không đủ thì nói rõ và đề xuất hỏi thêm người gửi (bình luận).
 6. Đề xuất **thay đổi nhỏ nhất** sửa được vấn đề (thường là một câu trong skill hoặc instructions của agent; quyền thì role). Không đổi những phần không liên quan.
+   - Thêm `agent.execute` cho một role: dùng được agent không kéo theo đọc được tài liệu của nó. Đọc `corpora.yaml`, so `readers` của từng corpus trong `corpora` của agent đó (`agents/<id>.yaml`); role chưa có trong `readers` thì nói với admin và hỏi có thêm role vào `readers` luôn trong cùng đề xuất không.
 7. Khi admin muốn áp: gọi `template_update` với
    - `edits`: mỗi đoạn cần đổi một phần tử `{path, old_str, new_str}`, `old_str` chép **nguyên văn** từ kết quả `template_read` (đủ dòng để chỉ khớp một chỗ); cách ghi khác (tạo file, xóa file skill) theo skill `administering-template`;
    - `note`: một câu sửa gì, vì sao;
@@ -30,3 +31,4 @@ required_tools: [ticket_read, ticket_comment, ticket_update_status, template_rea
 
 ## Kết quả
 - Kết quả `template_update` có `template_version` vN; platform đã tự thêm bình luận "Đã xử lý ở Template vN" vào ticket.
+- Kết quả có "Cảnh báo quyền": role dùng được agent nhưng chưa đọc được corpus nêu trong đó. Báo admin và hỏi có thêm role vào `readers` không (đề xuất mới).

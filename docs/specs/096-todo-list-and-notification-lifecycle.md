@@ -1,7 +1,7 @@
 # SPEC 096 — "Cần bạn xử lý" là danh sách việc còn mở, chuông là lịch sử
 
 - Trạng thái: **Approved** 20/10/2026. Owner duyệt hướng đề xuất ("yes to all") và yêu cầu triển khai, merge, deploy.
-- Issue/PR: bổ sung khi mở PR
+- Issue/PR: [PR #235](https://github.com/HoangPhong210703/vsf-cAI-prj/pull/235)
 - Owner và nhóm phối hợp: BE (notification), FE (trang chủ, chuông)
 - Người/ngày phê duyệt: owner (Hoang Phong), cũng là Project Lead, 20/10/2026 (trong thread)
 - Quyết định nền: [Spec 059](059-batch-authorization-read-paths.md) (đọc inbox một lô kiểm quyền),
@@ -102,4 +102,17 @@ khi việc đã xong và người dùng phàn nàn chính điều đó.
 
 ## Kết quả review
 
-Bổ sung sau khi triển khai.
+Triển khai 20/10/2026 (nhánh `claude/project-thread-ylev8k`). Khác/chi tiết so với bản duyệt:
+
+- Luật dọn ở `backend/persistence/notification_lifecycle.py`. `approval.requested` đóng khi proposal không còn revision
+  `pending` chưa hết hạn, hoặc run của nó **đã kết thúc** (`succeeded`/`failed`/`cancelled`) thay vì "không còn
+  `waiting_human`": orchestrator ghi proposal (kèm thông báo) trước khi chuyển run sang `waiting_human`, nên đọc danh sách
+  giữa hai bước sẽ đóng nhầm thông báo vừa tạo. Run chờ việc khác mà proposal còn hạn thì thông báo còn mở tới khi hết hạn.
+- "Cần bạn xử lý" vẫn nhận `room.question` và `access.requested` chưa đọc, khử trùng theo hội thoại với dòng "Chờ bạn trả
+  lời": danh sách hội thoại chỉ gồm hội thoại riêng người xem tạo, nên câu hỏi/chờ quyền trong phòng không có dòng nào khác.
+  Server đã tự đóng hai loại này khi wait được trả lời nên không còn mục cũ. Ticket mới có nhóm riêng "Ticket cần xử lý";
+  nhóm "Lỗi"/"Thông báo" bỏ vì thông báo thông tin không vào widget.
+- Chuông chỉ đọc lại lịch sử khi bảng đang mở; số chưa đọc đọc lại theo mọi event của stream và khi mở/đóng bảng.
+- "Đọc tất cả" đánh dấu đúng các mục chưa đọc người xem thấy trong danh sách (thông báo task không đọc được vẫn ẩn, giữ
+  nguyên), digest bind tập ID.
+- `WorkspaceView` cũ không còn hiện ở app nên không đổi.

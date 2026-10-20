@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { AdminOverviewPage, AdminView, PermissionGroups, useAdminAccess } from './AdminView';
 import { announceTemplateVersion } from './templateVersionSync';
@@ -242,6 +242,41 @@ describe('AdminView', () => {
     expect(within(systemColumn).getByText('Có (CAI_TRACE_URL_TEMPLATE)')).toBeInTheDocument();
     expect(within(runsColumn).queryByRole('region', { name: 'Lỗi khi gọi tool' })).not.toBeInTheDocument();
     expect(stub.callsTo('/api/v1/admin/overview')[0].headers['X-Dev-User']).toBe(ADMIN);
+  });
+
+  it('Spec 093: "Cần chú ý" ẩn khi rỗng; mục tài liệu của space mở tab Spaces, mục của org gốc và kết nối mở trang Kết nối', async () => {
+    stubFetch(adminHandler);
+    renderOverview();
+    await screen.findByRole('region', { name: 'Lượt chạy' });
+    expect(screen.queryByRole('region', { name: 'Cần chú ý' })).not.toBeInTheDocument();
+  });
+
+  it('Spec 093: "Cần chú ý" liệt kê tài liệu chưa nạp và kết nối cần kết nối lại, bấm thì mở đúng chỗ sửa', async () => {
+    const attention = [
+      { kind: 'documents_not_loaded', org_id: 'org-sample-lop-a', name: 'Lớp A', detail: 'google_reauth_required', hint: 'x', pending: 3, total: 7 },
+      { kind: 'documents_not_loaded', org_id: OVERVIEW.org_id, name: 'Org gốc', detail: null, hint: null, pending: 1, total: 1 },
+      { kind: 'connection_needs_reconnect', org_id: OVERVIEW.org_id, name: 'Google Drive và Sheets', detail: 'reauth_required', hint: 'x', pending: null, total: null },
+    ];
+    stubFetch((url, init) => (url.includes('/admin/overview') ? jsonResponse({ ...OVERVIEW, attention }) : adminHandler(url, init)));
+    const seen: { path: string; tab?: string }[] = [];
+    function Where() {
+      const location = useLocation();
+      seen.push({ path: location.pathname, tab: (location.state as { adminTab?: string } | null)?.adminTab });
+      return null;
+    }
+    render(<MemoryRouter><WithDirectory><AdminOverviewPage devUser={ADMIN} /><Where /></WithDirectory></MemoryRouter>);
+    const box = await screen.findByRole('region', { name: 'Cần chú ý' });
+    const items = within(box).getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('Lớp A: 3/7 corpus tài liệu chưa nạp');
+    expect(items[0]).toHaveTextContent('Kết nối Google của tổ chức hết hạn');
+    expect(items[1]).toHaveTextContent('Org gốc: 1/1 corpus tài liệu chưa nạp');
+    expect(items[1]).toHaveTextContent('Đang tự nạp.');
+    expect(items[2]).toHaveTextContent('Google Drive và Sheets: kết nối hết hạn');
+    expect(within(items[1]).getByRole('button', { name: 'Mở trang Kết nối' })).toBeInTheDocument();
+    fireEvent.click(within(items[0]).getByRole('button', { name: 'Mở Spaces' }));
+    expect(seen.at(-1)).toEqual({ path: '/admin', tab: 'spaces' });
+    fireEvent.click(within(items[2]).getByRole('button', { name: 'Mở trang Kết nối' }));
+    expect(seen.at(-1)).toEqual({ path: '/settings/connectors', tab: undefined });
   });
 
   it('Tổng quan như mock: biểu đồ lượt chạy 24 giờ (cột đỏ là giờ có lỗi) và thẻ Template hiện hành', async () => {

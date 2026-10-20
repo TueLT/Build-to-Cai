@@ -732,9 +732,24 @@ export interface paths {
   "/api/v1/notifications": {
     /**
      * List Notifications
-     * @description Recipient resolve từ identity, không nhận từ query.
+     * @description Recipient resolve từ identity, không nhận từ query. Thông báo có việc đi kèm mà việc đã đóng được đánh dấu đã đọc
+     * trước khi đọc (Spec 096 §1).
      */
     get: operations["list_notifications"];
+  };
+  "/api/v1/notifications/read-all": {
+    /**
+     * Mark All Notifications Read
+     * @description Đánh dấu đọc mọi thông báo chưa đọc của viewer trong một request (Spec 096 §2); đã đọc thì giữ read_at lần đầu.
+     */
+    post: operations["mark_all_notifications_read"];
+  };
+  "/api/v1/notifications/unread-count": {
+    /**
+     * Count Unread Notifications
+     * @description Số trên chuông (Spec 096 §2): cùng bước dọn và cùng lọc với danh sách `unread=true`.
+     */
+    get: operations["count_unread_notifications"];
   };
   "/api/v1/notifications/{notification_id}/read": {
     /**
@@ -1161,6 +1176,47 @@ export interface components {
        */
       status: "pending" | "approved" | "rejected" | "superseded";
     };
+    /**
+     * AdminAttentionItem
+     * @description Việc cần admin chú ý (Spec 093 §2); chỉ số đếm và mã, không tên file hay nội dung của space.
+     */
+    AdminAttentionItem: {
+      /**
+       * Detail
+       * @description Mã lỗi nạp gần nhất, hoặc trạng thái tài khoản
+       */
+      detail?: string | null;
+      /**
+       * Hint
+       * @description Cách sửa
+       */
+      hint?: string | null;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "documents_not_loaded" | "connection_needs_reconnect";
+      /**
+       * Name
+       * @description Tên org/space, hoặc tên connector
+       */
+      name: string;
+      /**
+       * Org Id
+       * @description Org có tài liệu chưa nạp, hoặc org kết nối (org gốc) của tài khoản
+       */
+      org_id: string;
+      /**
+       * Pending
+       * @description Số corpus Drive chưa sẵn sàng
+       */
+      pending?: number | null;
+      /**
+       * Total
+       * @description Số corpus Drive của org
+       */
+      total?: number | null;
+    };
     /** AdminAuditEventView */
     AdminAuditEventView: {
       /** Actor Id */
@@ -1535,6 +1591,11 @@ export interface components {
        * @description Proposal pending chưa quá hạn, bất kể lúc tạo
        */
       approvals_pending: number;
+      /**
+       * Attention
+       * @description Mục cần chú ý (Spec 093 §2)
+       */
+      attention?: components["schemas"]["AdminAttentionItem"][];
       /**
        * Dead Letters
        * @description Request chuyển failed trong 24 giờ (theo lần cập nhật cuối)
@@ -2955,7 +3016,11 @@ export interface components {
     };
     /**
      * ConnectorReceipt
-     * @description Kết quả bật/tắt: Template version mới đã đặt hiện hành.
+     * @description Kết quả bật/tắt: Template version hiện hành sau thao tác.
+     *
+     * Spec 092 §1: tắt connector có tài khoản (`org_oauth`/`user_oauth`) chỉ ngắt tài khoản, không ghi version:
+     * `template_version` = version hiện hành, `enabled` = Template còn binding của connector, `tool_ids` và
+     * `removed_from_agents` rỗng.
      */
     ConnectorReceipt: {
       /** Account Unlinked */
@@ -3022,6 +3087,36 @@ export interface components {
       /** Tool Id */
       tool_id: string;
     };
+    /** ConnectorUsageAgent */
+    ConnectorUsageAgent: {
+      /** Agent Id */
+      agent_id: string;
+      /** Name */
+      name: string;
+    };
+    /**
+     * ConnectorUsageView
+     * @description Spec 092 §1: một định nghĩa Template org sở hữu (khác Template org đang chạy, version mới nhất) có binding của
+     * connector: agent dùng tool của connector và tên các space đang chạy định nghĩa đó.
+     */
+    ConnectorUsageView: {
+      /**
+       * Agents
+       * @default []
+       */
+      agents?: components["schemas"]["ConnectorUsageAgent"][];
+      /** Name */
+      name: string;
+      /**
+       * Spaces
+       * @default []
+       */
+      spaces?: string[];
+      /** Template Id */
+      template_id: string;
+      /** Version */
+      version: number;
+    };
     /**
      * ConnectorView
      * @description Một mục danh mục: đã bật cho org chưa (có binding trong Template hiện hành), truy cập được không.
@@ -3074,6 +3169,11 @@ export interface components {
       scope_required?: boolean;
       /** Tools */
       tools: components["schemas"]["ConnectorToolView"][];
+      /**
+       * Used Elsewhere
+       * @default []
+       */
+      used_elsewhere?: components["schemas"]["ConnectorUsageView"][];
     };
     /**
      * ConversationFilePage
@@ -4381,6 +4481,8 @@ export interface components {
        * @default []
        */
       limitations?: string[];
+      /** Missing Capability */
+      missing_capability?: string | null;
       /**
        * Observations
        * @default []
@@ -4637,8 +4739,29 @@ export interface components {
       /** Next Cursor */
       next_cursor?: string | null;
     };
+    /**
+     * NotificationReadAllResult
+     * @description Spec 096 §2: số thông báo vừa được "Đọc tất cả" đánh dấu đã đọc.
+     */
+    NotificationReadAllResult: {
+      /** Marked */
+      marked: number;
+    };
+    /**
+     * NotificationUnreadCount
+     * @description Spec 096 §2: số thông báo chưa đọc của viewer, sau bước dọn; khớp danh sách `unread=true`.
+     */
+    NotificationUnreadCount: {
+      /** Unread */
+      unread: number;
+    };
     /** NotificationView */
     NotificationView: {
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
       /** Kind */
       kind: string;
       /** Notification Id */
@@ -5908,6 +6031,47 @@ export interface components {
       /** Org Id */
       org_id: string;
     };
+    /** SpaceCorpusError */
+    SpaceCorpusError: {
+      /** At */
+      at?: string | null;
+      /**
+       * Code
+       * @description Mã lỗi lần nạp gần nhất (vd `google_reauth_required`)
+       */
+      code: string;
+      /**
+       * Hint
+       * @description Cách sửa cho admin
+       */
+      hint?: string | null;
+    };
+    /**
+     * SpaceCorpusView
+     * @description Trạng thái một corpus Drive của bản dựng hiện hành (Spec 093 §1); không tên file, không nội dung.
+     */
+    SpaceCorpusView: {
+      /**
+       * Attempted
+       * @description Đã thử nạp từ lúc có version hiện hành (false = đang chờ tự nạp)
+       */
+      attempted: boolean;
+      /** Corpus Id */
+      corpus_id: string;
+      /** Description */
+      description: string;
+      /**
+       * Documents
+       * @description Số tài liệu của snapshot hiện hành
+       */
+      documents?: number | null;
+      last_error?: components["schemas"]["SpaceCorpusError"] | null;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "ready" | "pending";
+    };
     /** SpaceMemberInput */
     SpaceMemberInput: {
       /**
@@ -6004,6 +6168,11 @@ export interface components {
     };
     /** SpaceView */
     SpaceView: {
+      /**
+       * Corpora
+       * @description Corpus Drive của space (Spec 093 §1)
+       */
+      corpora?: components["schemas"]["SpaceCorpusView"][];
       /**
        * Disabled Agents
        * @description Agent tắt trong space: không ai giữ role giám sát
@@ -6678,6 +6847,25 @@ export interface components {
       tool_id: string;
     };
     /**
+     * TemplateUpdateAccessWarningView
+     * @description Khoảng hở quyền mới của `template_update` (Spec 095 §1): sau thay đổi role chạy được agent (`agent.execute`) nhưng
+     * không nằm trong `readers` của một corpus của agent. Chỉ là thông tin, không chặn duyệt.
+     */
+    TemplateUpdateAccessWarningView: {
+      /** Agent Id */
+      agent_id: string;
+      /** Agent Name */
+      agent_name: string;
+      /** Corpus Description */
+      corpus_description: string;
+      /** Corpus Id */
+      corpus_id: string;
+      /** Role Id */
+      role_id: string;
+      /** Role Title */
+      role_title: string;
+    };
+    /**
      * TemplateUpdateFileView
      * @description Một file bị đổi của `template_update` (Spec 090 §6): unified diff giữa bản dựng chuẩn của base và của bản cuối.
      * `change`: `create` = tạo agent, `enable`/`disable` = bật/tắt agent, `add`/`remove` = thêm/xóa file khác.
@@ -6717,6 +6905,11 @@ export interface components {
      * do ở `message`) — duyệt sẽ thất bại.
      */
     TemplateUpdateView: {
+      /**
+       * Access Warnings
+       * @default []
+       */
+      access_warnings?: components["schemas"]["TemplateUpdateAccessWarningView"][];
       /** Base Version */
       base_version?: number | null;
       /** Code */
@@ -13170,12 +13363,15 @@ export interface operations {
   };
   /**
    * List Notifications
-   * @description Recipient resolve từ identity, không nhận từ query.
+   * @description Recipient resolve từ identity, không nhận từ query. Thông báo có việc đi kèm mà việc đã đóng được đánh dấu đã đọc
+   * trước khi đọc (Spec 096 §1).
    */
   list_notifications: {
     parameters: {
       query?: {
         cursor?: string | null;
+        /** @description Spec 096: chỉ thông báo chưa đọc */
+        unread?: boolean;
         limit?: number | null;
       };
       header?: {
@@ -13187,6 +13383,111 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["NotificationPage"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Mark All Notifications Read
+   * @description Đánh dấu đọc mọi thông báo chưa đọc của viewer trong một request (Spec 096 §2); đã đọc thì giữ read_at lần đầu.
+   */
+  mark_all_notifications_read: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["NotificationReadAllResult"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Count Unread Notifications
+   * @description Số trên chuông (Spec 096 §2): cùng bước dọn và cùng lọc với danh sách `unread=true`.
+   */
+  count_unread_notifications: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["NotificationUnreadCount"];
         };
       };
       /** @description Unauthorized */
