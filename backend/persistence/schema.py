@@ -1301,6 +1301,31 @@ conversation_files = Table(
 # Thiết lập model của org (Spec 033, migration 0029): append-only, revision lớn nhất là hiện hành. Cột NULL = không ghi
 # đè: env (CAI_MODEL_MAX_OUTPUT_TOKENS, CAI_RUN_MAX_MODEL_STEPS, CAI_RUN_TREE_MAX_MODEL_STEPS, CAI_REASONING_SUMMARY) hoặc
 # model của từng agent. Run mới pin giá trị hiệu lực vào snapshot.
+# Spec 121 (migration 0081): khóa API riêng của org gốc (BYOK) cho một provider model. Space dùng khóa của org gốc. Khóa
+# mã hóa phong bì (`governance/crypto.py`, ngữ cảnh {cai:org, cai:purpose=provider-key:<provider>}); không lưu bản rõ.
+# `key_last4` để hiển thị, `key_fingerprint` (12 ký tự hex đầu của SHA-256 khóa) làm id của mạch và bucket TPM.
+# `status` = `invalid` khi provider từ chối khóa lúc chạy (admin thấy ở Cài đặt; worker không dùng khóa đó nữa).
+org_provider_keys = Table(
+    "org_provider_keys", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("provider", Text, primary_key=True),
+    Column("ciphertext", LargeBinary, nullable=False),
+    Column("wrapped_key", LargeBinary, nullable=False),
+    Column("kms_key_id", Text, nullable=False),
+    Column("key_last4", Text, nullable=False),
+    Column("key_fingerprint", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("validated_at", TIMESTAMP(timezone=True), nullable=False),
+    Column("last_error", Text),
+    Column("updated_by", Text, nullable=False),
+    _created(),
+    _updated(),
+    CheckConstraint(_in("provider", ("openai", "anthropic")), name="provider"),
+    CheckConstraint(_in("status", ("active", "invalid")), name="status"),
+    ForeignKeyConstraint(["org_id"], ["orgs.org_id"], ondelete="CASCADE"),
+)
+
+
 org_model_settings = Table(
     "org_model_settings", metadata,
     Column("org_id", Text, primary_key=True),

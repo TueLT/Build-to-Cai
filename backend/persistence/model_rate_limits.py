@@ -59,6 +59,11 @@ class PgModelRateLimiter:
         self._limits = dict(limits or {})
         self._clock = clock
 
+    def for_key(self, key_id: str) -> "PgModelRateLimiter":
+        """Bucket của một khóa khác (khóa riêng của org, Spec 121 §5): trần học từ header provider, không dùng trần env
+        (trần env mô tả khóa deployment). Không lưu khóa: `key_id` là id cấu hình (`byok:<org>:<provider>`)."""
+        return PgModelRateLimiter(self._engine, key_id=key_id, clock=self._clock)
+
     def _now(self, conn) -> datetime:
         if self._clock is not None:
             return self._clock()

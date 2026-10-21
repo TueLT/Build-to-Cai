@@ -268,6 +268,15 @@ class InMemoryRateLimiter:
         self._buckets: dict[str, _Bucket] = {}
         self._lock = threading.Lock()
         self._seq = 0
+        self._keys: dict[str, "InMemoryRateLimiter"] = {}
+
+    def for_key(self, key_id: str) -> "InMemoryRateLimiter":
+        """Bucket riêng của một khóa khác (Spec 121 §5), như `PgModelRateLimiter.for_key`: trần học từ header."""
+        with self._lock:
+            limiter = self._keys.get(key_id)
+            if limiter is None:
+                limiter = self._keys[key_id] = InMemoryRateLimiter(clock=self._clock)
+            return limiter
 
     def _bucket(self, model: str) -> _Bucket:
         bucket = self._buckets.get(model)

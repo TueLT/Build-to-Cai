@@ -9,7 +9,7 @@ from typing import Annotated, Any, Literal
 from urllib.parse import quote
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, FastAPI, Header, Query, Request, status
+from fastapi import APIRouter, Depends, FastAPI, Header, Path, Query, Request, status
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.routing import APIRoute
 from starlette.concurrency import run_in_threadpool
@@ -39,6 +39,7 @@ from task_services.routines import RoutineServices
 from task_services.agent_configuration import AgentConfigurationServices
 from task_services.agent_lifecycle import AgentLifecycleServices
 from task_services.model_settings import ModelSettingsServices
+from task_services.provider_keys import ProviderKeyServices
 from task_services.agent_pins import AgentPinServices
 from task_services.user_preferences import UserPreferenceServices
 from task_services.agent_activity import AgentActivityServices
@@ -85,6 +86,7 @@ from api.schemas.configuration import (
     UpdateRoutineCommand,
     AgentCreationOptions, AgentLifecycleReceipt, CreateAgentCommand, SetAgentStatusCommand,
     ModelSettingsRevisionPage, ModelSettingsView, UpdateModelSettingsCommand,
+    ProviderKeysView, SaveProviderKeyCommand,
     AgentPinsView, UpdateAgentPinsCommand,
     AgentActivityView,
     MemoryDeletedReceipt, MemoryFileContent, MemoryPage, MemoryWriteCommand,
@@ -1059,6 +1061,37 @@ def update_model_settings(body: UpdateModelSettingsCommand, idempotency_key: Ide
                           services: Services) -> ModelSettingsView:
     """Lưu revision mới + audit `org.model_settings.applied`; run mới pin giá trị hiệu lực, run đang chạy giữ nguyên."""
     return ModelSettingsView.model_validate(ModelSettingsServices(services).save(caller, body, idempotency_key))
+
+
+# --- Khóa API riêng của org (BYOK, Spec 121 §3) ---
+
+ProviderPath = Annotated[Literal["openai", "anthropic"], Path()]
+_KEY_ERRORS: dict[int | str, dict[str, Any]] = {**_MUTATION_ERRORS, 422: _ERROR, 429: _ERROR, 502: _ERROR, 503: _ERROR}
+
+
+@router.get("/settings/provider-keys", response_model=ProviderKeysView, responses=_READ_ERRORS, tags=["settings"])
+def list_provider_keys(caller: Caller, services: Services) -> ProviderKeysView:
+    """Khóa của org gốc theo provider (chỉ 4 ký tự cuối); cần `connector.manage`, từ space → 403."""
+    return ProviderKeysView.model_validate(ProviderKeyServices(services).listing(caller))
+
+
+@router.put("/settings/provider-keys/{provider}", response_model=ProviderKeysView, responses=_KEY_ERRORS,
+            tags=["settings"])
+def save_provider_key(provider: ProviderPath, body: SaveProviderKeyCommand, idempotency_key: IdempotencyKey,
+                      caller: Caller, services: Services) -> ProviderKeysView:
+    """Kiểm khóa với provider (lời gọi miễn phí) rồi lưu mã hóa; thay khóa cũ. 422 `provider_key_invalid` khi provider
+    từ chối, 502 `provider_key_unverified` khi không kiểm được (không lưu)."""
+    return ProviderKeysView.model_validate(
+        ProviderKeyServices(services).save(caller, provider, body.api_key, idempotency_key))
+
+
+@router.delete("/settings/provider-keys/{provider}", response_model=ProviderKeysView, responses=_MUTATION_ERRORS,
+               tags=["settings"])
+def remove_provider_key(provider: ProviderPath, idempotency_key: IdempotencyKey, caller: Caller,
+                        services: Services) -> ProviderKeysView:
+    """Gỡ khóa riêng: lượt model sau (tối đa 60 giây) dùng lại khóa của platform, hoặc provider đó tắt nếu platform
+    không có khóa."""
+    return ProviderKeysView.model_validate(ProviderKeyServices(services).remove(caller, provider, idempotency_key))
 
 
 # --- Trạng thái làm việc của agent (sơ đồ agent ở Workspace, apps/web/AGENT.md §9.12) ---

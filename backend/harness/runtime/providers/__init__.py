@@ -4,11 +4,11 @@ chuỗi dự phòng và circuit breaker."""
 
 from harness.runtime.providers.circuit import CircuitBreaker, CircuitPolicy
 from harness.runtime.providers.router import (
-    DEPLOYMENT_CREDENTIAL, FailoverClient, ProviderNotConfigured, ProviderRouter, enforces_tool_choice,
+    DEPLOYMENT_CREDENTIAL, FailoverClient, OrgProviders, ProviderNotConfigured, ProviderRouter, enforces_tool_choice,
 )
 from harness.runtime.providers.shapes import ModelRefused, ProviderCapabilityError, ProviderResponse
 
 __all__ = [
     "CircuitBreaker", "CircuitPolicy", "DEPLOYMENT_CREDENTIAL", "FailoverClient", "ModelRefused",
-    "ProviderCapabilityError", "ProviderNotConfigured", "ProviderResponse", "ProviderRouter", "enforces_tool_choice",
+    "OrgProviders", "ProviderCapabilityError", "ProviderNotConfigured", "ProviderResponse", "ProviderRouter", "enforces_tool_choice",
 ]

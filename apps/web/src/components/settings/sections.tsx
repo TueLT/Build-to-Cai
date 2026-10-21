@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react';
-import { Bell, Cpu, ListChecks, MessageSquare, Plug, SlidersHorizontal, UserRound, type IconNode } from 'lucide';
+import { Bell, Cpu, KeyRound, ListChecks, MessageSquare, Plug, SlidersHorizontal, UserRound, type IconNode } from 'lucide';
 import { ApprovalModeSettings, ChatAppearanceSettings, ModelSettingsPanel, useModelSettingsAccess } from '../workspace/SettingsView';
 import { ConnectionsView } from '../workspace/ConnectionsView';
 import { ProfileSettings } from './ProfileSettings';
 import { PreferencesSettings } from './PreferencesSettings';
 import { NotificationSettings } from './NotificationSettings';
+import { ProviderKeySettings, useProviderKeysAccess } from './ProviderKeySettings';
 
 export type SettingsGroup = 'personal' | 'org';
 
@@ -37,6 +38,9 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   // Spec 033: thiết lập model của org, chỉ khi GET /settings/model trả 200 (`agent.configure` trên mọi agent).
   { id: 'model', path: 'model', group: 'org', icon: Cpu, render: ({ devUser }) => <ModelSettingsPanel devUser={devUser} />,
     useVisible: useModelSettingsAccess },
+  // Spec 121: khóa API riêng của tổ chức, chỉ khi GET /settings/provider-keys trả 200 (`connector.manage` ở org gốc).
+  { id: 'providers', path: 'providers', group: 'org', icon: KeyRound,
+    render: ({ devUser }) => <ProviderKeySettings devUser={devUser} />, useVisible: useProviderKeysAccess },
 ];
 
 export const SETTINGS_GROUPS: readonly SettingsGroup[] = ['personal', 'org'];
