@@ -389,13 +389,18 @@ def default_blob_store() -> BlobStore:
 
 def blob_references() -> tuple[tuple[Table, str, str], ...]:
     """(bảng, cột org, cột digest) của mọi dòng trỏ tới blob. Loại file mới dùng kho thêm dòng ở đây."""
-    from persistence.schema import artifact_versions, conversation_files, run_files, template_blobs, template_def_blobs
+    from persistence.schema import (
+        artifact_versions, computer_actions, computer_profiles, conversation_files, run_files, template_blobs,
+        template_def_blobs,
+    )
 
     # Spec 068 §1: artifact ghim vào workspace giữ blob HTML kể cả khi file hội thoại nguồn (cùng sha256) bị xoá.
     # Spec 087 §2: định nghĩa Template giữ byte trong kho của org sở hữu.
     return ((run_files, "org_id", "digest"), (conversation_files, "org_id", "sha256"),
             (template_blobs, "org_id", "digest"), (artifact_versions, "org_id", "html_sha256"),
-            (template_def_blobs, "owner_org_id", "digest"))
+            (template_def_blobs, "owner_org_id", "digest"),
+            # Spec 170 §4, Spec 172 §7: hồ sơ máy tính đã mã hoá và ảnh chụp trace.
+            (computer_profiles, "org_id", "digest"), (computer_actions, "org_id", "screenshot_digest"))
 
 
 def referenced_digests(conn, org_id: str, digests: Iterable[str]) -> set[str]:
