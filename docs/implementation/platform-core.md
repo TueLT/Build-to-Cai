@@ -942,7 +942,7 @@ Người xem run thấy từng bước khi run đang chạy (bước model, giao
 - `Message.attachments`: metadata file đính kèm (tên, mime, loại, kích thước, `deleted`) cho web; tin bị ẩn vì mất quyền nguồn thì rỗng.
 - Audit: `resource_type = file`, `resource_id = file_id`, `payload_digest = sha256:<hex>`, `reason_code` = loại file; tên/kích thước nằm ở dòng `conversation_files` cùng `file_id` (bảng audit không chứa nội dung hay tên).
 
-### Tài liệu PDF/DOCX (Spec 169, migration 0077)
+### Tài liệu PDF/DOCX (Spec 169, migration 0080)
 
 - Nhận `.pdf` và `.docx` (loại `text`, mime gốc). Kiểm nhanh trong process API (`domain/documents.looks_like`: `%PDF-`
   trong 1024 byte đầu; DOCX là zip có `word/document.xml`, trần giải nén như XLSX), rồi rút chữ trong **process con**

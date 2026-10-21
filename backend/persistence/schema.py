@@ -1285,7 +1285,7 @@ conversation_files = Table(
     Column("agent_id", Text),
     Column("source_run_id", Text),
     Column("sources", JSONB(), nullable=False, server_default=text("'[]'::jsonb")),
-    # Spec 169 (migration 0077): blob chữ rút từ PDF/DOCX + {format, pages, chars, truncated}.
+    # Spec 169 (migration 0080): blob chữ rút từ PDF/DOCX + {format, pages, chars, truncated}.
     Column("text_sha256", Text),
     Column("text_meta", JSONB()),
     UniqueConstraint("org_id", "file_id"),

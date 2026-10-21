@@ -12,7 +12,7 @@
   (file của hội thoại) và [Spec 063](063-tools-skills-naming-and-capabilities.md) (`files_read`),
   [Spec 064](064-storage-refactor.md) (kho blob).
 
-Đường dẫn code tính từ gốc repo, đối chiếu trên `main` tại `676a225`.
+Đường dẫn code tính từ gốc repo, đối chiếu trên `main` tại `7caa238`.
 
 ## Bối cảnh
 
@@ -35,7 +35,7 @@ Word. Spec 026 chỉ nhận CSV, XLSX, TXT, MD, JSON, PNG, JPG; PDF và DOCX b�
 ## Quyết định
 
 1. **Rút chữ lúc tải lên, lưu thành blob riêng.** `conversation_files.text_sha256` trỏ blob chữ UTF-8 (kho blob của org,
-   Spec 064), `text_meta` = `{format, pages, chars, truncated}` (migration 0077, cột nullable). File gốc giữ nguyên để tải
+   Spec 064), `text_meta` = `{format, pages, chars, truncated}` (migration 0080, cột nullable). File gốc giữ nguyên để tải
    về. Loại file là `text` (agent đọc như văn bản), mime giữ gốc. Lý do: rút một lần, không phụ thuộc model nhận PDF, mọi
    đường đọc (`files_read`, source viewer, bản chép trong `/work`) dùng cùng phần chữ.
 2. **Parser chạy trong process con có trần.** PDF là định dạng phức tạp, parser từng có lỗi DoS (vòng lặp vô hạn, ăn bộ
@@ -99,4 +99,4 @@ Word. Spec 026 chỉ nhận CSV, XLSX, TXT, MD, JSON, PNG, JPG; PDF và DOCX b�
 - OCR cho bản scan, đọc ảnh/biểu đồ trong PDF (gửi trang dưới dạng ảnh cho model có thị giác).
 - XLSX đã có; PPTX, DOC (Word cũ), ODT, audio, video.
 - Chia đoạn và đưa tài liệu hội thoại vào RAG (`knowledge_search`); agent đọc theo đoạn bằng `files_read`.
-- Rút chữ lại cho file đã tải lên trước migration 0077 (trước đó PDF/DOCX bị từ chối nên không có dòng nào).
+- Rút chữ lại cho file đã tải lên trước migration 0080 (trước đó PDF/DOCX bị từ chối nên không có dòng nào).
