@@ -231,4 +231,9 @@ Phần 1 (cloud container, PostgreSQL 16 cục bộ cổng 5433, Chromium):
 
 ## Kết quả review
 
-- Phần 1: chờ PR.
+- Phần 1 (server Google trên kit, ADR 025 với mặc định `full`): build, test web, test API và test DB chạy đủ trên nhánh
+  đã rebase; test DB có một test debate (`test_tree_budget_mid_debate_ends_with_limitation_and_frees_request`) lúc đỏ
+  lúc xanh trên cả main, không liên quan. Lượt trình duyệt (Chromium, server Google chế độ fake): kết nối, hai tài
+  khoản có nhãn, màn hình điện thoại, giao diện tối, ngắt một tài khoản; `connections.spec.ts` và
+  `connect-card.spec.ts` xanh.
+- Phần 2 (Picker, đổi mặc định sang `picked`): chưa làm.
