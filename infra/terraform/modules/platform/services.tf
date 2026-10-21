@@ -254,6 +254,9 @@ module "loadbalancer" {
 
 # --- api ---
 
+# Request đi CloudFront (VPC origin) → ALB nội bộ → api, nên X-Forwarded-For là `<IP người dùng>, <IP CloudFront trong VPC>`
+# (CloudFront thêm IP người xem, ALB thêm IP của CloudFront). Uvicorn chỉ tin địa chỉ trong VPC nên `request.client` là IP
+# người xem, không phải giá trị client tự gửi ở đầu header; app đọc IP theo `CAI_TRUSTED_PROXY_HOPS` (Spec 112).
 module "api" {
   source                        = "../ecs_app"
   name                          = "api"
@@ -264,9 +267,9 @@ module "api" {
   cpu_architecture              = var.cpu_architecture
   cpu                           = var.api.cpu
   memory                        = var.api.memory
-  command                       = ["uvicorn", "--factory", "api.main:create_app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*", "--timeout-graceful-shutdown", "25", "--no-server-header"]
+  command                       = ["uvicorn", "--factory", "api.main:create_app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", var.vpc_cidr, "--timeout-graceful-shutdown", "25", "--no-server-header"]
   container_port                = 8000
-  environment                   = merge(local.app_environment, { OTEL_SERVICE_NAME = "cai-api" })
+  environment                   = merge(local.app_environment, { OTEL_SERVICE_NAME = "cai-api", CAI_TRUSTED_PROXY_HOPS = "2" })
   secrets                       = merge({ CAI_DATABASE_URL = local.db_app_url }, local.connector_client_secrets)
   secret_kms_key_arns           = [module.kms.secrets_key_arn]
   health_check_command          = concat(local.python_health, ["import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"])
