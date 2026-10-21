@@ -103,15 +103,17 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
   const pausedSince = usePausedSinceLabel();
   const refDisplay = useRefDisplay();
   const humanize = useHumanizeRefs();
-  const { agents } = useDirectory();
+  const { agents, agentsLoading } = useDirectory();
   const [prompt, setPrompt] = useState('');
   const [scope, setScope] = useState<'all' | 'mine' | 'assigned'>('all');
   const [tab, setTab] = useState<'action' | 'all' | null>(null);
   const slash = useSkillSlashMenu({ value: prompt, setValue: setPrompt, agentId: targetAgentId, loadSkills });
 
+  // Danh bạ agent chưa về (hoặc org chưa có agent): chưa biết giao cho ai, nên giữ nút gửi thay vì báo lỗi `no_target_agent`.
+  const canSend = Boolean(prompt.trim()) && !sending && Boolean(targetAgentId);
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!prompt.trim() || sending) return;
+    if (!canSend) return;
     onAssignWork(prompt.trim());
     setPrompt('');
   };
@@ -353,6 +355,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
               onChange={onChangeTargetAgent}
               options={agents.map((agent) => ({ value: agent.agent_id, label: agent.name }))}
             />
+            {!targetAgentId && (
+              <span role="status">{agentsLoading ? t('workspace.loadingAgents') : t('workspace.noAgents')}</span>
+            )}
           </div>
           <ChatComposer
             compact
@@ -369,7 +374,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
             trailing={
               <button
                 type="submit"
-                disabled={!prompt.trim() || sending}
+                disabled={!canSend}
                 aria-label={sending ? t('workspace.sending') : t('workspace.send')}
                 aria-busy={sending || undefined}
                 className="send-btn flex h-7 w-7 flex-none items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30"

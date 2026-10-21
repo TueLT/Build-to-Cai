@@ -442,9 +442,11 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
   const locale = i18n.language === 'en' ? 'en-US' : 'vi-VN';
   const today = new Date().toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'numeric', year: 'numeric' });
 
+  // Danh bạ agent chưa về (hoặc org chưa có agent): chưa biết giao cho ai, nên giữ nút gửi thay vì báo lỗi `no_target_agent`.
+  const canSend = Boolean(prompt.trim()) && !sending && Boolean(targetAgentId);
   const submitWork = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!prompt.trim() || sending) return;
+    if (!canSend) return;
     onAssignWork(prompt.trim());
     setPrompt('');
   };
@@ -747,6 +749,9 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
             <span>{t('workspace.assignTo')}</span>
             <Dropdown size="sm" placement="top" aria-label={t('workspace.assignTarget')} value={targetAgentId} onChange={onChangeTargetAgent}
               options={agents.map((agent) => ({ value: agent.agent_id, label: agent.name }))} />
+            {!targetAgentId && (
+              <span role="status">{directory.agentsLoading ? t('workspace.loadingAgents') : t('workspace.noAgents')}</span>
+            )}
           </div>
           <ChatComposer
             compact
@@ -757,7 +762,7 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
             placeholder={t('workspace.assignPlaceholder')}
             leading={<span className="flex h-7 w-7 flex-none items-center justify-center text-[var(--muted-foreground)]"><MorphIcon icon={MessageSquare} size={14} /></span>}
             trailing={
-              <button type="submit" disabled={!prompt.trim() || sending} aria-label={sending ? t('workspace.sending') : t('workspace.send')}
+              <button type="submit" disabled={!canSend} aria-label={sending ? t('workspace.sending') : t('workspace.send')}
                 className="send-btn flex h-7 w-7 flex-none items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30">
                 <MorphIcon icon={ArrowUp} size={14} />
               </button>

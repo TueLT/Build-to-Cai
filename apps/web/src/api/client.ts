@@ -167,7 +167,7 @@ export function asApiError(cause: unknown): ApiError {
 
 /** Nhãn lỗi theo ngôn ngữ đang chọn (i18n `apiError.*`); ưu tiên `code` có nghĩa riêng, còn lại theo status. */
 const CODE_MESSAGES = new Set([
-  'template_not_configured',
+  'template_not_configured', 'no_target_agent',
   // Spec 057 §5: lỗi của luồng đặt họp (phiếu duyệt có thông báo i18n riêng, đây là bản dự phòng cho banner chung).
   'attendee_not_in_org', 'not_organizer', 'user_account_not_connected',
 ]);

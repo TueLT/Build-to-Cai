@@ -1843,7 +1843,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           : t('conversation.composerPlaceholder')}
         placeholderHints={inputWait || guidanceMode ? undefined : placeholderHints}
         allowSlash={!inputWait && !guidanceMode}
-        sendBlocked={sending || replyPending || uploading || pausing}
+        // Hội thoại mới mà danh bạ agent chưa về: chưa biết gửi cho ai, giữ nút gửi thay vì báo lỗi `no_target_agent`.
+        sendBlocked={sending || replyPending || uploading || pausing || (!conversation && !targetAgentId)}
         sending={sending}
         sendLabel={sending ? t('conversation.sendingStatus') : inputWait ? t('conversation.replyToAgent')
           : guidanceMode ? t('conversation.pause.sendGuidance') : t('conversation.send')}

@@ -1,5 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { describeApiError } from './client';
 import { useConversation } from './useConversation';
 import { errorResponse, jsonResponse, stubFetch } from '../test/apiStub';
 
@@ -202,6 +203,8 @@ describe('useConversation', () => {
     expect(hook.result.current.targetAgentId).toBe('');
     await act(() => hook.result.current.sendMessage('Xin chào'));
     expect(hook.result.current.error?.code).toBe('no_target_agent');
+    // Banner nói người dùng cần làm gì, không phải câu "thông tin gửi lên chưa hợp lệ" chung của 422.
+    expect(describeApiError(hook.result.current.error!)).toBe('Chưa chọn agent để giao việc. Hãy chọn một agent rồi gửi lại.');
     hook.rerender({ agent: 'sample-orchestrator' });
     await waitFor(() => expect(hook.result.current.targetAgentId).toBe('sample-orchestrator'));
   });
