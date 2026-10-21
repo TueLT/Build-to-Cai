@@ -34,7 +34,7 @@ from sqlalchemy import select
 
 from api.errors import ApiError
 from api.schemas.spaces import OpenSpaceCommand, SpaceMemberInput, UpdateSpaceCommand
-from persistence.db import create_engine_from_env
+from persistence.db import create_admin_engine_from_env
 from persistence.schema import orgs, template_current
 from task_services.org_context import acting_in_org
 from task_services.platform import Conflict, Denied, NotFound, PlatformServices
@@ -43,6 +43,7 @@ from template.errors import Issue, TemplateError
 from template.loader import read_yaml
 from template.repository import policy_repository
 from template.store import latest_definition
+from persistence.tenancy import system_entry
 
 
 class SpaceEntry(BaseModel):
@@ -141,6 +142,7 @@ def open_spaces(engine, spec: SpacesFile, slots: dict[str, dict[str, str]], *, s
     return opened
 
 
+@system_entry("cli: mở space theo file của người vận hành")
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
@@ -156,7 +158,7 @@ def main(argv: list[str] | None = None) -> int:
     except TemplateError as exc:
         print(f"File space không hợp lệ:\n{exc}", file=sys.stderr)
         return 1
-    engine = create_engine_from_env()
+    engine = create_admin_engine_from_env()
     try:
         open_spaces(engine, spec, slots, skip_existing=args.skip_existing, upgrade=args.upgrade)
     except ApiError as exc:

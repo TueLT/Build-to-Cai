@@ -1,8 +1,10 @@
 """Dựng database riêng cho E2E (Spec 011 §5): tạo DB nếu chưa có, xóa sạch schema, migrate, seed Template fixture test.
 
 Gọi từ `tools/e2e/start-backend.mjs` (qua `npm run test:e2e`), không chạy tay trên DB dev:
-`uv run --directory backend python ../tools/e2e/prepare_db.py`. URL lấy từ `CAI_DATABASE_URL`; tên
-database bắt buộc kết thúc bằng `_e2e` để lệnh không bao giờ xóa DB local/test khác.
+`uv run --directory backend python ../tools/e2e/prepare_db.py`. Dựng bằng vai trò chủ bảng (`CAI_ADMIN_DATABASE_URL`, thiếu thì
+`CAI_DATABASE_URL`); tên database bắt buộc kết thúc bằng `_e2e` để lệnh không bao giờ xóa DB local/test khác. Sau đó tạo
+bảng checkpoint và vai trò app của `CAI_DATABASE_URL` (Spec 110): API/worker E2E chạy dưới row-level security như
+production.
 """
 
 import os
@@ -17,6 +19,8 @@ from alembic.config import Config  # noqa: E402
 from sqlalchemy import create_engine, text  # noqa: E402
 from sqlalchemy.engine import make_url  # noqa: E402
 
+from persistence.app_role import ensure_app_role  # noqa: E402
+from persistence.checkpoint import setup_checkpoint_schema  # noqa: E402
 from persistence.db import normalize_url  # noqa: E402
 from template import cli  # noqa: E402
 
@@ -31,7 +35,7 @@ def main() -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
-    url =make_url(normalize_url(os.environ["CAI_DATABASE_URL"]))
+    url = make_url(normalize_url(os.environ.get("CAI_ADMIN_DATABASE_URL") or os.environ["CAI_DATABASE_URL"]))
     name = url.database or ""
     if not name.endswith("_e2e"):
         print(f"Từ chối: database E2E phải có tên kết thúc bằng _e2e (đang là {name!r})", file=sys.stderr)
@@ -50,6 +54,9 @@ def main() -> int:
     config = Config(str(REPO_ROOT / "backend" / "alembic.ini"))
     config.attributes["database_url"] = url.render_as_string(hide_password=False)
     command.upgrade(config, "head")
+    admin_url = url.render_as_string(hide_password=False)
+    setup_checkpoint_schema(admin_url)
+    ensure_app_role(admin_url, normalize_url(os.environ["CAI_DATABASE_URL"]))
 
     for template_id, org_id in SAMPLES:
         code = cli.main(["seed", str(FIXTURES / "templates" / template_id), "--org", org_id,

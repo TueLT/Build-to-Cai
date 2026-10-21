@@ -30,7 +30,8 @@ from sqlalchemy import text
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
 
-from persistence.db import create_engine_from_env  # noqa: E402 — chạy từ backend/ (uv --directory backend)
+from persistence.db import create_admin_engine_from_env  # noqa: E402 — chạy từ backend/ (uv --directory backend)
+from persistence.tenancy import system_entry  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 MAX_DEPTH = 12
@@ -73,6 +74,7 @@ def purge(conn, table: str, where: str, params: dict, counts: dict[str, int], *,
         counts[table] = counts.get(table, 0) + removed
 
 
+@system_entry("cli: dọn org demo onboarding")
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--org", default="org-green-sm")
@@ -89,7 +91,7 @@ def main() -> None:
     if os.environ.get("CAI_ENV") not in {"local", "test", "demo"}:
         raise SystemExit("chỉ chạy khi CAI_ENV là local/test/demo")
     keep_agents, keep_rooms = template_ids(REPO / args.template)
-    engine = create_engine_from_env()
+    engine = create_admin_engine_from_env()
     with engine.connect() as conn:
         transaction = conn.begin()
         if args.yes and args.bypass_append_only:

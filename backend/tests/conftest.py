@@ -36,13 +36,14 @@ import servicedesk_server  # noqa: E402 — cần sys.path ở trên
 from tests.mcp_support import DIRECTORY_FILE_ENV, GOOGLE_TOKEN_ENV, directory_yaml, load_google_server  # noqa: E402
 
 # Marker `goal` và `--goal-report` của scorecard production (tests/goal_plugin.py); hook nạp theo tên trong conftest.
+# `pytest_configure` của plugin gọi trong `pytest_configure` dưới đây (một module chỉ có một hook mỗi tên).
 from tests.goal_plugin import (  # noqa: E402,F401
     pytest_addoption,
     pytest_collection_modifyitems,
-    pytest_configure,
     pytest_runtest_logreport,
     pytest_sessionfinish,
 )
+from tests.goal_plugin import pytest_configure as goal_pytest_configure  # noqa: E402
 
 os.environ[GOOGLE_TOKEN_ENV] = f"test-shared-{secrets.token_hex(8)}"
 
@@ -78,6 +79,16 @@ def pytest_xdist_auto_num_workers(config):
         return int(raw)
     integration = any("integration" in str(arg) for arg in config.args)
     return max(1, min(os.cpu_count() or 1, 4 if integration else 8))
+
+
+def pytest_configure(config):
+    """Spec 110: code của test (seed, kiểm kết quả, gọi service trực tiếp) chạy trong phạm vi hệ thống của engine app.
+    Request API (middleware) và lượt worker (`acting_in_org`) tự vào phạm vi tenant như ở production; thread test tự tạo
+    không mang phạm vi (đóng khi thiếu) trừ khi bọc bằng `persistence.tenancy.in_current_scope`."""
+    from persistence.tenancy import _scope, DbScope
+
+    goal_pytest_configure(config)
+    _scope.set(DbScope(system="test: code của test"))
 
 
 def pytest_unconfigure(config):

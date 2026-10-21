@@ -38,9 +38,10 @@ from collections.abc import Iterable
 from sqlalchemy import Connection, Table, and_, or_, select, text, tuple_, update
 
 from persistence.blobs import BlobGarbageCollector
-from persistence.db import create_engine_from_env
+from persistence.db import create_admin_engine_from_env
 from persistence.schema import metadata
 from runtime_config import ConfigurationError, deployment_environment
+from persistence.tenancy import system_entry
 
 ALLOWED_ENVIRONMENTS = ("local", "test")
 # Lịch chạy của Template: không đi xuống qua foreign key (routine giữ hội thoại riêng của nó).
@@ -188,6 +189,7 @@ def clean_storage(engine, digests: dict[str, set[str]]) -> tuple[int, int]:
     return blobs, trees
 
 
+@system_entry("cli: xóa hội thoại theo bộ lọc của người vận hành")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Xóa nội dung hội thoại/phòng để kiểm thử (chỉ local/test).")
     scope = parser.add_mutually_exclusive_group(required=True)
@@ -213,7 +215,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.rooms_only:
         condition = and_(condition, conversations.c.kind == "room")
 
-    engine = create_engine_from_env()
+    engine = create_admin_engine_from_env()
     with engine.begin() as conn:
         selected = collect(conn, condition)
         sweep_org = args.org if args.org and not args.rooms_only else None

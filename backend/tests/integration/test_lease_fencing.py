@@ -30,6 +30,7 @@ from persistence.schema import assignments, audit_events, effects, messages, pro
 from test_effect_routing import DESK_HEAD, KB_RESEARCHER, ORG_B, api, approve, start_chat, worker_for as graph_worker  # noqa: F401
 from test_worker_crash_resume import FlakyModel, due_now, expire_lease, flow, request_of, run_row  # noqa: F401
 from test_worker_hardening import conversation, env, post, request_row, worker_for  # noqa: F401
+from persistence.tenancy import in_current_scope
 
 
 def expire(engine, request_id):
@@ -177,7 +178,7 @@ def _in_thread(fn):
         except BaseException as exc:  # noqa: BLE001
             box["error"] = exc
 
-    thread = threading.Thread(target=target)
+    thread = threading.Thread(target=in_current_scope(target))
     thread.start()
     thread.join(30)
     if "error" in box:
@@ -282,7 +283,7 @@ def test_two_workers_on_one_run_end_like_a_single_worker(two_workers, engine, mc
     monkeypatch.setattr(FlakyModel, "decide", decide)
     start_chat(client, headers, DESK_HEAD, KB_RESEARCHER, "Đóng giúp ticket TCK-1002.")
     box = {}
-    thread = threading.Thread(target=lambda: box.setdefault("outcome", worker1.poll_once()))
+    thread = threading.Thread(target=in_current_scope(lambda: box.setdefault("outcome", worker1.poll_once())))
     thread.start()
     assert entered.wait(30)
 

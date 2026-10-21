@@ -38,6 +38,7 @@ from task_services.history_compaction import (
     HistoryBudget, HistoryEstimate, estimate, estimate_tokens, fits_model, history_chars, needs_background_summary,
     start_decision, turn_tokens, turns_to_summarize,
 )
+from task_services.org_context import acting_in_org
 
 logger = logging.getLogger("cai.history_compactor")
 
@@ -241,7 +242,8 @@ class HistoryCompactor:
             processed += 1
             key = (job.org_id, job.conversation_id, job.agent_id)
             try:
-                self._summarize(*key)
+                with acting_in_org(job.org_id):
+                    self._summarize(*key)
             except ProviderUnavailable:
                 with self._engine.begin() as conn:
                     if job.attempts <= len(self._schedule):

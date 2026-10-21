@@ -31,8 +31,10 @@ from persistence.notifications import next_notification_sequence
 from persistence.outbox import append_event
 from persistence.queue import ConversationNotFound, TurnQueue
 from persistence.schema import notifications, principals, tasks
+from persistence.tenancy import system_entry
 from task_services.platform import Denied, NotFound, PlatformServices
 from task_services.rooms import system_principal_id
+from task_services.org_context import acting_in_org
 
 logger = logging.getLogger("cai.task_result_turns")
 
@@ -62,6 +64,7 @@ class TaskResultTurns:
         self.platform = platform
         self.engine = platform.engine
 
+    @system_entry("worker: task có kết quả chờ đánh thức agent ở mọi org")
     def tick(self, *, org_id: str | None = None, limit: int = BATCH_SIZE) -> list[str]:
         """Xử lý tối đa `limit` task `pending` đã có kết quả; trả request_id đã mở."""
         opened: list[str] = []
@@ -75,7 +78,9 @@ class TaskResultTurns:
             for row in rows:
                 savepoint = conn.begin_nested()
                 try:
-                    request_id = self._handle(conn, dict(row))
+                    # Kiểm quyền/đọc hội thoại (transaction riêng của PlatformServices) chạy trong cây tenant của task.
+                    with acting_in_org(row["org_id"]):
+                        request_id = self._handle(conn, dict(row))
                 except Exception:
                     savepoint.rollback()
                     logger.exception("task %s: lỗi khi mở lượt kết quả; thử lại ở vòng sau", row["task_id"])

@@ -249,7 +249,12 @@ npm run db:down        # tắt; dữ liệu giữ trong volume cai-pgdata
 ```
 
 - Schema nằm ở `backend/persistence/schema.py`; migration ở `backend/migrations/versions/` (head `0030`). Không sửa migration cũ; migration mới viết SQL tường minh, không import bảng từ `persistence.schema`. `alembic check` phải sạch.
-- Bảng checkpoint của LangGraph do `PostgresSaver.setup()` tự tạo, không thuộc migration platform.
+- Bảng checkpoint của LangGraph do `PostgresSaver.setup()` tạo, không thuộc migration platform: `npm run db:migrate` chạy `python -m persistence.checkpoint setup` bằng vai trò migration; worker không có quyền DDL thì báo lỗi kèm gợi ý chạy migrate.
+- **Row-level security theo tenant** ([Spec 110](specs/110-row-level-security-and-tenant-isolation.md), [ADR 020](decisions/020-postgres-row-level-security.md)): mọi bảng có `org_id` chỉ cho thấy dòng của tenant (org gốc + space) đặt ở đầu mỗi transaction; không có phạm vi thì không thấy gì.
+  - Hai vai trò: `CAI_DATABASE_URL` cho API/worker (thành viên `cai_app_rw`, không sở hữu bảng), `CAI_ADMIN_DATABASE_URL` cho migration, checkpoint và lệnh vận hành (thiếu thì dùng URL của app). `npm run db:migrate` tạo vai trò app từ user/mật khẩu của `CAI_DATABASE_URL` (`python -m persistence.app_role ensure`). Một vai trò cho cả hai thì app đi qua RLS: chỉ cảnh báo ở local, production từ chối khởi động.
+  - Code mới chạy ngoài request (worker, scheduler, thread) phải chọn phạm vi: `acting_in_org`/`tenant_scope` cho việc của một org; việc đi qua mọi tenant dùng `system_scope("lý do")`/`@system_entry` và thêm dòng vào `backend/tests/rls_system_scopes.py`. Thread mới không mang phạm vi: dùng `in_current_scope`/`start_thread` và khai trong `backend/tests/unit/test_rls_thread_sites.py`.
+  - Bảng mới có cột org: migration gọi `persistence.rls.enable_org_rls(table)`; `test_rls_policies.py` đỏ khi thiếu policy.
+  - Test integration chạy bằng vai trò app `cai_app_test` dưới RLS; fixture `owner_engine` cho việc cần quyền chủ bảng.
 - Dữ liệu demo GSM cũ trong DB local không được backfill: DB local có dữ liệu trước Spec 009 thì reset (`npm run db:down`, xóa volume `cai-pgdata`, `npm run db:up`, migrate, seed lại). Run tạo trước khi pin Template version không chạy tiếp được (`missing_run_configuration`); tạo request mới.
 - Template version seed trước Spec 015 (`format_version: 1`, khối `delegation`) không đọc được nữa: reset DB như trên rồi seed lại. Run đang mở pin phiên bản graph cũ được worker kết thúc với `graph_version_retired`; tạo request mới ([platform core §16](implementation/platform-core.md#16-graph-agent-hợp-nhất-spec-015)).
 - `CAI_TEST_DATABASE_URL` đổi database test (chạy song song: thêm hậu tố `_gw0`, `_gw1`… theo worker xdist).

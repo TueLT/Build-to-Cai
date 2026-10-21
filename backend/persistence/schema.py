@@ -194,6 +194,8 @@ orgs = Table(
                          ["template_defs.owner_org_id", "template_defs.template_id", "template_defs.version"],
                          name="fk_orgs_template_defs", use_alter=True),
 )
+# Spec 110 §7: policy RLS tìm space của org gốc theo cha.
+Index("ix_orgs_parent_org_id", orgs.c.parent_org_id)
 # Định nghĩa Template theo org sở hữu (Spec 087 §2): định dạng 3, không có `org_id`; mỗi version bất biến (trigger như
 # `template_versions`).
 template_defs = Table(
@@ -1778,3 +1780,37 @@ artifact_data = Table(
     Column("fetched_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now()),
     _same_org_fk(["principal_id"], "principals", ["principal_id"]),
 )
+
+# Outbox email (Spec 102 §4, migration 0078): ghi cùng transaction với thay đổi nghiệp vụ, worker gửi và thử lại.
+# `attempts` tăng mỗi lần claim và làm fencing token khi ghi kết quả; `locked_until` = lease của lần gửi đang chạy.
+# Thân email xóa khi `sent`/`skipped`; dòng xong việc xóa sau 30 ngày (mailer.outbox.RETENTION).
+email_outbox = Table(
+    "email_outbox", metadata,
+    Column("email_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("principal_id", Text),
+    Column("template", Text, nullable=False),
+    Column("locale", Text, nullable=False),
+    Column("to_address", Text, nullable=False),
+    Column("subject", Text, nullable=False),
+    Column("body_text", Text),
+    Column("body_html", Text),
+    Column("dedupe_key", Text),
+    Column("status", Text, nullable=False, server_default=text("'pending'")),
+    Column("attempts", Integer, nullable=False, server_default=text("0")),
+    Column("next_attempt_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now()),
+    Column("locked_until", TIMESTAMP(timezone=True)),
+    Column("last_error", Text),
+    Column("provider_message_id", Text),
+    Column("finished_at", TIMESTAMP(timezone=True)),
+    _created(),
+    _updated(),
+    CheckConstraint("status IN ('pending', 'sent', 'dead', 'skipped')", name="status"),
+    CheckConstraint("locale IN ('vi', 'en')", name="locale"),
+    CheckConstraint("attempts >= 0", name="attempts"),
+    UniqueConstraint("org_id", "dedupe_key"),
+)
+Index("ix_email_outbox_due", email_outbox.c.next_attempt_at, postgresql_where=text("status = 'pending'"))
+Index("ix_email_outbox_finished", email_outbox.c.status, email_outbox.c.finished_at,
+      postgresql_where=text("status <> 'pending'"))
+Index("ix_email_outbox_org_id_created_at", email_outbox.c.org_id, email_outbox.c.created_at)

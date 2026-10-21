@@ -412,10 +412,11 @@ resource "aws_cloudfront_response_headers_policy" "security" {
     }
   }
 
+  # Micro chỉ cho chính app (đọc chính tả, Spec 140); camera, vị trí, thanh toán tắt.
   custom_headers_config {
     items {
       header   = "Permissions-Policy"
-      value    = "camera=(), microphone=(), geolocation=(), payment=()"
+      value    = "camera=(), microphone=(self), geolocation=(), payment=()"
       override = false
     }
   }

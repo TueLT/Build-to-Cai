@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from harness.coordination.worker import Worker
 from test_harness_on_postgres import checkpointer, fixture_task, pg_harness  # noqa: F401
 import test_harness_topology as topo
+from persistence.tenancy import in_current_scope
 
 
 def recovery_worker(engine, coordinator):
@@ -48,7 +49,7 @@ def test_concurrent_sweeps_resume_lost_parent_wakeup_exactly_once(engine, checkp
     monkeypatch.setattr(fresh.coordinator, "resume_completed_assignments", competing_resume)
     workers = [recovery_worker(engine, fresh.coordinator) for _ in range(2)]
     with ThreadPoolExecutor(max_workers=2) as pool:
-        batches = list(pool.map(lambda worker: worker.resume_completed_assignments(), workers))
+        batches = list(pool.map(in_current_scope(lambda worker: worker.resume_completed_assignments()), workers))
 
     recovered = [item for batch in batches for item in batch if item.run_id == parent.run_id]
     assert [item.status for item in recovered] == ["waiting_human"]

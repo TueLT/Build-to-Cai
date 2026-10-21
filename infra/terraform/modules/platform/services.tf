@@ -31,7 +31,7 @@ locals {
     CAI_SECRETS_IDS                 = aws_secretsmanager_secret.app.arn
     CAI_MCP_DIRECTORY_FILE          = "/app/configs/environments/aws/mcp-directory.yaml"
     CAI_GOOGLE_SIGNIN_REDIRECT_URI  = "${local.base_url}/api/v1/auth/google/callback"
-    CAI_EMAIL_BACKEND               = local.email_on ? "ses" : "console"
+    CAI_EMAIL_BACKEND               = local.email_on ? "ses" : "disabled"
     CAI_EMAIL_FROM                  = local.email_on ? coalesce(var.email_from_address, "cAI <no-reply@${var.email_sending_domain}>") : ""
     CAI_EMAIL_SES_CONFIGURATION_SET = local.email_on ? module.email[0].configuration_set_name : ""
     CAI_DATA_KEY_PROVIDER           = "kms"
@@ -254,6 +254,9 @@ module "loadbalancer" {
 
 # --- api ---
 
+# Request đi CloudFront (VPC origin) → ALB nội bộ → api, nên X-Forwarded-For là `<IP người dùng>, <IP CloudFront trong VPC>`
+# (CloudFront thêm IP người xem, ALB thêm IP của CloudFront). Uvicorn chỉ tin địa chỉ trong VPC nên `request.client` là IP
+# người xem, không phải giá trị client tự gửi ở đầu header; app đọc IP theo `CAI_TRUSTED_PROXY_HOPS` (Spec 112).
 module "api" {
   source                        = "../ecs_app"
   name                          = "api"
@@ -264,9 +267,9 @@ module "api" {
   cpu_architecture              = var.cpu_architecture
   cpu                           = var.api.cpu
   memory                        = var.api.memory
-  command                       = ["uvicorn", "--factory", "api.main:create_app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*", "--timeout-graceful-shutdown", "25", "--no-server-header"]
+  command                       = ["uvicorn", "--factory", "api.main:create_app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", var.vpc_cidr, "--timeout-graceful-shutdown", "25", "--no-server-header"]
   container_port                = 8000
-  environment                   = merge(local.app_environment, { OTEL_SERVICE_NAME = "cai-api" })
+  environment                   = merge(local.app_environment, { OTEL_SERVICE_NAME = "cai-api", CAI_TRUSTED_PROXY_HOPS = "2" })
   secrets                       = merge({ CAI_DATABASE_URL = local.db_app_url }, local.connector_client_secrets)
   secret_kms_key_arns           = [module.kms.secrets_key_arn]
   health_check_command          = concat(local.python_health, ["import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"])
@@ -444,7 +447,8 @@ module "mcp" {
 # --- Task admin: migrate và CLI quản trị ---
 # Migrate = `npm run db:migrate` của step 3: alembic và bảng checkpoint chạy bằng role cai_migrator
 # (CAI_ADMIN_DATABASE_URL), rồi `persistence.app_role ensure` cấp role nhóm cai_app_rw cho role trong CAI_DATABASE_URL.
-# CLI quản trị chạy bằng role app nên vẫn chịu RLS.
+# CLI quản trị (`scripts.*`, `python -m mailer`) đọc mọi org bằng `create_admin_engine_from_env()`, tức role cai_migrator
+# (Spec 110); request và worker đi qua RLS bằng role app.
 
 module "admin" {
   source           = "../ecs_app"
@@ -464,13 +468,17 @@ module "admin" {
   environment         = merge(local.app_environment, { OTEL_SERVICE_NAME = "cai-admin", CAI_OTEL_ENABLED = "false" })
   secrets             = { CAI_ADMIN_DATABASE_URL = local.db_migrator_url, CAI_DATABASE_URL = local.db_app_url }
   secret_kms_key_arns = [module.kms.secrets_key_arn]
-  task_policies       = { files = data.aws_iam_policy_document.files_restore.json, app-secret = data.aws_iam_policy_document.app_secret.json }
-  log_retention_days  = var.log_retention_days
-  ops_kms_key_arn     = module.kms.ops_key_arn
-  vpc_id              = module.network.vpc_id
-  subnet_ids          = module.network.app_subnet_ids
-  egress_cidrs        = var.app_egress
-  create_service      = false
+  # ses-send: `python -m mailer send-test` kiểm cấu hình gửi email từ task này (Spec 102 §6).
+  task_policies = merge(
+    { files = data.aws_iam_policy_document.files_restore.json, app-secret = data.aws_iam_policy_document.app_secret.json },
+    local.email_on ? { ses-send = data.aws_iam_policy_document.ses_send[0].json } : {},
+  )
+  log_retention_days = var.log_retention_days
+  ops_kms_key_arn    = module.kms.ops_key_arn
+  vpc_id             = module.network.vpc_id
+  subnet_ids         = module.network.app_subnet_ids
+  egress_cidrs       = var.app_egress
+  create_service     = false
   # ECS Exec cho task admin: chuyển dữ liệu từ VPS qua port forwarding (docs/deployment/aws/cutover-from-vps.md).
   enable_execute_command = var.enable_execute_command
   cluster_arn            = module.cluster.cluster_arn

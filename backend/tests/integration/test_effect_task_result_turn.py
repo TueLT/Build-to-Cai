@@ -34,6 +34,7 @@ from template.store import TemplateStore
 from test_template_platform import CONFIG, PEOPLE
 from tests.db_support import set_approval_mode
 from tests.template_fixtures import FIXTURE_TEMPLATES
+from persistence.tenancy import in_current_scope
 
 ORG_B = "org-sample-b"
 DESK_HEAD, OPS_LEAD = "user-b-desk-head", "user-b-ops-lead"
@@ -271,7 +272,7 @@ def test_parallel_ticks_open_one_request(flow, engine):
         barrier.wait()
         opened.extend(turns(engine).tick(org_id=ORG_B))
 
-    threads = [threading.Thread(target=tick) for _ in range(2)]
+    threads = [threading.Thread(target=in_current_scope(tick)) for _ in range(2)]
     for thread in threads:
         thread.start()
     for thread in threads:
@@ -280,3 +281,7 @@ def test_parallel_ticks_open_one_request(flow, engine):
         count = conn.execute(select(func.count()).select_from(turn_requests).where(
             turn_requests.c.result_task_id == task_id)).scalar_one()
     assert len(opened) == 1 and count == 1
+    # DB test dùng chung: hủy lượt để worker của test sau không nhận nó.
+    cancelled = client.post(f"/api/v1/requests/{opened[0]}/cancel", json={"expected_version": 0},
+                            headers=headers(DESK_HEAD))
+    assert cancelled.status_code == 200, cancelled.text
