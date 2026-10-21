@@ -126,8 +126,10 @@ class ConnectorPreviewTool(ContractModel):
     read_only_hint: bool | None = None
     # Spec 091 §1, §4: tier suy ra (ghi vào binding khi bật) và đường duyệt của tool ghi (`auto` = bộ duyệt tự động ở
     # chế độ Tự động; `human` = luôn người duyệt). Tool đọc: `approval` null.
+    # Giữ thứ tự giá trị như `template.model.ApprovalRoute`: typing cache Literal theo tập giá trị, nên lệch thứ tự làm
+    # enum trong OpenAPI đổi theo thứ tự import.
     risk_tier: BindingRiskTier | None = None
-    approval: Literal["auto", "human"] | None = None
+    approval: Literal["human", "auto"] | None = None
     bindable: bool
     reason: UnbindableReason | None = None
 

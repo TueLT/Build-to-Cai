@@ -3,11 +3,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next';
 import {
   asApiError,
-  ApiError, getAgentCreationOptions, getTemplateConfig, saveTemplateConfig, setAgentStatus,
-  type AgentCreationOptions, type AgentLifecycleReceipt, type SaveTemplateConfigCommand,
-  type TemplateConfigView,
+  ApiError, downloadSkillBundle, downloadTemplateBundle, getAgentCreationOptions, getTemplateConfig, saveTemplateConfig,
+  setAgentStatus, type AgentCreationOptions, type AgentLifecycleReceipt, type SaveTemplateConfigCommand,
+  type SkillImportReceipt, type TemplateConfigView, type TemplateImportReceipt,
 } from '../../../api/client';
-import { ChevronDown, ChevronRight, Search, X } from 'lucide';
+import { ChevronDown, ChevronRight, Download, Search, Upload, X } from 'lucide';
 import { CaiMascot } from '../../common/CaiMascot';
 import { Dropdown, type DropdownOption } from '../../common/Dropdown';
 import { MorphIcon } from '../../common/MorphIcon';
@@ -16,6 +16,7 @@ import { toast, toastApiError, toastSuccess } from '../../common/Toaster';
 import { agentMascotColor } from '../../../lib/agentMascotColor';
 import type { CaiMascotColor } from '../../../lib/caiMascotSprite';
 import { AgentCreateForm, hasAgentDraft } from '../AgentCreateForm';
+import { SkillImportDialog, TemplateImportDialog } from '../BundleDialogs';
 import { ROLE_ACTIONS } from '../roleActions';
 import { EMPTY_STAT, useAgentStats } from '../agentStats';
 import { AgentImpactCard, AgentStatRow } from './TemplateStats';
@@ -99,6 +100,9 @@ export function TemplateEditorView({ devUser, focus }: { devUser: string; focus?
   const [saveError, setSaveError] = useState<ApiError | null>(null);
   // Bộ chọn Template (Spec 087 §5): null = Template org đang dùng; id khác = định nghĩa org gốc sở hữu mà không dùng.
   const [templateId, setTemplateId] = useState<string | null>(null);
+  // Xuất/nhập gói (Spec 160, 161): hộp thoại nhập đang mở và nút xuất đang chạy.
+  const [bundleDialog, setBundleDialog] = useState<'template' | 'skills' | null>(null);
+  const [exporting, setExporting] = useState(false);
   const editorRef = useRef<HTMLDivElement>(null);
 
   // Thông báo kết quả dùng toast chung (common/Toaster): 5 giây, góc trên bên phải; mặc định là thao tác hợp lệ.
@@ -267,6 +271,37 @@ export function TemplateEditorView({ devUser, focus }: { devUser: string; focus?
       setSaving(false);
     }
   };
+  // Xuất bản đã lưu (không gồm thay đổi chưa lưu); Template không dùng thì gửi template_id.
+  const exportBundle = async (skillId?: string) => {
+    if (!model) return;
+    setExporting(true);
+    try {
+      const target = inUse ? undefined : model.templateId;
+      const file = skillId ? await downloadSkillBundle([skillId], { devUser, template_id: target })
+        : await downloadTemplateBundle({ devUser, template_id: target });
+      toastSuccess(tr('Đã tải {{file}}.', { file }));
+    } catch (cause) {
+      toastApiError(cause);
+    } finally {
+      setExporting(false);
+    }
+  };
+  const templateImported = async (receipt: TemplateImportReceipt) => {
+    setBundleDialog(null);
+    announceTemplateVersion(receipt.version, 'template-editor');
+    // Gói nhập thành Template tổ chức sở hữu (không phải Template đang chạy): mở nó trong bộ chọn để xem ngay.
+    if (templateId === receipt.template_id) await fetchView();
+    else setTemplateId(receipt.template_id);
+  };
+  const skillsImported = async (receipt: SkillImportReceipt) => {
+    setBundleDialog(null);
+    if (inUse) announceTemplateVersion(receipt.template_version, 'template-editor');
+    await fetchView();
+    if (receipt.skills[0]) {
+      setNavFold((prev) => ({ ...prev, [tr('Kỹ năng')]: false }));
+      select(`skill:${receipt.skills[0]}`);
+    }
+  };
   const discard = () => { setDraft(clone(base)); setEditingAgent(null); setNote(''); setConfirm(false); setSaveError(null); toastSuccess(tr('Đã hủy thay đổi chưa lưu.')); };
 
   if (load.state === 'loading' && !ready) return <div className="tpl"><div className="editor" aria-busy="true"><div className="state" role="status">{tr('Đang đọc cấu hình Template…')}</div></div></div>;
@@ -298,7 +333,8 @@ export function TemplateEditorView({ devUser, focus }: { devUser: string; focus?
     { title: tr('Tri thức và công cụ'), ids: ['corpora', 'tools'] },
     { title: tr('Hành động và quyền'), ids: ['effects', 'roles'] },
     { title: tr('Phòng, quy tắc, lịch'), ids: ['rooms', 'rules', 'triggers'] },
-    ...(model.skillIds.length ? [{ title: tr('Kỹ năng'), ids: model.skillIds.map((f) => `skill:${f}`) }] : []),
+    // Nhóm Kỹ năng luôn có (kể cả rỗng) để có lối "Nhập kỹ năng" (Spec 160); space chỉ xem nên ẩn khi rỗng.
+    ...(model.skillIds.length || !managedBy ? [{ title: tr('Kỹ năng'), ids: model.skillIds.map((f) => `skill:${f}`) }] : []),
   ];
   const ctx: EditorContext = { model, base, draft, v, open, setOpen, forgetOpen, update, toast: notify, devUser };
   const statusClass = errCount ? 'bad' : dirtyCount ? 'warn' : 'ok';
@@ -319,7 +355,8 @@ export function TemplateEditorView({ devUser, focus }: { devUser: string; focus?
   const usage = (item: (typeof choices)[number]) => (item.in_use ? tr('Org đang dùng')
     : item.spaces ? tr('{{n}} space đang dùng', { n: item.spaces }) : tr('Chưa space nào dùng'));
   const templateOptions: DropdownOption<string>[] = choices.map((item) => ({
-    value: item.template_id, label: item.name, sublabel: usage(item), triggerLabel: item.name,
+    // Id kèm cách dùng: Template nhập thành bản sao có thể trùng tên với bản gốc (Spec 161).
+    value: item.template_id, label: item.name, sublabel: `${usage(item)} · ${item.template_id}`, triggerLabel: item.name,
   }));
   const current = choices.find((item) => item.template_id === view.template_id);
   const pickTemplate = (id: string) => {
@@ -349,6 +386,18 @@ export function TemplateEditorView({ devUser, focus }: { devUser: string; focus?
             )}
             {!managedBy && current ? <span className="muted tp-picker-usage">{usage(current)}</span> : null}
           </div>
+          {!managedBy ? (
+            <div className="tb-right">
+              <button type="button" className="tp-btn tp-btn-sm" disabled={exporting} onClick={() => void exportBundle()}
+                title={tr('Tải Template (bản đã lưu v{{v}}) thành file .zip để nhập vào tổ chức khác.', { v: version })}>
+                <MorphIcon icon={Download} size={14} aria-hidden="true" />{tr('Xuất')}
+              </button>
+              <button type="button" className="tp-btn tp-btn-sm" disabled={dirtyCount > 0} onClick={() => setBundleDialog('template')}
+                title={dirtyCount > 0 ? tr('Lưu hoặc hủy thay đổi trước khi nhập.') : tr('Nhập Template hoặc space từ file .zip đã xuất.')}>
+                <MorphIcon icon={Upload} size={14} aria-hidden="true" />{tr('Nhập')}
+              </button>
+            </div>
+          ) : null}
         </header>
         {managedBy ? (
           <p className="tp-managed" role="note">{tr('Do {{name}} quản lý. Bạn chỉ xem được cấu hình này; thay đổi do org cha thực hiện.', { name: managedBy })}</p>
@@ -393,6 +442,12 @@ export function TemplateEditorView({ devUser, focus }: { devUser: string; focus?
                       </button>
                     );
                   }) : null}
+                  {g.title === tr('Kỹ năng') && !folded && !query && !managedBy ? (
+                    <button type="button" className="tp-nav-item tp-nav-add" onClick={() => setBundleDialog('skills')}
+                      disabled={dirtyCount > 0} title={dirtyCount > 0 ? tr('Lưu hoặc hủy thay đổi trước khi nhập.') : undefined}>
+                      + {tr('Nhập kỹ năng')}
+                    </button>
+                  ) : null}
                   {g.title === 'Agent' && !folded && !query && !managedBy && inUse ? (
                     <button type="button" className="tp-nav-item tp-nav-add" onClick={() => void openCreate()}
                       disabled={dirtyCount > 0} title={dirtyCount > 0 ? tr('Lưu hoặc hủy thay đổi trước khi thêm agent.') : undefined}>
@@ -424,6 +479,15 @@ export function TemplateEditorView({ devUser, focus }: { devUser: string; focus?
                   <h2>{titleOf(sel)}</h2>
                 </div>
               </div>
+              {sel.startsWith('skill:') && !managedBy ? (
+                <div className="tp-lifecycle">
+                  <button type="button" className="tp-btn tp-btn-sm" disabled={exporting || !base[sel]}
+                    title={!base[sel] ? tr('Kỹ năng chưa lưu; lưu trước khi xuất.') : tr('Tải kỹ năng theo chuẩn Agent Skills (bản đã lưu).')}
+                    onClick={() => void exportBundle(sel.slice('skill:'.length))}>
+                    <MorphIcon icon={Download} size={14} aria-hidden="true" />{tr('Xuất kỹ năng')}
+                  </button>
+                </div>
+              ) : null}
               {isAgent && !managedBy ? (
                 // Một chỉ báo khóa: nút mở khóa + dòng chữ nhỏ (không còn badge "Đang khóa" và băng chữ riêng).
                 <div className="tp-lifecycle">
@@ -551,6 +615,13 @@ export function TemplateEditorView({ devUser, focus }: { devUser: string; focus?
               </div>
             ))}
           </aside>
+        ) : null}
+        {bundleDialog === 'template' ? (
+          <TemplateImportDialog devUser={devUser} onClose={() => setBundleDialog(null)} onImported={(receipt) => void templateImported(receipt)} />
+        ) : null}
+        {bundleDialog === 'skills' ? (
+          <SkillImportDialog devUser={devUser} templateId={inUse ? undefined : model.templateId} onClose={() => setBundleDialog(null)}
+            onImported={(receipt) => void skillsImported(receipt)} />
         ) : null}
         {confirmDisable && sel.startsWith('agent:') ? (() => {
           const agentName = String(draft[sel]?.display_name || sel.slice('agent:'.length));

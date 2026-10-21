@@ -1,5 +1,15 @@
 // Bản dịch tiếng Anh của màn Cấu hình Template. Khóa là chuỗi tiếng Việt gốc (xem i18n.ts).
 export const EN: Record<string, string> = {
+  "Xuất": "Export",
+  "Nhập": "Import",
+  "Xuất kỹ năng": "Export skill",
+  "Nhập kỹ năng": "Import skills",
+  "Đã tải {{file}}.": "Downloaded {{file}}.",
+  "Lưu hoặc hủy thay đổi trước khi nhập.": "Save or discard your changes before importing.",
+  "Nhập Template hoặc space từ file .zip đã xuất.": "Import a Template or space from an exported .zip file.",
+  "Tải Template (bản đã lưu v{{v}}) thành file .zip để nhập vào tổ chức khác.": "Download this Template (saved v{{v}}) as a .zip to import into another organization.",
+  "Kỹ năng chưa lưu; lưu trước khi xuất.": "This skill is not saved yet; save it before exporting.",
+  "Tải kỹ năng theo chuẩn Agent Skills (bản đã lưu).": "Download the saved skill in the Agent Skills format.",
   "(chưa có mã)": "(no id yet)",
   "(chưa có tên)": "(no name yet)",
   "(chưa đặt tên)": "(unnamed)",

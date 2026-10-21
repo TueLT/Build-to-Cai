@@ -360,6 +360,41 @@ describe('TemplateEditorView', () => {
     expect(screen.getByRole('group', { name: 'Nội dung (chỉ xem)' })).toBeDisabled();
     await goto('Template');
     expect(screen.getByRole('group', { name: 'Nội dung (chỉ xem)' })).toBeDisabled();
+    // Space không xuất/nhập Template (org cha quản lý).
+    expect(screen.queryByRole('button', { name: 'Xuất' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Nhập' })).not.toBeInTheDocument();
+  });
+
+  it('Spec 160/161: xuất Template và một kỹ năng thành .zip; nhập kỹ năng mở hộp thoại; có thay đổi chưa lưu thì không nhập', async () => {
+    const zip = (name: string) => new Response(new Uint8Array([80, 75]), {
+      status: 200, headers: { 'content-type': 'application/zip', 'content-disposition': `attachment; filename="${name}"` },
+    });
+    Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => undefined });
+    const stub = stubFetch((url) => {
+      if (url.includes('/api/v1/admin/agent-stats')) return jsonResponse(STATS);
+      if (url.includes('/admin/template-config/skills/export')) return zip('stock-review.zip');
+      if (url.includes('/admin/template-config/export')) return zip('_sample-v2.zip');
+      if (url.includes('/api/v1/admin/template-config')) return jsonResponse(view(2, content()));
+      return undefined;
+    });
+    renderWithToaster(<TemplateEditorView devUser={ADMIN} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Xuất' }));
+    expect(await screen.findByText('Đã tải _sample-v2.zip.')).toBeInTheDocument();
+    expect(stub.callsTo('/admin/template-config/export')[0].url).not.toContain('template_id');
+
+    await goto('Rà soát tồn kho');
+    fireEvent.click(screen.getByRole('button', { name: 'Xuất kỹ năng' }));
+    expect(await screen.findByText('Đã tải stock-review.zip.')).toBeInTheDocument();
+    expect(stub.callsTo('/skills/export')[0].url).toContain('skill_ids=stock-review');
+
+    fireEvent.click(within(nav()).getByRole('button', { name: '+ Nhập kỹ năng' }));
+    expect(await screen.findByRole('dialog', { name: 'Nhập kỹ năng' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Hủy' }));
+
+    await goto('Thông tin Template');
+    fireEvent.change(within(editor('Thông tin Template')).getByLabelText('Mô tả'), { target: { value: 'Đổi' } });
+    expect(screen.getByRole('button', { name: 'Nhập' })).toBeDisabled();
+    expect(within(nav()).getByRole('button', { name: '+ Nhập kỹ năng' })).toBeDisabled();
   });
 
   it('bộ chọn Template (Spec 087 §5): mở Template org không dùng, không có mục người/thêm agent, lưu gửi template_id', async () => {

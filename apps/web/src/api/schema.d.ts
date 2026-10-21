@@ -182,6 +182,14 @@ export interface paths {
      */
     post: operations["refresh_space_corpora"];
   };
+  "/api/v1/admin/spaces/{org_id}/export": {
+    /**
+     * Export Space Bundle
+     * @description Gói `space` (Spec 161): định nghĩa ở version space ghim + tên; giá trị slot và người (id, tên, role; không email) chỉ
+     * khi chọn. Cần `space.manage` ở org gốc; audit `space.exported`.
+     */
+    get: operations["export_space_bundle"];
+  };
   "/api/v1/admin/spaces/{org_id}/members": {
     /**
      * Put Space Members
@@ -210,6 +218,29 @@ export interface paths {
      */
     delete: operations["delete_template_agent"];
   };
+  "/api/v1/admin/template-config/export": {
+    /**
+     * Export Template Bundle
+     * @description Gói `template` (Spec 161): định nghĩa org đang ghim, hoặc định nghĩa org sở hữu (`template_id`, `version` mặc định
+     * mới nhất). Không có người, credential hay giá trị slot. Cần `role.manage`; audit `template.exported`.
+     */
+    get: operations["export_template_bundle"];
+  };
+  "/api/v1/admin/template-config/import": {
+    /**
+     * Import Template Bundle
+     * @description Áp gói đã xem trước thành định nghĩa org sở hữu (`role.manage`; thêm `connector.manage` khi có tool `mcp`);
+     * audit `template.imported`.
+     */
+    post: operations["import_template_bundle"];
+  };
+  "/api/v1/admin/template-config/import/preview": {
+    /**
+     * Preview Template Import
+     * @description Xem trước nhập gói Template/space: chế độ (mới, version mới, không đổi, org đang chạy), tóm tắt, diff, lỗi chặn.
+     */
+    post: operations["preview_template_import"];
+  };
   "/api/v1/admin/template-config/skill-file": {
     /**
      * Get Template Skill File
@@ -217,6 +248,27 @@ export interface paths {
      * Template; cần `role.manage` như đọc cấu hình.
      */
     get: operations["get_template_skill_file"];
+  };
+  "/api/v1/admin/template-config/skills/export": {
+    /**
+     * Export Skill Bundle
+     * @description Gói `skills` (Spec 160) theo chuẩn Agent Skills; cần `role.manage`; audit `skill.exported`.
+     */
+    get: operations["export_skill_bundle"];
+  };
+  "/api/v1/admin/template-config/skills/import": {
+    /**
+     * Import Skill Bundle
+     * @description Lưu skill đã chọn thành một Template version (như màn Template); audit `skill.imported`.
+     */
+    post: operations["import_skill_bundle"];
+  };
+  "/api/v1/admin/template-config/skills/import/preview": {
+    /**
+     * Preview Skill Import
+     * @description Xem trước nhập skill: từng skill mới/trùng/không đổi/lỗi, ghi chú (scripts, allowed-tools), agent đang dùng.
+     */
+    post: operations["preview_skill_import"];
   };
   "/api/v1/admin/template-versions": {
     /**
@@ -2820,6 +2872,115 @@ export interface components {
        */
       verdict: "approve" | "block" | "none" | "limit";
     };
+    /** BundleAgentSummary */
+    BundleAgentSummary: {
+      /** Agent Id */
+      agent_id: string;
+      /**
+       * Disabled
+       * @default false
+       */
+      disabled?: boolean;
+      /** Name */
+      name: string;
+    };
+    /** BundleConnectorSummary */
+    BundleConnectorSummary: {
+      /**
+       * Available
+       * @description Connector có trong danh mục của deployment này
+       */
+      available: boolean;
+      /** Server Ref */
+      server_ref: string;
+      /** Tools */
+      tools: number;
+    };
+    /** BundleFileChange */
+    BundleFileChange: {
+      /**
+       * Change
+       * @enum {string}
+       */
+      change: "add" | "update" | "remove";
+      /**
+       * Diff
+       * @description Unified diff (rỗng với file byte)
+       */
+      diff: string;
+      /** Path */
+      path: string;
+    };
+    /** BundleIssue */
+    BundleIssue: {
+      /** File */
+      file: string;
+      /** Message */
+      message: string;
+      /** Path */
+      path: string;
+    };
+    /** BundleSlotSummary */
+    BundleSlotSummary: {
+      /**
+       * Description
+       * @default
+       */
+      description?: string;
+      /** Name */
+      name: string;
+      /** Required */
+      required: boolean;
+      /** Type */
+      type: string;
+    };
+    /** BundleSpaceMember */
+    BundleSpaceMember: {
+      /** Display Name */
+      display_name: string;
+      /**
+       * Match
+       * @description ok = người active của org nhập; not_in_org = bỏ qua; space_manager = hàng rào Q2, bỏ qua
+       * @enum {string}
+       */
+      match: "ok" | "not_in_org" | "space_manager";
+      /** Principal Id */
+      principal_id: string;
+      /** Role Ids */
+      role_ids: string[];
+    };
+    /** BundleSpacePrefill */
+    BundleSpacePrefill: {
+      /** Members */
+      members: components["schemas"]["BundleSpaceMember"][];
+      /** Name */
+      name: string;
+      /** Slot Values */
+      slot_values: {
+        [key: string]: string;
+      };
+    };
+    /** BundleTemplateSummary */
+    BundleTemplateSummary: {
+      /** Agents */
+      agents: components["schemas"]["BundleAgentSummary"][];
+      /** Artifacts */
+      artifacts: number;
+      /** Connectors */
+      connectors: components["schemas"]["BundleConnectorSummary"][];
+      /** Corpora */
+      corpora: number;
+      /** Has Scripts */
+      has_scripts: boolean;
+      /** Roles */
+      roles: string[];
+      /** Skills */
+      skills: string[];
+      /** Slots */
+      slots: components["schemas"]["BundleSlotSummary"][];
+      /** Triggers */
+      triggers: number;
+    };
     /** CancelRequestCommand */
     CancelRequestCommand: {
       /** Expected Version */
@@ -3002,7 +3163,7 @@ export interface components {
     /** ConnectorPreviewTool */
     ConnectorPreviewTool: {
       /** Approval */
-      approval?: ("auto" | "human") | null;
+      approval?: ("human" | "auto") | null;
       /** Bindable */
       bindable: boolean;
       /** Description */
@@ -6056,6 +6217,85 @@ export interface components {
        */
       truncated?: boolean;
     };
+    /** SkillImportAgent */
+    SkillImportAgent: {
+      /** Agent Id */
+      agent_id: string;
+      /** Disabled */
+      disabled: boolean;
+      /** Name */
+      name: string;
+      /** Tools */
+      tools: string[];
+    };
+    /** SkillImportFile */
+    SkillImportFile: {
+      /** Path */
+      path: string;
+      /** Size */
+      size: number;
+    };
+    /** SkillImportItem */
+    SkillImportItem: {
+      /**
+       * Bound Agents
+       * @description Agent đang gắn skill cùng id (ghi đè đổi hành vi ở run mới)
+       */
+      bound_agents: string[];
+      /** Description */
+      description: string;
+      /** Diff */
+      diff: string;
+      /** Files */
+      files: components["schemas"]["SkillImportFile"][];
+      /** Has Scripts */
+      has_scripts: boolean;
+      /** Issues */
+      issues: components["schemas"]["BundleIssue"][];
+      /** Name */
+      name: string;
+      /** Notes */
+      notes: string[];
+      /** Required Tools */
+      required_tools: string[];
+      /** Skill Id */
+      skill_id: string;
+      /** Source Id */
+      source_id: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "new" | "conflict" | "unchanged" | "invalid";
+    };
+    /** SkillImportPreview */
+    SkillImportPreview: {
+      /** Agents */
+      agents: components["schemas"]["SkillImportAgent"][];
+      /** Bundle Digest */
+      bundle_digest: string;
+      /** Ignored Files */
+      ignored_files: string[];
+      /** Skills */
+      skills: components["schemas"]["SkillImportItem"][];
+      /** Template Id */
+      template_id: string;
+      /** Template Name */
+      template_name: string;
+      /** Template Version */
+      template_version: number;
+    };
+    /** SkillImportReceipt */
+    SkillImportReceipt: {
+      /** Changed Sections */
+      changed_sections: string[];
+      /** Digest */
+      digest: string;
+      /** Skills */
+      skills: string[];
+      /** Template Version */
+      template_version: number;
+    };
     /**
      * SkillOption
      * @description Skill trong catalog của Template: hướng dẫn quy trình, không cấp quyền; không kèm thân skill.
@@ -6868,6 +7108,58 @@ export interface components {
       requires_approval: boolean;
       /** Tool Id */
       tool_id?: string | null;
+    };
+    /**
+     * TemplateImportPreview
+     * @description Xem trước nhập Template/space (Spec 161 §2); `issues` không rỗng hoặc `mode` in_use/unchanged → không áp được.
+     */
+    TemplateImportPreview: {
+      /** Bundle Digest */
+      bundle_digest: string;
+      /** Current Version */
+      current_version?: number | null;
+      /** Description */
+      description: string;
+      /** Files */
+      files: components["schemas"]["BundleFileChange"][];
+      /** Issues */
+      issues: components["schemas"]["BundleIssue"][];
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "template" | "space";
+      /**
+       * Mode
+       * @enum {string}
+       */
+      mode: "new" | "new_version" | "unchanged" | "in_use" | "invalid";
+      /** Name */
+      name: string;
+      /** Needs Connector Manage */
+      needs_connector_manage: boolean;
+      /** Next Version */
+      next_version?: number | null;
+      /** Source Template Id */
+      source_template_id?: string | null;
+      space?: components["schemas"]["BundleSpacePrefill"] | null;
+      summary?: components["schemas"]["BundleTemplateSummary"] | null;
+      /** Template Id */
+      template_id: string;
+    };
+    /** TemplateImportReceipt */
+    TemplateImportReceipt: {
+      /** Created */
+      created: boolean;
+      /** Digest */
+      digest: string;
+      /** Name */
+      name: string;
+      space?: components["schemas"]["BundleSpacePrefill"] | null;
+      /** Template Id */
+      template_id: string;
+      /** Version */
+      version: number;
     };
     /** TemplateRoleView */
     TemplateRoleView: {
@@ -9169,6 +9461,69 @@ export interface operations {
     };
   };
   /**
+   * Export Space Bundle
+   * @description Gói `space` (Spec 161): định nghĩa ở version space ghim + tên; giá trị slot và người (id, tên, role; không email) chỉ
+   * khi chọn. Cần `space.manage` ở org gốc; audit `space.exported`.
+   */
+  export_space_bundle: {
+    parameters: {
+      query?: {
+        include_slot_values?: boolean;
+        include_people?: boolean;
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        org_id: string;
+      };
+    };
+    responses: {
+      /** @description Gói cai-bundle (zip). */
+      200: {
+        content: {
+          "application/zip": unknown;
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
    * Put Space Members
    * @description Thay người của space (chỉ người của org cha, không gồm người quản lý space); audit `space.members_changed`.
    */
@@ -9411,6 +9766,228 @@ export interface operations {
     };
   };
   /**
+   * Export Template Bundle
+   * @description Gói `template` (Spec 161): định nghĩa org đang ghim, hoặc định nghĩa org sở hữu (`template_id`, `version` mặc định
+   * mới nhất). Không có người, credential hay giá trị slot. Cần `role.manage`; audit `template.exported`.
+   */
+  export_template_bundle: {
+    parameters: {
+      query?: {
+        template_id?: string | null;
+        version?: number | null;
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Gói cai-bundle (zip). */
+      200: {
+        content: {
+          "application/zip": unknown;
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Import Template Bundle
+   * @description Áp gói đã xem trước thành định nghĩa org sở hữu (`role.manage`; thêm `connector.manage` khi có tool `mcp`);
+   * audit `template.imported`.
+   */
+  import_template_bundle: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "multipart/form-data": {
+          /**
+           * Format: binary
+           * @description Gói .zip (hoặc SKILL.md)
+           */
+          file: string;
+          /** @description JSON của TemplateImportCommand */
+          options?: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["TemplateImportReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Length Required */
+      411: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Preview Template Import
+   * @description Xem trước nhập gói Template/space: chế độ (mới, version mới, không đổi, org đang chạy), tóm tắt, diff, lỗi chặn.
+   */
+  preview_template_import: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "multipart/form-data": {
+          /** @description Nhập thành bản sao với id này (tùy chọn) */
+          as_template_id?: string;
+          /**
+           * Format: binary
+           * @description Gói .zip (hoặc SKILL.md)
+           */
+          file: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["TemplateImportPreview"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Length Required */
+      411: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
    * Get Template Skill File
    * @description Spec 063 §3: nội dung một file trong thư mục skill (text; `scripts/`, `assets/` đọc từ kho blob) để xem ở màn
    * Template; cần `role.manage` như đọc cấu hình.
@@ -9454,6 +10031,227 @@ export interface operations {
       };
       /** @description Conflict */
       409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Export Skill Bundle
+   * @description Gói `skills` (Spec 160) theo chuẩn Agent Skills; cần `role.manage`; audit `skill.exported`.
+   */
+  export_skill_bundle: {
+    parameters: {
+      query: {
+        /** @description Id skill, cách nhau bằng dấu phẩy */
+        skill_ids: string;
+        template_id?: string | null;
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Gói cai-bundle (zip). */
+      200: {
+        content: {
+          "application/zip": unknown;
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Import Skill Bundle
+   * @description Lưu skill đã chọn thành một Template version (như màn Template); audit `skill.imported`.
+   */
+  import_skill_bundle: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "multipart/form-data": {
+          /**
+           * Format: binary
+           * @description Gói .zip (hoặc SKILL.md)
+           */
+          file: string;
+          /** @description JSON của SkillImportCommand */
+          options?: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["SkillImportReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Length Required */
+      411: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Preview Skill Import
+   * @description Xem trước nhập skill: từng skill mới/trùng/không đổi/lỗi, ghi chú (scripts, allowed-tools), agent đang dùng.
+   */
+  preview_skill_import: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "multipart/form-data": {
+          /**
+           * Format: binary
+           * @description Gói .zip (hoặc SKILL.md)
+           */
+          file: string;
+          /** @description Template org sở hữu (mặc định Template org đang dùng) */
+          template_id?: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["SkillImportPreview"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Length Required */
+      411: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };
