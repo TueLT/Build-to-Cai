@@ -45,3 +45,14 @@ Thumbs.db
 .dev
 # Video giới thiệu (Remotion, không theo dõi trong repo)
 /video/
+
+# Terraform (infra/terraform): thư mục provider, state, biến thật và cấu hình backend chứa tên bucket — không commit.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+*.tfvars
+!*.tfvars.example
+infra/terraform/backend.hcl
+infra/terraform/modules/**/.terraform.lock.hcl

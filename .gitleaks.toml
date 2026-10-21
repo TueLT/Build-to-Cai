@@ -1,0 +1,10 @@
+# Quét secret (check B4 của kế hoạch production): CI chạy gitleaks trên commit mới và trên cây file hiện tại
+# (.github/workflows/infra.yml). Dùng bộ luật mặc định; chỉ bỏ qua giá trị giả có chủ đích trong test.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Giá trị giả trong test, không phải secret thật"
+regexes = [
+  '''lsv2_pt_khong-co-that''',
+]

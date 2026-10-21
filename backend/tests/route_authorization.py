@@ -34,6 +34,8 @@ class Expectation:
 
 PUBLIC_ROUTES: dict[tuple[str, str], str] = {
     ("GET", "/api/health"): "Liveness, không trả dữ liệu nghiệp vụ.",
+    # Spec 103 §4: ALB/deploy gọi không có danh tính; chỉ trả ready/not_ready và mã lý do, không chi tiết hạ tầng.
+    ("GET", "/api/health/ready"): "Readiness (DB + migration ở head) cho load balancer; không dữ liệu nghiệp vụ.",
     ("GET", "/openapi.json"): "Contract công khai của API (FastAPI).",
     ("GET", "/docs"): "Swagger UI của FastAPI, chỉ đọc contract.",
     ("GET", "/docs/oauth2-redirect"): "Trang redirect tĩnh của Swagger UI.",

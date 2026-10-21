@@ -54,6 +54,9 @@ from harness.coordination.approval_classifier import APPROVAL_CLASSIFIER_MODEL_R
 from harness.coordination.graphs import ProviderBackoff, build_agent_graph, recursion_limit_for
 from harness.coordination.orchestrator import Coordinator, InvalidRunState
 from harness.coordination.worker import DEFAULT_MAX_ATTEMPTS, DEFAULT_RETRY_BACKOFF_SECONDS, Worker
+from observability.logs import configure_logging
+from observability.otel import mark_idle, setup_tracing, shutdown_tracing, stage_span
+from observability.worker_vitals import WorkerVitals
 from harness.runtime.access_needs import access_question
 from harness.runtime.attachments import AttachmentContextModel, FileReader
 from harness.runtime.budget import TreeLimits
@@ -1244,25 +1247,44 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
         on_request_finished=tree_cleaner.clean_request if tree_cleaner is not None else None)
 
 
+# Bước chạy mỗi lượt mà không phải việc của người dùng: không mở span (Spec 103 §2).
+UNTRACED_STAGES = frozenset({"leader lock", "worker metrics"})
+
+
 def run_stage(name: str, step: Callable[[], Any], default: Any = None) -> Any:
-    """Một bước của vòng worker; lỗi chỉ log để bước khác (routine tick, request khác) vẫn chạy."""
-    try:
-        return step()
-    except Exception:
-        logger.exception("bước %s lỗi; thử lại ở lượt sau", name)
-        return default
+    """Một bước của vòng worker; lỗi chỉ log để bước khác (routine tick, request khác) vẫn chạy. Mỗi bước có việc là
+    một span OpenTelemetry (no-op khi tắt); bước không có việc bị bỏ khi xuất."""
+    if name in UNTRACED_STAGES:
+        try:
+            return step()
+        except Exception:
+            logger.exception("bước %s lỗi; thử lại ở lượt sau", name)
+            return default
+    with stage_span(name) as span:
+        try:
+            result = step()
+        except Exception as exc:
+            span.record_exception(exc)
+            logger.exception("bước %s lỗi; thử lại ở lượt sau", name)
+            return default
+        if not result:
+            mark_idle(span)
+        return result
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    # Spec 103 §1: log chữ như cũ ở local, JSON (trace_id, che secret) khi CAI_LOG_FORMAT=json.
+    configure_logging("worker")
     settings = RunnerSettings.from_env()
     # Spec 013 §4/Spec 038: validate tracing; tracing tự động của LangSmith luôn tắt (cAI tự phát span).
     apply_tracing_policy()
-    stopping = False
+    # Spec 103 §2: span OpenTelemetry khi CAI_OTEL_ENABLED=true.
+    setup_tracing("cai-worker")
+    # Spec 103 §4: SIGTERM (ECS dừng task) đặt cờ; giấc chờ giữa hai lượt bị cắt ngay, lượt đang chạy làm nốt.
+    stop = threading.Event()
 
     def request_stop(*_: object) -> None:
-        nonlocal stopping
-        stopping = True
+        stop.set()
         logger.info("nhận tín hiệu dừng, kết thúc sau lượt hiện tại")
 
     signal.signal(signal.SIGINT, request_stop)
@@ -1287,6 +1309,9 @@ def main() -> None:
     last_cleanup = 0.0
     last_memo_purge = 0.0
     leader = WorkerLeader(engine)
+    # Spec 103 §3–§4: heartbeat cho health check của ECS, metric hàng đợi (EMF) ở leader.
+    vitals = WorkerVitals(engine, stop, stall_seconds=settings.lease_seconds)
+    vitals.start()
     # Spec 038: tracing LangSmith khi CAI_TRACING_ENABLED=true (gửi nền, lỗi chỉ log); tắt = không gửi gì.
     tracer = tracer_from_env(engine)
     with postgres_checkpointer(database_url()) as checkpointer:
@@ -1296,15 +1321,18 @@ def main() -> None:
         def summary_loop() -> None:
             # Spec 055 §7: tóm tắt hội thoại nền chạy riêng một thread để lời gọi model tóm tắt không chặn vòng claim
             # request; job có lease nên nhiều process worker không tóm trùng.
-            while not stopping:
+            while not stop.is_set():
                 if not run_stage("history summaries", worker.run_summary_jobs, 0):
-                    time.sleep(settings.poll_seconds)
+                    stop.wait(settings.poll_seconds)
 
         if settings.history_compaction:
             threading.Thread(target=summary_loop, name="cai-history-summaries", daemon=True).start()
-        while not stopping:
+        while not stop.is_set():
+            vitals.progress()
             # Spec 029 §1: việc định kỳ không có khóa hàng riêng chỉ chạy ở leader (một process giữ advisory lock).
             leading = run_stage("leader lock", leader.is_leader, False)
+            if leading:
+                run_stage("worker metrics", vitals.emit_metrics_if_due, False)
             if leading and time.monotonic() - last_cleanup >= SANDBOX_CLEANUP_INTERVAL_SECONDS:
                 last_cleanup = time.monotonic()
                 if cleaner is not None:
@@ -1353,9 +1381,11 @@ def main() -> None:
             if dispatched:
                 logger.info("đã gán delivery_seq cho %s event", dispatched)
             if processed is None and not dispatched:
-                time.sleep(settings.poll_seconds)
+                stop.wait(settings.poll_seconds)
+    logger.info("worker dừng")
     leader.release()
     tracer.shutdown()
+    shutdown_tracing()
     engine.dispose()
 
 

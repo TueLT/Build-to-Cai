@@ -1,9 +1,10 @@
 """Kho blob nội dung file của platform (Spec 064): byte lớn, bất biến nằm ngoài PostgreSQL; PostgreSQL giữ metadata.
 
 - `BlobStore`: interface theo org, khóa là digest sha256 (hex) của nội dung — `put` trả digest, `get`/`open`, `exists`,
-  `touch`, `delete`, `iter_digests`/`iter_blobs`, `orgs`. Hiện chỉ có `LocalBlobStore` (đĩa local / Docker named
-  volume); S3/MinIO sau này là một lớp khác cùng interface (chưa làm — cần khi chạy nhiều host).
-- Bố cục: `<CAI_DATA_DIR>/blobs/<org_id>/<sha[:2]>/<sha>`. Nội dung trùng chỉ lưu một lần **trong một org**; không dedup
+  `touch`, `delete`, `iter_digests`/`iter_blobs`, `orgs`. `LocalBlobStore` (đĩa local / Docker named volume, mặc định)
+  và `S3BlobStore` (Spec 101, `CAI_BLOB_STORE=s3`: nhiều task/host dùng chung một bucket).
+- Bố cục: `<CAI_DATA_DIR>/blobs/<org_id>/<sha[:2]>/<sha>` (S3: `<prefix><org_id>/<sha[:2]>/<sha>`). Nội dung trùng chỉ
+  lưu một lần **trong một org**; không dedup
   khác org (xóa/xuất dữ liệu theo org không đụng org khác). Ghi vào file tạm cùng thư mục rồi rename nguyên tử: không
   bao giờ có blob ghi dở dưới tên digest.
 - Thứ tự ghi: blob trước, dòng DB sau (trong transaction của dòng). Blob không có dòng nào trỏ tới = mồ côi (transaction
@@ -15,6 +16,7 @@
   thêm một dòng vào đây để GC thấy.
 """
 
+import base64
 import hashlib
 import os
 import re
@@ -28,7 +30,7 @@ from typing import BinaryIO, Protocol
 
 from sqlalchemy import Engine, Table, select, union
 
-from runtime_config import data_dir
+from runtime_config import ConfigurationError, data_dir
 
 BLOBS_DIR = "blobs"
 TMP_PREFIX = ".tmp-"
@@ -206,13 +208,179 @@ class LocalBlobStore:
         return removed
 
 
+class S3BlobStore:
+    """Blob trong một bucket S3 (Spec 101): cùng bố cục và ngữ nghĩa với `LocalBlobStore`.
+
+    - `put`: ghi có điều kiện `If-None-Match: *` kèm checksum SHA-256 (S3 kiểm nội dung khi nhận); hai task ghi cùng
+      digest cùng lúc thì một bên nhận 412 — nội dung như nhau nên coi là đã có.
+    - `touch`: copy đè chính object (đổi metadata) để làm mới `LastModified`, mốc GC tính thời gian chờ.
+    - `delete(older_than=...)`: xóa có điều kiện `If-Match: <ETag>` của lần đọc metadata ngay trước đó; bucket bật
+      versioning nên bản bị xóa vẫn khôi phục được trong cửa sổ PITR (`scripts/restore_blobs.py`).
+    - Không có file tạm: upload dở do S3 lifecycle hủy, nên `sweep_temp` luôn trả 0.
+    """
+
+    def __init__(self, bucket: str, *, prefix: str = "blobs/", client=None, region: str | None = None) -> None:
+        if not bucket:
+            raise ConfigurationError("Chưa đặt CAI_BLOB_S3_BUCKET cho CAI_BLOB_STORE=s3")
+        if prefix and not prefix.endswith("/"):
+            prefix += "/"
+        self._bucket = bucket
+        self._prefix = prefix
+        if client is None:
+            import boto3
+            from botocore.config import Config
+
+            client = boto3.client("s3", region_name=region,
+                                  config=Config(retries={"mode": "standard", "max_attempts": 5}))
+        self._client = client
+
+    @property
+    def root(self) -> str:
+        return f"s3://{self._bucket}/{self._prefix}"
+
+    @property
+    def bucket(self) -> str:
+        return self._bucket
+
+    @property
+    def client(self):
+        return self._client
+
+    def key(self, org_id: str, digest: str) -> str:
+        return f"{self._prefix}{_check_org(org_id)}/{_check_digest(digest)[:2]}/{digest}"
+
+    @staticmethod
+    def _code(error) -> str:
+        return str(error.response.get("Error", {}).get("Code", ""))
+
+    def _missing(self, error) -> bool:
+        return self._code(error) in ("404", "NoSuchKey", "NotFound")
+
+    def put(self, org_id: str, content: bytes) -> str:
+        from botocore.exceptions import ClientError
+
+        digest = digest_of(content)
+        key = self.key(org_id, digest)
+        if self.touch(org_id, digest):
+            return digest
+        try:
+            self._client.put_object(Bucket=self._bucket, Key=key, Body=content, IfNoneMatch="*",
+                                    ChecksumSHA256=base64.b64encode(bytes.fromhex(digest)).decode("ascii"))
+        except ClientError as error:
+            # 412: task khác vừa ghi cùng digest (cùng nội dung); 409: đang có ghi có điều kiện song song.
+            if self._code(error) not in ("PreconditionFailed", "412", "ConditionalRequestConflict", "409"):
+                raise
+            self.touch(org_id, digest)
+        return digest
+
+    def get(self, org_id: str, digest: str) -> bytes:
+        with self.open(org_id, digest) as body:
+            return body.read()
+
+    def open(self, org_id: str, digest: str) -> BinaryIO:
+        from botocore.exceptions import ClientError
+
+        try:
+            return self._client.get_object(Bucket=self._bucket, Key=self.key(org_id, digest))["Body"]
+        except ClientError as error:
+            if self._missing(error):
+                raise BlobNotFound(f"{org_id}/{digest}") from None
+            raise
+
+    def _head(self, org_id: str, digest: str) -> dict | None:
+        from botocore.exceptions import ClientError
+
+        try:
+            return self._client.head_object(Bucket=self._bucket, Key=self.key(org_id, digest))
+        except ClientError as error:
+            if self._missing(error):
+                return None
+            raise
+
+    def exists(self, org_id: str, digest: str) -> bool:
+        return self._head(org_id, digest) is not None
+
+    def touch(self, org_id: str, digest: str) -> bool:
+        from botocore.exceptions import ClientError
+
+        key = self.key(org_id, digest)
+        try:
+            self._client.copy_object(Bucket=self._bucket, Key=key, CopySource={"Bucket": self._bucket, "Key": key},
+                                     MetadataDirective="REPLACE",
+                                     Metadata={"touched": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")})
+        except ClientError as error:
+            if self._missing(error):
+                return False
+            raise
+        return True
+
+    def delete(self, org_id: str, digest: str, *, older_than: datetime | None = None) -> bool:
+        from botocore.exceptions import ClientError
+
+        head = self._head(org_id, digest)
+        if head is None:
+            return False
+        if older_than is not None and head["LastModified"] > older_than:
+            return False
+        try:
+            self._client.delete_object(Bucket=self._bucket, Key=self.key(org_id, digest), IfMatch=head["ETag"])
+        except ClientError as error:
+            # 412: object vừa được ghi/touch lại sau lần đọc metadata — giữ; 404: đã bị xóa.
+            if self._code(error) in ("PreconditionFailed", "412") or self._missing(error):
+                return False
+            raise
+        return True
+
+    def iter_blobs(self, org_id: str) -> Iterator[BlobInfo]:
+        base = f"{self._prefix}{_check_org(org_id)}/"
+        paginator = self._client.get_paginator("list_objects_v2")
+        for page in paginator.paginate(Bucket=self._bucket, Prefix=base):
+            for item in page.get("Contents", []):
+                parts = item["Key"][len(base):].split("/")
+                if len(parts) != 2 or not _DIGEST.match(parts[1]) or parts[1][:2] != parts[0]:
+                    continue
+                yield BlobInfo(digest=parts[1], size=int(item["Size"]), modified_at=item["LastModified"])
+
+    def iter_digests(self, org_id: str) -> Iterator[str]:
+        return (info.digest for info in self.iter_blobs(org_id))
+
+    def orgs(self) -> Iterator[str]:
+        paginator = self._client.get_paginator("list_objects_v2")
+        for page in paginator.paginate(Bucket=self._bucket, Prefix=self._prefix, Delimiter="/"):
+            for common in page.get("CommonPrefixes", []):
+                name = common["Prefix"][len(self._prefix):].rstrip("/")
+                if _ORG.match(name):
+                    yield name
+
+    def sweep_temp(self, older_than: datetime) -> int:
+        return 0
+
+
+BLOB_STORE_ENV = "CAI_BLOB_STORE"
+BLOB_S3_BUCKET_ENV = "CAI_BLOB_S3_BUCKET"
+BLOB_S3_PREFIX_ENV = "CAI_BLOB_S3_PREFIX"
+
+
 @lru_cache(maxsize=8)
 def _store_at(root: str) -> LocalBlobStore:
     return LocalBlobStore(root)
 
 
-def default_blob_store() -> LocalBlobStore:
-    """Kho blob theo `CAI_DATA_DIR` hiện hành (`<data>/blobs`)."""
+@lru_cache(maxsize=8)
+def _s3_store(bucket: str, prefix: str, region: str | None) -> S3BlobStore:
+    return S3BlobStore(bucket, prefix=prefix, region=region)
+
+
+def default_blob_store() -> BlobStore:
+    """Kho blob theo cấu hình: `CAI_BLOB_STORE=s3` → bucket `CAI_BLOB_S3_BUCKET` (tiền tố `CAI_BLOB_S3_PREFIX`, mặc định
+    `blobs/`); không đặt hoặc `local` → `<CAI_DATA_DIR>/blobs`."""
+    kind = os.environ.get(BLOB_STORE_ENV, "local").strip().lower() or "local"
+    if kind == "s3":
+        return _s3_store(os.environ.get(BLOB_S3_BUCKET_ENV, "").strip(),
+                         os.environ.get(BLOB_S3_PREFIX_ENV, "blobs/").strip(),
+                         os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION") or None)
+    if kind != "local":
+        raise ConfigurationError(f"{BLOB_STORE_ENV} phải là local hoặc s3")
     return _store_at(os.path.join(data_dir(), BLOBS_DIR))
 
 

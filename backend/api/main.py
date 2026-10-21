@@ -18,6 +18,7 @@ from api.bundles import spaces_router as bundle_spaces_router
 from api.connectors import router as connectors_router
 from api.corpora import router as corpora_router
 from api.evidence import router as evidence_router
+from api.health import router as health_router
 from api.dev_identity import assert_dev_identity_is_safe
 from api.org_context import OrgContextMiddleware
 from api.roles import policy_router as role_connector_policy_router
@@ -29,6 +30,8 @@ from api.template_config import members_router as member_admin_router
 from api.spaces import router as spaces_router
 from api.workspace import artifacts_router
 from api.workspace import router as workspace_router
+from observability.logs import configure_logging, json_logging_enabled
+from observability.otel import instrument_app, setup_tracing
 from runtime_config import (
     answer_streaming_enabled, apply_tracing_policy, data_dir, deployment_environment, google_signin_settings,
     meeting_settings, provider_retry_settings, signup_daily_limit,
@@ -49,6 +52,8 @@ def build_app() -> FastAPI:
         """Liveness của API process, không xác nhận DB/model/integration sẵn sàng."""
         return HealthResponse()
 
+    # Spec 103 §4: readiness (DB + migration ở head) cho ALB và deploy.
+    app.include_router(health_router)
     v1.install(app)
     app.include_router(auth_router)
     app.include_router(evidence_router)
@@ -89,4 +94,10 @@ def create_app() -> FastAPI:
     signup_daily_limit()
     # Spec 064: gốc kho file (`CAI_DATA_DIR`) sai thì từ chối khởi động.
     data_dir()
-    return build_app()
+    # Spec 103: log JSON (trace_id, che secret) khi CAI_LOG_FORMAT=json; span OpenTelemetry khi CAI_OTEL_ENABLED=true.
+    if json_logging_enabled():
+        configure_logging("api")
+    setup_tracing("cai-api")
+    app = build_app()
+    instrument_app(app)
+    return app

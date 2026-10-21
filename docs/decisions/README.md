@@ -15,6 +15,7 @@
 | [015](015-rooms-and-visible-agent-dialogue.md) | Phòng nhiều người/nhiều agent; trao đổi giữa agent hiện trong hội thoại, điều hướng/dừng từng agent — thay một phần Spec 037/040 | Đã xác nhận 04/10/2026 | Accepted — văn bản chờ review PR |
 | [016](016-template-definitions-and-child-orgs.md) | Định nghĩa Template tách khỏi org; org cha mở org con (space) ghim version, điền slot — thay mục "Một cấp" của ADR 009 §2 | Đã xác nhận 16/10/2026 | Accepted — văn bản chờ review PR |
 | [017](017-derived-effect-approval.md) | Duyệt effect suy ra từ annotation của tool; tool ghi bind cho agent là effect ngầm; Template chỉ khai ngoại lệ `approval: human \| auto` — sửa ADR 011 D8, ADR 014 §6 | Đã xác nhận 18/10/2026 | Accepted — văn bản chờ review PR |
+| [018](018-aws-runtime-platform.md) | Nền chạy production trên AWS: ECS Fargate, một image backend, CloudFront VPC origin trước ALB nội bộ, release FE bằng KeyValueStore | Phê duyệt thường trực vòng 1, 21/10/2026 | Accepted — văn bản chờ review PR |
 | [024](024-connector-standard.md) | Chuẩn connector: kit dùng chung `tools/connector_kit`, nhiều tài khoản mỗi connector, token trong Secrets Manager, state OAuth tự mang, không gửi lại lệnh ghi đã gửi (`outcome_unknown` → `unconfirmed`), test bằng simulator + cassette | Ủy quyền thường trực của owner 21/10/2026 | Accepted — văn bản chờ review PR |
 
 Dùng [template](template.md) cho quyết định đáng kể về framework, boundary, persistence hoặc contract. Không tạo ADR cho mọi chỉnh sửa nhỏ.
