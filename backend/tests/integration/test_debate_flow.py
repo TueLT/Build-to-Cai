@@ -224,8 +224,9 @@ def test_judgment_is_rejected_for_a_normal_input_wait(debate_api, engine, databa
 
 def test_tree_budget_mid_debate_ends_with_limitation_and_frees_request(debate_api, engine, database_url):
     client, headers = debate_api
-    # Lượt: moderator mở (1), vòng 1: A (2), B (3), đánh giá (4), vòng 2: A (5, lượt cuối của cây), B hết budget cây.
-    # Không dự trữ cho run gốc để giữ đúng thứ tự lượt này (Spec 036 §2).
+    # Lượt: moderator mở (1), vòng 1: A và B (2, 3), đánh giá (4), vòng 2: bên được claim trước dùng lượt cuối của cây (5),
+    # bên kia hết budget cây. Hai bên của một vòng xếp hàng cùng lúc nên bên nào trước tùy thời điểm. Không dự trữ cho
+    # run gốc để giữ đúng số lượt này (Spec 036 §2).
     worker, processed, cp_context = start_debate(client, headers, engine, database_url,
                                                  settings_for(tree_max_model_steps=5, tree_reserve_steps=0))
     try:
@@ -235,10 +236,11 @@ def test_tree_budget_mid_debate_ends_with_limitation_and_frees_request(debate_ap
         debate = client.get(f"/api/v1/runs/{processed.run_id}/debate", headers=headers(OWNER)).json()
         assert debate["end_reason"] == "tree_budget" and debate["status"] == "concluded"
         assert debate["summary"]["platform_generated"] is True and debate["pending_judgment"] is None
-        # Spec 036: bên hết budget trả kết quả một phần (không failed); B không còn lượt nên platform tự lập.
+        # Spec 036: bên hết budget trả kết quả một phần (không failed); bên đó không còn lượt nên platform tự lập.
         last = {a["participant_id"]: a for a in debate["rounds"][-1]["arguments"]}
-        assert {a["status"] for a in last.values()} == {"succeeded"}
-        assert "kết quả một phần" in last[B]["argument"]
+        assert {a["status"] for a in last.values()} == {"succeeded"} and set(last) == {A, B}
+        partial = [pid for pid, item in last.items() if "kết quả một phần" in item["argument"]]
+        assert len(partial) == 1, last
         assert root.output["partial"]["reason"] == "budget_exhausted"
         with engine.connect() as conn:
             status = conn.execute(select(turn_requests.c.status).where(
