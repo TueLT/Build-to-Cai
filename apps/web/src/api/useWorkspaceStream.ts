@@ -10,6 +10,8 @@
  * Frame tạm `run.reasoning_delta` (tóm tắt suy nghĩ đang sinh) đi qua `subscribeReasoningDeltas`.
  * Spec 060: frame tạm `conversation.typing` (người khác đang nhập trong hội thoại) đi qua `subscribeTyping`.
  * Spec 062 §3: frame tạm `plan.drafting` (run gốc đang soạn kế hoạch, tên các bước đã có) đi qua `subscribePlanDrafting`.
+ * Spec 140 §5: event bền `notification.created` vẫn tăng `revision`, và báo thêm id thông báo cho
+ * `subscribeNotifications` (thông báo hệ thống của trình duyệt khi người dùng không ở trên tab).
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { API_V1_PREFIX, identityHeaders } from './client';
@@ -57,6 +59,9 @@ export interface PlanDraftingFrame { conversation_id: string; run_id: string; st
 export type PlanDraftingEvent = { kind: 'drafting'; frame: PlanDraftingFrame } | { kind: 'reset' };
 export type PlanDraftingListener = (event: PlanDraftingEvent) => void;
 
+/** Id thông báo vừa tạo cho viewer (`notification.created`, đã lọc trùng theo id event). */
+export type NotificationListener = (notificationId: string) => void;
+
 /** Kiểm hình dạng frame "đang lập kế hoạch"; sai thì bỏ (không đoán). */
 export function parsePlanDrafting(data: Record<string, unknown>): PlanDraftingFrame | null {
   if (typeof data.conversation_id !== 'string' || !data.conversation_id) return null;
@@ -90,11 +95,12 @@ export interface WorkspaceStream {
   subscribeActivity: (listener: ActivityListener) => () => void;
   subscribeTyping: (listener: TypingListener) => () => void;
   subscribePlanDrafting: (listener: PlanDraftingListener) => () => void;
+  subscribeNotifications: (listener: NotificationListener) => () => void;
 }
 export const WorkspaceStreamContext = createContext<WorkspaceStream>({
   revision: 0, status: 'fallback', retry: () => {}, subscribeAnswerDeltas: () => () => {},
   subscribeReasoningDeltas: () => () => {}, subscribeActivity: () => () => {}, subscribeTyping: () => () => {},
-  subscribePlanDrafting: () => () => {},
+  subscribePlanDrafting: () => () => {}, subscribeNotifications: () => () => {},
 });
 
 /** Kiểm hình dạng frame tóm tắt suy nghĩ; sai thì bỏ (không đoán). */
@@ -186,6 +192,7 @@ export function useWorkspaceStream(devUser: string): WorkspaceStream {
   const activityListeners = useRef(new Set<ActivityListener>());
   const typingListeners = useRef(new Set<TypingListener>());
   const draftingListeners = useRef(new Set<PlanDraftingListener>());
+  const notificationListeners = useRef(new Set<NotificationListener>());
   const subscribeAnswerDeltas = useCallback((listener: AnswerDeltaListener) => {
     deltaListeners.current.add(listener);
     return () => { deltaListeners.current.delete(listener); };
@@ -205,6 +212,10 @@ export function useWorkspaceStream(devUser: string): WorkspaceStream {
   const subscribePlanDrafting = useCallback((listener: PlanDraftingListener) => {
     draftingListeners.current.add(listener);
     return () => { draftingListeners.current.delete(listener); };
+  }, []);
+  const subscribeNotifications = useCallback((listener: NotificationListener) => {
+    notificationListeners.current.add(listener);
+    return () => { notificationListeners.current.delete(listener); };
   }, []);
   useEffect(() => {
     const publish = (event: AnswerDeltaEvent) => notify(deltaListeners.current, event);
@@ -273,6 +284,10 @@ export function useWorkspaceStream(devUser: string): WorkspaceStream {
               if (isRootFirstStep(frame.event, data)) invalidate();
               return;
             }
+            if (frame.event === 'notification.created') {
+              const id = (data.payload as Record<string, unknown> | undefined)?.notification_id;
+              if (typeof id === 'string' && id) notify(notificationListeners.current, id);
+            }
             invalidate();
           }
         }, controller.signal);
@@ -296,6 +311,6 @@ export function useWorkspaceStream(devUser: string): WorkspaceStream {
   }, [devUser, attempt]);
   // Value của WorkspaceStreamContext: chỉ đổi khi revision/status đổi, không theo mỗi lần component cha render.
   return useMemo(() => ({ revision, status, retry, subscribeAnswerDeltas, subscribeReasoningDeltas, subscribeActivity,
-    subscribeTyping, subscribePlanDrafting }), [revision, status, retry, subscribeAnswerDeltas, subscribeReasoningDeltas,
-    subscribeActivity, subscribeTyping, subscribePlanDrafting]);
+    subscribeTyping, subscribePlanDrafting, subscribeNotifications }), [revision, status, retry, subscribeAnswerDeltas,
+    subscribeReasoningDeltas, subscribeActivity, subscribeTyping, subscribePlanDrafting, subscribeNotifications]);
 }

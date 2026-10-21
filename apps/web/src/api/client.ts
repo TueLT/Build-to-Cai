@@ -766,6 +766,11 @@ export const deleteAgentMemoryContent = (agentId: string, path: string, options:
 export type UserPreferencesView = Schemas['UserPreferencesView'] & { calendar_freebusy_shared?: boolean };
 export type UpdateUserPreferencesCommand = Schemas['UpdateUserPreferencesCommand'] & { calendar_freebusy_shared?: boolean };
 export type ApprovalMode = UserPreferencesView['approval_mode'];
+// Spec 140 §5: ngôn ngữ của tài khoản (null = chưa chọn) và preference thông báo kênh × nhóm.
+export type AccountLocale = NonNullable<UserPreferencesView['locale']>;
+export type NotificationPreferences = Schemas['NotificationPreferencesView'];
+export type NotificationCategory = keyof NotificationPreferences['categories'];
+export type NotificationOptionalChannel = keyof Schemas['NotificationChannelsCommand'];
 export const getUserPreferences = (options: CallOptions) => request<UserPreferencesView>('/me/preferences', options);
 export const saveUserPreferences = (body: UpdateUserPreferencesCommand, options: CallOptions) =>
   request<UserPreferencesView>('/me/preferences', { ...options, method: 'PUT', body });

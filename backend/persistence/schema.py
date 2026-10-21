@@ -1347,7 +1347,12 @@ user_preferences = Table(
     _updated(),
     # Spec 057 Q14 (migration 0053): cho đồng nghiệp xem lúc rảnh/bận (chỉ khối bận) khi tìm giờ họp; mặc định bật.
     Column("calendar_freebusy_shared", Boolean, nullable=False, server_default=text("true")),
+    # Spec 140 §5 (migration 0075): ngôn ngữ của người dùng (NULL = theo trình duyệt) cho email/thông báo, và preference
+    # thông báo theo kênh × nhóm (`{}` = mặc định của platform, xem task_services/notification_preferences.py).
+    Column("locale", Text),
+    Column("notification_preferences", JSONB(), nullable=False, server_default=text("'{}'::jsonb")),
     CheckConstraint(_in("approval_mode", APPROVAL_MODES), name="approval_mode"),
+    CheckConstraint("locale IS NULL OR locale IN ('vi', 'en')", name="locale"),
     CheckConstraint("version >= 1", name="version_positive"),
     _same_org_fk(["principal_id"], "principals", ["principal_id"]),
 )

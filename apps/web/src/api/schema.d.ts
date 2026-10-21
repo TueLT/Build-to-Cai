@@ -681,8 +681,8 @@ export interface paths {
     get: operations["get_user_preferences"];
     /**
      * Update User Preferences
-     * @description Đặt chế độ duyệt của chính mình (`preference.write`); lệch `expected_version` → 409; audit `preference.updated`.
-     * Áp cho request kế tiếp; request đang chạy giữ chế độ đã pin.
+     * @description Đặt preference của chính mình (`preference.write`): chế độ duyệt, lúc rảnh/bận, ngôn ngữ, thông báo (Spec 140 §5);
+     * lệch `expected_version` → 409; audit `preference.updated`. Chế độ duyệt áp cho request kế tiếp.
      */
     put: operations["update_user_preferences"];
   };
@@ -4790,12 +4790,67 @@ export interface components {
       /** Template Version */
       template_version: number;
     };
+    /** NotificationCategoriesView */
+    NotificationCategoriesView: {
+      approvals: components["schemas"]["NotificationCategoryChannels"];
+      mentions: components["schemas"]["NotificationCategoryChannels"];
+      questions: components["schemas"]["NotificationCategoryChannels"];
+      routines: components["schemas"]["NotificationCategoryChannels"];
+      task_results: components["schemas"]["NotificationCategoryChannels"];
+      tickets: components["schemas"]["NotificationCategoryChannels"];
+    };
+    /** NotificationCategoryChannels */
+    NotificationCategoryChannels: {
+      /** Browser */
+      browser: boolean;
+      /** Email */
+      email: boolean;
+    };
+    /** NotificationChannelsCommand */
+    NotificationChannelsCommand: {
+      /** Browser */
+      browser: boolean;
+      /** Email */
+      email: boolean;
+    };
+    /**
+     * NotificationChannelsView
+     * @description Kênh gửi: `in_app` luôn bật (chuông, hộp việc); `email`, `browser` người dùng bật/tắt.
+     */
+    NotificationChannelsView: {
+      /** Browser */
+      browser: boolean;
+      /** Email */
+      email: boolean;
+      /**
+       * In App
+       * @default true
+       * @constant
+       */
+      in_app?: true;
+    };
     /** NotificationPage */
     NotificationPage: {
       /** Items */
       items: components["schemas"]["NotificationView"][];
       /** Next Cursor */
       next_cursor?: string | null;
+    };
+    /**
+     * NotificationPreferencesCommand
+     * @description Bản đầy đủ kênh × nhóm; nhóm thiếu giữ mặc định của platform. Không có `in_app` (luôn bật).
+     */
+    NotificationPreferencesCommand: {
+      /** Categories */
+      categories?: {
+        [key: string]: components["schemas"]["NotificationChannelsCommand"];
+      };
+      channels: components["schemas"]["NotificationChannelsCommand"];
+    };
+    /** NotificationPreferencesView */
+    NotificationPreferencesView: {
+      categories: components["schemas"]["NotificationCategoriesView"];
+      channels: components["schemas"]["NotificationChannelsView"];
     };
     /**
      * NotificationReadAllResult
@@ -4815,6 +4870,11 @@ export interface components {
     };
     /** NotificationView */
     NotificationView: {
+      /**
+       * Category
+       * @enum {string}
+       */
+      category: "approvals" | "questions" | "task_results" | "mentions" | "tickets" | "routines";
       /**
        * Created At
        * Format: date-time
@@ -7494,19 +7554,20 @@ export interface components {
     };
     /**
      * UpdateUserPreferencesCommand
-     * @description PUT: đặt chế độ duyệt của chính mình; lệch `expected_version` → 409. Áp cho request kế tiếp.
-     * `calendar_freebusy_shared` (Spec 057 Q14, tùy chọn): bật/tắt cho đồng nghiệp xem lúc rảnh/bận; không gửi = giữ.
+     * @description PUT: đặt preference của chính mình; lệch `expected_version` → 409. Mỗi trường tùy chọn, không gửi = giữ.
+     * `approval_mode` áp cho request kế tiếp; `calendar_freebusy_shared` (Spec 057 Q14): cho đồng nghiệp xem lúc rảnh/bận;
+     * `locale`, `notification_preferences` (Spec 140 §5): gửi bản đầy đủ của nhóm/kênh muốn đổi (khóa thiếu = mặc định).
      */
     UpdateUserPreferencesCommand: {
-      /**
-       * Approval Mode
-       * @enum {string}
-       */
-      approval_mode: "auto" | "plan_first";
+      /** Approval Mode */
+      approval_mode?: ("auto" | "plan_first") | null;
       /** Calendar Freebusy Shared */
       calendar_freebusy_shared?: boolean | null;
       /** Expected Version */
       expected_version: number;
+      /** Locale */
+      locale?: ("vi" | "en") | null;
+      notification_preferences?: components["schemas"]["NotificationPreferencesCommand"] | null;
     };
     /**
      * UserPreferencesView
@@ -7530,6 +7591,9 @@ export interface components {
        * @enum {string}
        */
       effective_approval_mode: "auto" | "plan_first";
+      /** Locale */
+      locale?: ("vi" | "en") | null;
+      notification_preferences: components["schemas"]["NotificationPreferencesView"];
       /**
        * Org Auto Mode Disabled
        * @default false
@@ -12961,8 +13025,8 @@ export interface operations {
   };
   /**
    * Update User Preferences
-   * @description Đặt chế độ duyệt của chính mình (`preference.write`); lệch `expected_version` → 409; audit `preference.updated`.
-   * Áp cho request kế tiếp; request đang chạy giữ chế độ đã pin.
+   * @description Đặt preference của chính mình (`preference.write`): chế độ duyệt, lúc rảnh/bận, ngôn ngữ, thông báo (Spec 140 §5);
+   * lệch `expected_version` → 409; audit `preference.updated`. Chế độ duyệt áp cho request kế tiếp.
    */
   update_user_preferences: {
     parameters: {

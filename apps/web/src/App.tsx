@@ -61,6 +61,8 @@ import { OpenAgentProfileProvider } from './components/workspace/agentProfileLin
 import type { TicketDraft } from './components/workspace/TicketsView';
 import { AdminAssistantContext, type AdminAssistant } from './components/workspace/adminAssistant';
 import { AccountContext, type Account } from './components/settings/accountContext';
+import { BrowserNotifier } from './components/workspace/BrowserNotifier';
+import { changeLanguage } from './i18n';
 import { AdminOverviewPage, AdminTemplatePage, AdminView, AgentThreadView, MembersView, PageFallback, SettingsView, TicketsView }
   from './lazyPages';
 import { Inspector } from './components/workspace/Inspector';
@@ -363,7 +365,7 @@ function WorkspaceApp({
   onSwitchOrg: (orgId: string) => void;
 }) {
   // --- Điều hướng và giao diện ---
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const routerNavigate = useNavigate();
   const location = useLocation();
   // Điều hướng do người dùng bấm (mục nav, mở hội thoại/việc/thông báo): crossfade vùng nội dung (lib/routeTransition.ts).
@@ -453,6 +455,11 @@ function WorkspaceApp({
   const pinnedAgents = usePinnedAgentsState(devUser);
   // Chế độ duyệt (Spec 054): một trạng thái chung cho chip cạnh ô nhập và trang Cài đặt.
   const approvalMode = useApprovalModeState(devUser);
+  // Spec 140 D7: ngôn ngữ đã lưu ở tài khoản thắng ngôn ngữ của trình duyệt này (máy mới mở đúng ngôn ngữ đã chọn).
+  const accountLocale = approvalMode.locale;
+  useEffect(() => {
+    if (accountLocale && !i18n.language.startsWith(accountLocale)) void changeLanguage(accountLocale);
+  }, [accountLocale, i18n]);
   // Menu "/" trong chat: skill đang bind của agent đích (skill_options của cấu hình), chỉ gọi khi gõ "/".
   const loadAgentSkills = useCallback(
     (agentId: string, signal: AbortSignal) => getAgentConfiguration(agentId, { devUser, signal }).then((config) => {
@@ -837,6 +844,8 @@ function WorkspaceApp({
                 {stream.status === 'fallback' && <div role="status" className="fixed bottom-12 left-4 z-50 p-2 rounded border bg-[var(--background)] text-xs">{t('common.streamFallback')} <button type="button" className="underline" onClick={stream.retry}>{t('common.reconnect')}</button></div>}
                 {/* Spec 057 (sửa 06/10/2026): kết quả bước kết nối Calendar nối tiếp đăng nhập Google. */}
                 <CalendarChainNotice devUser={devUser} googleEmail={googleEmail} />
+                {/* Spec 140 §5: thông báo hệ thống khi người dùng không ở trên tab (kênh trình duyệt bật và đã cho phép). */}
+                <BrowserNotifier devUser={devUser} onOpen={handleOpenNotificationTarget} />
                 {stream.status === 'denied' && <div role="alert" className="fixed bottom-12 left-4 z-50 p-2 rounded border bg-[var(--background)] text-xs">{t('common.streamDenied')} <button type="button" className="underline" onClick={stream.retry}>{t('common.retry')}</button></div>}
                 <Sidebar
                   onToggleSidebar={toggleSidebar}

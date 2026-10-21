@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { THEME_PREFERENCES, setThemePreference, useThemePreference } from '../../lib/theme';
 import { changeLanguage } from '../../i18n';
+import { useApprovalMode } from '../../api/useApprovalMode';
 import { sectionClass, sectionHeadingClass } from '../workspace/AgentFormParts';
 
 /** Thẻ lựa chọn (radio) của mục Tùy chọn: viền và nền đổi khi được chọn. */
@@ -22,11 +23,17 @@ export function PreferencesSettings() {
   );
 }
 
-/** Ngôn ngữ giao diện (vi/en) của riêng trình duyệt này (`i18n`). */
+/** Ngôn ngữ giao diện (vi/en): đổi ngay trên trình duyệt này và lưu vào tài khoản (`locale`, Spec 140 D7) để máy khác
+ * mở đúng ngôn ngữ và email/thông báo gửi đúng ngôn ngữ. */
 const LANGUAGES = ['vi', 'en'] as const;
 function LanguageSettings() {
   const { t, i18n } = useTranslation();
+  const prefs = useApprovalMode();
   const current = i18n.language.startsWith('vi') ? 'vi' : 'en';
+  const choose = (value: (typeof LANGUAGES)[number]) => {
+    void changeLanguage(value);
+    if (prefs.loaded && prefs.locale !== value) void prefs.setLocale(value);
+  };
   return (
     <section className={sectionClass} aria-label={t('settings.language.title')}>
       <h3 className={sectionHeadingClass}>{t('settings.language.title')}</h3>
@@ -35,7 +42,7 @@ function LanguageSettings() {
         {LANGUAGES.map((value) => (
           <label key={value} className={optionClass(current === value)}>
             <input type="radio" name="language" className="mt-0.5" value={value} checked={current === value}
-              onChange={() => changeLanguage(value)} />
+              onChange={() => choose(value)} />
             <span className="block font-medium">{t(`settings.language.options.${value}.label`)}</span>
           </label>
         ))}

@@ -10052,6 +10052,103 @@
         "title": "MyConnectorsView",
         "type": "object"
       },
+      "NotificationCategoriesView": {
+        "additionalProperties": false,
+        "properties": {
+          "approvals": {
+            "$ref": "#/components/schemas/NotificationCategoryChannels"
+          },
+          "mentions": {
+            "$ref": "#/components/schemas/NotificationCategoryChannels"
+          },
+          "questions": {
+            "$ref": "#/components/schemas/NotificationCategoryChannels"
+          },
+          "routines": {
+            "$ref": "#/components/schemas/NotificationCategoryChannels"
+          },
+          "task_results": {
+            "$ref": "#/components/schemas/NotificationCategoryChannels"
+          },
+          "tickets": {
+            "$ref": "#/components/schemas/NotificationCategoryChannels"
+          }
+        },
+        "required": [
+          "approvals",
+          "questions",
+          "task_results",
+          "mentions",
+          "tickets",
+          "routines"
+        ],
+        "title": "NotificationCategoriesView",
+        "type": "object"
+      },
+      "NotificationCategoryChannels": {
+        "additionalProperties": false,
+        "properties": {
+          "browser": {
+            "title": "Browser",
+            "type": "boolean"
+          },
+          "email": {
+            "title": "Email",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "email",
+          "browser"
+        ],
+        "title": "NotificationCategoryChannels",
+        "type": "object"
+      },
+      "NotificationChannelsCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "browser": {
+            "title": "Browser",
+            "type": "boolean"
+          },
+          "email": {
+            "title": "Email",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "email",
+          "browser"
+        ],
+        "title": "NotificationChannelsCommand",
+        "type": "object"
+      },
+      "NotificationChannelsView": {
+        "additionalProperties": false,
+        "description": "Kênh gửi: `in_app` luôn bật (chuông, hộp việc); `email`, `browser` người dùng bật/tắt.",
+        "properties": {
+          "browser": {
+            "title": "Browser",
+            "type": "boolean"
+          },
+          "email": {
+            "title": "Email",
+            "type": "boolean"
+          },
+          "in_app": {
+            "const": true,
+            "default": true,
+            "title": "In App",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "email",
+          "browser"
+        ],
+        "title": "NotificationChannelsView",
+        "type": "object"
+      },
       "NotificationPage": {
         "additionalProperties": false,
         "properties": {
@@ -10079,6 +10176,54 @@
           "items"
         ],
         "title": "NotificationPage",
+        "type": "object"
+      },
+      "NotificationPreferencesCommand": {
+        "additionalProperties": false,
+        "description": "Bản đầy đủ kênh × nhóm; nhóm thiếu giữ mặc định của platform. Không có `in_app` (luôn bật).",
+        "properties": {
+          "categories": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/NotificationChannelsCommand"
+            },
+            "propertyNames": {
+              "enum": [
+                "approvals",
+                "questions",
+                "task_results",
+                "mentions",
+                "tickets",
+                "routines"
+              ]
+            },
+            "title": "Categories",
+            "type": "object"
+          },
+          "channels": {
+            "$ref": "#/components/schemas/NotificationChannelsCommand"
+          }
+        },
+        "required": [
+          "channels"
+        ],
+        "title": "NotificationPreferencesCommand",
+        "type": "object"
+      },
+      "NotificationPreferencesView": {
+        "additionalProperties": false,
+        "properties": {
+          "categories": {
+            "$ref": "#/components/schemas/NotificationCategoriesView"
+          },
+          "channels": {
+            "$ref": "#/components/schemas/NotificationChannelsView"
+          }
+        },
+        "required": [
+          "channels",
+          "categories"
+        ],
+        "title": "NotificationPreferencesView",
         "type": "object"
       },
       "NotificationReadAllResult": {
@@ -10116,6 +10261,18 @@
       "NotificationView": {
         "additionalProperties": false,
         "properties": {
+          "category": {
+            "enum": [
+              "approvals",
+              "questions",
+              "task_results",
+              "mentions",
+              "tickets",
+              "routines"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -10162,6 +10319,7 @@
           "notification_id",
           "sequence",
           "kind",
+          "category",
           "target_ref",
           "summary",
           "created_at"
@@ -17203,15 +17361,22 @@
       },
       "UpdateUserPreferencesCommand": {
         "additionalProperties": false,
-        "description": "PUT: đặt chế độ duyệt của chính mình; lệch `expected_version` → 409. Áp cho request kế tiếp.\n`calendar_freebusy_shared` (Spec 057 Q14, tùy chọn): bật/tắt cho đồng nghiệp xem lúc rảnh/bận; không gửi = giữ.",
+        "description": "PUT: đặt preference của chính mình; lệch `expected_version` → 409. Mỗi trường tùy chọn, không gửi = giữ.\n`approval_mode` áp cho request kế tiếp; `calendar_freebusy_shared` (Spec 057 Q14): cho đồng nghiệp xem lúc rảnh/bận;\n`locale`, `notification_preferences` (Spec 140 §5): gửi bản đầy đủ của nhóm/kênh muốn đổi (khóa thiếu = mặc định).",
         "properties": {
           "approval_mode": {
-            "enum": [
-              "auto",
-              "plan_first"
+            "anyOf": [
+              {
+                "enum": [
+                  "auto",
+                  "plan_first"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Approval Mode",
-            "type": "string"
+            "title": "Approval Mode"
           },
           "calendar_freebusy_shared": {
             "anyOf": [
@@ -17228,10 +17393,34 @@
             "minimum": 0.0,
             "title": "Expected Version",
             "type": "integer"
+          },
+          "locale": {
+            "anyOf": [
+              {
+                "enum": [
+                  "vi",
+                  "en"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locale"
+          },
+          "notification_preferences": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotificationPreferencesCommand"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
-          "approval_mode",
           "expected_version"
         ],
         "title": "UpdateUserPreferencesCommand",
@@ -17262,6 +17451,24 @@
             "title": "Effective Approval Mode",
             "type": "string"
           },
+          "locale": {
+            "anyOf": [
+              {
+                "enum": [
+                  "vi",
+                  "en"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locale"
+          },
+          "notification_preferences": {
+            "$ref": "#/components/schemas/NotificationPreferencesView"
+          },
           "org_auto_mode_disabled": {
             "default": false,
             "title": "Org Auto Mode Disabled",
@@ -17288,6 +17495,7 @@
         "required": [
           "approval_mode",
           "effective_approval_mode",
+          "notification_preferences",
           "version"
         ],
         "title": "UserPreferencesView",
@@ -28457,7 +28665,7 @@
         ]
       },
       "put": {
-        "description": "Đặt chế độ duyệt của chính mình (`preference.write`); lệch `expected_version` → 409; audit `preference.updated`.\nÁp cho request kế tiếp; request đang chạy giữ chế độ đã pin.",
+        "description": "Đặt preference của chính mình (`preference.write`): chế độ duyệt, lúc rảnh/bận, ngôn ngữ, thông báo (Spec 140 §5);\nlệch `expected_version` → 409; audit `preference.updated`. Chế độ duyệt áp cho request kế tiếp.",
         "operationId": "update_user_preferences",
         "parameters": [
           {

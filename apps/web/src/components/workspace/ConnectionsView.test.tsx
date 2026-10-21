@@ -675,7 +675,7 @@ function WithPreferences({ children }: { children: ReactNode }) {
 }
 
 describe('ConnectionsView — cho đồng nghiệp xem lúc rảnh/bận (Spec 057 Q14)', () => {
-  it('mặc định bật; tắt thì PUT /me/preferences với calendar_freebusy_shared=false (giữ approval_mode)', async () => {
+  it('mặc định bật; tắt thì PUT /me/preferences với calendar_freebusy_shared=false (server giữ approval_mode)', async () => {
     const prefs = { approval_mode: 'plan_first', effective_approval_mode: 'plan_first', org_auto_mode_disabled: false,
       version: 2, calendar_freebusy_shared: true };
     const stub = stubFetch((url, init) => {
@@ -694,7 +694,7 @@ describe('ConnectionsView — cho đồng nghiệp xem lúc rảnh/bận (Spec 0
     fireEvent.click(toggle);
     await waitFor(() => expect(stub.calls.some((call) => call.method === 'PUT')).toBe(true));
     expect(stub.calls.find((call) => call.method === 'PUT')?.body).toEqual({
-      approval_mode: 'plan_first', calendar_freebusy_shared: false, expected_version: 2 });
+      calendar_freebusy_shared: false, expected_version: 2 });
     await waitFor(() => expect(toggle).not.toBeChecked());
   });
 

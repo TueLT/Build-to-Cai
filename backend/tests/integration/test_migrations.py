@@ -1104,3 +1104,24 @@ def test_0074_ticket_source_org_column(engine, alembic_config):
         command.upgrade(alembic_config, "head")
     with engine.connect() as conn:
         assert column(conn)
+
+
+def test_0075_user_locale_and_notification_preferences(engine, alembic_config):
+    """0075 (Spec 140 §5) thêm `user_preferences.locale` (vi/en hoặc NULL) và `notification_preferences` (JSONB, mặc
+    định `{}`); hạ cấp bỏ cả hai."""
+
+    def columns(conn) -> set[str]:
+        return set(conn.execute(text("SELECT column_name FROM information_schema.columns WHERE table_name ="
+                                     " 'user_preferences' AND column_name IN ('locale', 'notification_preferences')")
+                                ).scalars().all())
+
+    with engine.connect() as conn:
+        assert columns(conn) == {"locale", "notification_preferences"}
+    command.downgrade(alembic_config, "0074")
+    try:
+        with engine.connect() as conn:
+            assert columns(conn) == set()
+    finally:
+        command.upgrade(alembic_config, "head")
+    with engine.connect() as conn:
+        assert columns(conn) == {"locale", "notification_preferences"}

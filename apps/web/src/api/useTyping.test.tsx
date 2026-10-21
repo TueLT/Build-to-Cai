@@ -13,7 +13,7 @@ function fakeStream() {
     revision: 0, status: 'live', retry: vi.fn(), subscribeAnswerDeltas: () => () => {}, subscribeReasoningDeltas: () => () => {},
     subscribeActivity: () => () => {},
     subscribeTyping: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
-    subscribePlanDrafting: () => () => {},
+    subscribePlanDrafting: () => () => {}, subscribeNotifications: () => () => {},
   };
   const push = (event: TypingEvent) => act(() => { for (const listener of listeners) listener(event); });
   const frame = (user_id: string, typing: boolean, conversation_id = 'conv-1') =>

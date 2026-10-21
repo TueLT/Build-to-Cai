@@ -57,7 +57,7 @@ function fakeStream(status: WorkspaceStream['status'] = 'live') {
     revision: 0, status, retry: vi.fn(), subscribeAnswerDeltas: () => () => {},
     subscribeReasoningDeltas: (listener) => { reasoning.add(listener); return () => { reasoning.delete(listener); }; },
     subscribeActivity: (listener) => { activity.add(listener); return () => { activity.delete(listener); }; },
-    subscribeTyping: () => () => {}, subscribePlanDrafting: () => () => {},
+    subscribeTyping: () => () => {}, subscribePlanDrafting: () => () => {}, subscribeNotifications: () => () => {},
   };
   const think = (delta: Partial<ReasoningDelta> & Pick<ReasoningDelta, 'seq' | 'delta'>) => act(() => {
     for (const listener of reasoning) listener({ kind: 'delta', delta: {

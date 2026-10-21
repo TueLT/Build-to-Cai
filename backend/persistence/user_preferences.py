@@ -3,13 +3,14 @@
 Không có dòng = mặc định (`approval_mode = auto`, `calendar_freebusy_shared = true` — Spec 057 Q14, version 0). Chế độ hiệu lực của một request mới = `plan_first` khi
 admin org tắt `auto` (`org_model_settings.auto_mode_disabled`, Spec 033), ngược lại là chế độ của người dùng.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from sqlalchemy import func, insert, select, update
 
 from harness.coordination.approval_mode import DEFAULT_APPROVAL_MODE, ApprovalMode
 from persistence.model_settings import current_model_settings
+from persistence.notification_preferences import normalize as normalize_notification_preferences
 from persistence.schema import user_preferences
 
 
@@ -18,6 +19,9 @@ class UserPreferences:
     approval_mode: ApprovalMode = DEFAULT_APPROVAL_MODE
     # Spec 057 Q14: cho đồng nghiệp xem lúc rảnh/bận (chỉ khối bận) khi tìm giờ họp; mặc định bật.
     calendar_freebusy_shared: bool = True
+    # Spec 140 §5: ngôn ngữ (None = theo trình duyệt) và preference thông báo đã chuẩn hóa (mặc định khi chưa lưu).
+    locale: str | None = None
+    notification_preferences: dict = field(default_factory=lambda: normalize_notification_preferences({}))
     version: int = 0
     updated_at: datetime | None = None
 
@@ -29,23 +33,30 @@ def load_preferences(conn, org_id: str, principal_id: str, *, lock: bool = False
     if row is None:
         return UserPreferences()
     return UserPreferences(approval_mode=row.approval_mode, calendar_freebusy_shared=row.calendar_freebusy_shared,
+                           locale=row.locale,
+                           notification_preferences=normalize_notification_preferences(row.notification_preferences),
                            version=row.version, updated_at=row.updated_at)
 
 
-def save_preferences(conn, org_id: str, principal_id: str, *, approval_mode: ApprovalMode,
-                     current: UserPreferences, calendar_freebusy_shared: bool | None = None) -> UserPreferences:
-    """Ghi bản mới (caller đã khóa/kiểm `expected_version` với `current`); `calendar_freebusy_shared` None = giữ."""
-    shared = current.calendar_freebusy_shared if calendar_freebusy_shared is None else calendar_freebusy_shared
+def save_preferences(conn, org_id: str, principal_id: str, *, current: UserPreferences,
+                     approval_mode: ApprovalMode | None = None, calendar_freebusy_shared: bool | None = None,
+                     locale: str | None = None, notification_preferences: dict | None = None) -> UserPreferences:
+    """Ghi bản mới (caller đã khóa/kiểm `expected_version` với `current`); trường None = giữ giá trị hiện tại."""
+    values = {
+        "approval_mode": current.approval_mode if approval_mode is None else approval_mode,
+        "calendar_freebusy_shared": current.calendar_freebusy_shared if calendar_freebusy_shared is None
+        else calendar_freebusy_shared,
+        "locale": current.locale if locale is None else locale,
+        "notification_preferences": normalize_notification_preferences(
+            current.notification_preferences if notification_preferences is None else notification_preferences),
+    }
     if current.version == 0:
-        conn.execute(insert(user_preferences).values(org_id=org_id, principal_id=principal_id,
-                                                     approval_mode=approval_mode, calendar_freebusy_shared=shared,
-                                                     version=1))
+        conn.execute(insert(user_preferences).values(org_id=org_id, principal_id=principal_id, version=1, **values))
     else:
         conn.execute(update(user_preferences).where(
             user_preferences.c.org_id == org_id, user_preferences.c.principal_id == principal_id,
             user_preferences.c.version == current.version,
-        ).values(approval_mode=approval_mode, calendar_freebusy_shared=shared, version=current.version + 1,
-                 updated_at=func.now()))
+        ).values(version=current.version + 1, updated_at=func.now(), **values))
     return load_preferences(conn, org_id, principal_id)
 
 

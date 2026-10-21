@@ -189,6 +189,8 @@ def test_unread_count_and_read_all_match_the_list(env):
     assert count.status_code == 200 and count.json() == {"unread": 2}
     listed = client.get("/api/v1/notifications", headers=headers(owner, False)).json()["items"]
     assert len(listed) == 3 and all(item["created_at"] for item in listed)
+    # Spec 140 §5: mỗi mục mang nhóm preference của kind (FE lọc thông báo trình duyệt theo nhóm).
+    assert {item["category"] for item in listed} == {"task_results"}
     assert unread_ids(e) == set(mine[1:])
 
     # Cursor của danh sách chưa đọc không dùng cho danh sách đầy đủ.

@@ -95,7 +95,7 @@ function fakeStream() {
     revision: 0, status: 'live', retry: vi.fn(),
     subscribeAnswerDeltas: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     subscribeReasoningDeltas: () => () => {}, subscribeActivity: () => () => {}, subscribeTyping: () => () => {},
-    subscribePlanDrafting: () => () => {},
+    subscribePlanDrafting: () => () => {}, subscribeNotifications: () => () => {},
   };
   type Delta = Partial<AnswerDelta> & Pick<AnswerDelta, 'seq' | 'delta'>;
   const emit = (delta: Delta) => {

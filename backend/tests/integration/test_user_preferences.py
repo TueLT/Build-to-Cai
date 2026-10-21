@@ -2,6 +2,7 @@
 
 - `GET/PUT /me/preferences`: mặc định `auto`; lưu theo người (đọc lại ở phiên khác thấy cùng giá trị); người khác không
   đọc/ghi được (owner rule S2); `expected_version` lệch → 409; Idempotency-Key; audit `preference.updated`.
+- Spec 140 §5: ngôn ngữ và preference thông báo cùng route/version; mỗi trường tùy chọn; `allows` đọc bản đã lưu.
 - Pin theo request: `turn_requests.approval_mode` lấy chế độ của requester lúc tạo request; đổi chế độ chỉ áp cho request
   kế tiếp; admin org tắt `auto` (Spec 033) → `plan_first` cho mọi người; routine luôn `auto`.
 
@@ -12,6 +13,7 @@ import pytest
 from sqlalchemy import select, update
 
 from governance.auth.actions import Action, ResourceType
+from persistence.notification_preferences import DEFAULTS, allows, view as notification_view
 from persistence.schema import turn_requests
 from task_services.platform import Denied
 from test_agent_lifecycle import audits, send
@@ -62,8 +64,8 @@ def test_default_auto_saved_per_user_with_version_idempotency_and_audit(prefs, e
     first = client.get(URL, headers=headers(MANAGER))
     assert first.status_code == 200, first.text
     assert first.json() == {"approval_mode": "auto", "effective_approval_mode": "auto",
-                            "org_auto_mode_disabled": False, "calendar_freebusy_shared": True, "version": 0,
-                            "updated_at": None}
+                            "org_auto_mode_disabled": False, "calendar_freebusy_shared": True, "locale": None,
+                            "notification_preferences": notification_view(DEFAULTS), "version": 0, "updated_at": None}
 
     saved = put(client, headers, "plan_first", 0, key="pref-1")
     assert saved.status_code == 200, saved.text
@@ -145,3 +147,51 @@ def test_routine_always_runs_auto(prefs, engine):
         mode = conn.execute(select(turn_requests.c.approval_mode).where(
             turn_requests.c.request_id == request_id)).scalar_one()
     assert mode == "auto"
+
+
+def test_locale_and_notification_preferences_saved_with_version_audit_and_allows(prefs, engine):
+    client, _, headers = prefs
+    assert client.get(URL, headers=headers(MANAGER)).json()["version"] == 0
+    with engine.connect() as conn:
+        # Mặc định: email cho duyệt, không cho kết quả; trình duyệt tắt ở kênh; trong app luôn bật.
+        assert allows(conn, ORG, MANAGER, "approval.requested", "email") is True
+        assert allows(conn, ORG, MANAGER, "task.result", "email") is False
+        assert allows(conn, ORG, MANAGER, "approval.requested", "browser") is False
+        assert allows(conn, ORG, MANAGER, "routine.failed", "in_app") is True
+
+    body = {"expected_version": 0, "locale": "en", "notification_preferences": {
+        "channels": {"email": True, "browser": True},
+        "categories": {"task_results": {"email": True, "browser": False}, "routines": {"email": False, "browser": True}}}}
+    saved = client.put(URL, headers=headers(MANAGER) | {"Idempotency-Key": "pref-140-1"}, json=body)
+    assert saved.status_code == 200, saved.text
+    view = saved.json()
+    # Chỉ đổi ngôn ngữ + thông báo: chế độ duyệt giữ mặc định.
+    assert (view["locale"], view["approval_mode"], view["version"]) == ("en", "auto", 1)
+    assert view["notification_preferences"]["channels"] == {"in_app": True, "email": True, "browser": True}
+    assert view["notification_preferences"]["categories"]["task_results"] == {"email": True, "browser": False}
+    # Nhóm không gửi giữ mặc định.
+    assert view["notification_preferences"]["categories"]["approvals"] == DEFAULTS["categories"]["approvals"]
+    with engine.connect() as conn:
+        assert allows(conn, ORG, MANAGER, "task.result", "email") is True
+        assert allows(conn, ORG, MANAGER, "task.result", "browser") is False
+        assert allows(conn, ORG, MANAGER, "routine.failed", "browser") is True
+        # Người khác vẫn theo mặc định.
+        assert allows(conn, ORG, REVIEWER, "task.result", "email") is False
+
+    events = audits(engine, "preference.updated")
+    assert [row["reason_code"] for row in events[-2:]] == ["locale_en", "notification_preferences"]
+
+    # Chỉ đổi chế độ duyệt: giữ ngôn ngữ và thông báo đã lưu.
+    mode = client.put(URL, headers=headers(MANAGER) | {"Idempotency-Key": "pref-140-2"},
+                      json={"approval_mode": "plan_first", "expected_version": 1}).json()
+    assert (mode["approval_mode"], mode["locale"], mode["version"]) == ("plan_first", "en", 2)
+    assert mode["notification_preferences"] == view["notification_preferences"]
+
+    bad = [{"expected_version": 2, "locale": "fr"},
+           {"expected_version": 2, "notification_preferences": {"channels": {"email": True}}},
+           {"expected_version": 2, "notification_preferences": {"channels": {"email": True, "browser": False, "in_app": False}}},
+           {"expected_version": 2, "notification_preferences": {"channels": {"email": True, "browser": False},
+                                                                 "categories": {"marketing": {"email": True, "browser": True}}}}]
+    for index, payload in enumerate(bad):
+        response = client.put(URL, headers=headers(MANAGER) | {"Idempotency-Key": f"pref-140-bad-{index}"}, json=payload)
+        assert response.status_code == 422, payload
