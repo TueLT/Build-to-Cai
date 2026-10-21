@@ -282,7 +282,7 @@ export const en: Translations = {
     placeholders: {
       bug: 'What were you doing, what happened, and what did you expect?',
       idea: 'What would help you work faster?',
-      other: 'What would you like to tell the cAI team?',
+      other: 'What would you like to tell your admins?',
     },
     attached: 'Sent with page {{page}} and version {{version}}.',
     cancel: 'Cancel',

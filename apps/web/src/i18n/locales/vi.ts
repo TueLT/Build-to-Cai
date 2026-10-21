@@ -230,7 +230,7 @@ export const vi = {
   },
   help: {
     title: 'Trợ giúp',
-    intro: 'Hướng dẫn ngắn để bắt đầu, gửi góp ý cho đội cAI và thông tin phiên bản khi cần hỗ trợ.',
+    intro: 'Hướng dẫn ngắn để bắt đầu, gửi góp ý cho quản trị viên và thông tin phiên bản khi cần hỗ trợ.',
     articlesTitle: 'Hướng dẫn nhanh',
     articles: {
       gettingStarted: {
@@ -286,7 +286,7 @@ export const vi = {
     placeholders: {
       bug: 'Bạn đang làm gì, điều gì xảy ra, và bạn mong điều gì xảy ra?',
       idea: 'Điều gì sẽ giúp bạn làm việc nhanh hơn?',
-      other: 'Bạn muốn nhắn gì cho đội cAI?',
+      other: 'Bạn muốn nhắn gì cho quản trị viên?',
     },
     attached: 'Gửi kèm trang {{page}} và phiên bản {{version}}.',
     cancel: 'Hủy',

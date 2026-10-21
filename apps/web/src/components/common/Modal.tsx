@@ -1,4 +1,4 @@
-import React, { useRef, useId } from 'react';
+import React, { useCallback, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide';
 import { useTranslation } from 'react-i18next';
@@ -45,6 +45,18 @@ export const Modal: React.FC<ModalProps> = ({
   const contentRef = useRef<HTMLDivElement>(null);
   // Focus vào khung khi mở, Esc đóng, Tab đi vòng trong khung, khóa cuộn trang, trả focus khi đóng.
   useDialogFocus(contentRef, { active: isOpen, onEscape: closeOnEsc ? onClose : undefined });
+  // WCAG 2.1.1 (axe `scrollable-region-focusable`): thân dài hơn khung thì nhận focus để bàn phím cuộn được, kể cả khi
+  // trong thân không có gì bấm được (vd. danh sách phím tắt trên màn thấp). Thân vừa khung thì không thêm điểm dừng Tab.
+  const [bodyScrolls, setBodyScrolls] = useState(false);
+  const bodyRef = useCallback((node: HTMLDivElement | null) => {
+    if (!node || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(() => {
+      setBodyScrolls(node.scrollHeight > node.clientHeight + 1);
+      for (const child of Array.from(node.children)) observer.observe(child);
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
 
   // Đóng: giữ thêm một chút để mờ đi (không biến mất tức thì); trong lúc đó không nhận tương tác.
   const presence = usePresence(isOpen);
@@ -116,7 +128,13 @@ export const Modal: React.FC<ModalProps> = ({
         )}
 
         {/* Body */}
-        <div className={`min-h-0 flex-1 overflow-y-auto px-6 pb-6 text-sm text-[var(--foreground)] ${hasHeader ? '' : 'pt-6'}`}>
+        <div
+          ref={bodyRef}
+          tabIndex={bodyScrolls ? 0 : undefined}
+          role={bodyScrolls ? 'region' : undefined}
+          aria-labelledby={bodyScrolls && title ? titleId : undefined}
+          className={`min-h-0 flex-1 overflow-y-auto px-6 pb-6 text-sm text-[var(--foreground)] focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[var(--ring)] ${hasHeader ? '' : 'pt-6'}`}
+        >
           {children}
         </div>
 

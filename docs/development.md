@@ -66,6 +66,10 @@ Tự đăng ký trên web (Spec 098): khi đăng nhập Google đã cấu hình,
 `CAI_SIGNUP_DAILY_LIMIT` org tự đăng ký mỗi ngày (mặc định 20, giờ Việt Nam, cả deployment; `0` tắt); org tạo bằng
 `org:create` không tính. Người dùng cuối vẫn do admin thêm.
 
+Trang Trợ giúp `/help` (Spec 140 §7): `CAI_STATUS_PAGE_URL` (trang trạng thái hệ thống) và `CAI_HELP_CENTER_URL` (trung tâm
+trợ giúp ngoài) là tùy chọn, không đặt thì link ẩn; URL tuyệt đối, ngoài local/test phải https. Phiên bản web hiện ở trang
+này lấy từ `CAI_BUILD_SHA` lúc build (không có thì `git rev-parse`).
+
 ### Template fixture test (`_sample*`) trên DB local
 
 Các Template fixture chỉ dành cho test, nhưng có thể seed vào DB local để thử tính năng platform chưa có trong Template thật:
