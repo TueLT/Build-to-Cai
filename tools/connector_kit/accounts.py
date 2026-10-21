@@ -465,6 +465,17 @@ class AccountManager:
         return AccessSession(key, record["account_id"], record.get("label", ""), grant.access_token,
                              grant.credentials, record)
 
+    def clear_access_cache(self) -> None:
+        """Bỏ mọi access token đã cache: lời gọi sau làm mới với nhà cung cấp (simulator thu hồi token, test)."""
+        with self._lock:
+            self._access.clear()
+
+    def forget_access(self, key: str) -> None:
+        """Bỏ access token đã cache của một tài khoản (nhà cung cấp trả 401): lời gọi sau làm mới; refresh token bị
+        thu hồi thì lúc đó tài khoản thành `reauth_required`."""
+        with self._lock:
+            self._access.pop(key, None)
+
     def _mark_reauth(self, key: str, record: dict[str, Any]) -> None:
         # Bỏ credential (không dùng được nữa), giữ nhãn để trang Kết nối báo "cần kết nối lại" đúng tài khoản.
         self.vault.put(key, {name: value for name, value in record.items() if name != "credentials"}

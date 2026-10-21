@@ -13,7 +13,8 @@ Cassette là JSON:
 ```
 
 `CassetteTransport` khớp request theo method + URL (không query) + **tập con** query/JSON/form khai trong cassette (request
-thật có thể thêm tham số như `access_token`, `appsecret_proof`); mỗi interaction dùng một lần trừ khi `repeat: true`.
+thật có thể thêm tham số như `access_token`, `appsecret_proof`; giá trị `<redacted>` chỉ đòi khóa có mặt, nên cassette
+ghi từ API thật phát lại được); mỗi interaction dùng một lần trừ khi `repeat: true`.
 Không khớp → `CassetteMismatch` (test fail, message đã lọc secret). `assert_exhausted()` kiểm mọi interaction bắt buộc
 đã được dùng.
 
@@ -29,8 +30,10 @@ from typing import Any
 
 from connector_kit.http import HttpRequest, HttpResponse, Transport
 
+# `token`: form của lời gọi thu hồi (Google `/revoke`, RFC 7009) mang refresh token.
 SCRUB_KEYS = frozenset({"access_token", "refresh_token", "client_secret", "secret", "appsecret_proof", "code",
-                        "auth_code", "fb_exchange_token", "id_token", "code_verifier", "password", "client_key"})
+                        "auth_code", "fb_exchange_token", "id_token", "code_verifier", "password", "client_key",
+                        "token"})
 SCRUB_HEADERS = frozenset({"authorization", "access-token", "developer-token", "cookie", "set-cookie"})
 REDACTED = "<redacted>"
 
@@ -61,7 +64,10 @@ def _body(request: HttpRequest) -> tuple[Any, dict[str, str] | None]:
 
 
 def subset(expected: Any, actual: Any) -> bool:
-    """`expected` ⊆ `actual`: dict theo khóa (đệ quy), còn lại so bằng (list so từng phần tử theo thứ tự)."""
+    """`expected` ⊆ `actual`: dict theo khóa (đệ quy), còn lại so bằng (list so từng phần tử theo thứ tự). Giá trị
+    `<redacted>` (secret đã lọc khi ghi cassette) khớp mọi giá trị: chỉ cần khóa có mặt."""
+    if expected == REDACTED:
+        return actual is not None
     if isinstance(expected, dict):
         return isinstance(actual, dict) and all(key in actual and subset(value, actual[key])
                                                 for key, value in expected.items())

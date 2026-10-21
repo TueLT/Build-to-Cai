@@ -7,7 +7,7 @@ import { expect, request, type APIRequestContext, type Locator, type Page } from
 
 export const API_URL = `http://127.0.0.1:${process.env.CAI_E2E_API_PORT ?? '8000'}/api/v1`;
 
-/** Đăng nhập bằng người mẫu (chọn trong danh sách demo) và chờ workspace mount. */
+/** Đăng nhập bằng người mẫu (chọn trong danh sách demo) và chờ workspace mount (nút tài khoản ở chân thanh bên). */
 export async function loginAs(page: Page, principalId: string): Promise<void> {
   await page.goto('/');
   await page.getByRole('button', { name: 'Chọn người dùng mẫu' }).click();
@@ -16,14 +16,19 @@ export async function loginAs(page: Page, principalId: string): Promise<void> {
   await expect(personaButton(page)).toBeVisible();
 }
 
+/** Nút tài khoản ở chân thanh bên (tên "Tài khoản: <tên hiển thị>"). */
 export function personaButton(page: Page): Locator {
-  return page.getByRole('button', { name: 'Chuyển danh tính' });
+  return page.getByRole('button', { name: /^Tài khoản:/ });
 }
 
-/** Đổi persona bằng menu ở chân sidebar (không đăng xuất). */
+/** Đổi người mẫu: app không còn bộ đổi người tại chỗ, nên đăng xuất qua menu tài khoản rồi đăng nhập lại. */
 export async function switchPersona(page: Page, principalId: string, displayName: string): Promise<void> {
   await personaButton(page).click();
+  await page.getByRole('menuitem', { name: 'Đăng xuất' }).click();
+  await expect(page.getByRole('button', { name: 'Chọn người dùng mẫu' })).toBeVisible();
+  await page.getByRole('button', { name: 'Chọn người dùng mẫu' }).click();
   await page.locator(`[role="option"][data-value="${principalId}"]`).click();
+  await page.getByRole('button', { name: 'Vào bằng người mẫu' }).click();
   await expect(personaButton(page)).toContainText(displayName);
 }
 

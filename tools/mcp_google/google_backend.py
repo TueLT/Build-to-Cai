@@ -75,12 +75,14 @@ Opener = Callable[[urllib.request.Request, float], Any]
 
 
 class BackendError(Exception):
-    """Lỗi có cấu trúc: `code` ổn định (`not_found`, `unsupported_file_type`, `google_error`, ...)."""
+    """Lỗi có cấu trúc: `code` ổn định theo Spec 130 §4 (`not_found`, `provider_error`, ...) hoặc riêng Google."""
 
-    def __init__(self, code: str, message: str) -> None:
+    def __init__(self, code: str, message: str, *, details: dict[str, Any] | None = None) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
+        # Dữ liệu nhỏ an toàn để trả về (ví dụ danh sách tài khoản khi `account_not_found`, Spec 130 §7).
+        self.details = details or {}
 
 
 def check_file_id(value: str) -> str:
@@ -156,12 +158,12 @@ class ServiceAccountToken:
                 with self._opener(request, HTTP_TIMEOUT_SECONDS) as response:
                     payload = json.loads(response.read().decode("utf-8"))
             except urllib.error.HTTPError as error:
-                raise BackendError("google_error", f"Google từ chối cấp token cho service account (HTTP {error.code})") from None
+                raise BackendError("provider_error", f"Google từ chối cấp token cho service account (HTTP {error.code})") from None
             except (urllib.error.URLError, OSError, ValueError):
-                raise BackendError("google_error", "không gọi được Google token endpoint") from None
+                raise BackendError("provider_unavailable", "không gọi được Google token endpoint") from None
             token = payload.get("access_token")
             if not token:
-                raise BackendError("google_error", "Google không trả access_token")
+                raise BackendError("provider_error", "Google không trả access_token")
             self._token = str(token)
             self._expires_at = self._clock() + float(payload.get("expires_in", 3600)) - TOKEN_SKEW_SECONDS
             return self._token
@@ -180,17 +182,19 @@ class GoogleApiBackend:
             with self._opener(request, HTTP_TIMEOUT_SECONDS) as response:
                 return response.read(max_bytes + 1) if max_bytes is not None else response.read()
         except urllib.error.HTTPError as error:
+            if error.code == 401:
+                raise write_error(401, "") from None
             if error.code in (403, 404):
                 raise BackendError("not_found", "không tìm thấy file, hoặc tài khoản Google đã kết nối không có quyền xem file") from None
-            raise BackendError("google_error", f"Google API trả HTTP {error.code}") from None
+            raise BackendError("provider_error", f"Google API trả HTTP {error.code}") from None
         except (urllib.error.URLError, OSError):
-            raise BackendError("google_error", "không gọi được Google API") from None
+            raise BackendError("provider_unavailable", "không gọi được Google API") from None
 
     def _json(self, url: str) -> Any:
         try:
             return json.loads(self._get(url).decode("utf-8"))
         except ValueError:
-            raise BackendError("google_error", "Google API trả dữ liệu không phải JSON") from None
+            raise BackendError("provider_error", "Google API trả dữ liệu không phải JSON") from None
 
     def search(self, query: str, limit: int, *, parents: list[str] | None = None) -> list[dict[str, Any]]:
         """`parents` (Spec 032 §2): chỉ file có cha trực tiếp nằm trong danh sách (thư mục được phép + thư mục con)."""
@@ -239,7 +243,7 @@ class GoogleApiBackend:
             except BackendError:
                 if mime == "text/plain":
                     raise
-        raise BackendError("google_error", "không export được Google Docs")
+        raise BackendError("provider_error", "không export được Google Docs")
 
     def file_text(self, file_id: str) -> str:
         url = f"{DRIVE_FILES_URL}/{urllib.parse.quote(file_id)}?alt=media&supportsAllDrives=true"
@@ -334,11 +338,11 @@ class GoogleApiBackend:
         except urllib.error.HTTPError as error:
             raise write_error(error.code, _error_body(error), folder_id=folder_id) from None
         except (urllib.error.URLError, OSError):
-            raise BackendError("google_error", "không gọi được Google API") from None
+            raise BackendError("provider_unavailable", "không gọi được Google API") from None
         try:
             return json.loads(raw.decode("utf-8")) if raw else {}
         except ValueError:
-            raise BackendError("google_error", "Google API trả dữ liệu không phải JSON") from None
+            raise BackendError("provider_error", "Google API trả dữ liệu không phải JSON") from None
 
     def _values_url(self, spreadsheet_id: str, a1_range: str, suffix: str = "") -> str:
         return (f"{SHEETS_URL}/{urllib.parse.quote(spreadsheet_id)}/values/"
@@ -427,7 +431,7 @@ class GoogleApiBackend:
         calendars = payload.get("calendars", {}) if isinstance(payload, dict) else {}
         primary = calendars.get("primary", {}) if isinstance(calendars, dict) else {}
         if not isinstance(primary, dict) or primary.get("errors"):
-            raise BackendError("google_error", "Google không trả khối bận của lịch chính")
+            raise BackendError("provider_error", "Google không trả khối bận của lịch chính")
         return [{"start": str(item.get("start", "")), "end": str(item.get("end", ""))}
                 for item in primary.get("busy", []) or [] if isinstance(item, dict)]
 
@@ -447,7 +451,8 @@ def write_error(status: int, body: str, *, folder_id: str | None = None) -> Back
     cho thư mục app không được mở/tạo).
     """
     if status == 401:
-        return BackendError("google_reauth_required", "Google từ chối access token; admin cần kết nối lại ở trang Kết nối")
+        return BackendError("account_reauth_required", "Google từ chối access token; cần kết nối lại tài khoản ở trang "
+                                                       "Kết nối")
     if status == 403 and ("ACCESS_TOKEN_SCOPE_INSUFFICIENT" in body or "insufficient authentication scopes" in body):
         return BackendError("insufficient_scope", "kết nối Google của org chưa có quyền ghi; admin cần kết nối lại ở "
                                                   "trang Kết nối của cAI để cấp quyền ghi")
@@ -466,7 +471,7 @@ def write_error(status: int, body: str, *, folder_id: str | None = None) -> Back
         return BackendError("invalid_argument", "Google từ chối yêu cầu: range hoặc dữ liệu không hợp lệ")
     if status == 429:
         return BackendError("rate_limited", "Google giới hạn tần suất gọi; thử lại sau")
-    return BackendError("google_error", f"Google API trả HTTP {status}")
+    return BackendError("provider_error", f"Google API trả HTTP {status}")
 
 
 def _update_view(updates: dict[str, Any]) -> dict[str, Any]:

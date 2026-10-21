@@ -1,10 +1,12 @@
 """MCP server Google Drive/Sheets/Calendar cho cAI (Spec 016 §1, Spec 018, Spec 023, Spec 032), Streamable HTTP
-trên loopback.
+trên loopback, theo chuẩn connector (Spec 130, Spec 131): tài khoản, token, state OAuth, sổ chống trùng và endpoint quản
+trị dùng chung `tools/connector_kit`.
 
 Mọi tool có **hai họ** (Spec 032): họ org (tên thường, dùng account Google của org — Spec 018) và họ cá nhân
 (prefix `personal_`, dùng account Google cá nhân của requester — cAI gửi principal trong header
 `X-Cai-Subject-Id`; tool personal không có subject → lỗi `subject_missing`, subject chưa link →
-`user_account_not_connected`; không bao giờ fallback sang org token).
+`account_not_connected`; không bao giờ fallback sang org token). Mỗi org/người có thể nối nhiều tài khoản Google có
+nhãn (Spec 130 §3): tool dùng tài khoản mặc định, hoặc tài khoản `account_id` do cAI gửi trong header `X-Cai-Account-Id`.
 
 Tool đọc (`readOnlyHint: true`):
 
@@ -53,9 +55,11 @@ Spec 032 (Sheet "làm cho người đọc", corpus Drive, giới hạn thư mụ
 inputSchema phẳng gồm scalar. Giá trị ghi `RAW` (chuỗi "=..." không thành công thức). Vượt trần (dòng, ô, ký tự,
 sự kiện) → lỗi `invalid_argument`, không ghi. Chống trùng: khóa `cai/idempotency_key` trong `_meta` của request
 (effect_key của cAI) — cùng account + khóa + đối số → trả lại kết quả đã ghi (`replayed: true`), không ghi lần hai;
-cùng khóa khác đối số → `idempotency_conflict`. Sổ khóa nằm trong bộ nhớ process (mất khi server khởi động lại) và
-phân biệt account (org/user). Account kết nối OAuth chưa cấp scope ghi → `insufficient_scope` (kết nối lại); tài
-khoản chỉ có quyền xem → `permission_denied`.
+cùng khóa khác đối số → `idempotency_conflict`. Sổ khóa là ledger của kit (`connector_kit.ledger`: Postgres khi đặt
+`CAI_CONNECTOR_LEDGER_DSN`, nếu không thì bộ nhớ process) và phân biệt tài khoản; lỗi chắc chắn không ghi được không lưu
+vào sổ. Tài khoản chưa cấp scope ghi → `insufficient_scope` (kết nối lại); tài khoản chỉ có quyền xem →
+`permission_denied`. Mã lỗi chung theo Spec 130 §4: `account_not_connected`, `account_reauth_required` (Google thu hồi
+hoặc refresh token hết hạn), `account_not_found`, `provider_error`, `provider_unavailable`.
 
 Mọi kết quả là JSON có `source_id` ổn định (`gdrive:<file_id>@<modified_time>`, Sheets thêm `#<range>`, Calendar
 `gcal:<calendar_id>@<event_id>`) để evidence/citation dùng được; vượt trần (ký tự, ô, số kết quả) thì cắt và báo
@@ -63,16 +67,19 @@ Mọi kết quả là JSON có `source_id` ổn định (`gdrive:<file_id>@<modi
 
 Chế độ xác thực với Google (`--auth` hoặc `CAI_GOOGLE_MCP_AUTH`, Spec 018 §4):
 
-- `oauth` (mặc định): mỗi org (header `X-Cai-Org-Id` do cAI gửi) kết nối một tài khoản Google cho org, và mỗi
-  user (header `X-Cai-Subject-Id`) tự kết nối tài khoản cá nhân (Spec 032) qua OAuth (`oauth.py`); refresh token
-  lưu trong file mã hóa phía server (`CAI_GOOGLE_MCP_STORE_FILE`, khóa `CAI_GOOGLE_MCP_STORE_KEY`), không đi qua
-  cAI. Cần OAuth client loại Web application (`CAI_GOOGLE_MCP_CLIENT_ID`, `CAI_GOOGLE_MCP_CLIENT_SECRET`,
-  redirect URI `CAI_GOOGLE_MCP_REDIRECT_URI`).
+- `oauth` (mặc định): mỗi org (header `X-Cai-Org-Id` do cAI gửi) kết nối tài khoản Google của org, và mỗi user
+  (header `X-Cai-Subject-Id`) tự kết nối tài khoản cá nhân (Spec 032) qua OAuth (`google_accounts.py` trên
+  `connector_kit`); refresh token nằm trong vault của kit phía server (`CAI_CONNECTOR_VAULT=file|aws`; file mặc định
+  `CAI_GOOGLE_MCP_ACCOUNTS_FILE`, khóa `CAI_GOOGLE_MCP_STORE_KEY`), không đi qua cAI. File token cũ
+  (`CAI_GOOGLE_MCP_STORE_FILE`) được nhập một lần lúc khởi động rồi đổi tên thành `.imported`. Phạm vi Drive theo
+  ADR 025 (`CAI_GOOGLE_DRIVE_SCOPE=full|picked`). Cần OAuth client loại Web application (`CAI_GOOGLE_MCP_CLIENT_ID`,
+  `CAI_GOOGLE_MCP_CLIENT_SECRET`, redirect URI `CAI_GOOGLE_MCP_REDIRECT_URI`) và khóa state `CAI_CONNECTOR_STATE_KEY`
+  (bắt buộc khi `CAI_ENV=production`).
 - `service_account`: như Spec 016 (`CAI_GOOGLE_SA_KEY_FILE`), một service account cho mọi org (bỏ qua subject).
   Chọn tự động khi chỉ đặt `CAI_GOOGLE_SA_KEY_FILE` mà không đặt `CAI_GOOGLE_MCP_AUTH` (giữ hành vi Spec 016).
 - `fake` (`--fake` hoặc `CAI_GOOGLE_MCP_FAKE=1`): dữ liệu tổng hợp `fixtures/drive.json` +
-  `fixtures/calendar.json` và luồng OAuth giả (trang đồng ý giả của chính server), không gọi Google — cho test,
-  E2E, dev không có Google. Org account dùng chung dữ liệu Drive/Sheets như trước; mỗi user account có bản sao
+  `fixtures/calendar.json` và luồng OAuth giả (trang đồng ý giả của kit, mỗi tài khoản giả một dòng "Cho phép bằng
+  <email>"), không gọi Google — cho test, E2E, dev không có Google; bị chặn khi `CAI_ENV=production`. Org account dùng chung dữ liệu Drive/Sheets như trước; mỗi user account có bản sao
   dữ liệu riêng (ghi độc lập).
 
 Xác thực cAI → server: mọi request (MCP và endpoint quản trị) phải có `Authorization: Bearer <token chia sẻ>`
@@ -80,15 +87,11 @@ Xác thực cAI → server: mọi request (MCP và endpoint quản trị) phải
 → 401. Ngoại lệ: `/oauth/callback` (Google gọi qua trình duyệt, chỉ nhận `state` còn hiệu lực, dùng một lần) và
 `/oauth/fake-consent` (chỉ chế độ fake).
 
-Endpoint quản trị (bearer + `X-Cai-Org-Id`; endpoint nhận thêm `subject` tùy chọn cho account cá nhân, Spec 032):
-`POST /admin/oauth/start` → `authorization_url`; `GET /admin/oauth/status[?subject=]` → `not_connected |
-connected | reauth_required` + email; `POST /admin/oauth/disconnect` → thu hồi token với Google + xóa token của
-account; `GET /admin/oauth/subjects` (mới) → các subject đã link của org. Callback xong thì chuyển trình duyệt về
-trang Kết nối của cAI (`CAI_GOOGLE_MCP_RETURN_URL`) kèm `connector=<gợi ý>&oauth=connected|denied|error[&reason=<mã>]`.
-Spec 057 (sửa 06/10/2026): `start` nhận thêm `expected_email` (authorization URL có `login_hint`; callback thấy tài
-khoản Google khác → thu hồi token vừa nhận, không lưu, `oauth=error&reason=account_mismatch`) và `return_path` (đường
-dẫn tương đối; trình duyệt về `<origin của CAI_GOOGLE_MCP_RETURN_URL><return_path>` thay cho trang Kết nối). Cả hai
-lưu cùng state phía server.
+Endpoint quản trị: chuẩn của kit (Spec 130 §5; bearer + `X-Cai-Org-Id`, `subject` tùy chọn cho tài khoản cá nhân):
+`/admin/oauth/status|start|disconnect|subjects`, `/admin/accounts`, `/admin/accounts/default`, `/admin/oauth/forget-org`.
+Callback xong thì chuyển trình duyệt về trang Kết nối của cAI (`CAI_GOOGLE_MCP_RETURN_URL`) kèm
+`connector=<gợi ý>&oauth=connected|denied|error[&reason=<mã>]&account=<account_id>`. Spec 057: `start` nhận
+`expected_email` (`login_hint`; tài khoản khác → thu hồi token vừa nhận, `reason=account_mismatch`) và `return_path`.
 `POST /admin/calendar/freebusy` (Spec 057, không phải tool của model) `{subjects, time_min, time_max, timezone}` → mỗi
 subject `{subject, status: ok, busy: [{start, end}]}` lấy bằng token của **chính** subject trên lịch `primary`
 (FreeBusy API), hoặc `{subject, status: not_connected | error}`; không trả gì ngoài khối bận.
@@ -103,19 +106,14 @@ endpoint `http://127.0.0.1:8766/mcp`. Test gọi `start_in_thread()` / `stop()`.
 
 import argparse
 import csv
-import hashlib
-import hmac
-import html
+import dataclasses
 import io
 import json
 import os
-import re
 import secrets
 import sys
 import threading
 import time
-import urllib.parse
-from collections import OrderedDict
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -128,20 +126,34 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import Field
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from starlette.responses import JSONResponse, Response
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+# `google_accounts` thêm thư mục tools/ vào sys.path nên import kit được ngay sau nó (tên module có tiền tố để không
+# trùng `accounts` của connector khác khi test nạp nhiều server trong một process).
+from google_accounts import (  # noqa: E402 — module cùng thư mục
+    DEFAULT_PROFILE, FAKE_ACCOUNT_EMAIL, PRODUCT_ID, GoogleOAuthProvider, GoogleOAuthSim, KitOpener, StaticToken,
+    backend_error, import_legacy_store, oauth_config, product_config, provider_client, scope_profile,
+)
+from connector_kit import errors  # noqa: E402
+from connector_kit.accounts import (  # noqa: E402
+    ORG_ID_RE, SUBJECT_ID_RE, AccessSession, AccountManager, StateSealer, check_org, check_subject,
+)
+from connector_kit.app import (  # noqa: E402
+    AccountArg, BearerGuard, CallContext, ConnectorApp, check_bind_host, check_runtime, load_env_file, required_env,
+    sealer_from_env,
+)
+from connector_kit.errors import ConnectorError  # noqa: E402
+from connector_kit.http import ProviderClient  # noqa: E402
+from connector_kit.ledger import MemoryLedger, WriteLedger, fingerprint, ledger_from_env  # noqa: E402
+from connector_kit.simulator import SimConsent  # noqa: E402
+from connector_kit.vault import MemoryVault, vault_from_env  # noqa: E402
 from google_backend import (  # noqa: E402 — module cùng thư mục
     DOC_MIME, FOLDER_MIME, MAX_SHEETS_PER_FILE, SHEET_MIME, TEXT_MIME_PREFIX, BackendError, FakeBackend,
     GoogleApiBackend, ServiceAccountToken, check_calendar_id, check_event_id, check_file_id, column_letters,
 )
 from folders import ALLOWED_FOLDERS_HEADER, AncestryCache, FolderScope, parse_allowed_folders  # noqa: E402
-from oauth import (  # noqa: E402 — module cùng thư mục
-    ORG_ID_RE, RETURN_HINT_RE, SUBJECT_ID_RE, EncryptedFileTokenStore, FakeOAuthClient, GoogleOAuthClient,
-    MemoryTokenStore, OAuthError, OrgAccessToken, OrgAccounts, account_key, check_expected_email, check_org_id,
-    check_return_path, check_subject,
-)
 from sheet_layout import LEGEND, header_rows_at, outline, render_html  # noqa: E402
 from sheet_writes import (  # noqa: E402
     MAX_APPEND_ROWS, MAX_DELETE_ROWS, MAX_FORMAT_CELLS, MAX_INSERT_ROWS, MAX_NOTE_CHARS, MAX_UPDATE_CELLS,
@@ -166,12 +178,13 @@ DEFAULT_ENV_FILE = REPO_ROOT / ".local" / "mcp_google" / "server.env"
 DEFAULT_REDIRECT_URI = f"http://127.0.0.1:{DEFAULT_PORT}/oauth/callback"
 DEFAULT_RETURN_URL = "http://localhost:5173/connections"
 DEFAULT_STORE_FILE = REPO_ROOT / ".local" / "mcp_google" / "tokens.enc"
+# Spec 131: kho tài khoản của kit ở máy dev (production: `CAI_CONNECTOR_VAULT=secretsmanager`).
+ACCOUNTS_FILE_ENV = "CAI_GOOGLE_MCP_ACCOUNTS_FILE"
+DEFAULT_ACCOUNTS_FILE = REPO_ROOT / ".local" / "mcp_google" / "accounts.enc"
 ORG_HEADER = "x-cai-org-id"
 # Spec 032: subject (principal id của requester) do cAI gửi khi gọi tool họ `personal_*`.
 SUBJECT_HEADER = "x-cai-subject-id"
 MODES = ("oauth", "service_account", "fake")
-# Endpoint không cần bearer: trình duyệt của admin gọi (Google redirect về, hoặc trang đồng ý giả).
-PUBLIC_PATHS = frozenset({"/oauth/callback", "/oauth/fake-consent"})
 # Trần kết quả (hằng số, đề xuất khởi điểm): giữ JSON trả về dưới trần CAI_MCP_MAX_OUTPUT_CHARS (8000) của cAI.
 MAX_SEARCH_RESULTS = 25
 MAX_TEXT_CHARS = 6000
@@ -233,10 +246,16 @@ def _ok(payload: dict[str, Any]) -> CallToolResult:
     return CallToolResult(content=[TextContent(type="text", text=json.dumps(payload, ensure_ascii=False))])
 
 
-def _error(code: str, message: str) -> CallToolResult:
-    body = {"error": {"code": code, "message": message}}
+def _error(code: str, message: str, details: dict[str, Any] | None = None) -> CallToolResult:
+    body: dict[str, Any] = {"error": {"code": code, "message": message}}
+    if details:
+        body["error"]["details"] = details
     return CallToolResult(content=[TextContent(type="text", text=json.dumps(body, ensure_ascii=False))],
                           is_error=True)
+
+
+def _failed(error: BackendError) -> CallToolResult:
+    return _error(error.code, error.message, error.details)
 
 
 def _cap_text(text: str) -> tuple[str, bool]:
@@ -262,100 +281,140 @@ def _cap_grid(grid: list[list[Any]], budget: int) -> tuple[list[list[Any]], int,
 
 
 class Workspace:
-    """Nguồn dữ liệu theo org và theo subject (Spec 032). `accounts` = tài khoản OAuth (None ở chế độ service
-    account)."""
+    """Nguồn dữ liệu theo org, theo subject (Spec 032) và theo tài khoản (Spec 131)."""
 
     mode = "oauth"
 
-    def __init__(self, accounts: OrgAccounts | None) -> None:
-        self.accounts = accounts
-
-    def backend_for(self, org_id: str | None, subject: str | None = None, *, write: bool = False) -> Any:
-        """Backend của account; `write=True` (tool ghi) còn kiểm tài khoản đã cấp scope ghi (Spec 023/032)."""
+    def backend_for(self, org_id: str | None, subject: str | None = None, *, write: bool = False,
+                    account: str | None = None) -> Any:
+        """Backend của tài khoản; `write=True` (tool ghi) còn kiểm tài khoản đã cấp scope ghi (Spec 023/032)."""
         raise NotImplementedError
 
     def status(self, org_id: str, subject: str | None = None) -> dict[str, Any]:
-        assert self.accounts is not None
-        return self.accounts.status(org_id, subject)
-
-    def subjects(self, org_id: str) -> list[str]:
-        assert self.accounts is not None
-        return self.accounts.subjects(org_id)
+        raise NotImplementedError
 
 
-class OAuthWorkspace(Workspace):
+class KitWorkspace(Workspace):
+    """Tài khoản OAuth trên connector kit (Spec 131): nhiều tài khoản mỗi org/người, kho token theo
+    `CAI_CONNECTOR_VAULT`, sức khỏe ghi theo từng lời gọi Google API."""
+
     mode = "oauth"
 
-    def __init__(self, accounts: OrgAccounts) -> None:
-        super().__init__(accounts)
-        self._lock = threading.Lock()
+    def __init__(self, manager: AccountManager, client: ProviderClient, *, profile: str = DEFAULT_PROFILE) -> None:
+        self.manager = manager
+        self.client = client
+        self.profile = profile
 
-    def backend_for(self, org_id: str | None, subject: str | None = None, *, write: bool = False) -> Any:
-        assert self.accounts is not None
-        org = check_org_id(org_id)
-        if write:
-            self.accounts.require_write(org, subject)
-        return GoogleApiBackend(OrgAccessToken(self.accounts, org, subject))
+    @property
+    def fake_consent(self) -> SimConsent | None:
+        return None
+
+    def session(self, org_id: str | None, subject: str | None = None, *, write: bool = False,
+                account: str | None = None) -> AccessSession:
+        try:
+            return self.manager.access(check_org(org_id), subject, account or None, write=write)
+        except ConnectorError as error:
+            raise backend_error(error) from None
+
+    def backend(self, session: AccessSession, org_id: str, subject: str | None) -> Any:
+        manager = self.manager
+
+        def on_error(code: str, retry_after: float | None) -> None:
+            if code == errors.REAUTH_REQUIRED:
+                manager.forget_access(session.key)  # 401: lần sau làm mới token, bị thu hồi thì thành reauth_required
+            manager.note_error(session.key, code, retry_after=retry_after)
+
+        opener = KitOpener(self.client, on_ok=lambda: manager.note_ok(session.key), on_error=on_error)
+        return GoogleApiBackend(StaticToken(session.token or ""), opener=opener)
+
+    def backend_for(self, org_id: str | None, subject: str | None = None, *, write: bool = False,
+                    account: str | None = None) -> Any:
+        session = self.session(org_id, subject, write=write, account=account)
+        return self.backend(session, check_org(org_id), subject)
+
+    def status(self, org_id: str, subject: str | None = None) -> dict[str, Any]:
+        return self.manager.status(org_id, subject)
 
 
-class FakeWorkspace(Workspace):
-    """Dữ liệu tổng hợp + luồng OAuth giả: account phải "kết nối" trước khi tool trả dữ liệu, như chế độ oauth.
+class FakeWorkspace(KitWorkspace):
+    """Dữ liệu tổng hợp + Google giả: tài khoản phải "kết nối" (màn đồng ý giả của kit) trước khi tool trả dữ liệu,
+    như chế độ oauth; adapter OAuth, kho token, sức khỏe là code thật.
 
-    Org account dùng chung một FakeBackend (như Spec 016/018); mỗi user account (Spec 032) có FakeBackend riêng
-    (Drive/Sheets/Calendar giống fixture nhưng state ghi độc lập theo account).
+    Tài khoản org dùng chung một FakeBackend (như Spec 016/018); mỗi người (Spec 032) có FakeBackend riêng (dữ liệu
+    giống fixture nhưng state ghi độc lập).
     """
 
     mode = "fake"
 
-    def __init__(self, public_origin: str = f"http://127.0.0.1:{DEFAULT_PORT}") -> None:
-        self.fake_client = FakeOAuthClient(public_origin)
-        super().__init__(OrgAccounts(self.fake_client, MemoryTokenStore()))
+    def __init__(self, public_origin: str = f"http://127.0.0.1:{DEFAULT_PORT}", *, profile: str = DEFAULT_PROFILE) -> None:
+        self.sim = GoogleOAuthSim()
+        client = provider_client(self.sim)
+        product = product_config(profile)
+        self.provider = GoogleOAuthProvider(oauth_config("fake-client", "fake-secret", f"{public_origin}/oauth/callback",
+                                                         authorize_url=f"{public_origin}/oauth/fake-consent"),
+                                            client, product)
+        super().__init__(AccountManager(product, self.provider, MemoryVault(), StateSealer()), client, profile=profile)
         self.data = FakeBackend()
-        self._user_data: dict[str, FakeBackend] = {}
+        self._user_data: dict[tuple[str, str], FakeBackend] = {}
         self._lock = threading.Lock()
 
-    def backend_for(self, org_id: str | None, subject: str | None = None, *, write: bool = False) -> Any:
-        assert self.accounts is not None
-        org = check_org_id(org_id)
-        self.accounts.access_token(org, subject)  # chưa kết nối / hết hạn / chưa link → lỗi có cấu trúc
-        if write:
-            self.accounts.require_write(org, subject)
+    @property
+    def fake_consent(self) -> SimConsent:
+        return SimConsent(self.sim)
+
+    def set_origin(self, origin: str) -> None:
+        """Origin thật của server (cổng chọn lúc chạy): màn đồng ý giả nằm trên chính server."""
+        self.provider.config = dataclasses.replace(self.provider.config, authorize_url=f"{origin}/oauth/fake-consent",
+                                                   redirect_uri=f"{origin}/oauth/callback")
+
+    def backend(self, session: AccessSession, org_id: str, subject: str | None) -> Any:
+        self.manager.note_ok(session.key)
         if subject is None:
             return self.data
-        key = account_key(org, subject)
         with self._lock:
-            if key not in self._user_data:
-                self._user_data[key] = FakeBackend()
-            return self._user_data[key]
+            return self._user_data.setdefault((org_id, subject), FakeBackend())
+
+    def revoke_all(self) -> None:
+        """Google giả thu hồi mọi token (người dùng đổi mật khẩu, gỡ quyền app): lời gọi sau gặp `invalid_grant`."""
+        self.sim.expire_all()
+        self.manager.clear_access_cache()
+
+    def restore_all(self) -> None:
+        self.sim.restore_all()
 
     def user_data(self, org_id: str, subject: str) -> FakeBackend | None:
-        """Backend fake của một user account (test dùng để kiểm state ghi per subject)."""
-        org = check_org_id(org_id)
-        return self._user_data.get(account_key(org, check_subject(subject) or ""))
+        """Backend fake của một người (test dùng để kiểm state ghi theo subject)."""
+        return self._user_data.get((check_org(org_id), subject))
+
+    def code_for(self, email_address: str | None = None, *, write: bool = True) -> str:
+        """Code của màn đồng ý giả cho `email_address` (mặc định tài khoản demo); `write=False` = người dùng bỏ chọn
+        quyền ghi."""
+        product = self.manager.product
+        scopes = product.scopes if write else tuple(scope for scope in product.scopes
+                                                    if scope not in product.write_scopes)
+        identity = self.sim.identity_for(email_address or FAKE_ACCOUNT_EMAIL)
+        return self.sim.issue_code(product.product_id, identity, scopes)
 
 
 class ServiceAccountWorkspace(Workspace):
-    """Spec 016: một service account cho mọi org; không có luồng OAuth; bỏ qua subject."""
+    """Spec 016 (cách cũ, giữ nguyên): một service account cho mọi org; không có luồng OAuth; bỏ qua subject."""
 
     mode = "service_account"
 
     def __init__(self, backend: Any, email: str) -> None:
-        super().__init__(None)
         self._backend = backend
         self.email = email
 
-    def backend_for(self, org_id: str | None, subject: str | None = None, *, write: bool = False) -> Any:
+    def backend_for(self, org_id: str | None, subject: str | None = None, *, write: bool = False,
+                    account: str | None = None) -> Any:
         return self._backend
 
     def status(self, org_id: str, subject: str | None = None) -> dict[str, Any]:
         # Scope ghi luôn có trong token service account; ghi được hay không tùy file có chia sẻ quyền Editor.
         return {"status": "connected", "email": self.email, "write_access": True}
 
-    def subjects(self, org_id: str) -> list[str]:
-        return []
 
-
-# --- Tool ghi: chống trùng (Spec 023); kiểm đối số + diff nằm ở `sheet_writes` ---
+# --- Tool ghi: chống trùng (Spec 023, Spec 130 §6); kiểm đối số + diff nằm ở `sheet_writes` ---
 
 
 def idempotency_key(ctx: Context | None) -> str | None:
@@ -363,56 +422,6 @@ def idempotency_key(ctx: Context | None) -> str | None:
     meta = getattr(ctx.request_context, "meta", None) if ctx is not None else None
     value = meta.get(IDEMPOTENCY_META_KEY) if isinstance(meta, dict) else None
     return value if isinstance(value, str) and 0 < len(value) <= 200 else None
-
-
-class WriteLedger:
-    """Kết quả lời gọi ghi thành công theo (org, subject, idempotency key), trong bộ nhớ, giới hạn số mục + thời gian.
-
-    Cùng khóa đang chạy thì lời gọi sau chờ lời gọi trước (khóa theo key), rồi nhận kết quả đã lưu. Slot phân biệt
-    account (Spec 032): hai user dùng cùng `effect_key` không xung đột.
-    """
-
-    def __init__(self, *, max_entries: int = IDEMPOTENCY_MAX_ENTRIES, ttl_seconds: float = IDEMPOTENCY_TTL_SECONDS,
-                 clock: Any = time.monotonic) -> None:
-        self._entries: OrderedDict[tuple[str, str, str], tuple[float, str, dict[str, Any]]] = OrderedDict()
-        self._locks: dict[tuple[str, str, str], threading.Lock] = {}
-        self._guard = threading.Lock()
-        self._max = max_entries
-        self._ttl = ttl_seconds
-        self._clock = clock
-
-    def run(self, org: str, subject: str | None, key: str | None, fingerprint: str, write: Any) -> CallToolResult:
-        """`write()` trả payload (dict) hoặc raise `BackendError`; chỉ kết quả thành công được nhớ."""
-        if key is None:
-            return _ok(write())
-        slot = (org, subject or "", key)
-        with self._guard:
-            lock = self._locks.setdefault(slot, threading.Lock())
-        with lock:
-            with self._guard:
-                self._expire()
-                cached = self._entries.get(slot)
-            if cached is not None:
-                if cached[1] != fingerprint:
-                    return _error("idempotency_conflict", "idempotency key đã dùng cho lời gọi ghi khác; không ghi")
-                return _ok(cached[2] | {"replayed": True})
-            payload = write()
-            with self._guard:
-                self._entries[slot] = (self._clock() + self._ttl, fingerprint, payload)
-                while len(self._entries) > self._max:
-                    old, _ = self._entries.popitem(last=False)
-                    self._locks.pop(old, None)
-        return _ok(payload)
-
-    def _expire(self) -> None:
-        now = self._clock()
-        for slot in [slot for slot, entry in self._entries.items() if entry[0] <= now]:
-            self._entries.pop(slot, None)
-            self._locks.pop(slot, None)
-
-
-def _fingerprint(tool: str, args: dict[str, Any]) -> str:
-    return hashlib.sha256(json.dumps([tool, args], sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
 def _csv(grid: list[list[Any]]) -> bytes:
@@ -426,46 +435,27 @@ def _csv(grid: list[list[Any]]) -> bytes:
 # --- MCP tools ---
 
 
-def build_server(workspace: Workspace, *, return_url: str = DEFAULT_RETURN_URL,
-                 ledger: WriteLedger | None = None, cache: AncestryCache | None = None) -> MCPServer:
-    server = MCPServer(name="cai-google-workspace", version="1.6.0", log_level="WARNING")
-    ledger = ledger or WriteLedger()
-    cache = cache or AncestryCache()
+def _ledger_run(ledger: WriteLedger, slot: tuple[str, str, str] | None, tool: str, args: dict[str, Any],
+                action: Callable[[], dict[str, Any]]) -> CallToolResult:
+    """Lệnh ghi qua sổ chống trùng của kit; lỗi của action (`BackendError`) thành lỗi có cấu trúc, không ghi một phần.
 
-    def org_of(ctx: Context) -> str | None:
-        return (ctx.headers or {}).get(ORG_HEADER)
-
-    def subject_of(ctx: Context) -> str | None:
-        return check_subject((ctx.headers or {}).get(SUBJECT_HEADER))
-
-    def fetch(ctx: Context, *, personal: bool = False, write: bool = False) -> Any:
-        """Backend của account cho lời gọi tool (Spec 032): họ personal bắt buộc subject — requester của run do cAI
-        gửi qua `X-Cai-Subject-Id`; họ org bỏ qua subject, luôn dùng account của org."""
-        subject = subject_of(ctx)
-        if personal and subject is None:
-            raise BackendError("subject_missing", "tool Google cá nhân cần người dùng đã kết nối tài khoản của mình; "
-                                                  "cAI phải gửi header X-Cai-Subject-Id")
-        return workspace.backend_for(org_of(ctx), subject if personal else None, write=write)
-
-    def scope(ctx: Context, source: Any) -> FolderScope:
-        """Thư mục được phép của binding (Spec 032 §2): header do cAI đặt, model không sửa được."""
-        allowed = parse_allowed_folders((ctx.headers or {}).get(ALLOWED_FOLDERS_HEADER))
-        return FolderScope(allowed, source, cache, org_of(ctx) or "")
-
-    def write(ctx: Context, tool: str, args: dict[str, Any], action: Callable[[Any, FolderScope], dict[str, Any]],
-              *, personal: bool) -> CallToolResult:
-        """Tool ghi: backend có scope ghi + giới hạn thư mục của binding + chống trùng theo idempotency key (phân
-        biệt account); lỗi có cấu trúc, không ghi một phần.
-
-        `action(source, folders)`: `folders` là giới hạn thư mục của binding (kiểm trước khi ghi)."""
+    Lỗi chắc chắn (kiểm đối số, Google từ chối) xóa slot để chạy lại được; `outcome_unknown` giữ slot (Spec 130 §6)."""
+    def run() -> dict[str, Any]:
         try:
-            source = fetch(ctx, personal=personal, write=True)
-            folders = scope(ctx, source)
-            return ledger.run(org_of(ctx) or "", subject_of(ctx) if personal else None, idempotency_key(ctx),
-                              _fingerprint(tool, args), lambda: action(source, folders))
+            return action()
         except BackendError as error:
-            return _error(error.code, error.message)
+            raise ConnectorError(error.code, error.message, details=error.details) from None
 
+    try:
+        if slot is None:
+            return _ok(run())
+        payload, replayed = ledger.run(slot, fingerprint(tool, args), run)
+    except ConnectorError as error:
+        return _failed(BackendError(error.code, error.message, details=error.details))
+    return _ok(payload | ({"replayed": True} if replayed else {}))
+
+
+def register_tools(server: MCPServer, fetch: "FetchFn", scope: "ScopeFn", write: "WriteFn") -> None:
     register_drive_search(server, fetch, scope)
     register_drive_read(server, fetch, scope)
     register_sheets_read(server, fetch, scope)
@@ -488,7 +478,89 @@ def build_server(workspace: Workspace, *, return_url: str = DEFAULT_RETURN_URL,
     register_calendar_update_event(server, fetch, write)
     register_calendar_delete_event(server, fetch, write)
 
-    _admin_routes(server, workspace, return_url)
+
+def build_connector(workspace: KitWorkspace, token: str, *, return_url: str = DEFAULT_RETURN_URL,
+                    ledger: WriteLedger | None = None, cache: AncestryCache | None = None) -> ConnectorApp:
+    """Server Google trên connector kit (Spec 131): giao thức quản trị v2, callback `/oauth/google/callback` (và
+    `/oauth/callback` cho redirect URI đã đăng ký), màn đồng ý giả ở chế độ fake, sổ chống trùng dùng chung."""
+    connector = ConnectorApp(name="cai-google-workspace", version="2.0.0", products={PRODUCT_ID: workspace.manager},
+                             token=token, return_url=return_url, fake=workspace.fake_consent,
+                             ledger=ledger or ledger_from_env(), slug="google", log_prefix="[mcp-google]")
+    cache = cache or AncestryCache()
+
+    def call_of(ctx: Context, personal: bool) -> CallContext:
+        try:
+            return connector.call_context(ctx, personal=personal)
+        except ConnectorError as error:
+            raise backend_error(error) from None
+
+    def fetch(ctx: Context, *, personal: bool = False, write: bool = False, account: str = "") -> Any:
+        """Backend của tài khoản cho lời gọi tool (Spec 032): họ personal bắt buộc subject — requester của run do cAI
+        gửi qua `X-Cai-Subject-Id`; họ org bỏ qua subject. `account` trống = tài khoản mặc định (Spec 130 §1)."""
+        call = call_of(ctx, personal)
+        return workspace.backend_for(call.org_id, call.subject, write=write, account=account or None)
+
+    def scope(ctx: Context, source: Any) -> FolderScope:
+        """Thư mục được phép của binding (Spec 032 §2): header do cAI đặt, model không sửa được."""
+        allowed = parse_allowed_folders((ctx.headers or {}).get(ALLOWED_FOLDERS_HEADER))
+        return FolderScope(allowed, source, cache, (ctx.headers or {}).get(ORG_HEADER) or "")
+
+    def write(ctx: Context, tool: str, args: dict[str, Any], action: Callable[[Any, FolderScope], dict[str, Any]],
+              *, personal: bool, account: str = "") -> CallToolResult:
+        """Tool ghi: tài khoản có scope ghi + giới hạn thư mục của binding + sổ chống trùng theo idempotency key (slot
+        phân biệt tài khoản)."""
+        try:
+            call = call_of(ctx, personal)
+            session = workspace.session(call.org_id, call.subject, write=True, account=account or None)
+            source = workspace.backend(session, call.org_id, call.subject)
+            folders = scope(ctx, source)
+        except BackendError as error:
+            return _failed(error)
+        key = idempotency_key(ctx)
+        return _ledger_run(connector.ledger, (PRODUCT_ID, session.key, key) if key else None, tool, args,
+                           lambda: action(source, folders))
+
+    register_tools(connector.server, fetch, scope, write)
+    # Spec 130 §3: model xem tài khoản đã kết nối (nhãn, mặc định, sức khỏe) rồi chọn bằng đối số `account`.
+    connector.register_list_accounts("google_list_accounts", PRODUCT_ID)
+    connector.register_list_accounts("personal_google_list_accounts", PRODUCT_ID, personal=True)
+    _freebusy_route(connector.server, workspace)
+    return connector
+
+
+def build_server(workspace: Workspace, *, return_url: str = DEFAULT_RETURN_URL,
+                 ledger: WriteLedger | None = None, cache: AncestryCache | None = None) -> MCPServer:
+    """Chế độ service account (Spec 016, cách cũ): không có tài khoản OAuth; giao thức quản trị chỉ có trạng thái."""
+    server = MCPServer(name="cai-google-workspace", version="2.0.0", log_level="WARNING")
+    ledger = ledger or MemoryLedger()
+    cache = cache or AncestryCache()
+
+    def org_of(ctx: Context) -> str | None:
+        return (ctx.headers or {}).get(ORG_HEADER)
+
+    def fetch(ctx: Context, *, personal: bool = False, write: bool = False, account: str = "") -> Any:
+        if personal and check_subject((ctx.headers or {}).get(SUBJECT_HEADER)) is None:
+            raise BackendError("subject_missing", "tool Google cá nhân cần người dùng đã kết nối tài khoản của mình; "
+                                                  "cAI phải gửi header X-Cai-Subject-Id")
+        return workspace.backend_for(org_of(ctx), None, write=write)
+
+    def scope(ctx: Context, source: Any) -> FolderScope:
+        allowed = parse_allowed_folders((ctx.headers or {}).get(ALLOWED_FOLDERS_HEADER))
+        return FolderScope(allowed, source, cache, org_of(ctx) or "")
+
+    def write(ctx: Context, tool: str, args: dict[str, Any], action: Callable[[Any, FolderScope], dict[str, Any]],
+              *, personal: bool, account: str = "") -> CallToolResult:
+        try:
+            source = fetch(ctx, personal=personal, write=True)
+            folders = scope(ctx, source)
+        except BackendError as error:
+            return _failed(error)
+        key = idempotency_key(ctx)
+        return _ledger_run(ledger, (PRODUCT_ID, f"service-account/{org_of(ctx) or ''}", key) if key else None, tool,
+                           args, lambda: action(source, folders))
+
+    register_tools(server, fetch, scope, write)
+    _service_account_routes(server, workspace)
     _flatten_schemas(server)
     return server
 
@@ -524,9 +596,10 @@ def register_drive_search(server: MCPServer, fetch: FetchFn, scope: ScopeFn) -> 
             query: Annotated[str, Field(min_length=1, max_length=200, description="Từ khóa tìm trong tên/nội dung file")],
             max_results: Annotated[int, Field(ge=1, le=MAX_SEARCH_RESULTS, description="Số file tối đa trả về")],
             ctx: Context,
+            account: AccountArg = "",
         ) -> CallToolResult:
             try:
-                source = fetch(ctx, personal=personal)
+                source = fetch(ctx, personal=personal, account=account)
                 folders = scope(ctx, source)
                 if not folders.limited:
                     files = source.search(query, max_results + 1)
@@ -538,7 +611,7 @@ def register_drive_search(server: MCPServer, fetch: FetchFn, scope: ScopeFn) -> 
                         else source.search(query, want)
                     files = [item for item in found if folders.contains(item["file_id"])]
             except BackendError as error:
-                return _error(error.code, error.message)
+                return _failed(error)
             truncated = len(files) > max_results
             items = [item | {"source_id": source_id(item["file_id"], item["modified_time"])} for item in files[:max_results]]
             return _ok({"query": query, "files": items, "truncated": truncated})
@@ -559,9 +632,10 @@ def register_drive_read(server: MCPServer, fetch: FetchFn, scope: ScopeFn) -> No
         def impl(
             file_id: Annotated[str, Field(min_length=1, max_length=200, description="file_id lấy từ drive_search")],
             ctx: Context,
+            account: AccountArg = "",
         ) -> CallToolResult:
             try:
-                source = fetch(ctx, personal=personal)
+                source = fetch(ctx, personal=personal, account=account)
                 scope(ctx, source).check(check_file_id(file_id))
                 meta = source.metadata(check_file_id(file_id))
                 mime = meta["mime_type"]
@@ -585,7 +659,7 @@ def register_drive_read(server: MCPServer, fetch: FetchFn, scope: ScopeFn) -> No
                 return _error("unsupported_file_type", f"không đọc được loại file {mime}: chỉ hỗ trợ Google Docs, "
                                                        "Google Sheets và file text/markdown/csv")
             except BackendError as error:
-                return _error(error.code, error.message)
+                return _failed(error)
 
     make(False)
     make(True)
@@ -603,16 +677,17 @@ def register_sheets_read(server: MCPServer, fetch: FetchFn, scope: ScopeFn) -> N
             spreadsheet_id: Annotated[str, Field(min_length=1, max_length=200, description="file_id của spreadsheet")],
             range: Annotated[str, Field(min_length=1, max_length=200, description="Range A1, ví dụ Sheet1!A1:D20")],  # noqa: A002
             ctx: Context,
+            account: AccountArg = "",
         ) -> CallToolResult:
             try:
-                source = fetch(ctx, personal=personal)
+                source = fetch(ctx, personal=personal, account=account)
                 scope(ctx, source).check(check_file_id(spreadsheet_id))
                 meta = source.metadata(check_file_id(spreadsheet_id))
                 if meta["mime_type"] != SHEET_MIME:
                     return _error("unsupported_file_type", f"file {meta['file_id']} không phải Google Sheets")
                 grid, _, truncated = _cap_grid(source.values(meta["file_id"], range), MAX_CELLS)
             except BackendError as error:
-                return _error(error.code, error.message)
+                return _failed(error)
             return _ok({"spreadsheet_id": meta["file_id"], "name": meta["name"], "range": range,
                         "modified_time": meta["modified_time"], "link": meta["link"],
                         "source_id": source_id(meta["file_id"], meta["modified_time"], range),
@@ -636,9 +711,10 @@ def register_sheets_export(server: MCPServer, fetch: FetchFn, scope: ScopeFn) ->
             spreadsheet_id: Annotated[str, Field(min_length=1, max_length=200, description="file_id của spreadsheet")],
             sheet: Annotated[str, Field(max_length=200, description="Tên sheet; chuỗi rỗng = sheet đầu tiên")],
             ctx: Context,
+            account: AccountArg = "",
         ) -> CallToolResult:
             try:
-                source = fetch(ctx, personal=personal)
+                source = fetch(ctx, personal=personal, account=account)
                 scope(ctx, source).check(check_file_id(spreadsheet_id))
                 meta = spreadsheet(source, spreadsheet_id)
                 titles = source.sheet_titles(meta["file_id"])
@@ -649,7 +725,7 @@ def register_sheets_export(server: MCPServer, fetch: FetchFn, scope: ScopeFn) ->
                     return _error("invalid_argument", f"không có sheet '{title}'")
                 data = _csv(source.values(meta["file_id"], _quoted(title)))
             except BackendError as error:
-                return _error(error.code, error.message)
+                return _failed(error)
             if len(data) > MAX_EXPORT_BYTES:
                 return _error("export_too_large", f"sheet '{title}' xuất ra {len(data)} byte, vượt trần {MAX_EXPORT_BYTES}")
             return CallToolResult(content=[TextContent(type="text", text=data.decode("utf-8"))])
@@ -671,9 +747,10 @@ def register_drive_list_folder(server: MCPServer, fetch: FetchFn, scope: ScopeFn
             folder_id: Annotated[str, Field(min_length=1, max_length=200, description="file_id của thư mục")],
             ctx: Context,
             recursive: Annotated[bool, Field(description="Tùy chọn: true = đi cả thư mục con")] = False,
+            account: AccountArg = "",
         ) -> CallToolResult:
             try:
-                source = fetch(ctx, personal=personal)
+                source = fetch(ctx, personal=personal, account=account)
                 folders = scope(ctx, source)
                 root = check_file_id(folder_id)
                 folders.check_target_folder(root)
@@ -693,7 +770,7 @@ def register_drive_list_folder(server: MCPServer, fetch: FetchFn, scope: ScopeFn
                         if recursive and item["mime_type"] == FOLDER_MIME and depth + 1 < MAX_LIST_DEPTH:
                             queue.append((item["file_id"], f"{path}{item['name']}/", depth + 1))
             except BackendError as error:
-                return _error(error.code, error.message)
+                return _failed(error)
             return _ok({"folder_id": root, "name": meta["name"], "recursive": recursive, "files": items,
                         "truncated": truncated})
 
@@ -714,9 +791,10 @@ def register_drive_export_text(server: MCPServer, fetch: FetchFn, scope: ScopeFn
         def impl(
             file_id: Annotated[str, Field(min_length=1, max_length=200, description="file_id của file")],
             ctx: Context,
+            account: AccountArg = "",
         ) -> CallToolResult:
             try:
-                source = fetch(ctx, personal=personal)
+                source = fetch(ctx, personal=personal, account=account)
                 scope(ctx, source).check(check_file_id(file_id))
                 meta = source.metadata(check_file_id(file_id))
                 mime = meta["mime_type"]
@@ -730,7 +808,7 @@ def register_drive_export_text(server: MCPServer, fetch: FetchFn, scope: ScopeFn
                     return _error("unsupported_file_type", f"không xuất được loại file {mime}: chỉ hỗ trợ Google "
                                                            "Docs, Google Sheets và file text/markdown/csv")
             except BackendError as error:
-                return _error(error.code, error.message)
+                return _failed(error)
             truncated = len(text) > MAX_EXPORT_BYTES
             return _ok(meta | {"source_id": source_id(meta["file_id"], meta["modified_time"]), "kind": kind,
                                "content": text[:MAX_EXPORT_BYTES], "truncated": truncated})
@@ -752,9 +830,10 @@ def register_sheets_outline(server: MCPServer, fetch: FetchFn, scope: ScopeFn) -
         def impl(
             spreadsheet_id: Annotated[str, Field(min_length=1, max_length=200, description="file_id của spreadsheet")],
             ctx: Context,
+            account: AccountArg = "",
         ) -> CallToolResult:
             try:
-                source = fetch(ctx, personal=personal)
+                source = fetch(ctx, personal=personal, account=account)
                 scope(ctx, source).check(check_file_id(spreadsheet_id))
                 meta = spreadsheet(source, spreadsheet_id)
                 sheets_meta = source.sheet_properties(meta["file_id"])
@@ -765,7 +844,7 @@ def register_sheets_outline(server: MCPServer, fetch: FetchFn, scope: ScopeFn) -
                     grid = source.grid(meta["file_id"], view["title"], f"A1:{column_letters(cols - 1)}{rows}")
                     tabs.append(outline(grid, scanned_truncated=rows < view["row_count"] or cols < view["column_count"]))
             except BackendError as error:
-                return _error(error.code, error.message)
+                return _failed(error)
             return _ok({"spreadsheet_id": meta["file_id"], "name": meta["name"], "link": meta["link"],
                         "modified_time": meta["modified_time"],
                         "source_id": source_id(meta["file_id"], meta["modified_time"]), "sheets": tabs,
@@ -790,9 +869,10 @@ def register_sheets_read_rendered(server: MCPServer, fetch: FetchFn, scope: Scop
             spreadsheet_id: Annotated[str, Field(min_length=1, max_length=200, description="file_id của spreadsheet")],
             range: Annotated[str, Field(min_length=1, max_length=200, description="Range A1 kèm tên sheet, hoặc tên sheet")],  # noqa: A002
             ctx: Context,
+            account: AccountArg = "",
         ) -> CallToolResult:
             try:
-                source = fetch(ctx, personal=personal)
+                source = fetch(ctx, personal=personal, account=account)
                 scope(ctx, source).check(check_file_id(spreadsheet_id))
                 meta = spreadsheet(source, spreadsheet_id)
                 title, cells = _sheet_and_cells(source, meta["file_id"], range)
@@ -804,7 +884,7 @@ def register_sheets_read_rendered(server: MCPServer, fetch: FetchFn, scope: Scop
                 markup, count, truncated = render_html(grid, max_cells=MAX_RENDER_CELLS,
                                                        header_rows=header_rows_at(whole))
             except BackendError as error:
-                return _error(error.code, error.message)
+                return _failed(error)
             shown = f"{_quoted(title)}!{cells}" if cells else _quoted(title)
             return _ok({"spreadsheet_id": meta["file_id"], "name": meta["name"], "sheet": title, "range": shown,
                         "modified_time": meta["modified_time"], "link": meta["link"],
@@ -823,11 +903,11 @@ def register_calendar_list_calendars(server: MCPServer, fetch: FetchFn) -> None:
                      description=f"Liệt kê các Google Calendar {where} mà tài khoản Google thấy được (kèm "
                                  "calendar_id và quyền truy cập) để dùng với calendar_list_events.",
                      annotations=READ_ONLY)
-        def impl(ctx: Context) -> CallToolResult:
+        def impl(ctx: Context, account: AccountArg = "") -> CallToolResult:
             try:
-                items = fetch(ctx, personal=personal).calendar_list()
+                items = fetch(ctx, personal=personal, account=account).calendar_list()
             except BackendError as error:
-                return _error(error.code, error.message)
+                return _failed(error)
             truncated = len(items) > MAX_CALENDAR_RESULTS
             return _ok({"calendars": items[:MAX_CALENDAR_RESULTS], "truncated": truncated})
 
@@ -853,14 +933,15 @@ def register_calendar_list_events(server: MCPServer, fetch: FetchFn) -> None:
                                            description="Cuối khoảng (RFC3339); chuỗi rỗng = không giới hạn")],
             max_results: Annotated[int, Field(ge=1, le=MAX_CALENDAR_RESULTS, description="Số sự kiện tối đa")],
             ctx: Context,
+            account: AccountArg = "",
         ) -> CallToolResult:
             try:
-                source = fetch(ctx, personal=personal)
+                source = fetch(ctx, personal=personal, account=account)
                 cal = check_calendar_id(calendar_id)
                 events = source.calendar_events(cal, time_min.strip() or None, time_max.strip() or None,
                                                 max_results + 1)
             except BackendError as error:
-                return _error(error.code, error.message)
+                return _failed(error)
             truncated = len(events) > max_results
             items = [item | {"source_id": f"gcal:{cal}@{item['event_id']}"} for item in events[:max_results]]
             return _ok({"calendar_id": cal, "events": items, "truncated": truncated})
@@ -904,9 +985,10 @@ def register_sheets_append_values(server: MCPServer, fetch: FetchFn, write_fn: W
             values: Annotated[str, Field(min_length=2, max_length=MAX_VALUES_CHARS,
                                          description="Chuỗi JSON mảng hai chiều: các dòng cần thêm")],
             ctx: Context,
+            account: AccountArg = "",
         ) -> CallToolResult:
             args = {"spreadsheet_id": spreadsheet_id, "range": range, "values": values}
-            return write_fn(ctx, name, args, planned("sheets_append_rows", args), personal=personal)
+            return write_fn(ctx, name, args, planned("sheets_append_rows", args), personal=personal, account=account)
 
     make(False)
     make(True)
@@ -932,11 +1014,12 @@ def register_sheets_update_values(server: MCPServer, fetch: FetchFn, write_fn: W
             ctx: Context,
             allow_formula_overwrite: Annotated[bool, Field(description=(
                 "Tùy chọn: true = cho ghi đè ô đang có công thức (mặc định false: từ chối)"))] = False,
+            account: AccountArg = "",
         ) -> CallToolResult:
             args = {"spreadsheet_id": spreadsheet_id, "range": range, "values": values}
             if allow_formula_overwrite:
                 args["allow_formula_overwrite"] = True
-            return write_fn(ctx, name, args, planned("sheets_update_cells", args), personal=personal)
+            return write_fn(ctx, name, args, planned("sheets_update_cells", args), personal=personal, account=account)
 
     make(False)
     make(True)
@@ -962,12 +1045,13 @@ def register_sheets_insert_rows(server: MCPServer, fetch: FetchFn, write_fn: Wri
             values: Annotated[str, Field(max_length=MAX_VALUES_CHARS, description=(
                 "Tùy chọn: chuỗi JSON mảng hai chiều giá trị các dòng mới; rỗng = dòng trống"))] = "",
             column: Annotated[str, Field(max_length=3, description="Tùy chọn: cột bắt đầu ghi values (mặc định A)")] = "A",
+            account: AccountArg = "",
         ) -> CallToolResult:
             args: dict[str, Any] = {"spreadsheet_id": spreadsheet_id, "sheet": sheet, "before_row": before_row,
                                     "count": count}
             args |= {key: value for key, value in (("values", values), ("column", column))
                      if value and not (key == "column" and value == "A")}
-            return write_fn(ctx, name, args, planned("sheets_insert_rows", args), personal=personal)
+            return write_fn(ctx, name, args, planned("sheets_insert_rows", args), personal=personal, account=account)
 
     make(False)
     make(True)
@@ -992,12 +1076,13 @@ def register_sheets_delete_rows(server: MCPServer, fetch: FetchFn, write_fn: Wri
             ctx: Context,
             allow_formula_overwrite: Annotated[bool, Field(description=(
                 "Tùy chọn: true = cho xóa dòng có ô công thức (mặc định false: từ chối)"))] = False,
+            account: AccountArg = "",
         ) -> CallToolResult:
             args: dict[str, Any] = {"spreadsheet_id": spreadsheet_id, "sheet": sheet, "start_row": start_row,
                                     "count": count}
             if allow_formula_overwrite:
                 args["allow_formula_overwrite"] = True
-            return write_fn(ctx, name, args, planned("sheets_delete_rows", args), personal=personal)
+            return write_fn(ctx, name, args, planned("sheets_delete_rows", args), personal=personal, account=account)
 
     make(False)
     make(True)
@@ -1021,12 +1106,13 @@ def register_sheets_format_range(server: MCPServer, fetch: FetchFn, write_fn: Wr
             background: Annotated[str, Field(max_length=7, description="Tùy chọn: #RRGGBB, none hoặc rỗng")] = "",
             bold: Annotated[Literal["keep", "on", "off"], Field(description="Tùy chọn: keep (mặc định), on, off")] = "keep",
             number_format: Annotated[str, Field(max_length=50, description="Tùy chọn: mẫu định dạng số, none hoặc rỗng")] = "",
+            account: AccountArg = "",
         ) -> CallToolResult:
             args: dict[str, Any] = {"spreadsheet_id": spreadsheet_id, "range": range}
             args |= {key: value for key, value in (("background", background), ("number_format", number_format)) if value}
             if bold != "keep":
                 args["bold"] = bold
-            return write_fn(ctx, name, args, planned("sheets_format_cells", args), personal=personal)
+            return write_fn(ctx, name, args, planned("sheets_format_cells", args), personal=personal, account=account)
 
     make(False)
     make(True)
@@ -1047,9 +1133,10 @@ def register_sheets_set_note(server: MCPServer, fetch: FetchFn, write_fn: WriteF
             cell: Annotated[str, Field(min_length=2, max_length=200, description="Ô A1 kèm tên sheet, ví dụ Sheet1!B3")],
             note: Annotated[str, Field(max_length=MAX_NOTE_CHARS, description="Nội dung ghi chú; rỗng = xóa")],
             ctx: Context,
+            account: AccountArg = "",
         ) -> CallToolResult:
             args = {"spreadsheet_id": spreadsheet_id, "cell": cell, "note": note}
-            return write_fn(ctx, name, args, planned("sheets_set_note", args), personal=personal)
+            return write_fn(ctx, name, args, planned("sheets_set_note", args), personal=personal, account=account)
 
     make(False)
     make(True)
@@ -1070,14 +1157,16 @@ def register_sheets_preview_write(server: MCPServer, fetch: FetchFn, scope: Scop
             args: Annotated[str, Field(min_length=2, max_length=MAX_VALUES_CHARS + 2000,
                                        description="Chuỗi JSON object: đối số của tool ghi")],
             ctx: Context,
+            account: AccountArg = "",
         ) -> CallToolResult:
             try:
                 parsed = preview_args(tool, args)
-                source = fetch(ctx, personal=personal)
+                # Tài khoản của lời gọi ghi cần xem trước (đối số `account` của tool ghi), không phải của tool xem trước.
+                source = fetch(ctx, personal=personal, account=str(parsed.get("account") or account))
                 scope(ctx, source).check(check_file_id(parsed["spreadsheet_id"]))
                 return _ok(PLANNERS[tool](source, parsed).preview())
             except BackendError as error:
-                return _error(error.code, error.message)
+                return _failed(error)
 
     make(False)
     make(True)
@@ -1086,9 +1175,9 @@ def register_sheets_preview_write(server: MCPServer, fetch: FetchFn, scope: Scop
 def register_drive_create_file(server: MCPServer, fetch: FetchFn, write_fn: WriteFn) -> None:
     def make(personal: bool) -> None:
         where = "cá nhân của người dùng" if personal else "của org"
-        name = _tool_name("drive_create_file", personal)
+        tool_name = _tool_name("drive_create_file", personal)
 
-        @server.tool(name=name,
+        @server.tool(name=tool_name,
                      description=f"Tạo file mới trên Google Drive {where} (tool ghi): kind document = Google Docs từ "
                                  "content là text; spreadsheet = Google Sheets từ content là chuỗi JSON mảng hai "
                                  "chiều; text = file text. folder_id rỗng = My Drive; thư mục phải được kết nối "
@@ -1100,6 +1189,7 @@ def register_drive_create_file(server: MCPServer, fetch: FetchFn, write_fn: Writ
             content: Annotated[str, Field(max_length=MAX_CREATE_CHARS, description="Nội dung file")],
             kind: Annotated[Literal["document", "spreadsheet", "text"], Field(description="Loại file cần tạo")],
             ctx: Context,
+            account: AccountArg = "",
         ) -> CallToolResult:
             def action(source: Any, folders: FolderScope) -> dict[str, Any]:
                 if not name.strip() or any(ord(char) < 32 for char in name):
@@ -1114,8 +1204,8 @@ def register_drive_create_file(server: MCPServer, fetch: FetchFn, write_fn: Writ
                 created = source.create_file(name.strip(), mime_type, upload_mime, body, folder)
                 return created | {"kind": kind, "folder_id": folder}
 
-            return write_fn(ctx, name, {"name": name, "folder_id": folder_id, "content": content, "kind": kind},
-                            action, personal=personal)
+            return write_fn(ctx, tool_name, {"name": name, "folder_id": folder_id, "content": content, "kind": kind},
+                            action, personal=personal, account=account)
 
     make(False)
     make(True)
@@ -1207,6 +1297,7 @@ def register_calendar_create_event(server: MCPServer, fetch: FetchFn, write_fn: 
             ctx: Context,
             add_meet_link: Annotated[bool, Field(description="Tùy chọn: true (mặc định) = Google tạo link Google Meet "
                                                              "cho sự kiện; false = không có Meet")] = True,
+            account: AccountArg = "",
         ) -> CallToolResult:
             def action(source: Any, folders: FolderScope) -> dict[str, Any]:
                 cal = check_calendar_id(calendar_id)
@@ -1221,7 +1312,7 @@ def register_calendar_create_event(server: MCPServer, fetch: FetchFn, write_fn: 
                     "description": description, "location": location, "attendees": attendees, "timezone": timezone}
             if not add_meet_link:
                 args["add_meet_link"] = False
-            return write_fn(ctx, name, args, action, personal=personal)
+            return write_fn(ctx, name, args, action, personal=personal, account=account)
 
     make(False)
     make(True)
@@ -1252,6 +1343,7 @@ def register_calendar_update_event(server: MCPServer, fetch: FetchFn, write_fn: 
             ctx: Context,
             add_meet_link: Annotated[bool, Field(description="Tùy chọn: true (mặc định) = thêm link Google Meet khi "
                                                              "sự kiện chưa có; false = không thêm")] = True,
+            account: AccountArg = "",
         ) -> CallToolResult:
             def action(source: Any, folders: FolderScope) -> dict[str, Any]:
                 cal = check_calendar_id(calendar_id)
@@ -1274,7 +1366,7 @@ def register_calendar_update_event(server: MCPServer, fetch: FetchFn, write_fn: 
                     "description": description, "location": location, "attendees": attendees, "timezone": timezone}
             if not add_meet_link:
                 args["add_meet_link"] = False
-            return write_fn(ctx, name, args, action, personal=personal)
+            return write_fn(ctx, name, args, action, personal=personal, account=account)
 
     make(False)
     make(True)
@@ -1294,6 +1386,7 @@ def register_calendar_delete_event(server: MCPServer, fetch: FetchFn, write_fn: 
                                                                                                    "calendar_list_events")],
             calendar_id: Annotated[str, Field(max_length=200, description="calendar_id; chuỗi rỗng = lịch chính")],
             ctx: Context,
+            account: AccountArg = "",
         ) -> CallToolResult:
             def action(source: Any, folders: FolderScope) -> dict[str, Any]:
                 cal = check_calendar_id(calendar_id)
@@ -1307,7 +1400,7 @@ def register_calendar_delete_event(server: MCPServer, fetch: FetchFn, write_fn: 
                                         "(kèm description, attendees nếu có) để tạo lại sự kiện"}
 
             return write_fn(ctx, name, {"event_id": event_id, "calendar_id": calendar_id}, action,
-                            personal=personal)
+                            personal=personal, account=account)
 
     make(False)
     make(True)
@@ -1357,135 +1450,37 @@ def _admin_error(status: int, code: str, message: str) -> JSONResponse:
     return JSONResponse({"error": {"code": code, "message": message}}, status_code=status)
 
 
-def _return_base(return_url: str, return_path: str | None) -> str:
-    """Trang trả về: `return_path` (Spec 057, đã kiểm là đường dẫn tương đối) ghép với origin của trang đã cấu hình."""
-    if not return_path:
-        return return_url
-    parts = urllib.parse.urlsplit(return_url)
-    return f"{parts.scheme}://{parts.netloc}{return_path}"
+async def _json_body(request: Request) -> Any:
+    raw = await request.body()
+    if len(raw) > MAX_ADMIN_BODY_BYTES:
+        return _admin_error(413, "body_too_large", "body quá lớn")
+    try:
+        return json.loads(raw or b"{}")
+    except ValueError:
+        return _admin_error(400, "invalid_body", "body không phải JSON")
 
 
-def _return_to(return_url: str, hint: str | None, result: str, reason: str | None = None) -> RedirectResponse:
-    query = {key: value for key, value in (("connector", hint), ("oauth", result), ("reason", reason)) if value}
-    separator = "&" if urllib.parse.urlsplit(return_url).query else "?"
-    return RedirectResponse(f"{return_url}{separator}{urllib.parse.urlencode(query)}", status_code=303)
+def _org_of(request: Request) -> str | None:
+    value = request.headers.get(ORG_HEADER)
+    return value if value is not None and ORG_ID_RE.match(value) else None
 
 
-def _page(title: str, body: str, status: int = 200) -> HTMLResponse:
-    return HTMLResponse(
-        f'<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>{html.escape(title)}</title></head>'
-        f'<body style="font-family:sans-serif;max-width:40rem;margin:3rem auto;padding:0 1rem">'
-        f"<h1>{html.escape(title)}</h1>{body}</body></html>", status_code=status,
-        headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+# Lỗi của token subject = chưa kết nối / cần kết nối lại (Spec 032, mã của kit Spec 130 §7): khối bận chưa biết,
+# không phải lỗi server.
+NOT_CONNECTED_CODES = frozenset({errors.NOT_CONNECTED, errors.REAUTH_REQUIRED, errors.INSUFFICIENT_SCOPE})
 
 
-def _admin_routes(server: MCPServer, workspace: Workspace, return_url: str) -> None:
-    def org_of(request: Request) -> str | None:
-        value = request.headers.get(ORG_HEADER)
-        return value if value is not None and ORG_ID_RE.match(value) else None
-
-    def subject_of(request: Request, value: Any) -> str | None:
-        if value is None or value == "":
-            return None
-        if not isinstance(value, str) or not SUBJECT_ID_RE.match(value):
-            return None
-        return value
-
-    @server.custom_route("/admin/oauth/status", methods=["GET"], include_in_schema=False)
-    async def status(request: Request) -> Response:
-        org = org_of(request)
-        if org is None:
-            return _admin_error(400, "invalid_org", f"thiếu hoặc sai header {ORG_HEADER}")
-        subject = subject_of(request, request.query_params.get("subject"))
-        if request.query_params.get("subject") and subject is None:
-            return _admin_error(400, "invalid_subject", "subject không hợp lệ")
-        return JSONResponse({"mode": workspace.mode, **workspace.status(org, subject)})
-
-    @server.custom_route("/admin/oauth/subjects", methods=["GET"], include_in_schema=False)
-    async def subjects(request: Request) -> Response:
-        org = org_of(request)
-        if org is None:
-            return _admin_error(400, "invalid_org", f"thiếu hoặc sai header {ORG_HEADER}")
-        if workspace.accounts is None:
-            return _admin_error(409, "oauth_not_enabled", "server chạy chế độ service account, không có luồng OAuth")
-        listed = [{"subject": item, **{key: value for key, value in workspace.status(org, item).items()
-                                       if key in {"status", "email", "write_access"}}}
-                  for item in workspace.subjects(org)]
-        return JSONResponse({"mode": workspace.mode, "subjects": listed})
-
-    @server.custom_route("/admin/oauth/start", methods=["POST"], include_in_schema=False)
-    async def start(request: Request) -> Response:
-        org = org_of(request)
-        if org is None:
-            return _admin_error(400, "invalid_org", f"thiếu hoặc sai header {ORG_HEADER}")
-        if workspace.accounts is None:
-            return _admin_error(409, "oauth_not_enabled", "server chạy chế độ service account, không có luồng OAuth")
-        raw = await request.body()
-        if len(raw) > MAX_ADMIN_BODY_BYTES:
-            return _admin_error(413, "body_too_large", "body quá lớn")
-        try:
-            body = json.loads(raw or b"{}")
-        except ValueError:
-            return _admin_error(400, "invalid_body", "body không phải JSON")
-        hint = body.get("return_hint") if isinstance(body, dict) else None
-        if hint is not None and not (isinstance(hint, str) and RETURN_HINT_RE.match(hint)):
-            return _admin_error(400, "invalid_body", "return_hint không hợp lệ")
-        subject = subject_of(request, body.get("subject") if isinstance(body, dict) else None)
-        if isinstance(body, dict) and body.get("subject") and subject is None:
-            return _admin_error(400, "invalid_subject", "subject không hợp lệ")
-        try:
-            # Spec 057 (06/10/2026): tùy chọn, chỉ cho tài khoản cá nhân (subject) — email bắt buộc trùng ở callback,
-            # đường dẫn trả về tương đối.
-            expected = check_expected_email(body.get("expected_email") if isinstance(body, dict) else None)
-            return_path = check_return_path(body.get("return_path") if isinstance(body, dict) else None)
-        except ValueError as invalid:
-            return _admin_error(400, "invalid_body", str(invalid))
-        if expected is not None and subject is None:
-            return _admin_error(400, "invalid_body", "expected_email chỉ dùng cho tài khoản cá nhân (subject)")
-        try:
-            url = workspace.accounts.start(org, hint, subject, expected_email=expected, return_path=return_path)
-        except OAuthError as error:
-            return _admin_error(429, error.code, "quá nhiều phiên đăng nhập đang chờ")
-        return JSONResponse({"authorization_url": url})
-
-    @server.custom_route("/admin/oauth/disconnect", methods=["POST"], include_in_schema=False)
-    async def disconnect(request: Request) -> Response:
-        org = org_of(request)
-        if org is None:
-            return _admin_error(400, "invalid_org", f"thiếu hoặc sai header {ORG_HEADER}")
-        if workspace.accounts is None:
-            return _admin_error(409, "oauth_not_enabled", "server chạy chế độ service account, không có luồng OAuth")
-        raw = await request.body()
-        subject = None
-        if raw:
-            if len(raw) > MAX_ADMIN_BODY_BYTES:
-                return _admin_error(413, "body_too_large", "body quá lớn")
-            try:
-                body = json.loads(raw)
-            except ValueError:
-                return _admin_error(400, "invalid_body", "body không phải JSON")
-            subject = subject_of(request, body.get("subject") if isinstance(body, dict) else None)
-            if isinstance(body, dict) and body.get("subject") and subject is None:
-                return _admin_error(400, "invalid_subject", "subject không hợp lệ")
-        result = await anyio.to_thread.run_sync(workspace.accounts.disconnect, org, subject)
-        return JSONResponse({"mode": workspace.mode, **result})
-
+def _freebusy_route(server: MCPServer, workspace: Workspace) -> None:
     @server.custom_route("/admin/calendar/freebusy", methods=["POST"], include_in_schema=False)
     async def freebusy(request: Request) -> Response:
-        """Spec 057 §3: khối bận của lịch `primary` từng subject, bằng token của **chính** subject (không phải tool
-        của model). Chỉ trả start/end; subject chưa kết nối → `not_connected`, lỗi khác → `error`."""
-        org = org_of(request)
+        """Spec 057 §3: khối bận của lịch `primary` từng subject, bằng tài khoản mặc định của **chính** subject (không
+        phải tool của model). Chỉ trả start/end; subject chưa kết nối → `not_connected`, lỗi khác → `error`."""
+        org = _org_of(request)
         if org is None:
             return _admin_error(400, "invalid_org", f"thiếu hoặc sai header {ORG_HEADER}")
-        if workspace.accounts is None:
-            return _admin_error(409, "oauth_not_enabled", "server chạy chế độ service account, không có luồng OAuth")
-        raw = await request.body()
-        if len(raw) > MAX_ADMIN_BODY_BYTES:
-            return _admin_error(413, "body_too_large", "body quá lớn")
-        try:
-            body = json.loads(raw or b"{}")
-        except ValueError:
-            return _admin_error(400, "invalid_body", "body không phải JSON")
+        body = await _json_body(request)
+        if isinstance(body, Response):
+            return body
         parsed = _freebusy_body(body)
         if isinstance(parsed, str):
             return _admin_error(400, "invalid_body", parsed)
@@ -1505,69 +1500,29 @@ def _admin_routes(server: MCPServer, workspace: Workspace, return_url: str) -> N
 
         return JSONResponse({"mode": workspace.mode, "subjects": await anyio.to_thread.run_sync(collect)})
 
-    @server.custom_route("/oauth/callback", methods=["GET"], include_in_schema=False)
-    async def callback(request: Request) -> Response:
-        if workspace.accounts is None:
-            return _page("Không có luồng OAuth", "<p>Server chạy chế độ service account.</p>", 404)
-        state = request.query_params.get("state", "")
-        pending = workspace.accounts.sessions.consume(state) if state else None
-        if pending is None:
-            back = html.escape(return_url, quote=True)
-            return _page("Phiên kết nối không hợp lệ",
-                         "<p>Phiên đăng nhập không hợp lệ, đã được dùng hoặc đã hết hạn. Quay lại trang Kết nối của "
-                         f'cAI và bấm Kết nối lần nữa.</p><p><a href="{back}">Về trang Kết nối</a></p>', 400)
-        org, subject, verifier, hint = pending.org_id, pending.subject, pending.verifier, pending.return_hint
-        back_to = _return_base(return_url, pending.return_path)
-        error = request.query_params.get("error")
-        if error:
-            return _return_to(back_to, hint, "denied" if error == "access_denied" else "error",
-                              None if error == "access_denied" else "google_error")
-        code = request.query_params.get("code", "")
-        if not code or len(code) > 2048:
-            return _return_to(back_to, hint, "error", "missing_code")
-        try:
-            await anyio.to_thread.run_sync(
-                lambda: workspace.accounts.complete(org, subject, code, verifier,
-                                                    expected_email=pending.expected_email))
-        except OAuthError as failure:
-            if failure.code == "account_mismatch":
-                who = f"org {org}" if subject is None else f"org {org} / user {subject}"
-                print(f"[mcp-google] {who}: tài khoản Google khác tài khoản yêu cầu, không lưu", file=sys.stderr)
-            return _return_to(back_to, hint, "error", failure.code)
-        who = f"org {org}" if subject is None else f"org {org} / user {subject}"
-        print(f"[mcp-google] {who}: đã kết nối tài khoản Google", file=sys.stderr)
-        return _return_to(back_to, hint, "connected")
 
-    @server.custom_route("/oauth/fake-consent", methods=["GET"], include_in_schema=False)
-    async def fake_consent(request: Request) -> Response:
-        if not isinstance(workspace, FakeWorkspace):
-            return _page("Không tìm thấy", "", 404)
-        state = request.query_params.get("state", "")
-        pending = workspace.accounts.sessions.peek(state) if state else None
-        if pending is None:
-            return _page("Phiên kết nối không hợp lệ", "<p>Phiên đăng nhập không hợp lệ hoặc đã hết hạn.</p>", 400)
-        fake = workspace.fake_client
-        # Như `login_hint` của Google: chọn sẵn tài khoản cAI yêu cầu; link thứ hai giả lập người dùng đổi tài khoản.
-        chosen = pending.expected_email or fake.email
-        allow = "/oauth/callback?" + urllib.parse.urlencode({"state": state, "code": fake.issue_code(chosen)})
-        deny = "/oauth/callback?" + urllib.parse.urlencode({"state": state, "error": "access_denied"})
-        other = ""
-        if pending.expected_email and pending.expected_email != fake.email.lower():
-            switch = "/oauth/callback?" + urllib.parse.urlencode({"state": state, "code": fake.issue_code(fake.email)})
-            other = (f' · <a href="{html.escape(switch, quote=True)}">Cho phép bằng tài khoản khác '
-                     f"({html.escape(fake.email)})</a>")
-        return _page("Google (giả lập) — cho phép cAI truy cập",
-                     "<p><strong>Chế độ fake: không phải Google, không gọi Google.</strong></p>"
-                     f"<p>Tài khoản: <code>{html.escape(chosen)}</code></p>"
-                     "<p>cAI xin quyền: xem email; đọc Google Drive, Google Sheets và Google Calendar; sửa Google "
-                     "Sheets, tạo file mới trên Drive và thêm/sửa/xóa sự kiện Calendar (tool ghi chỉ chạy sau khi "
-                     "con người duyệt).</p>"
-                     f'<p><a href="{html.escape(allow, quote=True)}">Cho phép</a> · '
-                     f'<a href="{html.escape(deny, quote=True)}">Từ chối</a>{other}</p>')
+def _service_account_routes(server: MCPServer, workspace: Workspace) -> None:
+    """Giao thức quản trị của chế độ service account: trạng thái (luôn kết nối), không có luồng OAuth."""
 
+    @server.custom_route("/admin/oauth/status", methods=["GET"], include_in_schema=False)
+    async def status(request: Request) -> Response:
+        org = _org_of(request)
+        if org is None:
+            return _admin_error(400, "invalid_org", f"thiếu hoặc sai header {ORG_HEADER}")
+        return JSONResponse({"mode": workspace.mode, **workspace.status(org)})
 
-# Lỗi của token subject = chưa kết nối / cần kết nối lại (Spec 032): khối bận chưa biết, không phải lỗi server.
-NOT_CONNECTED_CODES = frozenset({"user_account_not_connected", "google_not_connected", "google_reauth_required"})
+    @server.custom_route("/admin/oauth/subjects", methods=["GET"], include_in_schema=False)
+    async def subjects(request: Request) -> Response:
+        return _admin_error(409, "oauth_not_enabled", "server chạy chế độ service account, không có luồng OAuth")
+
+    for path in ("/admin/oauth/start", "/admin/oauth/disconnect", "/admin/calendar/freebusy"):
+        @server.custom_route(path, methods=["POST"], include_in_schema=False)
+        async def no_oauth(request: Request) -> Response:
+            return _admin_error(409, "oauth_not_enabled", "server chạy chế độ service account, không có luồng OAuth")
+
+    @server.custom_route("/healthz", methods=["GET"], include_in_schema=False)
+    async def healthz(request: Request) -> Response:
+        return JSONResponse({"status": "ok"})
 
 
 def _freebusy_body(body: Any) -> tuple[list[str], str, str, str | None] | str:
@@ -1599,41 +1554,14 @@ def _freebusy_body(body: Any) -> tuple[list[str], str, str, str | None] | str:
     return list(dict.fromkeys(subjects)), str(body["time_min"]), str(body["time_max"]), timezone
 
 
-class BearerGuard:
-    """ASGI: mọi request HTTP (trừ `PUBLIC_PATHS`) phải mang đúng bearer token chia sẻ; header org và subject
-    (Spec 032) phải đúng dạng."""
-
-    def __init__(self, app: Any, token: str) -> None:
-        if not token:
-            raise ValueError("thiếu token chia sẻ")
-        self.app = app
-        self._expected = f"Bearer {token}".encode("utf-8")
-
-    async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
-        if scope["type"] != "http" or scope.get("path") in PUBLIC_PATHS:
-            await self.app(scope, receive, send)
-            return
-        headers = dict(scope.get("headers") or [])
-        if not hmac.compare_digest(headers.get(b"authorization", b""), self._expected):
-            await JSONResponse({"error": {"code": "unauthorized", "message": "thiếu hoặc sai bearer token"}},
-                               status_code=401, headers={"WWW-Authenticate": "Bearer"})(scope, receive, send)
-            return
-        org = headers.get(ORG_HEADER.encode("ascii"))
-        if org is not None and not ORG_ID_RE.match(org.decode("latin-1")):
-            await _admin_error(400, "invalid_org", f"sai định dạng header {ORG_HEADER}")(scope, receive, send)
-            return
-        subject = headers.get(SUBJECT_HEADER.encode("ascii"))
-        if subject is not None and not SUBJECT_ID_RE.match(subject.decode("latin-1")):
-            await _admin_error(400, "invalid_subject", f"sai định dạng header {SUBJECT_HEADER}")(scope, receive, send)
-            return
-        await self.app(scope, receive, send)
-
-
-def build_app(workspace: Workspace, token: str, *, return_url: str = DEFAULT_RETURN_URL):
-    # Stateless + JSON response như fixture: mỗi request độc lập, không giữ session.
-    app = build_server(workspace, return_url=return_url).streamable_http_app(
+def build_app(workspace: Workspace, token: str, *, return_url: str = DEFAULT_RETURN_URL,
+              ledger: WriteLedger | None = None) -> Any:
+    """ASGI app: connector kit (oauth, fake) hoặc server service account (Spec 016); stateless + JSON response."""
+    if isinstance(workspace, KitWorkspace):
+        return build_connector(workspace, token, return_url=return_url, ledger=ledger).asgi()
+    app = build_server(workspace, return_url=return_url, ledger=ledger).streamable_http_app(
         streamable_http_path=MCP_PATH, stateless_http=True, json_response=True, host="127.0.0.1")
-    return BearerGuard(app, token)
+    return BearerGuard(app, token, public_paths=frozenset({"/healthz"}))
 
 
 # --- Cấu hình từ env ---
@@ -1655,15 +1583,18 @@ def resolve_mode(*, auth: str | None = None, fake: bool = False, key_file: str |
 
 
 def _required(name: str) -> str:
-    value = os.environ.get(name, "").strip()
-    if not value:
-        raise SystemExit(f"Thiếu {name}. Xem docs/guides/google-drive-mcp-setup.md")
-    return value
+    return required_env(name, "Xem docs/guides/google-drive-mcp-setup.md")
+
+
+def _repo_path(raw: str, default: Path) -> Path:
+    path = Path(raw) if raw else default
+    return path if path.is_absolute() else REPO_ROOT / path
 
 
 def workspace_from_env(mode: str, *, port: int = DEFAULT_PORT, key_file: str | None = None) -> Workspace:
+    profile = scope_profile()
     if mode == "fake":
-        return FakeWorkspace(f"http://127.0.0.1:{port}")
+        return FakeWorkspace(f"http://127.0.0.1:{port}", profile=profile)
     if mode == "service_account":
         path = key_file or _required(KEY_FILE_ENV)
         try:
@@ -1672,18 +1603,18 @@ def workspace_from_env(mode: str, *, port: int = DEFAULT_PORT, key_file: str | N
             raise SystemExit(f"{KEY_FILE_ENV}: {error.message}") from None
         print(f"[mcp-google] service account: {token.client_email}", file=sys.stderr)
         return ServiceAccountWorkspace(GoogleApiBackend(token), token.client_email)
-    client = GoogleOAuthClient(_required(CLIENT_ID_ENV), _required(CLIENT_SECRET_ENV),
-                               os.environ.get(REDIRECT_URI_ENV, "").strip() or DEFAULT_REDIRECT_URI)
-    raw_path = os.environ.get(STORE_FILE_ENV, "").strip()
-    path = Path(raw_path) if raw_path else DEFAULT_STORE_FILE
-    path = path if path.is_absolute() else REPO_ROOT / path
-    try:
-        store = EncryptedFileTokenStore(path, _required(STORE_KEY_ENV))
-    except OAuthError as error:
-        hint = {"store_key_invalid": f"{STORE_KEY_ENV} không phải khóa Fernet hợp lệ",
-                "store_unreadable": f"không giải mã được {path.name} bằng {STORE_KEY_ENV} (sai khóa hoặc file hỏng)"}
-        raise SystemExit(hint.get(error.code, error.code)) from None
-    return OAuthWorkspace(OrgAccounts(client, store))
+    client = provider_client()
+    product = product_config(profile)
+    provider = GoogleOAuthProvider(oauth_config(_required(CLIENT_ID_ENV), _required(CLIENT_SECRET_ENV),
+                                                os.environ.get(REDIRECT_URI_ENV, "").strip() or DEFAULT_REDIRECT_URI),
+                                   client, product)
+    vault = vault_from_env(PRODUCT_ID, file_env=ACCOUNTS_FILE_ENV, key_env=STORE_KEY_ENV,
+                           default_file=DEFAULT_ACCOUNTS_FILE, repo_root=REPO_ROOT)
+    manager = AccountManager(product, provider, vault, sealer_from_env())
+    legacy = _repo_path(os.environ.get(STORE_FILE_ENV, "").strip(), DEFAULT_STORE_FILE)
+    if legacy.is_file():
+        import_legacy_store(legacy, _required(STORE_KEY_ENV), manager)
+    return KitWorkspace(manager, client, profile=profile)
 
 
 def backend_from_env(*, fake: bool = False, key_file: str | None = None) -> Any:
@@ -1704,19 +1635,20 @@ class GoogleServer:
     """
 
     def __init__(self, workspace: Workspace | None = None, port: int = 0, *, token: str | None = None,
-                 return_url: str = DEFAULT_RETURN_URL) -> None:
+                 return_url: str = DEFAULT_RETURN_URL, ledger: WriteLedger | None = None) -> None:
         self.workspace = workspace or FakeWorkspace()
         self.token = token or os.environ.get(SHARED_TOKEN_ENV, "").strip()
         if not self.token:
             raise RuntimeError(f"cần token chia sẻ ({SHARED_TOKEN_ENV})")
-        self._config = uvicorn.Config(build_app(self.workspace, self.token, return_url=return_url), host="127.0.0.1",
-                                      port=port, log_level="warning", lifespan="on")
+        # Chế độ fake trong test: sổ chống trùng riêng mỗi server (không đọc DSN của môi trường).
+        app = build_app(self.workspace, self.token, return_url=return_url, ledger=ledger or MemoryLedger())
+        self._config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", lifespan="on")
         self._server = uvicorn.Server(self._config)
         self._thread: threading.Thread | None = None
 
     @property
-    def accounts(self) -> OrgAccounts | None:
-        return self.workspace.accounts
+    def manager(self) -> AccountManager | None:
+        return self.workspace.manager if isinstance(self.workspace, KitWorkspace) else None
 
     @property
     def port(self) -> int:
@@ -1739,7 +1671,7 @@ class GoogleServer:
                 raise RuntimeError("MCP server Google không khởi động được")
             time.sleep(0.02)
         if isinstance(self.workspace, FakeWorkspace):
-            self.workspace.fake_client.public_origin = self.origin
+            self.workspace.set_origin(self.origin)
         return self
 
     def stop(self) -> None:
@@ -1752,25 +1684,8 @@ def start_in_thread(workspace: Workspace | None = None, port: int = 0, **kwargs:
     return GoogleServer(workspace, port, **kwargs).start()
 
 
-def load_env_file(path: Path) -> list[str]:
-    """Nạp `KEY=VALUE` (bỏ dòng trống/`#`, bỏ nháy bao ngoài) cho biến chưa có trong môi trường; trả tên đã nạp."""
-    loaded = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        name, _, value = line.partition("=")
-        name, value = name.strip().removeprefix("export ").strip(), value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
-            value = value[1:-1]
-        if name and value and not os.environ.get(name):
-            os.environ[name] = value
-            loaded.append(name)
-    return loaded
-
-
 def main() -> None:
-    parser = argparse.ArgumentParser(description="MCP server Google Drive/Sheets cho cAI")
+    parser = argparse.ArgumentParser(description="MCP server Google Drive/Sheets/Calendar cho cAI")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--auth", choices=MODES, help=f"chế độ xác thực với Google (mặc định {AUTH_ENV} hoặc oauth)")
@@ -1780,11 +1695,9 @@ def main() -> None:
     parser.add_argument("--env-file", help=f"file env riêng của server (mặc định {ENV_FILE_ENV} hoặc "
                                            ".local/mcp_google/server.env nếu có)")
     args = parser.parse_args()
-    if args.host not in {"127.0.0.1", "localhost"}:
-        raise SystemExit("Server chỉ lắng nghe trên loopback")
+    check_bind_host(args.host)
     env_file = args.env_file or os.environ.get(ENV_FILE_ENV, "").strip()
-    env_path = Path(env_file) if env_file else DEFAULT_ENV_FILE
-    env_path = env_path if env_path.is_absolute() else REPO_ROOT / env_path
+    env_path = _repo_path(env_file, DEFAULT_ENV_FILE)
     if env_file and not env_path.is_file():
         raise SystemExit(f"không có file env {env_path}")
     if env_path.is_file():
@@ -1792,12 +1705,14 @@ def main() -> None:
         print(f"[mcp-google] đọc {len(names)} biến từ {env_path.name}", file=sys.stderr)
     token = _required(SHARED_TOKEN_ENV)
     mode = resolve_mode(auth=args.auth, fake=args.fake, key_file=args.key_file)
+    check_runtime(fake=mode == "fake")
     workspace = workspace_from_env(mode, port=args.port, key_file=args.key_file)
     return_url = os.environ.get(RETURN_URL_ENV, "").strip() or DEFAULT_RETURN_URL
     if mode == "fake":
         print("[mcp-google] chế độ fake: dữ liệu tổng hợp + OAuth giả, không gọi Google", file=sys.stderr)
     else:
-        print(f"[mcp-google] chế độ {mode}; trang trả về sau khi kết nối: {return_url}", file=sys.stderr)
+        print(f"[mcp-google] chế độ {mode}; hồ sơ scope Drive {scope_profile()}; trang trả về sau khi kết nối: "
+              f"{return_url}", file=sys.stderr)
     uvicorn.run(build_app(workspace, token, return_url=return_url), host=args.host, port=args.port,
                 log_level="warning")
 

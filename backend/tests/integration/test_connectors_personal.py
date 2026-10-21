@@ -3,7 +3,7 @@
 Danh mục test có mục `google-personal` (`user_oauth: true`) trỏ cùng server Google fake với `google-workspace`.
 Member thường tự link/ngắt tài khoản của chính mình qua `/connectors/my` (owner rule S2); admin bật connector
 không cần ai link; tool personal chạy với token của initiator (cAI gửi subject, model không thấy); chưa link →
-`user_account_not_connected`, run không chết, không fallback org token. Tắt connector thu hồi token mọi user.
+`account_not_connected` (mã của connector kit, Spec 131), run không chết, không fallback org token. Tắt connector thu hồi token mọi user.
 """
 
 import urllib.parse
@@ -248,9 +248,8 @@ def test_personal_tool_fails_closed_without_linked_requester_account(personal, e
     child_context = [c for c in PersonalModel.contexts if c.agent_id == KB_RESEARCHER][-1]
     (failed,) = [result for result in child_context.tool_results if result.error]
     error = failed.error
-    # DESK_HEAD chưa link account cá nhân: lỗi có cấu trúc user_account_not_connected, KHÔNG fallback org token.
-    assert error.code == "tool_error" and "user_account_not_connected" in error.message
-    assert "google_not_connected" not in error.message
+    # DESK_HEAD chưa link account cá nhân: lỗi có cấu trúc account_not_connected, KHÔNG fallback org token.
+    assert error.code == "tool_error" and "account_not_connected" in error.message
     # Spec 092: câu "admin kết nối lại" chỉ dành cho tài khoản của tổ chức.
     assert mcp_gateway.ORG_ACCOUNT_NOTE not in failed.limitations
     # Spec 137: thẻ "Kết nối" cho tài khoản riêng của người yêu cầu.

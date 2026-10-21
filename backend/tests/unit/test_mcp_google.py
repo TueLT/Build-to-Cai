@@ -55,18 +55,21 @@ WRITE_TOOLS = {"sheets_append_rows", "sheets_update_cells", "drive_create_file",
                "calendar_create_event", "calendar_update_event", "calendar_delete_event"}
 # Họ cá nhân (Spec 032): mỗi tool org có một bản personal_ * trên cùng server.
 PERSONAL_TOOLS = {f"personal_{name}" for name in READ_TOOLS | WRITE_TOOLS}
+# Spec 130 §3: tool liệt kê tài khoản đã kết nối (chỉ có ở chế độ OAuth/fake trên connector kit).
+ACCOUNT_TOOLS = {"google_list_accounts", "personal_google_list_accounts"}
 # Tool đè/xóa khai destructiveHint (Spec 023/032).
 DESTRUCTIVE_TOOLS = {"sheets_update_cells", "sheets_delete_rows", "calendar_update_event", "calendar_delete_event"}
 
 
 def test_read_only_tools_and_write_tools_per_family(google_fake_server):
     tools = {tool.name: tool for tool in list_tools(target(), SETTINGS)}
-    assert set(tools) == READ_TOOLS | WRITE_TOOLS | PERSONAL_TOOLS
-    assert len(tools) == 42  # 21 tool org + 21 tool personal (Spec 032/033)
+    assert set(tools) == READ_TOOLS | WRITE_TOOLS | PERSONAL_TOOLS | ACCOUNT_TOOLS
+    assert len(tools) == 44  # 21 tool org + 21 tool personal (Spec 032/033) + 2 tool liệt kê tài khoản (Spec 130)
     for name, tool in tools.items():
         annotations = tool_annotations(tool)
         base = name.removeprefix("personal_")
-        read_family = name in READ_TOOLS or (name.startswith("personal_") and base in READ_TOOLS)
+        read_family = (name in READ_TOOLS or name in ACCOUNT_TOOLS
+                       or (name.startswith("personal_") and base in READ_TOOLS))
         # Tool ghi (Spec 023/032): readOnlyHint false; tool đè/xóa khai destructiveHint.
         assert annotations["readOnlyHint"] is read_family
         assert annotations["destructiveHint"] is (base in DESTRUCTIVE_TOOLS)

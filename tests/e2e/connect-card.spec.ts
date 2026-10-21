@@ -62,7 +62,8 @@ test('thẻ Kết nối dưới câu trả lời → đăng nhập ở cửa s�
   // Đăng nhập ở cửa sổ con; trang Kết nối trong cửa sổ đó gửi kết quả về rồi tự đóng.
   const [popup] = await Promise.all([page.waitForEvent('popup'), card.getByRole('button', { name: 'Kết nối' }).click()]);
   await expect(card).toContainText('Đang chờ bạn đăng nhập ở cửa sổ mới…');
-  await popup.getByRole('link', { name: 'Cho phép', exact: true }).click();
+  // Màn đồng ý giả của connector kit (Spec 131): chọn tài khoản demo, đủ quyền.
+  await popup.getByRole('link', { name: /^Cho phép bằng / }).first().click();
   await popup.waitForEvent('close');
   const connected = answer.getByRole('region', { name: 'Đã kết nối Google Workspace cá nhân' });
   await expect(connected).toContainText('Agent dùng');
