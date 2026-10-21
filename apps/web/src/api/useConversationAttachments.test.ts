@@ -24,6 +24,7 @@ class FakeXhr {
   open(_method: string, url: string) { this.url = url; }
   setRequestHeader(name: string, value: string) { this.headers[name] = value; }
   abort() { this.onabort?.(); }
+  getResponseHeader(_name: string): string | null { return null; }
   send(body: FormData) {
     FakeXhr.sent.push({ url: this.url, headers: this.headers, body });
     setTimeout(() => {
