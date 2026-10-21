@@ -313,24 +313,27 @@ def test_enable_rejects_changed_manifest_stale_version_and_unbindable(connectors
     use_directory(monkeypatch, tmp_path, {"servicedesk": mcp_fixture_server.url, GOOGLE: google_server.url})
 
 
-def test_production_allows_account_routes_but_not_template_writes(connectors, monkeypatch):
-    """Spec 130 §9.8: ở production admin xem trang Kết nối và quản lý tài khoản; bật/tắt connector (ghi Template
-    version) vẫn chỉ ở môi trường demo."""
+def test_production_allows_account_routes_and_template_writes_by_role(connectors, monkeypatch, engine):
+    """Spec 130 §9.8, Spec 112 §3.8: ở production admin xem trang Kết nối, quản lý tài khoản và bật/tắt connector (ghi
+    Template version) theo quyền `connector.manage`, có audit; người không có quyền bị từ chối."""
     client, headers, _ = connectors
-    body = {"expected_template_version": 1, "manifest_digest": "sha256:" + "0" * 64, "tools": ["drive_search"]}
+    current = version(client, headers)
     with monkeypatch.context() as patch:
         patch.setenv("CAI_ENV", "production")
         listing = client.get("/api/v1/connectors", headers=headers(ADMIN_B))
         accounts = client.get(f"/api/v1/connectors/{GOOGLE}/accounts", headers=headers(ADMIN_B))
-        enabled = client.post(f"/api/v1/connectors/{GOOGLE}/enable", json=body, headers=headers(ADMIN_B))
-        disabled = client.post(f"/api/v1/connectors/{GOOGLE}/disable", json={"expected_template_version": 1},
+        denied = client.post("/api/v1/connectors/servicedesk/disable", json={"expected_template_version": current},
+                             headers=headers(NO_ROLE_B))
+        disabled = client.post("/api/v1/connectors/servicedesk/disable", json={"expected_template_version": current},
                                headers=headers(ADMIN_B))
     assert listing.status_code == 200
     # Server fixture chạy http trên loopback: production không gọi được, trang báo "không hỏi được" thay vì lỗi 500.
     assert item(listing.json(), GOOGLE)["account"]["status"] == "unavailable"
     assert accounts.status_code == 422 and accounts.json()["code"] == "connector_not_allowed"
-    for refused in (enabled, disabled):
-        assert refused.status_code == 403 and "demo_configuration_only" in refused.json()["message"]
+    assert denied.status_code == 403 and denied.json()["code"] == "forbidden"
+    assert disabled.status_code == 200, disabled.text
+    assert version(client, headers) == current + 1
+    assert audits(engine, "connector.disabled")[-1]["actor_id"] == ADMIN_B
 
 
 # --- Dùng tool, server tắt, tắt connector (acceptance 4–6) ---

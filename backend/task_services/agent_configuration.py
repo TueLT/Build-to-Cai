@@ -1,4 +1,4 @@
-"""Config editor demo: lưu trực tiếp, không approval.
+"""Config editor: lưu trực tiếp, không approval; quyền theo role và audit ở mọi môi trường (Spec 112 §3.8).
 
 Agent lấy từ Template version hiện hành (Spec 009 §1, §4): đọc đầy đủ cần `agent.read`, lưu cần
 `agent.configure` trên agent (người giám sát tự có); mỗi lần lưu tạo Template version mới bất
@@ -11,8 +11,7 @@ version đã pin. Skill chọn trong catalog `skills/` của Template, kiểm b�
 Không dùng quyền sửa config để cấp agent.execute/source/tool grant cho role. Lưu ý Spec 016 §4: quyền dùng
 tool sinh từ `agent.execute` trên agent bind tool, nên gắn thêm tool (trong `tools.yaml` của Template, do
 `connector.manage` hoặc Template author đưa vào) cho agent qua editor là cho mọi người chạy được agent đó dùng
-tool này; người giám sát agent quyết định việc đó. Scope exception này chỉ
-cho môi trường `local`/`test`/`demo` (demo sau access gate); `production` cần policy riêng trước khi bật.
+tool này; người giám sát agent quyết định việc đó (người giữ `agent.configure`, có audit).
 
 Spec 039: editor sửa được `connector_scopes` của agent nhưng không mở rộng quyền ngoài những gì Template đã khai — đọc
 chỉ chọn trong các tham chiếu Template đã dùng cho connector (như chọn tool trong `tools.yaml` trước đây), ghi chỉ thu
@@ -37,7 +36,6 @@ from harness.coordination.approval_classifier import APPROVAL_CLASSIFIER_MODEL_R
 from harness.coordination.history_summarizer import HISTORY_SUMMARIZER_MODEL_REF
 from persistence.audit import append_audit
 from persistence.schema import agent_config_revisions
-from runtime_config import demo_features_allowed
 from task_services.pagination import paginate_authorized
 from task_services.platform import Conflict, Denied, NotFound
 from task_services.provider_keys import catalog_unavailable
@@ -120,10 +118,7 @@ class AgentConfigurationServices:
         self.config_dir = config_dir or config_directory()
 
     def _context(self, caller):
-        context = self.services.viewer(caller)
-        if not demo_features_allowed():
-            raise Denied("demo_configuration_only")
-        return context
+        return self.services.viewer(caller)
 
     def _registry(self, org):
         return effective_registry(self.engine, self.config_dir, org)

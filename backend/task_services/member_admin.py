@@ -39,7 +39,6 @@ class MemberAdminServices:
 
     def _manage(self, caller: str, digest: str):
         context = self.services.viewer(caller)
-        writes.require_demo_environment()
         self.services.authorize(context, Action.ROLE_MANAGE, ResourceType.ROLE, context.org_id, payload_digest=digest)
         return context
 

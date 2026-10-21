@@ -2,7 +2,7 @@
 
 - **Quyền:** đọc và ghi cần `role.manage` trên `org:<org_id>` (nội dung gồm instructions của agent; tiền lệ Spec 057 dùng
   `role.manage` cho việc quản người của org). Sửa một agent còn cần `agent.configure` trên agent đó (Spec 014 Q8a). Mọi
-  thao tác qua `PlatformServices.authorize`; ghi chỉ chạy ở `local`/`test`/`demo`.
+  thao tác qua `PlatformServices.authorize`, ở mọi môi trường (Spec 112 §3.8).
 - **Phạm vi:** `name`, `description`, `shared_instructions` (AGENTS.md), `agents`, `skills`, `corpora`, `tools`,
   `effects`, `roles`, `rules`, `rooms`, `triggers` và `people` (người + người giám sát từng agent). Không đụng `eval/`,
   `fixtures/`, `tool_manifests`.
@@ -68,9 +68,8 @@ class TemplateConfigServices:
         self.engine = services.engine
 
     def _manage(self, caller: str, digest: str):
-        """`role.manage` trên org của chính viewer (action effect → bind digest), chỉ demo/local/test."""
+        """`role.manage` trên org của chính viewer (action effect → bind digest)."""
         context = self.services.viewer(caller)
-        writes.require_demo_environment()
         self.services.authorize(context, Action.ROLE_MANAGE, ResourceType.ROLE, context.org_id, payload_digest=digest)
         return context
 

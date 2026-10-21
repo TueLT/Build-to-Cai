@@ -14,10 +14,10 @@ import { toastApiError, toastSuccess } from '../common/Toaster';
 import { LoadingRegion } from '../common/Loading';
 
 
-/** Lỗi đọc cấu hình: 403 thường (thiếu agent.read) và `demo_configuration_only` nói rõ lý do. */
+/** Lỗi đọc cấu hình: 403 (thiếu agent.read) báo thiếu quyền trong trang, lỗi khác hiện banner có thử lại. */
 function ConfigurationError({ error, onRetry, saving = false }: { error: ApiError; onRetry: () => void; saving?: boolean }) {
   const { t } = useTranslation();
-  if (error.kind === 'forbidden' && error.code !== 'demo_configuration_only') {
+  if (error.kind === 'forbidden') {
     return <InlineAlert severity="warning" live="alert">{t(saving ? 'agents.saveForbidden' : 'agents.forbidden')}</InlineAlert>;
   }
   return <ApiErrorBanner error={error} onRetry={onRetry} />;
@@ -82,7 +82,7 @@ export function AgentConfigPanel({ agentId, devUser, agents, onSaved, onDirtyCha
   // Thiếu quyền là trạng thái (giữ cảnh báo trong trang); lỗi thao tác khác là kết quả → toast đỏ.
   const reportFailure = (cause: unknown) => {
     const failure = asApiError(cause);
-    if (failure.kind === 'forbidden' && failure.code !== 'demo_configuration_only') setError(failure);
+    if (failure.kind === 'forbidden') setError(failure);
     else toastApiError(failure);
   };
   async function toggleStatus() {

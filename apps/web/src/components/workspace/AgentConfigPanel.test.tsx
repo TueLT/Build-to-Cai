@@ -265,11 +265,4 @@ describe('AgentConfigPanel', () => {
     expect(status.body).toEqual({ expected_template_version: 7, disabled: false });
     expect(onSaved).toHaveBeenCalled();
   });
-
-  it('demo_configuration_only: báo môi trường không cho sửa cấu hình', async () => {
-    stubFetch((url) => url.includes('/api/v1/agents')
-      ? errorResponse(403, 'demo_configuration_only', 'Config editor chỉ bật ở local/test/demo') : undefined);
-    renderPanel();
-    expect(await screen.findByRole('alert')).toHaveTextContent('chỉ bật ở local/test/demo');
-  });
 });

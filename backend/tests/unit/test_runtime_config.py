@@ -109,28 +109,24 @@ class _FakeServices:
 
 
 @pytest.mark.parametrize("environment", ["local", "test", "demo"])
-def test_demo_environment_allows_dev_identity_and_config_editor(monkeypatch, environment):
-    """`demo` (deployment dùng thử sau access gate) bật demo login và config editor như local/test."""
-    from runtime_config import demo_features_allowed
-    from task_services.agent_configuration import AgentConfigurationServices
-
+def test_demo_environment_allows_dev_identity(monkeypatch, environment):
+    """`demo` (deployment dùng thử sau access gate) bật demo login như local/test."""
     monkeypatch.setenv("CAI_ENV", environment)
     monkeypatch.setenv("CAI_DEV_IDENTITY", "1")
     create_app()
-    assert demo_features_allowed()
+
+
+@pytest.mark.parametrize("environment", ["local", "test", "demo", "production"])
+def test_config_editor_does_not_depend_on_environment(monkeypatch, environment):
+    """Spec 112 §3.8: sửa cấu hình chỉ theo quyền của role (kiểm ở `authorize`), không theo `CAI_ENV`."""
+    from task_services.agent_configuration import AgentConfigurationServices
+
+    monkeypatch.setenv("CAI_ENV", environment)
     assert AgentConfigurationServices(_FakeServices(), config_dir="unused")._context("user-a") == "context:user-a"
 
 
-def test_production_blocks_dev_identity_and_config_editor(monkeypatch):
-    from runtime_config import demo_features_allowed
-    from task_services.agent_configuration import AgentConfigurationServices
-    from task_services.platform import Denied
-
+def test_production_blocks_dev_identity(monkeypatch):
     monkeypatch.setenv("CAI_ENV", "production")
-    monkeypatch.delenv("CAI_DEV_IDENTITY", raising=False)
-    assert not demo_features_allowed()
-    with pytest.raises(Denied, match="demo_configuration_only"):
-        AgentConfigurationServices(_FakeServices(), config_dir="unused")._context("user-a")
     monkeypatch.setenv("CAI_DEV_IDENTITY", "1")
     with pytest.raises(RuntimeError, match="CAI_DEV_IDENTITY"):
         create_app()

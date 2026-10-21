@@ -41,7 +41,7 @@ from persistence.schema import (
     decisions, execution_scopes, idempotency_keys, notifications, principals, proposals, runs,
     template_change_dismissals,
 )
-from runtime_config import demo_features_allowed, positive_number
+from runtime_config import positive_number
 from task_services.org_context import acting_in_org
 from task_services.platform import Conflict, Denied, NotFound
 from template.errors import TemplateNotConfigured
@@ -279,8 +279,7 @@ class TemplateChangeServices:
 
     def can_propose(self, caller: str) -> bool:
         context = self.services.viewer(caller)
-        return demo_features_allowed() and self._probe(context, Action.TEMPLATE_PROPOSE, ResourceType.TEMPLATE,
-                                                       context.org_id)
+        return self._probe(context, Action.TEMPLATE_PROPOSE, ResourceType.TEMPLATE, context.org_id)
 
     def holds_gate(self, context, gate: Gate, digest: str | None = None) -> bool:
         return self._probe(context, gate.action, gate.resource_type, gate.resource_id, digest)
@@ -310,8 +309,6 @@ class TemplateChangeServices:
     def submit(self, caller: str, operation: str, target: str | None, body: dict[str, Any], summary: str,
                idempotency_key: str) -> dict[str, Any]:
         context = self.services.viewer(caller)
-        if not demo_features_allowed():
-            raise Denied("demo_configuration_only")
         org = context.org_id
         spec, normalized, target = self._prepare(operation, target, body)
         request_digest = _digest({"operation": operation, "target": target, "body": normalized, "summary": summary})
@@ -477,7 +474,7 @@ class TemplateChangeServices:
             payload = row.payload
             gate = Gate.model_validate(payload["gate"])
             can_decide = False
-            if item_status == "pending" and row.initiator_id != caller and demo_features_allowed():
+            if item_status == "pending" and row.initiator_id != caller:
                 if gate not in gates:
                     gates[gate] = self.holds_gate(context, gate)
                 can_decide = gates[gate]
@@ -544,10 +541,8 @@ class TemplateChangeServices:
                                 payload_digest=proposal["content_digest"])
 
     def authorize_decision(self, context, verified_user_id: str, proposal, plan: dict[str, Any] | None) -> None:
-        """Decision trên phiếu `template.change` (Spec 058 §1): demo only, không tự duyệt, không kèm bản sửa, người
-        quyết định phải giữ gate của thao tác (bind digest của proposal, có audit)."""
-        if not demo_features_allowed():
-            raise Denied("demo_configuration_only")
+        """Decision trên phiếu `template.change` (Spec 058 §1): không tự duyệt, không kèm bản sửa, người quyết định phải giữ
+        gate của thao tác (bind digest của proposal, có audit)."""
         with self.engine.connect() as conn:
             row = conn.execute(select(runs.c.initiator_id, proposals.c.payload).select_from(
                 proposals.join(runs, and_(runs.c.org_id == proposals.c.org_id, runs.c.run_id == proposals.c.run_id)))
@@ -732,9 +727,6 @@ class TemplateChangeToolPort:
                                .where(runs.c.run_id == run_id, runs.c.execution_scope_ref == scope_ref)).one_or_none()
         if run is None:
             return result("denied")
-        if not demo_features_allowed():
-            return result("error", code="not_allowed",
-                          message="Môi trường này không cho sửa Template (chỉ local/test/demo).")
         context = self.services.resolver.resolve_run_context(run.org_id, run_id)
         if context is None:
             return result("denied")

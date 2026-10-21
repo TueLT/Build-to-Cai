@@ -1,9 +1,9 @@
 """Bật/tắt connector MCP trong danh mục của deployment cho một org (Spec 016 §2–§3).
 
 - Quyền: `connector.manage` trên `org:<org_id>` (Template mẫu cấp cho `org-admin`); mọi thao tác qua
-  `PlatformServices.authorize` (có audit). Bật/tắt (ghi Template version) chỉ ở `local`/`test`/`demo`; `production` →
-  `demo_configuration_only` như config editor. Danh mục, xem trước và mọi thao tác tài khoản (kết nối, kết nối lại, mặc
-  định, ngắt một tài khoản, tài sản, tài khoản cá nhân) chạy ở mọi môi trường (Spec 130 §9.3).
+  `PlatformServices.authorize` (có audit). Danh mục, xem trước, bật/tắt (ghi Template version) và mọi thao tác tài khoản
+  (kết nối, kết nối lại, mặc định, ngắt một tài khoản, tài sản, tài khoản cá nhân) chạy ở mọi môi trường (Spec 130 §9.3,
+  Spec 112 §3.8).
 - Chỉ bật được server có trong danh mục (`integrations.mcp_directory`); không nhận URL từ người dùng.
 - **Xem trước:** `initialize` + `tools/list` qua egress guard của Spec 012 (không gọi tool); trả tool kèm
   `tool_id` sẽ dùng, có bind được không và lý do, cùng `manifest_digest` của danh sách đã xem.
@@ -75,8 +75,8 @@ from persistence.audit import append_audit
 from persistence.google_identities import identities_of
 from persistence.orgs import root_org
 from persistence.schema import idempotency_keys, orgs, template_defs
-from runtime_config import ConfigurationError, demo_features_allowed
-from task_services.platform import Conflict, Denied, NotFound
+from runtime_config import ConfigurationError
+from task_services.platform import Conflict, NotFound
 from template.connectors import DIRECTORY_REF_PREFIX, WRITE_TIERS, McpParams, default_tier, outward
 from template.definition import SlotError, parse_slots, probe_values, render_content
 from template.discovery import manifest_from_tool
@@ -113,10 +113,8 @@ class ConnectorServices:
 
     # --- Quyền ---
 
-    def _manage(self, caller: str, digest: str, *, template_write: bool = False):
+    def _manage(self, caller: str, digest: str):
         context = self.services.viewer(caller)
-        if template_write and not demo_features_allowed():
-            raise Denied("demo_configuration_only")
         self.services.authorize(context, Action.CONNECTOR_MANAGE, ResourceType.CONNECTOR, context.org_id,
                                 payload_digest=digest)
         return context
@@ -500,7 +498,7 @@ class ConnectorServices:
 
     def enable(self, caller: str, connector_id: str, body, idempotency_key: str) -> dict[str, Any]:
         digest = _digest({"operation": "connector.enable", "connector_id": connector_id, **body.model_dump(mode="json")})
-        context = self._manage(caller, digest, template_write=True)
+        context = self._manage(caller, digest)
         org = context.org_id
         replay = self._replay(org, caller, "connector.enable", idempotency_key, digest)
         if replay is not None:
@@ -581,7 +579,7 @@ class ConnectorServices:
     def disable(self, caller: str, connector_id: str, body, idempotency_key: str) -> dict[str, Any]:
         digest = _digest({"operation": "connector.disable", "connector_id": connector_id,
                           **body.model_dump(mode="json")})
-        context = self._manage(caller, digest, template_write=True)
+        context = self._manage(caller, digest)
         org = context.org_id
         replay = self._replay(org, caller, "connector.disable", idempotency_key, digest)
         if replay is not None:
