@@ -1,15 +1,7 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { signIn } from './support/ux';
 
 const ADMIN = 'user-sample-admin';  // org-sample (org gốc), chạy `_sample`, có role.manage và space.manage
-
-/** Đăng nhập bằng người mẫu; chờ menu tài khoản ở chân thanh bên (workspace đã mount). */
-async function loginAs(page: Page, principalId: string): Promise<void> {
-  await page.goto('/');
-  await page.getByRole('button', { name: 'Chọn người dùng mẫu' }).click();
-  await page.locator(`[role="option"][data-value="${principalId}"]`).click();
-  await page.getByRole('button', { name: 'Vào bằng người mẫu' }).click();
-  await expect(page.getByRole('button', { name: /^Tài khoản:/ })).toBeVisible();
-}
 
 /**
  * Hành trình thư viện Template (Spec 162): admin org gốc mở Thư viện ở thanh bên, tìm và lọc danh mục, xem chi tiết mục
@@ -17,7 +9,7 @@ async function loginAs(page: Page, principalId: string): Promise<void> {
  * rồi từ Template vừa thêm mở form Mở space điền sẵn Template và mở Template trong trang Template.
  */
 test('thư viện: tìm, xem chi tiết, thêm vào tổ chức, mở space và sửa trong Template', { tag: ['@goal:H2', '@ns:TP-2'] }, async ({ page }, testInfo) => {
-  await loginAs(page, ADMIN);
+  await signIn(page, ADMIN);
   await page.getByRole('navigation', { name: 'Điều hướng chính' }).getByRole('button', { name: 'Thư viện' }).click();
   await expect(page).toHaveURL(/\/library$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Thư viện Template' })).toBeVisible();
