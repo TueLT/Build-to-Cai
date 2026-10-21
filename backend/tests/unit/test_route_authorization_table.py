@@ -27,5 +27,6 @@ def test_enumeration_covers_every_openapi_operation():
 
 def test_every_non_403_expectation_documents_its_reason():
     for key, expectation in ROUTES.items():
-        assert expectation.status in {200, 403, 404}, key
+        # 201: route chỉ ghi item của chính viewer (góp ý, Spec 140 §7); vẫn cần lý do như 200.
+        assert expectation.status in {200, 201, 403, 404}, key
         assert (expectation.status == 403) or expectation.reason, f"{key}: thiếu lý do cho {expectation.status}"

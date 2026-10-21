@@ -20,6 +20,7 @@ from api.schemas.admin import (
     AdminApprovalPage,
     AdminAuditPage,
     AdminConnectorsView,
+    AdminFeedbackPage,
     AdminOverviewView,
     AdminRequestPage,
     AdminRunMetricsView,
@@ -38,6 +39,7 @@ from api.schemas.admin import (
 from api.schemas.common import Cursor, ErrorBody
 from api.schemas.enums import RunStatus
 from task_services.admin import AdminServices, TimeRange
+from task_services.feedback import FeedbackServices
 from task_services.pagination import resolve_limit
 
 router = APIRouter(prefix="/api/v1/admin", tags=["admin"], generate_unique_id_function=lambda route: route.name)
@@ -170,6 +172,16 @@ def list_admin_audit(
     page = AdminServices(services).audit(caller, action=action, actor_id=actor_id, decision=decision,
                                          time_range=_range(since, until), cursor=cursor, limit=limit, scope=scope)
     return AdminAuditPage.model_validate({"items": page.items, "next_cursor": page.next_cursor})
+
+
+@router.get("/feedback", response_model=AdminFeedbackPage, responses=READ_ERRORS)
+def list_admin_feedback(
+    caller: Caller, services: Services, cursor: PageCursor = None, limit: PageLimit = None,
+) -> AdminFeedbackPage:
+    """Spec 140 §7: góp ý trong app, mới nhất trước. Admin org gốc thấy góp ý của org gốc và mọi space (kèm tên space);
+    admin của một space chỉ thấy góp ý của space đó."""
+    page = FeedbackServices(services).listing(caller, cursor=cursor, limit=limit)
+    return AdminFeedbackPage.model_validate({"items": page.items, "next_cursor": page.next_cursor})
 
 
 @router.get("/template-versions", response_model=AdminTemplateVersionPage, responses=READ_ERRORS)

@@ -132,7 +132,8 @@ def test_owner_rule_covers_own_items_only():
                              "notification": ResourceType.NOTIFICATION, "routine": ResourceType.ROUTINE,
                              "approval": ResourceType.APPROVAL, "effect": ResourceType.EFFECT,
                              "task": ResourceType.TASK, "identity": ResourceType.IDENTITY,
-                             "preference": ResourceType.PREFERENCE}[action.value.split(".")[0]]
+                             "preference": ResourceType.PREFERENCE,
+                             "feedback": ResourceType.FEEDBACK}[action.value.split(".")[0]]
             digest = DIGEST if action not in {Action.CONVERSATION_READ, Action.REQUEST_READ, Action.NOTIFICATION_READ,
                                               Action.ROUTINE_READ, Action.APPROVAL_READ, Action.EFFECT_READ,
                                               Action.TASK_READ, Action.IDENTITY_READ,

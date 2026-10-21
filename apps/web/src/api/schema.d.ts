@@ -55,6 +55,14 @@ export interface paths {
      */
     get: operations["get_admin_cost_metrics"];
   };
+  "/api/v1/admin/feedback": {
+    /**
+     * List Admin Feedback
+     * @description Spec 140 §7: góp ý trong app, mới nhất trước. Admin org gốc thấy góp ý của org gốc và mọi space (kèm tên space);
+     * admin của một space chỉ thấy góp ý của space đó.
+     */
+    get: operations["list_admin_feedback"];
+  };
   "/api/v1/admin/feedback-metrics": {
     /**
      * Get Admin Feedback Metrics
@@ -441,7 +449,8 @@ export interface paths {
   "/api/v1/auth/config": {
     /**
      * Get Auth Config
-     * @description Công khai: đăng nhập Google có bật không (đủ biến môi trường), bộ chọn người mẫu có bật không.
+     * @description Công khai: đăng nhập Google có bật không (đủ biến môi trường), bộ chọn người mẫu có bật không, link trang trạng
+     * thái và trung tâm trợ giúp (Spec 140 §7) khi đã cấu hình.
      */
     get: operations["get_auth_config"];
   };
@@ -750,6 +759,14 @@ export interface paths {
      * ghim. Nguồn chưa đọc được → `ok: false` + mã (không đổi trạng thái).
      */
     post: operations["refresh_corpus"];
+  };
+  "/api/v1/feedback": {
+    /**
+     * Submit Feedback
+     * @description Gửi góp ý cho admin (owner rule S2 `feedback.submit`): loại, nội dung, trang và phiên bản web; server ghi user agent
+     * rút gọn. Tối đa 20 góp ý mỗi người mỗi ngày (429 `feedback_rate_limited`). Audit `feedback.submitted`.
+     */
+    post: operations["submit_feedback"];
   };
   "/api/v1/files/{file_id}": {
     /**
@@ -1282,7 +1299,7 @@ export interface components {
      * Action
      * @enum {string}
      */
-    Action: "conversation.read" | "conversation.create" | "conversation.write" | "agent.execute" | "agent.read" | "agent.configure" | "agent.create" | "routine.read" | "routine.configure" | "routine.trigger" | "request.read" | "request.cancel" | "request.reply" | "task.read" | "task.create" | "source.read" | "knowledge.retrieve" | "report.publish" | "approval.read" | "approval.decide" | "effect.read" | "notification.read" | "notification.create" | "notification.mark_read" | "tool.execute" | "admin.view" | "connector.manage" | "identity.read" | "identity.link" | "preference.read" | "preference.write" | "memory.read" | "memory.write" | "role.manage" | "template.propose" | "ticket.create" | "ticket.manage" | "space.manage";
+    Action: "conversation.read" | "conversation.create" | "conversation.write" | "agent.execute" | "agent.read" | "agent.configure" | "agent.create" | "routine.read" | "routine.configure" | "routine.trigger" | "request.read" | "request.cancel" | "request.reply" | "task.read" | "task.create" | "source.read" | "knowledge.retrieve" | "report.publish" | "approval.read" | "approval.decide" | "effect.read" | "notification.read" | "notification.create" | "notification.mark_read" | "tool.execute" | "admin.view" | "connector.manage" | "identity.read" | "identity.link" | "preference.read" | "preference.write" | "memory.read" | "memory.write" | "role.manage" | "template.propose" | "ticket.create" | "ticket.manage" | "space.manage" | "feedback.submit";
     /**
      * AdminAgentStatView
      * @description Số liệu 24 giờ gần nhất của một agent (theo lúc tạo run). Chỉ đếm và thời lượng, không có nội dung.
@@ -1631,6 +1648,13 @@ export interface components {
        */
       window_start: string;
     };
+    /** AdminFeedbackPage */
+    AdminFeedbackPage: {
+      /** Items */
+      items: components["schemas"]["AdminFeedbackView"][];
+      /** Next Cursor */
+      next_cursor?: string | null;
+    };
     /** AdminFeedbackSeries */
     AdminFeedbackSeries: {
       /**
@@ -1648,6 +1672,40 @@ export interface components {
        * @description Tên khóa phản hồi (feedback key) trên LangSmith
        */
       key: string;
+    };
+    /**
+     * AdminFeedbackView
+     * @description Một góp ý (Spec 140 §7): `space_id`/`space_name` khi gửi từ một space của org gốc.
+     */
+    AdminFeedbackView: {
+      /** App Version */
+      app_version?: string | null;
+      /** Author Id */
+      author_id: string;
+      /** Author Name */
+      author_name: string;
+      /**
+       * Category
+       * @enum {string}
+       */
+      category: "bug" | "idea" | "other";
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Feedback Id */
+      feedback_id: string;
+      /** Message */
+      message: string;
+      /** Page Path */
+      page_path?: string | null;
+      /** Space Id */
+      space_id?: string | null;
+      /** Space Name */
+      space_name?: string | null;
+      /** User Agent */
+      user_agent?: string | null;
     };
     /**
      * AdminFieldChange
@@ -2980,6 +3038,10 @@ export interface components {
       dev_identity_enabled: boolean;
       /** Google Enabled */
       google_enabled: boolean;
+      /** Help Center Url */
+      help_center_url?: string | null;
+      /** Status Page Url */
+      status_page_url?: string | null;
     };
     /**
      * AuthMeView
@@ -4608,6 +4670,19 @@ export interface components {
       message: string;
       /** Retryable */
       retryable: boolean;
+    };
+    /**
+     * FeedbackReceipt
+     * @description `POST /feedback` (Spec 140 §7): góp ý đã lưu.
+     */
+    FeedbackReceipt: {
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Feedback Id */
+      feedback_id: string;
     };
     /** FileSearchHit */
     FileSearchHit: {
@@ -7451,6 +7526,23 @@ export interface components {
       reason: string;
     };
     /**
+     * SubmitFeedbackCommand
+     * @description Spec 140 §7: góp ý gửi admin. Web gửi kèm đường dẫn trang (không query) và phiên bản web; server lấy user agent.
+     */
+    SubmitFeedbackCommand: {
+      /** App Version */
+      app_version?: string | null;
+      /**
+       * Category
+       * @enum {string}
+       */
+      category: "bug" | "idea" | "other";
+      /** Message */
+      message: string;
+      /** Page Path */
+      page_path?: string | null;
+    };
+    /**
      * SubmitTaskResultCommand
      * @description Kết quả human task (Spec 009 §3 bước 4); chỉ assignee gửi, một lần mỗi task.
      */
@@ -9077,6 +9169,66 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["AdminLlmMetricsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * List Admin Feedback
+   * @description Spec 140 §7: góp ý trong app, mới nhất trước. Admin org gốc thấy góp ý của org gốc và mọi space (kèm tên space);
+   * admin của một space chỉ thấy góp ý của space đó.
+   */
+  list_admin_feedback: {
+    parameters: {
+      query?: {
+        cursor?: string | null;
+        limit?: number | null;
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AdminFeedbackPage"];
         };
       };
       /** @description Unauthorized */
@@ -12552,7 +12704,8 @@ export interface operations {
   };
   /**
    * Get Auth Config
-   * @description Công khai: đăng nhập Google có bật không (đủ biến môi trường), bộ chọn người mẫu có bật không.
+   * @description Công khai: đăng nhập Google có bật không (đủ biến môi trường), bộ chọn người mẫu có bật không, link trang trạng
+   * thái và trung tâm trợ giúp (Spec 140 §7) khi đã cấu hình.
    */
   get_auth_config: {
     responses: {
@@ -14801,6 +14954,74 @@ export interface operations {
       };
       /** @description Service Unavailable */
       503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Submit Feedback
+   * @description Gửi góp ý cho admin (owner rule S2 `feedback.submit`): loại, nội dung, trang và phiên bản web; server ghi user agent
+   * rút gọn. Tối đa 20 góp ý mỗi người mỗi ngày (429 `feedback_rate_limited`). Audit `feedback.submitted`.
+   */
+  submit_feedback: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SubmitFeedbackCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        content: {
+          "application/json": components["schemas"]["FeedbackReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };

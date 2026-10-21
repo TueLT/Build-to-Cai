@@ -4,6 +4,8 @@ COPY package.json package-lock.json ./
 COPY apps/web/package.json apps/web/package.json
 RUN npm ci
 COPY apps/web/ apps/web/
+# Spec 140 §7: sha git của bản build (hiện ở Trợ giúp); không truyền thì `dev`.
+ARG CAI_BUILD_SHA=dev
 ARG VITE_CAI_POLL_INTERVAL_MS=3000
 ARG VITE_CAI_POLL_MAX_ATTEMPTS=40
 ENV VITE_CAI_POLL_INTERVAL_MS=$VITE_CAI_POLL_INTERVAL_MS \

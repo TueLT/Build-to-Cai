@@ -101,7 +101,8 @@ def audits(engine, event):
 
 def test_config_and_disabled_routes(signin, monkeypatch):
     client, _ = signin
-    assert client.get("/api/v1/auth/config").json() == {"google_enabled": True, "dev_identity_enabled": True}
+    assert client.get("/api/v1/auth/config").json() == {"google_enabled": True, "dev_identity_enabled": True,
+                                                        "status_page_url": None, "help_center_url": None}
     monkeypatch.delenv("CAI_GOOGLE_SIGNIN_CLIENT_SECRET")
     assert client.get("/api/v1/auth/config").json()["google_enabled"] is False
     disabled = client.get(START, follow_redirects=False)
@@ -241,7 +242,8 @@ def test_production_accepts_session_cookie_but_not_dev_header(signin, engine, mo
     with TestClient(app) as production:
         assert production.get("/api/v1/auth/me", headers={"X-Dev-User": MANAGER}).status_code == 401
         assert production.get("/api/v1/auth/me", headers=session(done)).json()["principal_id"] == MANAGER
-        assert production.get("/api/v1/auth/config").json() == {"google_enabled": True, "dev_identity_enabled": False}
+        assert production.get("/api/v1/auth/config").json() == {"google_enabled": True, "dev_identity_enabled": False,
+                                                                "status_page_url": None, "help_center_url": None}
 
 
 def test_expired_or_disabled_principal_session_is_rejected(signin, engine):

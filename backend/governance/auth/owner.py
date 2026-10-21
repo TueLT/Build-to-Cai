@@ -42,6 +42,8 @@ OWNER_ACTIONS: tuple[Action, ...] = (
     # Tùy chọn cá nhân (Spec 040: agent ghim): ai cũng tự đọc/ghi của chính mình; Template không khai action này.
     Action.PREFERENCE_READ,
     Action.PREFERENCE_WRITE,
+    # Góp ý trong app (Spec 140 §7): ai cũng gửi được dưới tên chính mình; Template không khai action này.
+    Action.FEEDBACK_SUBMIT,
 )
 
 OWNER_GRANT_PREFIX = "platform:owner"

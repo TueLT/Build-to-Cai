@@ -153,6 +153,8 @@ interface SidebarProps {
   onRenameConversation?: (c: ConversationView, title: string | null) => Promise<void>;
   /** Spec 140 §3: mở bảng tìm kiếm và lệnh (nút "Tìm kiếm" đầu thanh bên). */
   onOpenSearch?: () => void;
+  /** Spec 140 §7: "Gửi góp ý" trong menu tài khoản. */
+  onSendFeedback?: () => void;
   isMobileOpen: boolean;
   onCloseMobile: () => void;
   /** Desktop: thu sidebar (nut o dau sidebar); nut mo lai nam o ShellChrome. */
@@ -188,7 +190,7 @@ const SidebarView: React.FC<SidebarProps> = ({
   agents,
   activeConversationId,
   onSelectConversation, conversations, conversationsLoading, conversationsError, onReloadConversations, onNewConversation,
-  onDeleteConversation, onRenameConversation, onOpenSearch, isMobileOpen, onCloseMobile, onToggleSidebar, showAdmin = false, showSettings = false, showTickets = false, navPending = false, resizeHandle,
+  onDeleteConversation, onRenameConversation, onOpenSearch, onSendFeedback, isMobileOpen, onCloseMobile, onToggleSidebar, showAdmin = false, showSettings = false, showTickets = false, navPending = false, resizeHandle,
   activeThreadId = null, onOpenThread, rooms = [], onOpenRoom, orgs, onSwitchOrg,
 }) => {
   const { t } = useTranslation();
@@ -800,7 +802,8 @@ const SidebarView: React.FC<SidebarProps> = ({
       {/* Tài khoản: bấm mở menu (Cài đặt, Đăng xuất) thay cho nút Đăng xuất đứng riêng. */}
       <div className={`flex-none border-t border-[var(--border)] bg-[var(--sidebar)] ${rail ? 'pt-2' : 'pt-3'}`}>
         <SidebarAccountMenu persona={currentPersona} rail={rail} onLogout={onLogout} orgs={orgs} onSwitchOrg={onSwitchOrg}
-          onOpenSettings={showSettings ? () => onSelectPage('settings') : undefined} />
+          onOpenSettings={showSettings ? () => onSelectPage('settings') : undefined}
+          onOpenHelp={() => onSelectPage('help')} onSendFeedback={onSendFeedback} />
       </div>
         {!rail && resizeHandle}
         {tooltip.node}

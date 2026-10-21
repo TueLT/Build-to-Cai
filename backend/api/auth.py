@@ -36,7 +36,7 @@ from api.schemas.auth import (
 )
 from api.schemas.common import ErrorBody
 from runtime_config import (
-    SESSION_TTL_SECONDS, SIGNIN_STATE_TTL_SECONDS, SIGNUP_TICKET_TTL_SECONDS, google_signin_settings,
+    SESSION_TTL_SECONDS, SIGNIN_STATE_TTL_SECONDS, SIGNUP_TICKET_TTL_SECONDS, google_signin_settings, support_links,
 )
 from task_services.auth import (
     SESSION_COOKIE, SIGNUP_COOKIE, SIGNUP_COOKIE_PATH, STATE_COOKIE, STATE_COOKIE_PATH, AuthServices,
@@ -67,9 +67,12 @@ def _auth(request: Request, services: Any) -> AuthServices:
 
 @router.get("/config", response_model=AuthConfigView)
 def get_auth_config() -> AuthConfigView:
-    """Công khai: đăng nhập Google có bật không (đủ biến môi trường), bộ chọn người mẫu có bật không."""
+    """Công khai: đăng nhập Google có bật không (đủ biến môi trường), bộ chọn người mẫu có bật không, link trang trạng
+    thái và trung tâm trợ giúp (Spec 140 §7) khi đã cấu hình."""
+    links = support_links()
     return AuthConfigView(google_enabled=google_signin_settings() is not None,
-                          dev_identity_enabled=dev_identity_enabled())
+                          dev_identity_enabled=dev_identity_enabled(), status_page_url=links.status_page_url,
+                          help_center_url=links.help_center_url)
 
 
 @router.get("/dev-personas", response_model=DevPersonasView, responses={404: {"model": ErrorBody}})

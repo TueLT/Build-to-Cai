@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  Bot, CheckSquare, FileCog, Keyboard, Languages, LayoutDashboard, LayoutGrid, LogOut, MessageSquare, MessageSquarePlus,
-  Moon, Settings, ShieldCheck, Sun, Ticket, UserRound, Users,
+  Bot, CheckSquare, CircleHelp, FileCog, Keyboard, Languages, LayoutDashboard, LayoutGrid, LogOut, MessageSquare,
+  MessageSquareHeart, MessageSquarePlus, Moon, Settings, ShieldCheck, Sun, Ticket, UserRound, Users,
 } from 'lucide';
 import type { ConversationView, MemberView, RoomView, TaskView } from '../../api/client';
 import { runnableAgents, type AgentOption } from '../../api/useDirectory';
@@ -33,6 +33,7 @@ export interface PaletteSources {
   openMember: (memberId: string) => void;
   openTask: (task: TaskView) => void;
   showShortcuts: () => void;
+  sendFeedback: () => void;
   toggleLanguage: () => void;
   toggleTheme: () => void;
   signOut: () => void;
@@ -44,7 +45,7 @@ export function usePaletteItems(sources: PaletteSources): { items: PaletteItem[]
   const { t, i18n } = useTranslation();
   const {
     canViewAdmin, canUseTickets, settingsSections, conversations, rooms, agents, members, tasks, theme,
-    go, openConversation, openRoom, startConversation, newConversation, openMember, openTask, showShortcuts,
+    go, openConversation, openRoom, startConversation, newConversation, openMember, openTask, showShortcuts, sendFeedback,
     toggleLanguage, toggleTheme, signOut,
   } = sources;
   const language = i18n.language.startsWith('en') ? 'en' : 'vi';
@@ -65,6 +66,8 @@ export function usePaletteItems(sources: PaletteSources): { items: PaletteItem[]
       page('members', '/members', 'nav.members', Users, 'members thanh vien agents team doi', 'G M'),
       ...(canUseTickets ? [page('tickets', '/tickets', 'nav.tickets', Ticket, 'tickets phieu yeu cau')] : []),
     ];
+    // Trợ giúp (Spec 140 §7) có cho mọi người, kể cả người quản trị.
+    pages.push(page('help', '/help', 'nav.help', CircleHelp, 'help tro giup huong dan support ho tro faq'));
     const settings: PaletteItem[] = settingsSections.map((section) => ({
       id: `settings:${section.id}`, kind: 'page', icon: section.icon ?? Settings,
       label: `${t('nav.settings')}: ${t(`settings.nav.${section.id}`)}`, keywords: `settings cai dat ${section.id}`,
@@ -105,6 +108,8 @@ export function usePaletteItems(sources: PaletteSources): { items: PaletteItem[]
       }]),
       { id: 'action:shortcuts', kind: 'action', icon: Keyboard, label: t('palette.actions.shortcuts'),
         keywords: 'keyboard shortcuts phim tat', shortcut: '?', run: showShortcuts },
+      { id: 'action:feedback', kind: 'action', icon: MessageSquareHeart, label: t('palette.actions.sendFeedback'),
+        keywords: 'feedback bug idea gop y bao loi y tuong', run: sendFeedback },
       { id: 'action:language', kind: 'action', icon: Languages,
         label: language === 'vi' ? 'Switch to English' : 'Chuyển sang tiếng Việt', keywords: 'language ngon ngu english tieng viet',
         run: toggleLanguage },
@@ -118,6 +123,6 @@ export function usePaletteItems(sources: PaletteSources): { items: PaletteItem[]
     const suggested = [...conversationItems.slice(0, RECENT_CONVERSATIONS), ...roomItems.slice(0, 3), ...pages, ...actions];
     return { items, suggested };
   }, [t, language, canViewAdmin, canUseTickets, settingsSections, conversations, rooms, agents, members, tasks, theme, go,
-    openConversation, openRoom, startConversation, newConversation, openMember, openTask, showShortcuts, toggleLanguage,
-    toggleTheme, signOut]);
+    openConversation, openRoom, startConversation, newConversation, openMember, openTask, showShortcuts, sendFeedback,
+    toggleLanguage, toggleTheme, signOut]);
 }
