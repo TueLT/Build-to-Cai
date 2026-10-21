@@ -129,7 +129,8 @@ class ComputerToolPort:
             approval = None  # proposal của lời gọi khác: chạy như lời gọi mới (executor xin duyệt lại nếu cần)
         kind = "browser" if tool == "browser" else "desktop"
         call = ComputerCall(tool=tool, member=member, args=args, call_id=call_id, run_id=run_id,
-                            key=SessionKey(row.org_id, agent_id, row.initiator_id, kind))
+                            key=SessionKey(row.org_id, agent_id, row.initiator_id, kind),
+                            provider_checks=list(request.computer_query.provider_checks))
         executor = ComputerExecutor(self.sessions, files=_RunFiles(self._files, scope_ref=scope_ref))
         outcome = executor.run(call, approval=approval)
         if outcome.status in ("approval", "human"):
@@ -184,6 +185,8 @@ class ComputerToolPort:
             except Exception:  # noqa: BLE001 — kho blob lỗi: model vẫn nhận chữ, báo thiếu ảnh
                 logger.warning("computer: không lưu được ảnh của %s", outcome.action_id, exc_info=True)
         text = _with_state(outcome)
+        state = ({"tabs": outcome.tabs[:100], "state_changes": outcome.state_changes[:200]}
+                 if tool == "browser" and outcome.tabs else None)
         if member in CONTENT_MEMBERS and outcome.action_id:
             excerpt = text or outcome.title or outcome.url or member
             digest = hashlib.sha256((excerpt + "|" + ",".join(images)).encode()).hexdigest()
@@ -198,20 +201,16 @@ class ComputerToolPort:
                     access_ref=f"tool:{tool}"),
                 passage_locator=outcome.url or member, excerpt=excerpt, retrieved_at=self._clock())
             return ToolCallResult(tool_id=tool, call_id=call_id, status="ok", args=args, evidence=[evidence],
-                                  limitations=[DATA_NOTE], images=images)
+                                  limitations=[DATA_NOTE], images=images, browser_state=state)
         return ToolCallResult(tool_id=tool, call_id=call_id, status="ok", args=args, limitations=[text] if text else [],
-                              images=images)
+                              images=images, browser_state=state)
 
 
 def _with_state(outcome: ComputerOutcome) -> str:
-    """Chữ của kết quả + trang hiện tại + tab (Spec 170 §5 `browser_state`)."""
+    """Chữ của kết quả + trang hiện tại (tab và tải xuống nằm ở `browser_state` của kết quả, Spec 170 §5)."""
     lines = [outcome.text] if outcome.text else []
     if outcome.url:
         lines.append(f"Trang hiện tại: {outcome.title or '(không tiêu đề)'} — {outcome.url}")
-    if outcome.tabs and len(outcome.tabs) > 1:
-        lines.append("Tab: " + "; ".join(
-            f"{tab.get('tab_id')} {tab.get('title') or ''} — {tab.get('url') or ''}{' (đang mở)' if tab.get('active') else ''}"
-            for tab in outcome.tabs[:10]))
     return "\n".join(lines)
 
 

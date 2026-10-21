@@ -776,13 +776,15 @@ class OpenAIModelPort:
         nối vào transcript, mỗi lời gọi nhận `function_call_output` ở lượt sau (kết quả hoặc `not_executed`)."""
         from harness.runtime import native_protocol as nativep
         from harness.runtime.progress import publish_model_text, response_text
+        from harness.runtime.providers.native_tools import attach_checks
 
         calls = nativep.function_calls(response)
         # Spec 054 §3b: chữ model trả cùng lời gọi function là câu tiến độ của lượt (Spec 055: cả run con).
         publish_model_text(response_text(nativep._get(response, "output")))
         try:
-            outcome: Outcome = OUTCOME_ADAPTER.validate_python(_resolve_refs(catalog.parse(calls, context),
-                                                                             turn_refs, transcript))
+            # Spec 172 §2: kiểm an toàn của provider (tool máy tính gốc) đi cùng lời gọi, model không đặt được.
+            parsed = attach_checks(catalog.parse(calls, context), getattr(response, "safety_checks", None) or {})
+            outcome: Outcome = OUTCOME_ADAPTER.validate_python(_resolve_refs(parsed, turn_refs, transcript))
         except Exception as exc:
             summary = str(exc) if isinstance(exc, nativep.NativeOutputError) else validation_summary(exc)
             logger.warning("run %s agent %s: lời gọi function không hợp lệ (%s): %s", context.run_id, context.agent_id,

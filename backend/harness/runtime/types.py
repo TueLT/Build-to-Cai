@@ -151,6 +151,8 @@ class ToolCallResult(_Model):
     # Spec 170 §7: ảnh của kết quả (tool `browser`/`computer`) dạng tham chiếu `cimg:<action_id>` (ảnh trong kho blob của
     # org); port model đọc byte lúc gửi. Rỗng thì không có trong JSON (kết quả tool khác giữ nguyên byte cho prompt cache).
     images: list[str] = Field(default_factory=list, exclude_if=lambda value: not value)
+    # Spec 170 §5: tab và thay đổi (`tab_opened`, `download_*`) của trình duyệt sau lời gọi `browser`; None với tool khác.
+    browser_state: dict[str, Any] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class OutlineEntry(_Model):
@@ -737,6 +739,9 @@ class ComputerQuery(_Model):
 
     member: str = Field(pattern=r"^[a-z][a-z_]{1,40}$")
     args: dict[str, Any] = {}
+    # Spec 172 §2: kiểm an toàn của provider (OpenAI `pending_safety_checks`) do port model gắn từ response — model
+    # không đặt được (function chỉ mang `args`); không rỗng thì hành động luôn chờ người duyệt.
+    provider_checks: list[dict[str, str | None]] = Field(default=[], max_length=10)
 
 
 # Spec 068 §7: số liệu của thẻ lấy thẳng từ kết quả tool (không phải số model gõ lại vào HTML) để "Làm mới" gọi lại tool.

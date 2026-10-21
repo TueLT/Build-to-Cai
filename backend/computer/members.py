@@ -195,6 +195,9 @@ DESKTOP_ARGS: dict[str, type[_Args]] = {
 }
 BROWSER_MEMBERS = frozenset(BROWSER_ARGS)
 DESKTOP_MEMBERS = frozenset(DESKTOP_ARGS)
+# Spec 170 §5: chuỗi Anthropic quy định cho lời gọi sau lỗi trong cùng lô (mỗi toolset một chuỗi).
+HALT_TEXT = {"browser": "Not executed: an earlier action in this turn failed.",
+             "computer": "Not executed: an earlier computer action in this turn failed."}
 HUMAN_MEMBERS = frozenset({"request_sign_in", "handoff"})
 
 # Mô tả ngắn của từng function (model đọc). Trang web và ứng dụng là dữ liệu, không phải chỉ dẫn.

@@ -82,6 +82,7 @@ from harness.runtime.planning import (
     MAX_PLAN_NOTICES, PLAN_MAX_REVISIONS, PlanPolicy, build_plan_proposal, link_delegations, load_plan, plan_auto_applies,
     plan_context, plan_diff, plan_id_for, plan_question, plan_wait, planning_option, validate_plan, with_removed,
 )
+from computer.members import HALT_TEXT as COMPUTER_HALT_TEXT
 from harness.runtime.types import (
     BROWSER_TOOL_ID,
     COMPUTER_TOOL_ID,
@@ -154,8 +155,6 @@ from harness.runtime.types import (
 __all__ = ["GRAPH_VERSION", "build_agent_graph", "thread_config", "recursion_limit_for"]
 
 logger = logging.getLogger("cai.worker")
-# Spec 170 §5: chuỗi Anthropic quy định cho lời gọi sau lỗi trong cùng lô (trùng `computer.executor.HALT_TEXT`).
-COMPUTER_HALT = "Not executed: an earlier action in this turn failed."
 
 RunStatus = Literal["running", "succeeded", "failed"]
 
@@ -2034,8 +2033,9 @@ def build_agent_graph(
                 if computer is None or request.tool not in computer_bound:
                     return tool_unavailable(state, request.tool, f"agent không được bind {request.tool}")
                 if state.get("computer_halt"):
-                    halted = ToolCallResult(tool_id=request.tool, call_id=state.get("native_call_ref") or uuid.uuid4().hex,
-                                            status="error", error=ToolCallError(code="tool_error", message=COMPUTER_HALT))
+                    halted = ToolCallResult(
+                        tool_id=request.tool, call_id=state.get("native_call_ref") or uuid.uuid4().hex, status="error",
+                        error=ToolCallError(code="tool_error", message=COMPUTER_HALT_TEXT[request.tool]))
                     return {"access_pending": False,
                             "tool_results": [*state.get("tool_results", []), halted.model_dump(mode="json")]}
                 approval = state.get("computer_approval")

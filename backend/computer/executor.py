@@ -38,8 +38,6 @@ logger = logging.getLogger("cai.computer")
 
 TEXT_LIMIT = 5000
 ARG_TEXT_LIMIT = 500
-# Chuỗi Anthropic quy định cho lời gọi sau lỗi trong cùng lô (Spec 170 §5).
-HALT_TEXT = "Not executed: an earlier action in this turn failed."
 
 
 @dataclass
@@ -51,6 +49,9 @@ class ComputerCall:
     run_id: str
     key: SessionKey
     agent_name: str = ""
+    # Spec 172 §2: kiểm an toàn của provider cho lời gọi (OpenAI `pending_safety_checks`: `{id, code, message}`) —
+    # không rỗng thì hành động luôn chờ người duyệt, dù luật của cAI cho chạy.
+    provider_checks: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -250,6 +251,12 @@ class ComputerExecutor:
         else:
             classification = classify_browser(call.member, call.args, inspection, destination=destination,
                                               current=current, recent_approval=approval is not None)
+        if call.provider_checks and classification.level not in (BLOCKED, HANDOFF):
+            messages = "; ".join(str(check.get("message") or check.get("code") or "")[:200]
+                                 for check in call.provider_checks[:3])
+            classification = Classification(level=CONSEQUENTIAL, reason="provider_safety_check",
+                                            detail=f"Model báo cần kiểm tra: {messages}".strip(),
+                                            target_name=classification.target_name)
         detail = classification.to_json()
         sensitive = classification.level == HANDOFF
         safe_args = redact_args(call.member, call.args, sensitive=sensitive)
@@ -500,17 +507,20 @@ class ComputerExecutor:
                                                           timeout=60)["data"])
                     stored = self.files.save(call, item["name"], _mime(item["name"]), data, origin="computer_download")
                     saved.append({**stored, "name": item["name"], "size": len(data)})
-                    changes.append({"type": "download_completed", "name": item["name"], "size": len(data)})
+                    changes.append({"type": "download_completed", "download_id": item["guid"], "name": item["name"],
+                                    "url": str(item.get("url") or ""), "path": item["name"], "size_bytes": len(data)})
                 except Exception as exc:  # file quá cỡ/không đọc được: báo model, không làm hỏng lời gọi
                     logger.warning("computer: không nhận được file tải xuống %s: %s", item.get("name"), exc)
-                    changes.append({"type": "download_failed", "name": item["name"], "error": "not_saved"})
+                    changes.append({"type": "download_failed", "download_id": item["guid"], "name": item["name"],
+                                    "url": str(item.get("url") or ""), "error": "not_saved"})
                 acked.append(item["guid"])
             elif item.get("state") == "canceled":
-                changes.append({"type": "download_failed", "name": item["name"],
-                                "error": item.get("error") or "canceled"})
+                changes.append({"type": "download_failed", "download_id": item["guid"], "name": item["name"],
+                                "url": str(item.get("url") or ""), "error": item.get("error") or "canceled"})
                 acked.append(item["guid"])
             elif item.get("state") == "inProgress":
-                changes.append({"type": "download_started", "name": item["name"]})
+                changes.append({"type": "download_started", "download_id": item["guid"], "name": item["name"],
+                                "url": str(item.get("url") or "")})
         if acked:
             try:
                 conn.rpc.call("downloads.ack", {"guids": acked}, timeout=10)

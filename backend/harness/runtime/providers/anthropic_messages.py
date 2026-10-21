@@ -28,6 +28,7 @@ from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from harness.runtime.providers import native_tools
 from harness.runtime.providers.shapes import (
     InputTokensDetails, ModelRefused, OutputTokensDetails, ProviderCapabilityError, ProviderResponse, Usage, event,
     function_call_item, message_item, reasoning_item,
@@ -51,7 +52,7 @@ _ID = re.compile(r"[^A-Za-z0-9_-]")
 
 # Tính năng tắt được theo model khi API từ chối (400 nêu tên tham số).
 FEATURES = ("system_role", "eager_streaming", "strict", "binding", "fallbacks", "effort", "thinking", "auto_cache",
-            "format")
+            "format", "toolsets")
 
 # Tool hosted (type của Responses API) → tool Anthropic; step 5 (computer use) đăng ký mapper tại đây.
 ToolMapper = Callable[[Mapping[str, Any]], dict[str, Any]]
@@ -71,11 +72,14 @@ def tool_call_id(value: str) -> str:
 @dataclass(frozen=True)
 class AnthropicOptions:
     """`refusal_fallback`: gửi `fallbacks: "default"` (model từ chối thì server chạy lại trên model dự phòng do
-    Anthropic chọn); `thinking_binding`: beta drop_block; `image_input`: model nhận ảnh."""
+    Anthropic chọn); `thinking_binding`: beta drop_block; `image_input`: model nhận ảnh; `toolsets`: tool máy tính
+    dạng `browser_toolset_20260801` / `computer_toolset_20260801` (`native_tools`)."""
 
     refusal_fallback: bool = True
     thinking_binding: bool = True
     image_input: bool = True
+    # Spec 170 §8 (G6): binding `computer_tool: native` — function máy tính gửi dạng toolset gốc của Anthropic.
+    toolsets: bool = False
 
 
 # --- Request ---
@@ -135,9 +139,29 @@ def _native(item: Mapping[str, Any]) -> dict[str, Any] | None:
     return None
 
 
-def _segments(items: list[Mapping[str, Any]], image_input: bool) -> list[dict[str, Any]]:
+def _tool_use(item: Mapping[str, Any], toolsets: bool) -> dict[str, Any]:
+    """`function_call` → `tool_use`: block gốc nếu có (toolset tắt thì bỏ `toolset_name`, đổi lại tên function); function
+    của member toolset dựng thành lời gọi toolset khi toolset đang bật."""
+    native = _native(item)
+    call_id = tool_call_id(str(item.get("call_id") or ""))
+    name = str(item.get("name") or "")
+    if native is not None and native.get("toolset_name") and not toolsets:
+        function, args = native_tools.from_toolset_call(str(native["toolset_name"]), str(native.get("name") or ""),
+                                                        native.get("input") or {})
+        return {"type": "tool_use", "id": native.get("id") or call_id, "name": function, "input": args}
+    if native is not None:
+        return native
+    arguments = _arguments(item.get("arguments"))
+    member = native_tools.to_toolset_call(name, arguments) if toolsets else None
+    if member is not None:
+        return {"type": "tool_use", "id": call_id, **member}
+    return {"type": "tool_use", "id": call_id, "name": name, "input": arguments}
+
+
+def _segments(items: list[Mapping[str, Any]], image_input: bool, toolsets: bool = False) -> list[dict[str, Any]]:
     """Item của transcript → đoạn (role, blocks) theo thứ tự; `step` = message developer (quyết định dạng sau)."""
     out: list[dict[str, Any]] = []
+    members: dict[str, tuple[str, str]] = {}  # tool_use id → (toolset, member) của lời gọi toolset
     for item in items:
         kind = item.get("type")
         role = item.get("role")
@@ -152,8 +176,9 @@ def _segments(items: list[Mapping[str, Any]], image_input: bool) -> list[dict[st
             out.append({"role": "assistant", "blocks": [dict(item["block"])]})
             continue
         if kind == "function_call":
-            block = _native(item) or {"type": "tool_use", "id": tool_call_id(str(item.get("call_id") or "")),
-                                      "name": str(item.get("name") or ""), "input": _arguments(item.get("arguments"))}
+            block = _tool_use(item, toolsets)
+            if block.get("toolset_name"):
+                members[str(block.get("id"))] = (str(block["toolset_name"]), str(block.get("name") or ""))
             out.append({"role": "assistant", "blocks": [block]})
             continue
         if kind == "function_call_output":
@@ -164,9 +189,11 @@ def _segments(items: list[Mapping[str, Any]], image_input: bool) -> list[dict[st
             else:
                 text = output if isinstance(output, str) else json.dumps(output, ensure_ascii=False, default=str)
                 content = text or "{}"
-            out.append({"role": "user", "blocks": [{"type": "tool_result",
-                                                    "tool_use_id": tool_call_id(str(item.get("call_id") or "")),
-                                                    "content": content}]})
+            use_id = tool_call_id(str(item.get("call_id") or ""))
+            block = {"type": "tool_result", "tool_use_id": use_id, "content": content}
+            if use_id in members:  # Spec 170 §8: kết quả của member toolset theo luật toolset
+                block = native_tools.toolset_result(*members[use_id], block, output)
+            out.append({"role": "user", "blocks": [block]})
             continue
         if role == "developer" or role == "system":
             text = "\n".join(block["text"] for block in _parts(item.get("content"), False) if block["type"] == "text")
@@ -189,9 +216,9 @@ def _segments(items: list[Mapping[str, Any]], image_input: bool) -> list[dict[st
 
 
 def to_messages(items: list[Mapping[str, Any]], *, system_role: bool = True,
-                image_input: bool = True) -> list[dict[str, Any]]:
+                image_input: bool = True, toolsets: bool = False) -> list[dict[str, Any]]:
     """Input Responses → `messages` của Messages API (đã gộp role liền nhau, tool_result ghép đúng tool_use)."""
-    segments = _segments(items, image_input)
+    segments = _segments(items, image_input, toolsets)
     resolved: list[dict[str, Any]] = []
     for index, segment in enumerate(segments):
         if segment["role"] != "step":
@@ -242,10 +269,13 @@ def _limit_breakpoints(messages: list[dict[str, Any]]) -> None:
         block.pop("cache_control", None)
 
 
-def _tools(tools: list[Mapping[str, Any]], disabled: frozenset[str]) -> list[dict[str, Any]]:
+def _tools(tools: list[Mapping[str, Any]], disabled: frozenset[str], toolsets: bool = False) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
-    for tool in tools:
+    for tool in native_tools.anthropic_tools(tools) if toolsets else tools:
         kind = tool.get("type")
+        if kind in (native_tools.BROWSER_TOOLSET, native_tools.COMPUTER_TOOLSET):
+            out.append(dict(tool))
+            continue
         if kind == "function":
             item: dict[str, Any] = {"name": tool["name"], "description": tool.get("description") or "",
                                     "input_schema": tool.get("parameters") or {"type": "object", "properties": {}}}
@@ -267,10 +297,12 @@ def build_request(request: Mapping[str, Any], *, options: AnthropicOptions = Ant
     """kwargs của `client.beta.messages.stream` từ request dạng Responses (không gồm `output_format`)."""
     raw_input = request.get("input") or []
     items = [{"role": "user", "content": raw_input}] if isinstance(raw_input, str) else list(raw_input)
+    toolsets = options.toolsets and "toolsets" not in disabled
     kwargs: dict[str, Any] = {
         "model": request["model"],
         "max_tokens": int(request.get("max_output_tokens") or DEFAULT_MAX_TOKENS),
-        "messages": to_messages(items, system_role="system_role" not in disabled, image_input=options.image_input),
+        "messages": to_messages(items, system_role="system_role" not in disabled, image_input=options.image_input,
+                                toolsets=toolsets),
     }
     if not kwargs["messages"] or kwargs["messages"][0]["role"] != "user":
         kwargs["messages"].insert(0, {"role": "user", "content": [{"type": "text", "text": "(bắt đầu)"}]})
@@ -283,7 +315,7 @@ def build_request(request: Mapping[str, Any], *, options: AnthropicOptions = Ant
         kwargs["timeout"] = request["timeout"]
     tools = request.get("tools") or []
     if tools:
-        kwargs["tools"] = _tools(tools, disabled)
+        kwargs["tools"] = _tools(tools, disabled, toolsets)
         # Model hiện hành từ chối ép tool (any/tool): luôn `auto`; port ghi ràng buộc vào chỉ dẫn bước.
         choice = request.get("tool_choice")
         kwargs["tool_choice"] = {"type": "none"} if choice == "none" else {"type": "auto"}
@@ -318,6 +350,7 @@ _REJECT_HINTS = (
     ("format", ("output_format", "output_config.format", "json_schema")),
     ("auto_cache", ("cache_control",)),
     ("thinking", ("thinking",)),
+    ("toolsets", (native_tools.BROWSER_TOOLSET, native_tools.COMPUTER_TOOLSET, "toolset_name", "toolset")),
 )
 
 
@@ -339,6 +372,7 @@ def rejected_feature(exc: Exception, kwargs: Mapping[str, Any], disabled: frozen
         "format": structured,
         "auto_cache": "cache_control" in kwargs,
         "thinking": "thinking" in kwargs,
+        "toolsets": any(str(tool.get("type", "")).endswith("_toolset_20260801") for tool in kwargs.get("tools", [])),
     }
     for feature, hints in _REJECT_HINTS:
         if feature not in disabled and used[feature] and any(hint.lower() in text for hint in hints):
@@ -411,10 +445,13 @@ def to_response(message: Any) -> ProviderResponse:
         elif kind == "tool_use":
             if truncated:
                 continue
-            arguments = json.dumps(raw.get("input") or {}, ensure_ascii=False)
+            name, args = str(raw.get("name") or ""), raw.get("input") or {}
+            if raw.get("toolset_name") in native_tools.TOOLSET_TYPES:  # Spec 170 §8: member toolset → function chuẩn
+                name, args = native_tools.from_toolset_call(str(raw["toolset_name"]), name, args)
+            arguments = json.dumps(args, ensure_ascii=False)
             call_id = str(raw.get("id") or "")
-            output.append(function_call_item(call_id=call_id, name=str(raw.get("name") or ""), arguments=arguments))
-            replay.append({"type": "function_call", "call_id": call_id, "name": str(raw.get("name") or ""),
+            output.append(function_call_item(call_id=call_id, name=name, arguments=arguments))
+            replay.append({"type": "function_call", "call_id": call_id, "name": name,
                            "arguments": arguments, "native": {"provider": PROVIDER, "block": raw}})
         else:  # block khác của provider (ví dụ đánh dấu fallback phía server): gửi lại nguyên văn
             replay.append({"type": "anthropic_block", "provider": PROVIDER, "block": raw})

@@ -20,6 +20,7 @@ from harness.runtime.provider_errors import classify
 from harness.runtime.providers.anthropic_messages import AnthropicMessagesClient, AnthropicOptions
 from harness.runtime.providers.circuit import CircuitBreaker
 from harness.runtime.providers.openai_chat import ChatOptions, OpenAIChatClient
+from harness.runtime.providers.openai_computer import OpenAIComputerClient
 
 logger = logging.getLogger(__name__)
 
@@ -79,14 +80,17 @@ class ProviderRouter:
         if not self.available(binding):
             raise ProviderNotConfigured(f"worker chưa cấu hình provider {binding.provider} cho {binding.model}")
         image_input = binding.image_input is not False
-        key: tuple[Any, ...] = (binding.provider, binding.endpoint, image_input)
+        # Spec 170 §8 (G6): tool máy tính gốc của provider khi binding đặt `computer_tool: native`.
+        native_computer = binding.computer_tool == "native"
+        key: tuple[Any, ...] = (binding.provider, binding.endpoint, image_input, native_computer)
         cached = self._clients.get(key)
         if cached is not None:
             return cached
         if binding.provider == "openai":
-            client = self._openai
+            client = OpenAIComputerClient(self._openai) if native_computer else self._openai
         elif binding.provider == "anthropic":
-            client = AnthropicMessagesClient(self._anthropic, options=AnthropicOptions(image_input=image_input))
+            client = AnthropicMessagesClient(self._anthropic, options=AnthropicOptions(image_input=image_input,
+                                                                                      toolsets=native_computer))
         else:
             endpoint = self._endpoints[binding.endpoint or ""]
             api_key = self._env.get(endpoint.api_key_env) if endpoint.api_key_env else None
