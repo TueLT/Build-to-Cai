@@ -237,14 +237,18 @@ Chuyển trình duyệt về màn Kết nối: `?connector=<hint>&oauth=connecte
 ### §9 Phía nền tảng (PR nền tảng)
 
 1. `integrations.mcp_account`: `list_accounts`, `set_default_account`, `unlink(account_id=)`, `start_link(account_id=)`,
-   `forget_org(org_id)` (gọi mọi mục danh mục OAuth), header `X-Cai-Connector-Id`; server cũ không có `/admin/accounts`
-   → dựng một tài khoản từ `/admin/oauth/status`.
+   `list_assets`, `forget_org(org_id, directory)` (mỗi origin có mục OAuth một lời gọi, không raise: trả `ForgetResult`
+   từng origin với `removed`, `revoked`, `error_code` để bước xóa org ghi lại và thử lại), header `X-Cai-Connector-Id`.
+   Server cũ không có `/admin/accounts` → dựng một tài khoản `legacy` (không có `account_id`) từ `/admin/oauth/status`;
+   không có `/admin/oauth/forget-org` → ngắt tài khoản org và từng người đã liên kết bằng giao thức cũ.
 2. API (quyền qua `PlatformServices.authorize`, có dòng trong `backend/tests/route_authorization.py`, ghi audit):
    `GET /api/v1/connectors/{id}/accounts`, `POST /api/v1/connectors/{id}/accounts/{account_id}/default`,
    `DELETE /api/v1/connectors/{id}/accounts/{account_id}`, `POST /api/v1/connectors/{id}/account-link` nhận
    `{account_id?}` (kết nối lại đúng tài khoản); bản `/my/...` cho connector cá nhân; `GET /api/v1/connectors/{id}/assets`.
    Danh sách connector kèm sức khỏe tổng (xấu nhất trong các tài khoản).
-3. Route connector chạy ở mọi môi trường (bỏ chặn `demo_features_allowed()`); quyền vẫn theo vai trò admin/thành viên.
+3. Ở production, danh sách connector, xem trước tool và mọi route tài khoản (org và `/my`) chạy được; quyền vẫn theo vai
+   trò admin/thành viên. Bật/tắt connector (ghi Template version) vẫn sau `demo_features_allowed()`: bước 3 gỡ chặn này
+   cho cả nền tảng (kế hoạch v2.2, quyết định theo ủy quyền thường trực của owner ngày 21/10/2026).
 4. Effect: lỗi tool `outcome_unknown` / `write_in_progress` từ server → effect `unconfirmed` (không phải `failed`).
 5. Kiểm drift schema tool: thêm thuộc tính tùy chọn (như `account`) không làm tool bị coi là đã đổi; đổi/xóa thuộc tính
    vẫn bị coi là drift.
@@ -252,8 +256,14 @@ Chuyển trình duyệt về màn Kết nối: `?connector=<hint>&oauth=connecte
    lỗi gợi ý đúng.
 7. Mục danh mục có `internal: true` được gọi endpoint trong mạng riêng (ECS Service Connect); mục khác vẫn bị chặn IP
    riêng ngoài local/test.
-8. Màn Kết nối: trạng thái sức khỏe mỗi tài khoản, nút "Kết nối lại" đúng tài khoản, "Thêm tài khoản", chọn mặc định,
-   ngắt từng tài khoản; chuỗi vi + en; dùng component `apps/web/src/components/common`.
+8. Màn Kết nối (`ConnectedAccounts.tsx`, north star AP-2, AP-3, AP-10): server nhiều tài khoản thì chi tiết connector
+   (admin) và thẻ cá nhân liệt kê từng tài khoản với nhãn, dấu "Mặc định", trạng thái bằng chữ (Đã kết nối, Sắp hết hạn,
+   Cần đăng nhập lại, Thiếu quyền, Đang bị giới hạn, Đang trục trặc) và một dòng việc cần làm; "Kết nối lại" đúng tài
+   khoản (nút nổi bật khi sức khỏe gợi ý), "Cấp quyền ghi", "Đặt làm mặc định", "Ngắt" (xác nhận ngay trong dòng, nói
+   rõ dữ liệu đã lấy về và tool của agent được giữ, tài khoản nào thành mặc định), "Thêm tài khoản"; nút ở chân hộp
+   thoại thành "Ngắt mọi tài khoản". Thẻ connector có huy hiệu sức khỏe gộp và số tài khoản. Kết nối lại bằng danh tính
+   khác → thông báo cAI không đổi gì. Connector cá nhân admin chưa bật → "Admin chưa bật cho tổ chức". Server cũ giữ
+   giao diện một dòng. Chuỗi vi + en; component và token hiện có.
 
 ### §10 Test
 
@@ -321,9 +331,22 @@ Chuyển trình duyệt về màn Kết nối: `?connector=<hint>&oauth=connecte
   tests/integration/test_connector_write_ledger.py` — 2 passed (tiêu chí 12).
 - Bộ đầy đủ trước khi merge: `npm run build`, `npm test`, `npm run test:api`, `npm run test:db` (kết quả ghi trong PR).
 
-§9 (tiêu chí 15) kiểm chứng trong PR nền tảng, gồm browser pass màn Kết nối.
+§9 (tiêu chí 15), PR nền tảng:
+
+- `uv run --directory backend pytest tests/unit/test_connector_accounts_platform.py` — client v2 trên server kit đồ chơi
+  (nhiều tài khoản, mặc định, kết nối lại đúng tài khoản, ngắt một, tài sản, sức khỏe `reauth_required`, tài khoản cá
+  nhân, `forget_org` v2 và qua giao thức cũ trên server Google, cờ `internal`, độ chịu drift).
+- `tests/unit/test_mcp_write_tools.py -k outcome_unknown` — `outcome_unknown` / `write_in_progress` → `unconfirmed`.
+- `tests/integration/test_connector_accounts_api.py` (PostgreSQL) — route org và `/my`, phân quyền, audit
+  `connector.account_default` / `connector.account_unlinked` (không có nhãn hay token), 404/422; cùng
+  `test_connectors.py` (production cho xem và quản lý tài khoản, chặn bật/tắt).
+- `apps/web` `ConnectionsView.test.tsx` — trạng thái, kết nối lại đúng tài khoản, thêm tài khoản, mặc định, ngắt một,
+  ngắt mọi tài khoản, thông báo sai danh tính, thẻ cá nhân.
+- Browser pass (Chromium, API + worker + web cục bộ, server kit đồ chơi chế độ fake): kết nối, thêm tài khoản thứ hai,
+  đổi mặc định, kết nối lại bằng danh tính khác, ngắt một tài khoản, tài khoản cá nhân, khổ điện thoại 390 px, giao
+  diện tối; ảnh chụp trong PR.
 
 ## Kết quả review
 
-Chờ PR. Giới hạn còn lại: chưa chạy với nhà cung cấp thật (cần app và tài khoản test của owner); cassette hiện là response
+Kit: PR #243 (merged). Phía nền tảng: PR nền tảng. Giới hạn còn lại: chưa chạy với nhà cung cấp thật (cần app và tài khoản test của owner); cassette hiện là response
 tổng hợp theo tài liệu, thay bằng bản ghi thật ở round 2.

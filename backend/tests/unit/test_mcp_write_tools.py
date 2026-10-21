@@ -353,6 +353,30 @@ def test_timeout_after_dispatch_is_unconfirmed(directory, tmp_path, writer):
     assert writer.state.write_count("TCK-1001") == 1
 
 
+@pytest.mark.parametrize(("remote", "unconfirmed"), [("outcome_unknown", True), ("write_in_progress", True),
+                                                      ("provider_error", False)])
+def test_remote_outcome_unknown_is_unconfirmed(sample, writer, monkeypatch, remote, unconfirmed):
+    """Spec 130 §9.4: server connector kit báo lệnh ghi đã gửi mà không rõ kết quả → effect `unconfirmed`, không
+    phải thất bại chắc chắn (con người đối soát, không gửi lại)."""
+    import integrations.mcp_gateway as gateway_module
+    from mcp.types import CallToolResult, TextContent
+
+    def answer(*args, **kwargs):
+        text = '{"error": {"code": "%s", "message": "timeout sau khi gửi"}}' % remote
+        return CallToolResult(content=[TextContent(type="text", text=text)], is_error=True)
+
+    monkeypatch.setattr(gateway_module, "call_tool", answer)
+    gw, audit, _ = gateway(sample)
+    outcome = write(gw)
+    assert outcome.dispatched and outcome.unconfirmed is unconfirmed
+    assert outcome.result.error.code == ("outcome_unknown" if unconfirmed else "tool_error")
+    assert audit[-1].result == outcome.result.error.code
+    # Lời gọi tool đọc (không có effect_key) với cùng mã vẫn là lỗi tool.
+    direct = gw.call_tool(ToolCallOutcome(tool_id="ticket_lookup", args={"ticket_id": "TCK-1001"}), run_id="r",
+                          agent_id=AGENT, scope_ref="s", verify_manifest=False)
+    assert direct.error.code == "tool_error"
+
+
 # --- Giới hạn theo connector (acceptance 6) ---
 
 

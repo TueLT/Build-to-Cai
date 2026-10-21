@@ -705,3 +705,145 @@ describe('ConnectionsView — cho đồng nghiệp xem lúc rảnh/bận (Spec 0
     expect(await screen.findByRole('switch', { name: 'Cho đồng nghiệp xem lúc rảnh/bận' })).toBeChecked();
   });
 });
+
+/** Spec 130 §9.2: server theo chuẩn connector (nhiều tài khoản); dữ liệu tổng hợp. */
+const SHOP = { account_id: 'a1a1a1a1a1a1a1a1', label: 'Shop Hoa Mai', default: true, status: 'connected', health: 'ok',
+  problems: [], action: null, write_access: true, missing_scopes: [], connected_at: T0, legacy: false };
+const ADS = { account_id: 'b2b2b2b2b2b2b2b2', label: 'Ads Hoa Mai', default: false, status: 'reauth_required',
+  health: 'reauth_required', problems: ['reauth_required'], action: 'reconnect', write_access: null, missing_scopes: [],
+  connected_at: T0, legacy: false };
+const metaWith = (accounts: Record<string, unknown>[], health: string | null = 'reauth_required') => ({
+  template_version: 4,
+  items: [{ connector_id: 'meta', name: 'Meta (Facebook, Instagram)', description: 'Trang và quảng cáo',
+    origin: 'http://127.0.0.1:8770', risk_tier: 'RX', enabled: true, allow_write: true,
+    tools: [{ tool_id: 'meta_list_pages', remote_tool: 'meta_list_pages', bound_agents: ['content-lead'], risk_tier: 'R', bound_effects: [] }],
+    reachability: 'reachable', error_code: null, latency_ms: 4, checked_at: T0,
+    account: { kind: 'org', status: 'connected', email: null, error_code: null, write_access: true, accounts, health } }],
+});
+
+describe('ConnectionsView — nhiều tài khoản (Spec 130)', () => {
+  it('thẻ báo tài khoản cần đăng nhập lại và số tài khoản; chi tiết liệt kê từng tài khoản với trạng thái bằng chữ', async () => {
+    stubFetch((url, init) => url.endsWith('/api/v1/connectors') ? jsonResponse(metaWith([SHOP, ADS])) : handler(url, init));
+    renderWithToaster(<ConnectionsView devUser={ADMIN} />);
+    const card = await screen.findByRole('region', { name: 'Meta (Facebook, Instagram)' });
+    expect(card).toHaveTextContent('Cần đăng nhập lại');
+    expect(card).toHaveTextContent('2 tài khoản');
+    const details = await openDetails(card, 'Meta (Facebook, Instagram)');
+    const list = within(details).getByRole('list', { name: 'Tài khoản đã kết nối của Meta (Facebook, Instagram)' });
+    const shop = within(list).getByRole('listitem', { name: 'Shop Hoa Mai' });
+    const ads = within(list).getByRole('listitem', { name: 'Ads Hoa Mai' });
+    expect(shop).toHaveTextContent('Mặc định');
+    expect(shop).toHaveTextContent('Đã kết nối');
+    expect(ads).toHaveTextContent('Cần đăng nhập lại');
+    expect(ads).toHaveTextContent('Nhà cung cấp không còn chấp nhận phiên đăng nhập này');
+    // Tài khoản mặc định không có nút Đặt làm mặc định; tài khoản cần đăng nhập lại có nút Kết nối lại nổi bật.
+    expect(within(shop).queryByRole('button', { name: /làm tài khoản mặc định/ })).not.toBeInTheDocument();
+    expect(within(ads).getByRole('button', { name: 'Kết nối lại Ads Hoa Mai' })).toHaveClass('primary');
+    // Server nhiều tài khoản: không còn nút Kết nối lại chung ở chân hộp thoại; nút ngắt ở chân là ngắt mọi tài khoản.
+    expect(within(details).queryByRole('button', { name: 'Kết nối lại' })).not.toBeInTheDocument();
+    fireEvent.click(within(details).getByRole('button', { name: 'Ngắt mọi tài khoản' }));
+    expect(await screen.findByRole('dialog', { name: 'Ngắt kết nối Meta (Facebook, Instagram)?' }))
+      .toHaveTextContent('Cả 2 tài khoản sẽ bị thu hồi quyền truy cập');
+  });
+
+  it('Kết nối lại đúng một tài khoản và Thêm tài khoản: gửi account_id hoặc body rỗng rồi chuyển trình duyệt', async () => {
+    const url = 'http://127.0.0.1:8770/oauth/fake-consent?state=s3';
+    const stub = stubFetch((requested, init) => {
+      if (requested.endsWith('/api/v1/connectors')) return jsonResponse(metaWith([SHOP, ADS]));
+      if (requested.includes('/connectors/meta/account-link') && init?.method === 'POST') {
+        return jsonResponse({ connector_id: 'meta', authorization_url: url });
+      }
+      return handler(requested, init);
+    });
+    const navigate = vi.fn();
+    renderWithToaster(<ConnectionsView devUser={ADMIN} navigateExternal={navigate} />);
+    const card = await screen.findByRole('region', { name: 'Meta (Facebook, Instagram)' });
+    let details = await openDetails(card, 'Meta (Facebook, Instagram)');
+    fireEvent.click(within(details).getByRole('button', { name: 'Kết nối lại Ads Hoa Mai' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Tiếp tục đăng nhập' }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith(url));
+    expect(stub.callsTo('/connectors/meta/account-link')[0].body).toEqual({ account_id: ADS.account_id });
+
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Hủy' }));
+    details = await openDetails(card, 'Meta (Facebook, Instagram)');
+    fireEvent.click(within(details).getByRole('button', { name: 'Thêm tài khoản' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Tiếp tục đăng nhập' }));
+    await waitFor(() => expect(stub.callsTo('/connectors/meta/account-link')).toHaveLength(2));
+    expect(stub.callsTo('/connectors/meta/account-link')[1].body).toBeNull();
+  });
+
+  it('Đặt làm mặc định: POST rồi báo và tải lại danh sách', async () => {
+    const ok = { ...ADS, status: 'connected', health: 'ok', problems: [], action: null };
+    const stub = stubFetch((requested, init) => {
+      if (requested.endsWith('/api/v1/connectors')) return jsonResponse(metaWith([SHOP, ok], 'ok'));
+      if (requested.includes(`/connectors/meta/accounts/${ADS.account_id}/default`) && init?.method === 'POST') {
+        return jsonResponse({ connector_id: 'meta', accounts: [{ ...SHOP, default: false }, { ...ok, default: true }], health: 'ok' });
+      }
+      return handler(requested, init);
+    });
+    renderWithToaster(<ConnectionsView devUser={ADMIN} />);
+    const card = await screen.findByRole('region', { name: 'Meta (Facebook, Instagram)' });
+    expect(card).not.toHaveTextContent('Cần đăng nhập lại');
+    const details = await openDetails(card, 'Meta (Facebook, Instagram)');
+    expect(details).toHaveTextContent('Agent dùng tài khoản mặc định khi yêu cầu không nói rõ tài khoản nào.');
+    fireEvent.click(within(details).getByRole('button', { name: 'Đặt Ads Hoa Mai làm tài khoản mặc định' }));
+    await waitFor(() => expect(toasts().getByText('Đã đặt Ads Hoa Mai làm tài khoản mặc định.')).toBeInTheDocument());
+    expect(stub.callsTo('/api/v1/connectors').filter((call) => call.url.endsWith('/api/v1/connectors')).length)
+      .toBeGreaterThan(1);
+  });
+
+  it('Ngắt một tài khoản: xác nhận trong dòng nói rõ cái gì được giữ và tài khoản mặc định mới, rồi DELETE', async () => {
+    const stub = stubFetch((requested, init) => {
+      if (requested.endsWith('/api/v1/connectors')) return jsonResponse(metaWith([SHOP, ADS]));
+      if (requested.includes(`/connectors/meta/accounts/${SHOP.account_id}`) && init?.method === 'DELETE') {
+        return jsonResponse({ connector_id: 'meta', accounts: [{ ...ADS, default: true }], health: 'reauth_required', revoked: true });
+      }
+      return handler(requested, init);
+    });
+    renderWithToaster(<ConnectionsView devUser={ADMIN} />);
+    const card = await screen.findByRole('region', { name: 'Meta (Facebook, Instagram)' });
+    const details = await openDetails(card, 'Meta (Facebook, Instagram)');
+    fireEvent.click(within(details).getByRole('button', { name: 'Ngắt tài khoản Shop Hoa Mai' }));
+    const confirm = within(details).getByRole('group', { name: 'Ngắt tài khoản Shop Hoa Mai?' });
+    expect(confirm).toHaveTextContent('Những gì agent đã lấy về trước đó (tin nhắn, file, kết quả trong cuộc trò chuyện) vẫn giữ nguyên');
+    expect(confirm).toHaveTextContent('Ads Hoa Mai sẽ thành tài khoản mặc định.');
+    expect(stub.calls.filter((call) => call.method === 'DELETE')).toHaveLength(0);
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Ngắt tài khoản' }));
+    await waitFor(() => expect(toasts().getByText('Đã ngắt tài khoản Shop Hoa Mai.')).toBeInTheDocument());
+    expect(stub.calls.filter((call) => call.method === 'DELETE').map((call) => call.url))
+      .toEqual([expect.stringContaining(`/connectors/meta/accounts/${SHOP.account_id}`)]);
+  });
+
+  it('kết nối lại bằng danh tính khác (account_mismatch ở connector org): báo cAI không đổi gì, gợi ý Thêm tài khoản', async () => {
+    window.history.replaceState(null, '', '/settings/connectors?connector=meta&oauth=error&reason=account_mismatch&account=x');
+    stubFetch((url, init) => url.endsWith('/api/v1/connectors') ? jsonResponse(metaWith([SHOP, ADS])) : handler(url, init));
+    renderWithToaster(<ConnectionsView devUser={ADMIN} />);
+    expect(await toasts().findByText(/Bạn đã đăng nhập bằng tài khoản khác với tài khoản cần kết nối lại/)).toBeInTheDocument();
+    expect(window.location.search).toBe('');
+  });
+
+  it('tài khoản cá nhân trên server nhiều tài khoản: danh sách thay cho dòng trạng thái; admin chưa bật thì nói rõ', async () => {
+    const expiring = { ...SHOP, label: MY_EMAIL, health: 'expiring', problems: ['expiring'], expires_at: '2026-10-30T08:00:00Z' };
+    const stub = stubFetch((url, init) => {
+      if (url.endsWith('/api/v1/connectors/my')) {
+        return jsonResponse(myWith({ status: 'connected', email: MY_EMAIL, write_access: true, accounts: [expiring],
+          health: 'expiring' }, false));
+      }
+      if (url.includes(`/connectors/my/google-personal/accounts/${SHOP.account_id}`) && init?.method === 'DELETE') {
+        return jsonResponse({ connector_id: 'google-personal', accounts: [], health: null, revoked: true });
+      }
+      return handler(url, init);
+    });
+    renderWithToaster(<ConnectionsView devUser={ADMIN} />);
+    const card = await screen.findByRole('region', { name: 'Google Workspace cá nhân' });
+    expect(card).toHaveTextContent('Admin chưa bật cho tổ chức');
+    const mine = within(card).getByRole('listitem', { name: MY_EMAIL });
+    expect(mine).toHaveTextContent('Sắp hết hạn');
+    expect(mine).toHaveTextContent('Phiên đăng nhập hết hạn lúc');
+    expect(within(card).queryByRole('button', { name: 'Ngắt kết nối' })).not.toBeInTheDocument();
+    fireEvent.click(within(mine).getByRole('button', { name: `Ngắt tài khoản ${MY_EMAIL}` }));
+    expect(within(mine).getByRole('group')).toHaveTextContent('Đây là tài khoản cuối cùng');
+    fireEvent.click(within(mine).getByRole('button', { name: 'Ngắt tài khoản' }));
+    await waitFor(() => expect(stub.calls.some((call) => call.method === 'DELETE')).toBe(true));
+  });
+});

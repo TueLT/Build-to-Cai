@@ -506,18 +506,70 @@ export interface paths {
   "/api/v1/connectors/my/{connector_id}/account-link": {
     /**
      * Start My Account Link
-     * @description Kết nối tài khoản Google **cá nhân của chính mình** (Spec 032): server tạo phiên đăng nhập (state một lần,
-     * PKCE, subject = caller) và trả authorization URL; FE chuyển trình duyệt tới đó.
+     * @description Kết nối tài khoản **cá nhân của chính mình** (Spec 032): server tạo phiên đăng nhập (state một lần, PKCE,
+     * subject = caller) và trả authorization URL; FE chuyển trình duyệt tới đó. `account_id` = kết nối lại đúng tài khoản
+     * đó (Spec 130 §2).
      */
     post: operations["start_my_account_link"];
+  };
+  "/api/v1/connectors/my/{connector_id}/accounts": {
+    /**
+     * List My Accounts
+     * @description Các tài khoản cá nhân của chính mình ở connector `user_oauth`, kèm sức khỏe (Spec 130 §9.2).
+     */
+    get: operations["list_my_accounts"];
+  };
+  "/api/v1/connectors/my/{connector_id}/accounts/{account_id}": {
+    /**
+     * Unlink My Account One
+     * @description Ngắt một tài khoản cá nhân của chính mình: server thu hồi token với nhà cung cấp rồi xóa.
+     */
+    delete: operations["unlink_my_account_one"];
+  };
+  "/api/v1/connectors/my/{connector_id}/accounts/{account_id}/default": {
+    /**
+     * Set My Default Account
+     * @description Chọn tài khoản cá nhân mặc định của chính mình (tool không chỉ định tài khoản dùng tài khoản này).
+     */
+    post: operations["set_my_default_account"];
   };
   "/api/v1/connectors/{connector_id}/account-link": {
     /**
      * Start Connector Account Link
      * @description Kết nối tài khoản của org (Spec 018, mục `org_oauth`): server tạo phiên đăng nhập (state một lần, PKCE) và
      * trả authorization URL; FE chuyển trình duyệt tới đó, server nhận token ở callback rồi đưa về trang Kết nối.
+     * Body `{account_id}` = kết nối lại đúng tài khoản đó; không có body = thêm tài khoản (Spec 130 §2).
      */
     post: operations["start_connector_account_link"];
+  };
+  "/api/v1/connectors/{connector_id}/accounts": {
+    /**
+     * List Connector Accounts
+     * @description Các tài khoản org của connector kèm sức khỏe và hành động gợi ý (Spec 130 §9.2).
+     */
+    get: operations["list_connector_accounts"];
+  };
+  "/api/v1/connectors/{connector_id}/accounts/{account_id}": {
+    /**
+     * Unlink Connector Account
+     * @description Ngắt một tài khoản org: server thu hồi token với nhà cung cấp rồi xóa; binding và tool của agent giữ nguyên.
+     * Audit `connector.account_unlinked`.
+     */
+    delete: operations["unlink_connector_account"];
+  };
+  "/api/v1/connectors/{connector_id}/accounts/{account_id}/default": {
+    /**
+     * Set Connector Default Account
+     * @description Chọn tài khoản org mặc định; audit `connector.account_default`.
+     */
+    post: operations["set_connector_default_account"];
+  };
+  "/api/v1/connectors/{connector_id}/assets": {
+    /**
+     * List Connector Assets
+     * @description Tài sản của một tài khoản org (Page, ad account kèm tiền tệ, kênh…); bỏ `account_id` = tài khoản mặc định.
+     */
+    get: operations["list_connector_assets"];
   };
   "/api/v1/connectors/{connector_id}/disable": {
     /**
@@ -1120,6 +1172,29 @@ export interface components {
       status: "queued" | "posted";
       /** Task Id */
       task_id?: string | null;
+    };
+    /**
+     * AccountLinkCommand
+     * @description Body tùy chọn của account-link (Spec 130 §2): `account_id` = kết nối lại đúng tài khoản đó; bỏ trống = thêm
+     * tài khoản mới.
+     */
+    AccountLinkCommand: {
+      /** Account Id */
+      account_id?: string | null;
+    };
+    /**
+     * AccountUnlinkOneReceipt
+     * @description Kết quả ngắt một tài khoản: server đã thu hồi token với nhà cung cấp chưa, cùng danh sách tài khoản còn lại.
+     */
+    AccountUnlinkOneReceipt: {
+      /** Accounts */
+      accounts: components["schemas"]["ConnectedAccountView"][];
+      /** Connector Id */
+      connector_id: string;
+      /** Health */
+      health?: ("ok" | "expiring" | "reauth_required" | "missing_scopes" | "rate_limited" | "degraded") | null;
+      /** Revoked */
+      revoked: boolean;
     };
     /**
      * Action
@@ -3076,6 +3151,65 @@ export interface components {
       revision: number;
     };
     /**
+     * ConnectedAccountView
+     * @description Một tài khoản đã kết nối của connector (Spec 130 §9.2): nhãn (email/tên), mặc định, sức khỏe; không bao giờ có
+     * token. `account_id` None + `legacy`: server cũ chỉ có một tài khoản (ngắt/kết nối lại theo connector).
+     */
+    ConnectedAccountView: {
+      /** Account Id */
+      account_id?: string | null;
+      /** Action */
+      action?: ("reconnect" | "grant_write") | null;
+      /** Assets Count */
+      assets_count?: number | null;
+      /** Connected At */
+      connected_at?: string | null;
+      /**
+       * Default
+       * @default false
+       */
+      default?: boolean;
+      /** Expires At */
+      expires_at?: string | null;
+      /**
+       * Health
+       * @enum {string}
+       */
+      health: "ok" | "expiring" | "reauth_required" | "missing_scopes" | "rate_limited" | "degraded";
+      /** Label */
+      label?: string | null;
+      /** Last Error At */
+      last_error_at?: string | null;
+      /** Last Error Code */
+      last_error_code?: string | null;
+      /** Last Ok At */
+      last_ok_at?: string | null;
+      /**
+       * Legacy
+       * @default false
+       */
+      legacy?: boolean;
+      /**
+       * Missing Scopes
+       * @default []
+       */
+      missing_scopes?: string[];
+      /**
+       * Problems
+       * @default []
+       */
+      problems?: string[];
+      /** Rate Limited Until */
+      rate_limited_until?: string | null;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "connected" | "reauth_required";
+      /** Write Access */
+      write_access?: boolean | null;
+    };
+    /**
      * ConnectorAccountLinkView
      * @description Authorization URL để trình duyệt của admin đăng nhập tài khoản cho org (Spec 018 §1).
      *
@@ -3096,10 +3230,17 @@ export interface components {
      * được server), trạng thái từng user nằm ở `/connectors/my`.
      */
     ConnectorAccountView: {
+      /**
+       * Accounts
+       * @default []
+       */
+      accounts?: components["schemas"]["ConnectedAccountView"][];
       /** Email */
       email?: string | null;
       /** Error Code */
       error_code?: string | null;
+      /** Health */
+      health?: ("ok" | "expiring" | "reauth_required" | "missing_scopes" | "rate_limited" | "degraded") | null;
       /**
        * Kind
        * @default org
@@ -3112,6 +3253,48 @@ export interface components {
       status?: ("not_connected" | "connected" | "reauth_required" | "unavailable") | null;
       /** Write Access */
       write_access?: boolean | null;
+    };
+    /**
+     * ConnectorAccountsView
+     * @description Danh sách tài khoản của connector (org, hoặc của chính người gọi với connector cá nhân) và sức khỏe gộp (xấu
+     * nhất); None = chưa có tài khoản.
+     */
+    ConnectorAccountsView: {
+      /** Accounts */
+      accounts: components["schemas"]["ConnectedAccountView"][];
+      /** Connector Id */
+      connector_id: string;
+      /** Health */
+      health?: ("ok" | "expiring" | "reauth_required" | "missing_scopes" | "rate_limited" | "degraded") | null;
+    };
+    /**
+     * ConnectorAssetView
+     * @description Tài sản của một tài khoản (Page, tài khoản Instagram, ad account, kênh YouTube, property GA4…).
+     */
+    ConnectorAssetView: {
+      /** Currency */
+      currency?: string | null;
+      /** Id */
+      id: string;
+      /** Kind */
+      kind?: string | null;
+      /** Name */
+      name?: string | null;
+      /** Status */
+      status?: string | null;
+      /** Timezone */
+      timezone?: string | null;
+      /** Url */
+      url?: string | null;
+    };
+    /** ConnectorAssetsView */
+    ConnectorAssetsView: {
+      /** Account Id */
+      account_id?: string | null;
+      /** Assets */
+      assets: components["schemas"]["ConnectorAssetView"][];
+      /** Connector Id */
+      connector_id: string;
     };
     /**
      * ConnectorColumnView
@@ -4889,10 +5072,17 @@ export interface components {
      * @description Trạng thái tài khoản Google cá nhân của chính người gọi ở server (chỉ trạng thái và email, không token).
      */
     MyAccountView: {
+      /**
+       * Accounts
+       * @default []
+       */
+      accounts?: components["schemas"]["ConnectedAccountView"][];
       /** Email */
       email?: string | null;
       /** Error Code */
       error_code?: string | null;
+      /** Health */
+      health?: ("ok" | "expiring" | "reauth_required" | "missing_scopes" | "rate_limited" | "degraded") | null;
       /**
        * Kind
        * @default user
@@ -11969,8 +12159,9 @@ export interface operations {
   };
   /**
    * Start My Account Link
-   * @description Kết nối tài khoản Google **cá nhân của chính mình** (Spec 032): server tạo phiên đăng nhập (state một lần,
-   * PKCE, subject = caller) và trả authorization URL; FE chuyển trình duyệt tới đó.
+   * @description Kết nối tài khoản **cá nhân của chính mình** (Spec 032): server tạo phiên đăng nhập (state một lần, PKCE,
+   * subject = caller) và trả authorization URL; FE chuyển trình duyệt tới đó. `account_id` = kết nối lại đúng tài khoản
+   * đó (Spec 130 §2).
    */
   start_my_account_link: {
     parameters: {
@@ -11979,6 +12170,11 @@ export interface operations {
       };
       path: {
         connector_id: string;
+      };
+    };
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["AccountLinkCommand"] | null;
       };
     };
     responses: {
@@ -12027,11 +12223,10 @@ export interface operations {
     };
   };
   /**
-   * Start Connector Account Link
-   * @description Kết nối tài khoản của org (Spec 018, mục `org_oauth`): server tạo phiên đăng nhập (state một lần, PKCE) và
-   * trả authorization URL; FE chuyển trình duyệt tới đó, server nhận token ở callback rồi đưa về trang Kết nối.
+   * List My Accounts
+   * @description Các tài khoản cá nhân của chính mình ở connector `user_oauth`, kèm sức khỏe (Spec 130 §9.2).
    */
-  start_connector_account_link: {
+  list_my_accounts: {
     parameters: {
       header?: {
         "X-Dev-User"?: string | null;
@@ -12044,7 +12239,429 @@ export interface operations {
       /** @description Successful Response */
       200: {
         content: {
+          "application/json": components["schemas"]["ConnectorAccountsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Unlink My Account One
+   * @description Ngắt một tài khoản cá nhân của chính mình: server thu hồi token với nhà cung cấp rồi xóa.
+   */
+  unlink_my_account_one: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        connector_id: string;
+        account_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AccountUnlinkOneReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Set My Default Account
+   * @description Chọn tài khoản cá nhân mặc định của chính mình (tool không chỉ định tài khoản dùng tài khoản này).
+   */
+  set_my_default_account: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        connector_id: string;
+        account_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ConnectorAccountsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Start Connector Account Link
+   * @description Kết nối tài khoản của org (Spec 018, mục `org_oauth`): server tạo phiên đăng nhập (state một lần, PKCE) và
+   * trả authorization URL; FE chuyển trình duyệt tới đó, server nhận token ở callback rồi đưa về trang Kết nối.
+   * Body `{account_id}` = kết nối lại đúng tài khoản đó; không có body = thêm tài khoản (Spec 130 §2).
+   */
+  start_connector_account_link: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        connector_id: string;
+      };
+    };
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["AccountLinkCommand"] | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
           "application/json": components["schemas"]["ConnectorAccountLinkView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * List Connector Accounts
+   * @description Các tài khoản org của connector kèm sức khỏe và hành động gợi ý (Spec 130 §9.2).
+   */
+  list_connector_accounts: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        connector_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ConnectorAccountsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Unlink Connector Account
+   * @description Ngắt một tài khoản org: server thu hồi token với nhà cung cấp rồi xóa; binding và tool của agent giữ nguyên.
+   * Audit `connector.account_unlinked`.
+   */
+  unlink_connector_account: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        connector_id: string;
+        account_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AccountUnlinkOneReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Set Connector Default Account
+   * @description Chọn tài khoản org mặc định; audit `connector.account_default`.
+   */
+  set_connector_default_account: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        connector_id: string;
+        account_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ConnectorAccountsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * List Connector Assets
+   * @description Tài sản của một tài khoản org (Page, ad account kèm tiền tệ, kênh…); bỏ `account_id` = tài khoản mặc định.
+   */
+  list_connector_assets: {
+    parameters: {
+      query?: {
+        account_id?: string | null;
+        kind?: string | null;
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        connector_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ConnectorAssetsView"];
         };
       };
       /** @description Unauthorized */

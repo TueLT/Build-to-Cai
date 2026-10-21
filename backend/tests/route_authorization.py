@@ -335,6 +335,13 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     ("GET", f"{V1}/connectors/{{connector_id}}/tools"): Expectation(403, f"{V1}/connectors/servicedesk/tools"),
     ("POST", f"{V1}/connectors/{{connector_id}}/account-link"): Expectation(
         403, f"{V1}/connectors/google-workspace/account-link"),
+    # Spec 130 §9.2: nhiều tài khoản mỗi connector — cùng quyền connector.manage, kiểm trước khi hỏi server.
+    ("GET", f"{V1}/connectors/{{connector_id}}/accounts"): Expectation(403, f"{V1}/connectors/google-workspace/accounts"),
+    ("POST", f"{V1}/connectors/{{connector_id}}/accounts/{{account_id}}/default"): Expectation(
+        403, f"{V1}/connectors/google-workspace/accounts/0123456789abcdef/default"),
+    ("DELETE", f"{V1}/connectors/{{connector_id}}/accounts/{{account_id}}"): Expectation(
+        403, f"{V1}/connectors/google-workspace/accounts/0123456789abcdef"),
+    ("GET", f"{V1}/connectors/{{connector_id}}/assets"): Expectation(403, f"{V1}/connectors/google-workspace/assets"),
     ("POST", f"{V1}/connectors/{{connector_id}}/enable"): Expectation(
         403, f"{V1}/connectors/servicedesk/enable",
         {"expected_template_version": 1, "manifest_digest": "sha256:x", "tools": ["lookup_ticket"]}),
@@ -349,6 +356,18 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         404, f"{V1}/connectors/my/google-personal/account-link", reason=(
             "404: owner rule S2 cho phép tự link tài khoản của chính mình; 'google-personal' chưa có trong danh "
             "mục của môi trường test → che tồn tại. Khi mục tồn tại, user thường link được mà không cần role.")),
+    ("GET", f"{V1}/connectors/my/{{connector_id}}/accounts"): Expectation(
+        404, f"{V1}/connectors/my/google-personal/accounts", reason=(
+            "404: owner rule S2 — tài khoản cá nhân của chính mình (identity.read); 'google-personal' chưa có trong "
+            "danh mục của môi trường test → che tồn tại.")),
+    ("POST", f"{V1}/connectors/my/{{connector_id}}/accounts/{{account_id}}/default"): Expectation(
+        404, f"{V1}/connectors/my/google-personal/accounts/0123456789abcdef/default", reason=(
+            "404: owner rule S2 cho phép chọn tài khoản cá nhân mặc định của chính mình; 'google-personal' chưa có "
+            "trong danh mục của môi trường test → che tồn tại.")),
+    ("DELETE", f"{V1}/connectors/my/{{connector_id}}/accounts/{{account_id}}"): Expectation(
+        404, f"{V1}/connectors/my/google-personal/accounts/0123456789abcdef", reason=(
+            "404: owner rule S2 cho phép tự ngắt một tài khoản cá nhân của chính mình; 'google-personal' chưa có "
+            "trong danh mục của môi trường test → che tồn tại.")),
     ("DELETE", f"{V1}/connectors/my/{{connector_id}}/account"): Expectation(
         404, f"{V1}/connectors/my/google-personal/account", reason=(
             "404: owner rule S2 cho phép tự ngắt tài khoản của chính mình; 'google-personal' chưa có trong danh "

@@ -119,7 +119,9 @@ class ToolCallError(_Model):
                   # Spec 068 §7: `artifact_render` có `data` trỏ nguồn không dùng được (ngoài cây run, tool ghi, bị cắt…).
                   "artifact_data_invalid",
                   # Spec 068 §8.1: `artifact_render artifact_key` không có thẻ Template đó (hoặc requester không thấy theo roles).
-                  "artifact_not_found"]
+                  "artifact_not_found",
+                  # Spec 130 §9.4: server báo lệnh ghi đã gửi mà không rõ kết quả (effect thành `unconfirmed`).
+                  "outcome_unknown"]
     message: str
 
 

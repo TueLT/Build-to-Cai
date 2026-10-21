@@ -199,7 +199,7 @@ describe('SettingsView (Spec 033)', () => {
       .toEqual(['Model']);
     expect(await screen.findByRole('spinbutton', { name: /token đầu ra/ })).toBeInTheDocument();
     fireEvent.click(within(nav).getByRole('link', { name: 'Kết nối' }));
-    expect(await screen.findByRole('heading', { name: 'Tài khoản Google của bạn' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Tài khoản của bạn' })).toBeInTheDocument();
     unmount();
 
     // Không có quyền Model: không có nhóm Tổ chức; /settings mở Hồ sơ; URL Model chuyển về trang đầu.

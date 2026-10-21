@@ -39,7 +39,7 @@ test('admin bật Google → gắn tool cho agent → chat → kết quả có c
   await details.getByRole('button', { name: 'Kết nối', exact: true }).click();
   // Cảnh báo tài khoản dùng chung (Q3) → màn đồng ý giả của server → quay về trang Kết nối.
   const warning = page.getByRole('dialog');
-  await expect(warning.getByRole('note')).toContainText('tài khoản Google riêng cho agent');
+  await expect(warning.getByRole('note')).toContainText('tài khoản riêng cho agent');
   await warning.getByRole('button', { name: 'Tiếp tục đăng nhập' }).click();
   await expect(page.getByText(FAKE_EMAIL)).toBeVisible();
   await page.getByRole('link', { name: 'Cho phép' }).click();
