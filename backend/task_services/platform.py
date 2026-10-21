@@ -774,6 +774,7 @@ class PlatformServices:
             rows = [dict(row._mapping) for row in conn.execute(statement).all()]
             self._attach_paused_at(conn, context.org_id, rows)
             self._attach_waiting(conn, context.org_id, verified_user_id, rows)
+            self._attach_working(conn, context.org_id, rows)
         return paginate(
             rows,
             limit=limit,
@@ -803,24 +804,57 @@ class PlatformServices:
     def _attach_waiting(conn, org_id: str, viewer_id: str, rows: list[dict[str, Any]]) -> None:
         """Plan UI/UX 14/10 (T5): hội thoại có run đang chờ chính người xem — câu hỏi (`input`) hoặc cấp quyền (`access`) —
         để "Cần bạn xử lý" và thanh bên không phụ thuộc thông báo đã đọc hay chưa. Run hỏi người khác (`ask_member`,
-        `wait_addressee` khác viewer) không tính. `waiting_reason` = `access` nếu có ít nhất một run chờ quyền."""
+        `wait_addressee` khác viewer) không tính. Spec 140 §6: run chờ duyệt mà người duyệt của đề xuất đang chờ là viewer
+        thì `approval` (kèm `waiting_proposal_id` để mở thẳng phiếu duyệt); duyệt do người khác quyết thì không tính.
+        Nhiều run chờ cùng hội thoại: `access` > `approval` > `input`."""
         for row in rows:
             row["waiting_reason"] = None
             row["waiting_since"] = None
+            row["waiting_proposal_id"] = None
         by_id = {row["conversation_id"]: row for row in rows}
         if not by_id:
             return
+        rank = {None: 0, "input": 1, "approval": 2, "access": 3}
+
+        def mark(conversation_id, reason, since, proposal_id=None):
+            row = by_id[conversation_id]
+            if rank[reason] > rank[row["waiting_reason"]]:
+                row["waiting_reason"] = reason
+                row["waiting_proposal_id"] = proposal_id
+            if row["waiting_since"] is None or since < row["waiting_since"]:
+                row["waiting_since"] = since
+
         addressed_to_viewer = or_(runs.c.wait_addressee == viewer_id,
                                   and_(runs.c.wait_addressee.is_(None), runs.c.initiator_id == viewer_id))
         for run in conn.execute(select(runs.c.conversation_id, runs.c.wait_reason, runs.c.updated_at).where(
                 runs.c.org_id == org_id, runs.c.conversation_id.in_(list(by_id)),
                 runs.c.status == "waiting_human", runs.c.wait_reason.in_(["input", "access"]),
                 addressed_to_viewer)).all():
-            row = by_id[run.conversation_id]
-            if row["waiting_reason"] != "access":
-                row["waiting_reason"] = run.wait_reason
-            if row["waiting_since"] is None or run.updated_at < row["waiting_since"]:
-                row["waiting_since"] = run.updated_at
+            mark(run.conversation_id, run.wait_reason, run.updated_at)
+        # Wait duyệt dùng `wait_id`/`wait_revision` = proposal_id/revision đang chờ.
+        approval_join = runs.join(proposals, (proposals.c.org_id == runs.c.org_id)
+                                  & (proposals.c.proposal_id == runs.c.wait_id)
+                                  & (proposals.c.revision == runs.c.wait_revision))
+        for run in conn.execute(select(runs.c.conversation_id, runs.c.updated_at, proposals.c.proposal_id)
+                                .select_from(approval_join).where(
+                runs.c.org_id == org_id, runs.c.conversation_id.in_(list(by_id)),
+                runs.c.status == "waiting_human", runs.c.wait_reason == "approval",
+                proposals.c.status == "pending", proposals.c.approver_ref == viewer_id)).all():
+            mark(run.conversation_id, "approval", run.updated_at, run.proposal_id)
+
+    @staticmethod
+    def _attach_working(conn, org_id: str, rows: list[dict[str, Any]]) -> None:
+        """Spec 140 §6 (AC-3): hội thoại có request đang xếp hàng hoặc đang chạy mà không có yêu cầu tạm dừng → `working`
+        để thanh bên hiện "đang chạy". Request đang chờ người (run `waiting_human`) vẫn tính; FE ưu tiên `waiting_reason`."""
+        for row in rows:
+            row["working"] = False
+        by_id = {row["conversation_id"]: row for row in rows}
+        if not by_id:
+            return
+        for conversation_id in conn.execute(select(turn_requests.c.conversation_id).distinct().where(
+                turn_requests.c.org_id == org_id, turn_requests.c.conversation_id.in_(list(by_id)),
+                turn_requests.c.status.in_(["queued", "active"]), turn_requests.c.pause_requested_at.is_(None))).scalars():
+            by_id[conversation_id]["working"] = True
 
     @staticmethod
     def _sequence_boundary(kind: str, cursor: str | None) -> int | None:

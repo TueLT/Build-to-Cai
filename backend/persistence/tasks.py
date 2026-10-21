@@ -98,6 +98,7 @@ class PgInvestigationTaskSink:
                     runs.c.objective,
                     runs.c.parent_run_id,
                     runs.c.task_id,
+                    runs.c.conversation_id,
                 )
                 .where(runs.c.run_id == run_id)
                 .with_for_update()
@@ -114,6 +115,9 @@ class PgInvestigationTaskSink:
                     requester_id=run.initiator_id,
                     assignee_ref=run.agent_id,
                     objective=run.objective,
+                    # Spec 140 §6: task của run trong hội thoại mang `conversation_id` để giao diện nối việc với hội
+                    # thoại (mở hội thoại từ việc, không lặp dòng ở "Cần bạn xử lý"); task cũ giữ NULL.
+                    conversation_id=run.conversation_id,
                     status="open",
                     result_payload={},
                 )

@@ -173,12 +173,28 @@ quay lại.
   thì nói cách mở lại trong trình duyệt. Khi tab ẩn và SSE báo thông báo mới thuộc nhóm đã bật, hiện thông báo hệ thống;
   bấm vào thì mở đúng chỗ.
 
-## 6. Hộp "Cần bạn xử lý" (D10)
+## 6. Hộp "Cần bạn xử lý" và trạng thái ở thanh bên (D10; AC-3, AC-4)
 
-- Trang `/inbox`, mục điều hướng "Cần bạn xử lý" có số đếm (số thông báo chưa đọc thuộc approvals + questions + tickets).
-- Nội dung: thông báo chưa đọc của viewer nhóm theo loại (Chờ duyệt, Agent hỏi, Ticket), mỗi dòng: agent/người, tóm tắt
-  một dòng (Spec 097), thời gian tương đối, nút mở đúng hội thoại/thẻ duyệt. Có tab "Đã xử lý" (đã đọc, 30 ngày).
-- Dùng API thông báo có sẵn (`GET /notifications`), không thêm bảng.
+- Trang `/inbox` (mục điều hướng "Cần bạn xử lý" ngay dưới Trang chính, phím `g` rồi `i`, có trong bảng lệnh): cùng tập
+  việc với widget "Cần bạn xử lý" ở Trang chính (một hàm dựng chung), nhóm theo loại: Cần duyệt, Chờ bạn trả lời (agent
+  hỏi hoặc chờ cấp quyền), Ticket cần xử lý, Việc đang chờ. Mỗi dòng: chữ xem trước một dòng (Spec 097), tên hội thoại,
+  thời gian tương đối, nút mở đúng chỗ (phiếu duyệt, hội thoại, ticket, việc).
+- Nguồn: thông báo chưa đọc thuộc nhóm việc cần làm (duyệt, câu hỏi trong phòng, chờ quyền, ticket mới) và danh sách hội
+  thoại (`waiting_reason`), để việc vẫn ở hộp khi thông báo đã bị bấm đọc mà việc chưa xong. `waiting_reason` thêm
+  `approval` khi run chờ duyệt mà người duyệt của phiếu đang chờ là viewer, kèm `waiting_proposal_id`; dòng hội thoại và
+  thông báo cùng phiếu chỉ hiện một lần. Duyệt do người khác quyết không tính. Việc đang chờ của chính hội thoại đã có
+  dòng (hỏi, cấp quyền, duyệt) cũng không lặp: một việc, một dòng. Để nối việc với hội thoại, task tạo cho run gốc của
+  hội thoại mang `conversation_id` của run (task cũ giữ NULL, không backfill vì dữ liệu sẽ dời sang DB mới).
+- Số trên mục điều hướng: duyệt + trả lời/cấp quyền + ticket (việc chỉ người xem gỡ được). Việc đang chờ không tính vì đã
+  có số ở mục Công việc.
+- Tab "Đã xử lý": thông báo việc cần làm đã đọc trong 30 ngày, mới nhất trước. Không thêm bảng.
+- Thanh bên (AC-3): dòng hội thoại hiện "Đang chờ bạn trả lời / cấp quyền / duyệt" (màu quyết định), "Đã tạm dừng từ …"
+  như cũ, hoặc "Đang chạy" (chấm nhấp nháy, tắt khi người dùng giảm chuyển động); dòng agent và thẻ ghim có chấm ở góc
+  mascot (cần bạn > đang chạy), kèm chữ cho trình đọc màn hình và tooltip khi thanh bên thu gọn. `working` trong danh sách
+  hội thoại: có request đang xếp hàng hoặc đang chạy mà không có yêu cầu tạm dừng. "Chưa đọc" (vị trí đọc theo người, lưu
+  server) và ẩn agent khỏi thanh bên (AG-4) làm ở PR sau, cần migration. Nút đổi tên và xóa của dòng hội thoại không còn
+  giữ chỗ khi ẩn (chỉ hiện khi rê chuột hoặc focus trong dòng, luôn hiện trên màn cảm ứng), để tên và trạng thái đọc được.
+- Thời gian tương đối dưới một phút là "bây giờ" / "now" (trước là "phút này" / "this minute").
 
 ## 7. Trợ giúp và góp ý (D12, D13)
 
@@ -318,6 +334,12 @@ Cập nhật theo từng PR.
   nhận việc (danh bạ agent chưa về, hoặc org chưa có agent), kèm dòng "Đang tải danh sách agent…" hoặc "Tổ chức chưa có
   agent nào để giao việc."; `no_target_agent` có câu riêng thay cho câu 422 chung. Browser test thêm ở
   `tests/e2e/ux-errors.spec.ts`. Ảnh: `/mnt/project-files/reviews/step-8/pr5b-home-send/`.
+- PR 7a (D10; AC-3, AC-4, E1): trang `/inbox` và mục "Cần bạn xử lý" có số, `g i`, bảng lệnh; trạng thái cần bạn / đang
+  chạy ở thanh bên; danh sách hội thoại thêm `working`, `waiting_reason = approval` và `waiting_proposal_id`. Sửa thêm: giao
+  việc ở Trang chính thì URL chuyển sang `/conversations/<id>` (trước kẹt ở `/conversations/new` vì điều hướng chạy trong
+  transition, F5 mất hội thoại); tên hội thoại ở thanh bên bị cắt còn vài chữ vì nút đổi tên/xóa giữ chỗ; việc đang chờ
+  lặp dòng duyệt của cùng hội thoại. Browser test `tests/e2e/ux-inbox.spec.ts` (`@ns:AC-3`, `@ns:AC-4`); cổng axe thêm
+  `/inbox` (desktop, điện thoại). Ảnh: `/mnt/project-files/reviews/step-8/pr7a-inbox/`.
 - PR 6 (D1–D3, D19; ON-2, ON-3, ON-4, ON-5, ON-8, E1): thẻ "Bắt đầu với cAI" trên Trang chính (gặp đội, các bước tính
   từ dữ liệu thật, ẩn được), hội thoại trống có dòng "Việc tôi làm" và gợi ý từ `starters` của Template hoặc skill đang
   bind; `starters` trong model Template (validate, tài liệu ở `docs/guides/template-guide.md`), `starters` và `skills`

@@ -131,6 +131,12 @@ def test_pause_stops_child_before_tool_then_guidance_redirects_same_runs(sample,
     responses = []
     pause_during_analyst(client, headers, engine, request_id, responses)
 
+    def listed():
+        items = client.get("/api/v1/conversations", headers=headers()).json()["items"]
+        return next(item for item in items if item["conversation_id"] == conversation_id)
+
+    # Spec 140 §6 (AC-3): request đang xếp hàng = hội thoại "đang chạy" ở thanh bên.
+    assert listed()["working"] is True
     with postgres_checkpointer(database_url) as cp:
         worker = runner.build_worker(engine, cp, settings_for())
         processed = worker.poll_once()
@@ -154,8 +160,7 @@ def test_pause_stops_child_before_tool_then_guidance_redirects_same_runs(sample,
         # Quyết định 02/10/2026: tạm dừng không hết hạn; mốc "đã tạm dừng từ" = lúc run cuối của cây dừng, có ở request
         # và ở hội thoại trong danh sách (sidebar/Workspace).
         assert datetime.fromisoformat(view["paused_at"]) == analyst_paused_at
-        listed = client.get("/api/v1/conversations", headers=headers()).json()["items"]
-        assert next(item for item in listed if item["conversation_id"] == conversation_id)["paused_at"] == view["paused_at"]
+        assert listed()["paused_at"] == view["paused_at"] and listed()["working"] is False
         # Model đã chọn gọi tool trước khi dừng nhưng tool chưa chạy.
         assert [c.phase for c in PauseFlowModel.contexts if c.agent_id == ANALYST] == ["act"]
         run_view = client.get(f"/api/v1/runs/{analyst.run_id}", headers=headers()).json()
@@ -174,8 +179,7 @@ def test_pause_stops_child_before_tool_then_guidance_redirects_same_runs(sample,
         assert resumed.status_code == 200, resumed.text
         assert resumed.json()["pause_state"] is None and resumed.json()["version"] == version
         assert resumed.json()["paused_at"] is None
-        listed = client.get("/api/v1/conversations", headers=headers()).json()["items"]
-        assert next(item for item in listed if item["conversation_id"] == conversation_id)["paused_at"] is None
+        assert listed()["paused_at"] is None and listed()["working"] is True
         # Cùng key + payload: không ghi trùng; khác payload: 409; tiếp tục lần nữa (không còn dừng): 409.
         assert resume(client, headers, request_id, version, GUIDANCE, key=key).status_code == 200
         assert resume(client, headers, request_id, version, "khác", key=key).status_code == 409
@@ -184,6 +188,7 @@ def test_pause_stops_child_before_tool_then_guidance_redirects_same_runs(sample,
         results = worker.resume_paused_runs()
         assert [(item.run_id, item.status) for item in results] == [(analyst.run_id, "succeeded")]
 
+    assert listed()["working"] is False
     runs_after = tree(engine, processed.run_id)
     assert runs_after[ORCH].run_id == processed.run_id and runs_after[ORCH].status == "succeeded"
     assert runs_after[ANALYST].run_id == analyst.run_id and runs_after[ANALYST].status == "succeeded"

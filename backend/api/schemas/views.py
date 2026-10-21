@@ -82,8 +82,15 @@ class ConversationView(ContractModel):
     room_id: OpaqueId | None = None
     # Plan UI/UX 14/10 (T5): hội thoại có run đang chờ chính người xem trả lời (`input`) hoặc cấp quyền (`access`); chỉ
     # có khi đọc qua danh sách. None = không chờ người xem.
-    waiting_reason: Literal["input", "access"] | None = None
+    # Spec 140 §6: `approval` khi run chờ duyệt mà người duyệt là viewer; `waiting_proposal_id` là phiếu đang chờ.
+    # Cùng thứ tự với `wait_reason` của harness: typing cache Literal theo tập giá trị nên thứ tự khác làm enum trong
+    # OpenAPI đổi theo thứ tự import (contract test lệch khi chạy cả suite).
+    waiting_reason: Literal["approval", "access", "input"] | None = None
     waiting_since: UtcDatetime | None = None
+    waiting_proposal_id: OpaqueId | None = None
+    # Spec 140 §6 (AC-3): hội thoại có request đang xếp hàng hoặc đang chạy, không tạm dừng; chỉ có khi đọc qua danh
+    # sách. Thanh bên hiện "đang chạy" khi không chờ người xem.
+    working: bool = False
 
 
 class RoomMemberView(ContractModel):

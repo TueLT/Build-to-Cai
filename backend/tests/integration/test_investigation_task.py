@@ -125,6 +125,8 @@ def test_delegate_tao_dung_mot_task_dieu_tra_di_het_lifecycle(work):
     # Requester có grant task.read trên task:<agent> nên thấy task trong list.
     page = work.client.get("/api/v1/tasks", headers=work.headers)
     assert [item["task_id"] for item in page.json()["items"]] == [task.task_id]
+    # Spec 140 §6: task nối với hội thoại của run (mở hội thoại từ việc, không lặp dòng ở "Cần bạn xử lý").
+    assert task.conversation_id == work.conv and page.json()["items"][0]["conversation_id"] == work.conv
 
 
 def test_chat_thuong_khong_tao_task_tren_board(work):

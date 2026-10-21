@@ -110,6 +110,20 @@ describe('App — hội thoại mới từ sidebar khi đang mở một hội th
   });
 });
 
+describe('App — giao việc ở Trang chính', () => {
+  it('hội thoại vừa tạo lên URL (F5 mở lại đúng hội thoại), không kẹt ở /conversations/new', async () => {
+    const stub = stubApi();
+    window.history.pushState({}, '', '/workspace');
+    render(<App />);
+    const box = await screen.findByRole('textbox', { name: 'Nội dung giao việc' });
+    fireEvent.change(box, { target: { value: 'Ra soat ton kho A' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Giao việc' })).toBeEnabled());
+    fireEvent.submit(box.closest('form')!);
+    await waitFor(() => expect(stub.callsTo('/conversations').some((call) => call.method === 'POST')).toBe(true));
+    await waitFor(() => expect(window.location.pathname).toBe('/conversations/conv-new'));
+  });
+});
+
 describe('App — mục Phòng ở sidebar', () => {
   it('người dùng thường thấy phòng mình là thành viên', async () => {
     stubApi({ rooms: [ROOM] });

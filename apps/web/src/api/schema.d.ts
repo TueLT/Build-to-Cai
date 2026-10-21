@@ -3983,10 +3983,17 @@ export interface components {
       title: string | null;
       /** Version */
       version: number;
+      /** Waiting Proposal Id */
+      waiting_proposal_id?: string | null;
       /** Waiting Reason */
-      waiting_reason?: ("input" | "access") | null;
+      waiting_reason?: ("approval" | "access" | "input") | null;
       /** Waiting Since */
       waiting_since?: string | null;
+      /**
+       * Working
+       * @default false
+       */
+      working?: boolean;
     };
     /** CorpusErrorView */
     CorpusErrorView: {

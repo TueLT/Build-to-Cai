@@ -6,7 +6,7 @@ import { formatPausedSince } from './pausedSince';
 import { PinnedAgentsContext, usePinnedAgentsState } from '../../api/usePinnedAgents';
 import { DEV_PERSONAS } from '../../api/identities';
 import { jsonResponse, stubFetch } from '../../test/apiStub';
-import { ApiError, type OrgMembership } from '../../api/client';
+import { ApiError, type ConversationView, type OrgMembership } from '../../api/client';
 import { renderWithToaster } from '../../test/renderWithToaster';
 import { toggleSidebarCollapsed } from '../../lib/sidebarCollapse';
 
@@ -46,6 +46,51 @@ describe('hội thoại trong sidebar (Spec 020)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Tồn kho kho-a tuần này?' }));
     expect(onSelectConversation).toHaveBeenCalledWith(titled);
+  });
+});
+
+describe('trạng thái ở thanh bên (Spec 140 §6, AC-3)', () => {
+  function renderWith(conversations: ConversationView[], inboxCount = 0) {
+    render(
+      <MemoryRouter>
+        <Sidebar
+          currentPage="workspace" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]}
+          onLogout={vi.fn()} pendingTaskCount={0} inboxCount={inboxCount} agents={[AGENT]} conversations={conversations}
+          conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
+          onNewConversation={vi.fn()} onSelectConversation={vi.fn()}
+          isMobileOpen={false} onCloseMobile={vi.fn()} onToggleSidebar={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+  }
+
+  it('hội thoại chờ bạn: dòng "Đang chờ bạn trả lời", agent có chấm "cần bạn" và nhãn đọc được; mục Cần bạn xử lý có số', () => {
+    renderWith([
+      { ...conversation('conv-2', '2026-09-28T02:00:00Z', 'Kho nào?'), waiting_reason: 'input' },
+      { ...conversation('conv-1', '2026-09-28T01:00:00Z', 'Đang làm'), working: true },
+    ], 3);
+    const agent = screen.getByRole('button', { name: /Điều phối rà soát kho, 1 cuộc trò chuyện đang chờ bạn/ });
+    expect(agent.querySelector('[data-attention="needs"]')).not.toBeNull();
+    expect(screen.getByRole('button', { name: /^Cần bạn xử lý/ })).toHaveTextContent('3');
+    fireEvent.click(agent);
+    expect(screen.getByTestId('conversation-needs-you')).toHaveTextContent('Đang chờ bạn trả lời');
+    expect(screen.getByTestId('conversation-working')).toHaveTextContent('Đang chạy');
+  });
+
+  it('chỉ có hội thoại đang chạy: chấm "đang chạy"; tạm dừng thì không tính là đang chạy', () => {
+    renderWith([{ ...conversation('conv-1', '2026-09-28T01:00:00Z', 'Đang làm'), working: true }]);
+    const agent = screen.getByRole('button', { name: /Điều phối rà soát kho, Đang chạy/ });
+    expect(agent.querySelector('[data-attention="working"]')).not.toBeNull();
+  });
+
+  it('hội thoại tạm dừng: không có chấm, dòng tạm dừng giữ nguyên', () => {
+    renderWith([{ ...conversation('conv-1', '2026-09-28T01:00:00Z', 'Dừng'), working: true,
+      paused_at: '2026-09-28T01:05:00Z' }]);
+    const agent = screen.getByRole('button', { name: /^Điều phối rà soát kho/ });
+    expect(agent.querySelector('[data-attention]')).toBeNull();
+    fireEvent.click(agent);
+    expect(screen.getByTestId('conversation-paused')).toBeInTheDocument();
+    expect(screen.queryByTestId('conversation-working')).toBeNull();
   });
 });
 
@@ -502,7 +547,7 @@ describe('sidebar thu gọn (thanh 64px)', () => {
     expect(document.querySelector('aside.sidebar')).toHaveClass('sidebar-collapsed');
     const nav = screen.getByRole('navigation', { name: 'Điều hướng chính' });
     expect(within(nav).getAllByRole('button').map((button) => button.dataset.railTip))
-      .toEqual(['Trang chính', 'Công việc (2)', 'Thành viên']);
+      .toEqual(['Trang chính', 'Cần bạn xử lý', 'Công việc (2)', 'Thành viên']);
     // Chữ chỉ ẩn bằng CSS: tên vẫn đọc được.
     expect(within(nav).getByRole('button', { name: /^Công việc/ })).toHaveAttribute('aria-current', 'page');
 

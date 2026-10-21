@@ -26,7 +26,8 @@ export function formatRelativeTime(value: string, language?: string): string {
   if (Number.isNaN(diff)) return '';
   const format = new Intl.RelativeTimeFormat(uiLocale(language), { numeric: 'auto' });
   const steps: [Intl.RelativeTimeFormatUnit, number][] = [['minute', 60], ['hour', 3600], ['day', 86400], ['week', 604800]];
-  if (Math.abs(diff) < 60) return format.format(0, 'minute');
+  // Dưới một phút: "bây giờ" / "now" (không phải "phút này" / "this minute").
+  if (Math.abs(diff) < 60) return format.format(0, 'second');
   for (let i = steps.length - 1; i >= 0; i--) {
     const [unit, seconds] = steps[i];
     if (Math.abs(diff) >= seconds) return format.format(Math.round(diff / seconds), unit);

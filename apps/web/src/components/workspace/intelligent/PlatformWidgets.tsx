@@ -19,11 +19,11 @@ import type { WidgetBlock, WidgetSize } from './widgetSpec';
 
 // ---------- Cần bạn xử lý ----------
 
-type ActionCategory = 'approve' | 'answer' | 'ticket' | 'waiting';
+export type ActionCategory = 'approve' | 'answer' | 'ticket' | 'waiting';
 
-const CATEGORY_ORDER: ActionCategory[] = ['approve', 'answer', 'ticket', 'waiting'];
+export const CATEGORY_ORDER: ActionCategory[] = ['approve', 'answer', 'ticket', 'waiting'];
 
-const CATEGORY_VIEW: Record<ActionCategory, { icon: typeof AlertCircle; text: string; soft: string }> = {
+export const CATEGORY_VIEW: Record<ActionCategory, { icon: typeof AlertCircle; text: string; soft: string }> = {
   approve: { icon: AlertCircle, text: 'text-[var(--decide)]', soft: 'bg-[var(--decide-soft)]' },
   answer: { icon: CircleHelp, text: 'text-[var(--decide)]', soft: 'bg-[var(--decide-soft)]' },
   ticket: { icon: Ticket, text: 'text-[var(--info)]', soft: 'bg-[var(--info-soft)]' },
@@ -36,7 +36,7 @@ const CATEGORY_VIEW: Record<ActionCategory, { icon: typeof AlertCircle; text: st
  * sách hội thoại riêng; hội thoại phòng không có ở đó nên thông báo của nó là dòng thay thế. `task.assigned` đã có dòng task;
  * thông báo thông tin (kết quả, lỗi, nhắc tên…) chỉ ở chuông.
  */
-const TODO_KINDS: Record<string, ActionCategory> = {
+export const TODO_KINDS: Record<string, ActionCategory> = {
   'approval.requested': 'approve',
   'access.requested': 'answer',
   'room.question': 'answer',
@@ -59,54 +59,90 @@ export function todoNotifications(unread: NotificationView[], taken: Set<string>
   });
 }
 
-interface ActionItem {
+export interface ActionItem {
   key: string;
   category: ActionCategory;
   /** Chữ xem trước một dòng (Spec 097); `full` là chữ thường đầy đủ cho tooltip. */
   text: string;
   full: string;
   meta?: string;
+  /** Lúc việc bắt đầu chờ (hội thoại chờ, thông báo); việc đang chờ không có. */
+  at?: string;
   open: () => void;
   openLabel: string;
 }
 
-export function ActionWidget({ size, unread, waiting, asking = [], humanize, refLabel, onOpenNotification, onSelectTask,
-  onOpenConversation }: {
-  size: WidgetSize;
+export interface ActionSources {
   unread: NotificationView[]; waiting: TaskView[]; humanize: (text: string) => string; refLabel: (ref: string) => string;
-  /** Hội thoại có agent đang chờ chính người xem trả lời hoặc cấp quyền (`waiting_reason` của danh sách hội thoại). */
+  /** Hội thoại có agent đang chờ chính người xem trả lời, cấp quyền hoặc duyệt (`waiting_reason` của danh sách hội thoại). */
   asking?: ConversationView[];
   onOpenNotification: (item: NotificationView) => void; onSelectTask: (task: TaskView) => void;
   onOpenConversation?: (conversationId: string) => void;
-}) {
-  const { t } = useTranslation();
-  // Hội thoại đang chờ người xem đã là một dòng: thông báo câu hỏi/chờ quyền của cùng hội thoại không lặp lại.
-  const notes = todoNotifications(unread, new Set(asking.map((item) => todoKey('answer', item.conversation_id))));
-  if (!notes.length && !waiting.length && !asking.length) {
-    return <p className="py-2 text-xs text-[var(--muted-foreground)]">{t('workspace.noActionItems')}</p>;
-  }
+  /** Mở phiếu duyệt đang chờ (`waiting_proposal_id`); không truyền thì mở hội thoại. */
+  onOpenProposal?: (proposalId: string) => void;
+}
 
+/** Khóa bỏ trùng của một hội thoại đang chờ: phiếu duyệt theo đề xuất (trùng thông báo duyệt), còn lại theo hội thoại. */
+const askingKey = (item: ConversationView) => (item.waiting_reason === 'approval' && item.waiting_proposal_id
+  ? todoKey('approve', item.waiting_proposal_id) : todoKey('answer', item.conversation_id));
+
+const ASKING_TEXT = { input: 'intelligentWs.action.inputWait', access: 'intelligentWs.action.accessWait',
+  approval: 'intelligentWs.action.approvalWait' } as const;
+
+/** Thông báo việc cần làm còn lại sau khi bỏ trùng với hội thoại đang chờ người xem (cùng hội thoại chỉ một dòng). */
+function notesBesides(unread: NotificationView[], asking: ConversationView[]) {
+  return todoNotifications(unread, new Set(asking.map(askingKey)));
+}
+
+/**
+ * Số trên mục "Cần bạn xử lý" (Spec 140 §6): việc chỉ người xem gỡ được — duyệt, trả lời/cấp quyền, ticket. Việc đang chờ
+ * không tính vì đã có số ở mục Công việc.
+ */
+export function attentionCount(unread: NotificationView[], asking: ConversationView[]): number {
+  return asking.length + notesBesides(unread, asking).length;
+}
+
+/** Danh sách việc cần xử lý dùng chung cho widget Trang chính và trang `/inbox`: việc gấp (duyệt, trả lời) trước. */
+export function useActionItems({ unread, waiting, asking = [], humanize, refLabel, onOpenNotification, onSelectTask,
+  onOpenConversation, onOpenProposal }: ActionSources): ActionItem[] {
+  const { t } = useTranslation();
+  const notes = notesBesides(unread, asking);
+  // Việc đang chờ của chính hội thoại đang hỏi/chờ duyệt đã có dòng ở trên: một việc, một dòng.
+  const askingIds = new Set(asking.map((item) => item.conversation_id));
+  const tasks = waiting.filter((task) => !(task.status === 'waiting' && task.conversation_id && askingIds.has(task.conversation_id)));
   const plain = (raw: string) => ({ text: previewText(raw), full: previewText(raw, Infinity) });
   const items: ActionItem[] = [
-    ...asking.map((item) => ({
-      key: `asking:${item.conversation_id}`, category: 'answer' as const,
-      ...plain(t(item.waiting_reason === 'access' ? 'intelligentWs.action.accessWait' : 'intelligentWs.action.inputWait',
-        { name: refLabel(item.target_agent_id) })),
-      meta: previewText(item.title) || undefined,
-      open: () => onOpenConversation?.(item.conversation_id), openLabel: t('workspace.openChat'),
-    })),
+    ...asking.map((item) => {
+      const proposalId = item.waiting_reason === 'approval' ? item.waiting_proposal_id : null;
+      return {
+        key: `asking:${item.conversation_id}`, category: proposalId ? 'approve' as const : 'answer' as const,
+        ...plain(t(ASKING_TEXT[item.waiting_reason ?? 'input'], { name: refLabel(item.target_agent_id) })),
+        // Tên đầy đủ: dòng tự cắt bằng CSS theo bề ngang (widget, trang /inbox).
+        meta: previewText(item.title, Infinity) || undefined, at: item.waiting_since ?? undefined,
+        open: () => (proposalId && onOpenProposal ? onOpenProposal(proposalId) : onOpenConversation?.(item.conversation_id)),
+        openLabel: proposalId && onOpenProposal ? t('workspace.notification.open') : t('workspace.openChat'),
+      };
+    }),
     ...notes.map((item) => ({
-      key: item.notification_id, category: TODO_KINDS[item.kind], ...plain(humanize(item.summary)),
+      key: item.notification_id, category: TODO_KINDS[item.kind], ...plain(humanize(item.summary)), at: item.created_at,
       open: () => onOpenNotification(item), openLabel: t('workspace.notification.open'),
     })),
-    ...waiting.map((task) => ({
+    ...tasks.map((task) => ({
       key: task.task_id, category: 'waiting' as const, ...plain(task.objective),
       meta: task.status === 'open' ? t('intelligentWs.action.toAccept') : refLabel(task.assignee_ref),
       open: () => onSelectTask(task), openLabel: t('workspace.view'),
     })),
   ];
   // Việc gấp (cần duyệt, lỗi) lên trước; trong cùng loại giữ thứ tự mới nhất của API.
-  items.sort((a, b) => CATEGORY_ORDER.indexOf(a.category) - CATEGORY_ORDER.indexOf(b.category));
+  return items.sort((a, b) => CATEGORY_ORDER.indexOf(a.category) - CATEGORY_ORDER.indexOf(b.category));
+}
+
+export function ActionWidget({ size, ...sources }: ActionSources & { size: WidgetSize }) {
+  const { t } = useTranslation();
+  const items = useActionItems(sources);
+  if (!items.length) {
+    return <p className="py-2 text-xs text-[var(--muted-foreground)]">{t('workspace.noActionItems')}</p>;
+  }
   const counts = CATEGORY_ORDER.map((category) => [category, items.filter((item) => item.category === category).length] as const)
     .filter(([, count]) => count > 0);
 
