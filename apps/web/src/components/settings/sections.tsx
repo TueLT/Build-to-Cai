@@ -1,0 +1,49 @@
+import type { ReactNode } from 'react';
+import { Cpu, ListChecks, MessageSquare, Plug, SlidersHorizontal, UserRound, type IconNode } from 'lucide';
+import { ApprovalModeSettings, ChatAppearanceSettings, ModelSettingsPanel, useModelSettingsAccess } from '../workspace/SettingsView';
+import { ConnectionsView } from '../workspace/ConnectionsView';
+import { ProfileSettings } from './ProfileSettings';
+import { PreferencesSettings } from './PreferencesSettings';
+
+export type SettingsGroup = 'personal' | 'org';
+
+/**
+ * Một mục của Cài đặt (Spec 140 §4). Thêm mục mới = thêm một dòng vào `SETTINGS_SECTIONS`: route `/settings/<path>`,
+ * nhãn ở `settings.nav.<id>` (vi và en), icon lucide, nội dung. `useVisible` là hook probe quyền/API của mục: `null` khi
+ * đang probe, `false` thì mục ẩn và mở thẳng URL chuyển về trang đầu của Cài đặt. Hook được gọi ở mọi lần render theo
+ * đúng thứ tự của danh sách, nên danh sách phải cố định (không thêm/bớt lúc chạy).
+ */
+export interface SettingsSection {
+  id: string;
+  path: string;
+  group: SettingsGroup;
+  icon: IconNode;
+  render: (props: { devUser: string }) => ReactNode;
+  useVisible?: (devUser: string) => boolean | null;
+}
+
+const always = () => true;
+
+export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
+  { id: 'profile', path: 'profile', group: 'personal', icon: UserRound, render: () => <ProfileSettings /> },
+  { id: 'preferences', path: 'preferences', group: 'personal', icon: SlidersHorizontal, render: () => <PreferencesSettings /> },
+  // Kết nối luôn hiện (Spec 032: phần "Tài khoản của bạn" cho mọi member; phần quản trị tự ẩn khi GET /connectors 403).
+  { id: 'connectors', path: 'connectors', group: 'personal', icon: Plug,
+    render: ({ devUser }) => <ConnectionsView devUser={devUser} /> },
+  { id: 'approval', path: 'approval', group: 'personal', icon: ListChecks, render: () => <ApprovalModeSettings /> },
+  { id: 'appearance', path: 'appearance', group: 'personal', icon: MessageSquare, render: () => <ChatAppearanceSettings /> },
+  // Spec 033: thiết lập model của org, chỉ khi GET /settings/model trả 200 (`agent.configure` trên mọi agent).
+  { id: 'model', path: 'model', group: 'org', icon: Cpu, render: ({ devUser }) => <ModelSettingsPanel devUser={devUser} />,
+    useVisible: useModelSettingsAccess },
+];
+
+export const SETTINGS_GROUPS: readonly SettingsGroup[] = ['personal', 'org'];
+
+/** Mục hiện được (probe xong và cho phép) và còn đang probe, theo đúng thứ tự registry. */
+export function useSettingsSections(devUser: string): { visible: SettingsSection[]; pending: boolean } {
+  const states = SETTINGS_SECTIONS.map((section) => (section.useVisible ?? always)(devUser));
+  return {
+    visible: SETTINGS_SECTIONS.filter((_, index) => states[index] === true),
+    pending: states.some((state) => state === null),
+  };
+}

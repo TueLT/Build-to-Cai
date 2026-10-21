@@ -1355,7 +1355,25 @@ export const en: Translations = {
   },
   settings: {
     navLabel: 'Settings sections',
-    nav: { model: 'Model', connectors: 'Connectors', approval: 'Approval mode', appearance: 'Appearance' },
+    nav: {
+      profile: 'Profile', preferences: 'Preferences', connectors: 'Connections', approval: 'Approval mode',
+      appearance: 'Chat appearance', model: 'Model',
+    },
+    groups: { personal: 'Personal', org: 'Organization' },
+    backToList: 'Settings',
+    profile: {
+      title: 'Profile',
+      email: 'Email',
+      noEmail: 'No email yet',
+      signIn: 'Signed in with',
+      methods: { google: 'Google account', dev: 'Sample person (test environment)' },
+      org: 'Organization',
+      position: 'Position',
+      reportsTo: 'Reports to',
+      managedByAdmin: 'Your name, position and reporting line are managed by your organization admin.',
+      signOutTitle: 'Sign out',
+      signOutIntro: 'Sign out of cAI in this browser.',
+    },
     intro: 'Model settings for every agent in the org. Deployment values are the defaults and the ceilings: the org can only lower them. New runs use the saved settings; running runs keep the settings they started with.',
     loading: 'Loading settings…',
     sections: {
