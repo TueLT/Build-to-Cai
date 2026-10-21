@@ -34,27 +34,23 @@ def page_limits() -> tuple[int, int]:
 
 
 ENVIRONMENT_ENV = "CAI_ENV"
-# `test` chỉ dùng cho pytest/E2E. `demo`: deployment dùng thử có đăng nhập demo (X-Dev-User) và
-# config editor, BẮT BUỘC đặt sau access gate (Cloudflare Access / basic auth). `production` chặn cả hai.
+# `test` chỉ dùng cho pytest/E2E. `demo`: deployment dùng thử có đăng nhập demo (X-Dev-User), BẮT BUỘC đặt sau access
+# gate (Cloudflare Access / basic auth). `production` chặn đăng nhập demo. Sửa cấu hình (agent, role, Template, connector,
+# space, thiết lập model) chạy ở mọi môi trường, chỉ theo quyền của role và có audit (Spec 112 §3.8).
 ENVIRONMENTS = ("local", "test", "demo", "production")
-# Môi trường được bật nhận diện tạm (demo login) và config editor lưu trực tiếp.
+# Môi trường được bật nhận diện tạm (demo login).
 DEMO_FEATURE_ENVIRONMENTS = frozenset({"local", "test", "demo"})
 
 
 def deployment_environment() -> str:
     """`CAI_ENV` bắt buộc cho API và worker; không có mặc định để môi trường thật không vô tình
-    chạy như local (nhận diện tạm `X-Dev-User`, config editor demo)."""
+    chạy như local (nhận diện tạm `X-Dev-User`)."""
     value = os.environ.get(ENVIRONMENT_ENV)
     if not value:
         raise ConfigurationError(f"Chưa đặt {ENVIRONMENT_ENV} ({' | '.join(ENVIRONMENTS)}); xem .env.example")
     if value not in ENVIRONMENTS:
         raise ConfigurationError(f"{ENVIRONMENT_ENV} phải là một trong: {', '.join(ENVIRONMENTS)}")
     return value
-
-
-def demo_features_allowed() -> bool:
-    """Demo login và config editor chỉ chạy ở local/test/demo; `production` luôn chặn."""
-    return deployment_environment() in DEMO_FEATURE_ENVIRONMENTS
 
 
 # --- Tracing (Spec 013 §4 chỗ nối; Spec 038 LangSmith) ---

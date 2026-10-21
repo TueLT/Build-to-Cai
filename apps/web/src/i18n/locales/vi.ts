@@ -244,7 +244,6 @@ export const vi = {
   apiError: {
     server: 'cAI gặp lỗi khi xử lý việc này. Hãy thử lại sau ít phút; nếu vẫn lỗi, gửi mã yêu cầu cho quản trị viên.',
     technical: 'Chi tiết kỹ thuật',
-    demo_configuration_only: 'Môi trường này không cho sửa cấu hình agent (chỉ bật ở local/test/demo).',
     template_not_configured: 'Tổ chức chưa được thiết lập xong. Hãy nhờ quản trị viên hoàn tất thiết lập.',
     attendee_not_in_org: 'Có người được mời không thuộc org hoặc chưa liên kết tài khoản Google.',
     not_organizer: 'Bạn không phải người tổ chức sự kiện này nên không dời hay hủy được.',

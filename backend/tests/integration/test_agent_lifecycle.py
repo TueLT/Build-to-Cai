@@ -182,14 +182,19 @@ def test_create_rejects_escalation_with_clear_reason(sample, engine):
     assert under_parent.status_code == 403 and f"parent_not_configurable:{ORCH}" in under_parent.json()["message"]
 
 
-def test_production_refuses_create_and_status(sample, monkeypatch):
+def test_production_allows_create_and_status_by_role(sample, engine, monkeypatch):
+    """Spec 112 §3.8: ở production tạo và tắt/bật agent chỉ theo quyền của role (như mọi môi trường), có audit."""
     client, services, headers = sample
-    version = current_version_of(client, headers, MANAGER)
     monkeypatch.setenv("CAI_ENV", "production")
-    for response in (client.get("/api/v1/agents/creation-options", headers=headers(MANAGER)),
-                     client.post("/api/v1/agents", json=body(version), headers=headers(MANAGER)),
-                     set_status(client, headers, ANALYST, True, version=version)):
-        assert response.status_code == 403 and "demo_configuration_only" in response.json()["message"]
+    assert client.get("/api/v1/agents/creation-options", headers=headers(MANAGER)).status_code == 200
+    created = create(client, headers, user=MANAGER)
+    assert created.status_code == 201, created.text
+    denied = set_status(client, headers, ANALYST, True, user=REVIEWER)
+    assert denied.status_code == 403 and denied.json()["code"] == "forbidden"
+    assert set_status(client, headers, ANALYST, True).status_code == 200
+    assert set_status(client, headers, ANALYST, False).status_code == 200
+    assert audits(engine, "agent.disabled")[-1]["resource_id"] == ANALYST
+    assert audits(engine, "agent.enabled")[-1]["resource_id"] == ANALYST
 
 
 # --- Tắt / bật (acceptance 4, 5) ---
@@ -252,7 +257,9 @@ def test_disable_blocks_new_requests_keeps_running_run_hides_delegate_and_enable
     with monkeypatch.context() as production:
         production.setenv("CAI_ENV", "production")
         assert members_disabled(client, headers, MANAGER) == {ANALYST: True, ORCH: False, MANAGER: False}
-        assert client.get("/api/v1/agents", headers=headers(MANAGER)).status_code == 403
+        # Spec 112 §3.8: production cũng đọc cấu hình theo quyền (MANAGER có agent.read), không còn chặn theo môi trường.
+        prod_listed = {a["agent_id"]: a for a in client.get("/api/v1/agents", headers=headers(MANAGER)).json()["items"]}
+        assert prod_listed[ANALYST]["disabled"] is True and prod_listed[ORCH]["disabled"] is False
     assert client.get(f"/api/v1/members/{ANALYST}", headers=headers(NO_ROLE)).json()["disabled"] is True
 
     # Request mới → agent_disabled; run đang chạy vẫn xong (đã pin version).
