@@ -27,6 +27,8 @@ export const modKeyLabel = () => (isMacPlatform() ? '⌘' : 'Ctrl');
 
 function isTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
+  // Ô nhập của dialog đang chạy hiệu ứng đóng (`inert`) còn giữ focus vài trăm ms: không tính là đang gõ.
+  if (target.closest('[inert]')) return false;
   if (target.isContentEditable) return true;
   const tag = target.tagName;
   if (tag === 'TEXTAREA' || tag === 'SELECT') return true;

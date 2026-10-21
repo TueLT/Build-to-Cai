@@ -41,6 +41,15 @@ describe('useGlobalHotkeys', () => {
     expect(handlers.onGo).toHaveBeenCalledTimes(1);
   });
 
+  it('ô nhập của dialog đang đóng (inert) không chặn phím một chữ', () => {
+    const handlers = setup();
+    const closing = document.body.appendChild(document.createElement('div'));
+    closing.setAttribute('inert', '');
+    const input = closing.appendChild(document.createElement('input'));
+    press('?', { shiftKey: true }, input);
+    expect(handlers.onShortcuts).toHaveBeenCalledTimes(1);
+  });
+
   it('phím một chữ bỏ qua khi đang gõ, có phím bổ trợ, hoặc có dialog mở', () => {
     const handlers = setup();
     const textarea = document.body.appendChild(document.createElement('textarea'));
