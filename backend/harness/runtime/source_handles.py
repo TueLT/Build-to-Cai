@@ -299,7 +299,7 @@ class SourceView:
             for key, child in item.items():
                 if evidence and key in _EVIDENCE_DROP or retrieval and key in _RETRIEVAL_DROP:
                     continue
-                if tool_result and (key == "args" or key == "reused_from_call" and child is None):
+                if tool_result and (key in ("args", "connection_needed") or key == "reused_from_call" and child is None):
                     continue
                 if key == "source_ref" and is_source_ref(child):
                     handle = self._handle(child)

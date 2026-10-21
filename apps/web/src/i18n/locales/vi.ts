@@ -1768,6 +1768,24 @@ export const vi = {
       unlinkFailed: 'Chưa thu hồi được tài khoản (máy chủ connector không truy cập được). Bấm Ngắt kết nối lần nữa khi máy chủ chạy lại.',
     },
     // Spec 130 §9.2: nhiều tài khoản mỗi connector, trạng thái từng tài khoản (north star AP-2, AP-3, AP-10).
+    card: {
+      title: {
+        not_connected: 'Cần kết nối {{name}} để làm tiếp',
+        reauth_required: 'Kết nối {{name}} đã hết hạn',
+        missing_scopes: '{{name}} cần thêm quyền để làm tiếp',
+      },
+      bodyUser: 'Agent dùng tài khoản {{name}} của chính bạn cho việc này; người khác không dùng được tài khoản của bạn.',
+      bodyOrg: 'Agent dùng tài khoản {{name}} chung của tổ chức cho việc này.',
+      askAdmin: 'Admin của tổ chức cần kết nối {{name}} ở Cài đặt › Kết nối; sau đó nhắn agent làm tiếp.',
+      connect: 'Kết nối',
+      reconnect: 'Kết nối lại',
+      grant: 'Cấp thêm quyền',
+      waiting: 'Đang chờ bạn đăng nhập ở cửa sổ mới…',
+      connectedTitle: 'Đã kết nối {{name}}',
+      connectedBody: 'Agent dùng {{label}} từ lần nhắn tới.',
+      continue: 'Làm tiếp',
+      continuePrompt: 'Mình đã kết nối {{name}}, làm tiếp việc vừa rồi nhé.',
+    },
     accounts: {
       listLabel: 'Tài khoản đã kết nối của {{name}}',
       unnamed: 'Tài khoản không có tên',

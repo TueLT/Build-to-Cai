@@ -377,6 +377,59 @@ def test_remote_outcome_unknown_is_unconfirmed(sample, writer, monkeypatch, remo
     assert direct.error.code == "tool_error"
 
 
+@pytest.mark.parametrize(("remote", "reason"), [("account_not_connected", "not_connected"),
+                                              ("account_reauth_required", "reauth_required"),
+                                              ("google_not_connected", "not_connected"),
+                                              ("insufficient_scope", "missing_scopes"), ("permission_denied", None)])
+def test_account_error_carries_connect_card(sample, writer, monkeypatch, remote, reason):
+    """Spec 137: lỗi tài khoản của server (mã có cấu trúc) → `connection_needed` cho thẻ "Kết nối" trong hội thoại + câu
+    cố định cho model; lỗi khác không có thẻ. Binding `env:` (không phải mục danh mục) không có thẻ."""
+    import integrations.mcp_gateway as gateway_module
+    from mcp.types import CallToolResult, TextContent
+
+    def answer(*args, **kwargs):
+        text = '{"error": {"code": "%s", "message": "x"}}' % remote
+        return CallToolResult(content=[TextContent(type="text", text=text)], is_error=True)
+
+    monkeypatch.setattr(gateway_module, "call_tool", answer)
+    gw, _, _ = gateway(sample)
+    result = write(gw).result
+    assert result.error.code == "tool_error"
+    if reason is None:
+        assert result.connection_needed is None and gateway_module.CONNECT_CARD_NOTE not in result.limitations
+    else:
+        need = result.connection_needed
+        assert (need.connector_id, need.account, need.reason) == ("servicedesk", "org", reason)
+        assert need.connector_name  # tên hiển thị từ danh mục
+        assert gateway_module.CONNECT_CARD_NOTE in result.limitations
+    direct = gw.call_tool(ToolCallOutcome(tool_id="ticket_lookup", args={"ticket_id": "TCK-1001"}), run_id="r",
+                          agent_id=AGENT, scope_ref="s", verify_manifest=False)
+    assert direct.connection_needed is None
+
+
+def test_connection_needed_for_personal_binding():
+    from integrations.mcp_gateway import connection_needed
+    from template.connectors import McpParams
+
+    personal = McpParams(server_ref="directory:google-personal", remote_tool="drive_search", account="user")
+    need = connection_needed(personal, "user_account_not_connected")
+    assert (need.connector_id, need.account, need.reason, need.connector_name) == (
+        "google-personal", "user", "not_connected", None)  # không có trong danh mục của test: chỉ thiếu tên
+    assert connection_needed(personal, "rate_limited") is None
+    assert connection_needed(McpParams(server_ref="env:X", remote_tool="t"), "account_not_connected") is None
+
+
+def test_model_view_drops_connection_hint():
+    """Model không thấy `connection_needed` (đã có câu cố định trong `limitations`)."""
+    from harness.runtime.source_handles import HandleMap, LabelInfo, SourceView
+    from harness.runtime.types import ConnectionNeeded, ToolCallResult
+
+    result = ToolCallResult(tool_id="t", call_id="c", status="error", limitations=["note"],
+                            connection_needed=ConnectionNeeded(connector_id="x", account="org", reason="not_connected"))
+    view = SourceView(HandleMap(), LabelInfo()).render(result.model_dump(mode="json"))
+    assert "connection_needed" not in view and view["limitations"] == ["note"]
+
+
 # --- Giới hạn theo connector (acceptance 6) ---
 
 

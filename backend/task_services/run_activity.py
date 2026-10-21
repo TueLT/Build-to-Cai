@@ -27,7 +27,7 @@ _SUBTREE = text(
 # Field trong `detail` của dòng được đưa ra view (phẳng, có kiểu); field khác không ra wire.
 _DETAIL_FIELDS = ("tool_id", "args_preview", "activity_label", "quality_flag", "business_status", "result_chars", "call_id", "code_line",
                   "assignment_id", "child_run_id", "objective_preview", "tree_steps_used", "tree_budget",
-                  "tree_tokens_used", "tree_token_budget")
+                  "tree_tokens_used", "tree_token_budget", "connection_needed")
 
 
 def item_view(row: dict[str, Any]) -> dict[str, Any]:
