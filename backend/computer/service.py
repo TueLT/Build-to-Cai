@@ -212,6 +212,12 @@ def _now(conn) -> datetime:
     return conn.execute(select(func.now())).scalar_one()
 
 
+def _run_stopped(conn, org_id: str, run_id: str) -> bool:
+    """Run giữ lease đã dừng (xong, lỗi, chờ người): lease của nó không còn ai lái, run khác nhận ngay thay vì chờ hết hạn."""
+    status = conn.execute(select(runs.c.status).where(runs.c.org_id == org_id, runs.c.run_id == run_id)).scalar()
+    return status is not None and status != "running"
+
+
 class ComputerSessions:
     def __init__(self, engine: Engine, *, settings: ComputerSettings | None = None, blobs: BlobStore | None = None,
                  backends: Callable[[str], ComputerBackend] = backend_for,
@@ -334,7 +340,7 @@ class ComputerSessions:
                 elif row.controller == "user":
                     return "computer_user_control", row
                 elif (row.driver_run_id not in (None, run_id) and row.driver_lease_until is not None
-                      and row.driver_lease_until > now):
+                      and row.driver_lease_until > now and not _run_stopped(conn, row.org_id, row.driver_run_id)):
                     return "computer_busy", row
                 else:
                     conn.execute(update(computer_sessions).where(computer_sessions.c.session_id == row.session_id)

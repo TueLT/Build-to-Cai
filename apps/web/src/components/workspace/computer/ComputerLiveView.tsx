@@ -26,10 +26,12 @@ const STATUS_TONE: Record<LiveStatus | 'starting', string> = {
  * nối / trực tiếp / đang nối lại / không kết nối được / đã kết thúc), ai đang điều khiển, trang đang mở, khung hình, và
  * nút **Tiếp quản** / **Trả quyền**. Xem không trao quyền; chỉ chủ phiên tiếp quản được (server kiểm).
  */
-export function ComputerLiveView({ session, devUser, onSessionChange, footer, onUnreachable }: {
+export function ComputerLiveView({ session, devUser, onSessionChange, onEnded, footer, onUnreachable }: {
   session: ComputerSessionView;
   devUser: string;
   onSessionChange: (session: ComputerSessionView) => void;
+  /** Server báo phiên đã kết thúc (đóng 4404) trước khi `session` kịp đổi: nơi giữ phiên đọc lại. */
+  onEnded?: () => void;
   /** Nút thêm ở hàng điều khiển (vd. "Xong, tiếp tục" của thẻ giao bước). */
   footer?: React.ReactNode;
   /** Hiện các bước sửa (ER-4) khi live view không kết nối được. */
@@ -46,6 +48,11 @@ export function ComputerLiveView({ session, devUser, onSessionChange, footer, on
   // Kết quả của Tiếp quản/Trả quyền hiện ngay, tới khi tin trạng thái kế của live view (≤ 1 giây) xác nhận.
   const [requested, setRequested] = useState<ComputerSessionView['controller'] | null>(null);
   useEffect(() => setRequested(null), [live.state.controller]);
+  const onEndedRef = useRef(onEnded);
+  onEndedRef.current = onEnded;
+  useEffect(() => {
+    if (live.status === 'ended' && !sessionEnded) onEndedRef.current?.();
+  }, [live.status, sessionEnded]);
 
   const controller = requested ?? live.state.controller ?? session.controller;
   const status: LiveStatus | 'starting' = sessionEnded ? 'ended'
@@ -81,7 +88,7 @@ export function ComputerLiveView({ session, devUser, onSessionChange, footer, on
   };
 
   const overlay = !ended && (live.status !== 'live' || !live.hasFrame) ? (
-    <div role="status" className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[var(--secondary)] p-4 text-center text-xs text-[var(--muted-foreground)]">
+    <div role="status" className="absolute inset-0 flex flex-col items-center justify-center gap-2 overflow-y-auto bg-[var(--secondary)] p-4 text-center text-xs text-[var(--muted-foreground)]">
       {live.status === 'unreachable' || live.status === 'blocked' ? (
         <>
           <p className="font-medium text-[var(--foreground)]">

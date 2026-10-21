@@ -1704,7 +1704,7 @@ export const vi = {
     nav: {
       profile: 'Hồ sơ', preferences: 'Tùy chọn', notifications: 'Thông báo', connectors: 'Kết nối', approval: 'Chế độ duyệt',
       appearance: 'Giao diện chat', model: 'Model', providers: 'Nhà cung cấp model',
-      computer: 'Máy tính của agent', computerPolicy: 'Mạng và máy tính của agent',
+      computer: 'Máy tính của agent', computerPolicy: 'Mạng máy tính agent',
     },
     // Spec 140 §4: hai nhóm mục của Cài đặt.
     groups: { personal: 'Cá nhân', org: 'Tổ chức' },
@@ -1738,7 +1738,7 @@ export const vi = {
         bodyWithLogins: 'Phiên đang chạy kết thúc; cookie, đăng nhập của các trang và mọi mật khẩu đã lưu cho {{agent}} bị xoá.',
       },
     },
-    // Spec 172 §4: Cài đặt › Tổ chức › Mạng và máy tính của agent (admin).
+    // Spec 172 §4: Cài đặt › Tổ chức › Mạng máy tính agent (admin).
     computerPolicy: {
       title: 'Mạng của máy tính agent',
       intro: 'Chọn những site mà máy tính của agent trong tổ chức được mở. Áp dụng cho mọi agent và mọi người, ngay ở bước kế của agent.',

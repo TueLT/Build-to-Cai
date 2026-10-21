@@ -286,7 +286,7 @@ describe('ApprovalPanel computer steps', () => {
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:shot'), revokeObjectURL: vi.fn() }));
     render(<WithDirectory><ApprovalPanel proposalId={view.proposal_id} devUser={MANAGER} onClose={vi.fn()} /></WithDirectory>);
     const card = await screen.findByTestId('computer-step');
-    expect(card).toHaveTextContent('Điều phối mẫu muốn Bấm “Đặt hàng”');
+    expect(card).toHaveTextContent('Điều phối mẫu muốn bấm “Đặt hàng”');
     expect(screen.getByTestId('computer-step-site')).toHaveTextContent('shop.example');
     expect(screen.getByTestId('computer-step-reason')).toHaveTextContent('Nút có chữ như gửi, đăng, mua, xoá');
     expect(await screen.findByTestId('computer-screenshot')).toHaveAttribute('src', 'blob:shot');

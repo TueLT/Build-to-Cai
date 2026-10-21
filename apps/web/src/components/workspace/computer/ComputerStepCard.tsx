@@ -50,7 +50,7 @@ export function ComputerStepCard({ step, agentRef, devUser, pending }: {
       <p className="text-sm font-semibold leading-snug text-[var(--foreground)]">
         <RefName refId={agentRef} className="font-semibold" />{' '}
         {step.kind === 'action'
-          ? t('computer.step.action.lead', { what: describeAction(t, step.member, {}, step.target_name) || step.description })
+          ? t('computer.step.action.lead', { what: lowerFirst(describeAction(t, step.member, {}, step.target_name) || step.description) })
           : step.kind === 'sign_in'
             ? t('computer.step.sign_in.lead', { site: site || t('computer.step.thisSite') })
             : t('computer.step.handoff.lead', { kind: t(`computer.handoffKind.${HANDOFF_KINDS.has(step.handoff_kind ?? '') ? step.handoff_kind : 'other'}`) })}
@@ -101,6 +101,11 @@ export function ComputerStepCard({ step, agentRef, devUser, pending }: {
 }
 
 const HANDOFF_KINDS = new Set(['captcha', 'verification', 'payment', 'other']);
+
+/** Câu hành động đứng giữa câu ("… muốn bấm “Gửi”"): chữ đầu viết thường. */
+function lowerFirst(text: string | undefined): string {
+  return text ? text.charAt(0).toLocaleLowerCase() + text.slice(1) : '';
+}
 
 /** Bước cần người: form đăng nhập riêng (`sign_in`) và live view để tiếp quản (cả hai loại). */
 function HumanStep({ step, devUser, site }: { step: ComputerStepView; devUser: string; site: string }) {

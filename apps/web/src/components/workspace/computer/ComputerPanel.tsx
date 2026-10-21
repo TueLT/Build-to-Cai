@@ -42,7 +42,7 @@ export function ComputerPanel({ sessionId, devUser, onClose }: {
 
   const current = session?.session_id === sessionId ? session : null;
   const agentName = current ? refDisplay(current.agent_id).label : '';
-  const ended = current ? current.status === 'ended' || current.status === 'failed' : false;
+  const ended = current ? ['ending', 'ended', 'failed'].includes(current.status) : false;
 
   const end = async () => {
     setEnding(true);
@@ -85,9 +85,9 @@ export function ComputerPanel({ sessionId, devUser, onClose }: {
         {current && (
           <>
             <ComputerLiveView key={`${current.session_id}-${generation}`} session={current} devUser={devUser}
-              onSessionChange={setSession}
+              onSessionChange={setSession} onEnded={resource.reload}
               onUnreachable={(retry) => (
-                <ComputerFixSteps session={current} devUser={devUser} onRetry={retry}
+                <ComputerFixSteps session={current} devUser={devUser} onRetry={retry} compact
                   onReopen={() => setGeneration((value) => value + 1)} onSessionChange={setSession} />
               )}
               footer={(

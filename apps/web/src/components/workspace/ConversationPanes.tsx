@@ -57,9 +57,10 @@ export function ConversationRightPane({ pane, onChangePane, conversationId, runs
   const computerId = pane?.kind === 'computer' ? pane.id : null;
   if (!agentId && !proposed && !computerId && !(conversationId && openTaskId)) return null;
 
+  // Điện thoại: toàn trang, chừa `--chrome-top` cho các nút nổi (menu, tìm kiếm, chuông) như <main>.
   const frame = side
     ? 'flex max-h-full w-[min(400px,40%)] flex-none self-stretch overflow-hidden border-l border-[var(--border)] bg-[var(--card)]'
-    : 'fixed inset-0 z-40 flex overflow-hidden bg-[var(--card)]';
+    : 'fixed inset-0 z-40 flex overflow-hidden bg-[var(--card)] pt-[var(--chrome-top)]';
   // Hồ sơ agent tự là một <aside> có nhãn "Hồ sơ <tên>"; khung chỉ là vỏ.
   if (agentId) return <div className={frame} data-testid="agent-profile-pane">{renderAgentProfile(agentId)}</div>;
   if (proposed) return <div className={frame}>{proposed}</div>;

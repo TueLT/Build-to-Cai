@@ -27,6 +27,9 @@ log = logging.getLogger(__name__)
 MAX_VIEWERS = 3
 STATE_INTERVAL = 1.0
 SCREENCAST_QUALITY = 60
+# Screencast chỉ gửi khung khi trang vẽ lại: trang tĩnh/trống (about:blank, trang bị chặn) có thể không có khung nào.
+# Chờ chừng này sau khi bắt đầu theo một tab, không có khung thì gửi một ảnh chụp để người xem không kẹt ở "đang kết nối".
+FIRST_FRAME_WAIT_SECONDS = 1.0
 MAX_TEXT = 2000
 _BUTTONS = {"left": 1, "right": 2, "middle": 4}
 _KEY_CODES = {"Enter": 13, "Backspace": 8, "Tab": 9, "Escape": 27, "ArrowLeft": 37, "ArrowUp": 38, "ArrowRight": 39,
@@ -141,6 +144,7 @@ class BrowserScreen:
         self._viewport = viewport
         self._target: str | None = None
         self._sid: str | None = None
+        self._needs_frame = False
 
     @classmethod
     async def open(cls, url: str, headers: dict[str, str], viewport: tuple[int, int],
@@ -176,6 +180,17 @@ class BrowserScreen:
         await self._cdp.call("Page.startScreencast", {"format": "jpeg", "quality": SCREENCAST_QUALITY,
                                                       "maxWidth": width, "maxHeight": height, "everyNthFrame": 1},
                              session_id=self._sid)
+        self._needs_frame = True
+
+    async def _still(self) -> bytes | None:
+        if self._sid is None:
+            return None
+        try:
+            shot = await self._cdp.call("Page.captureScreenshot", {"format": "jpeg", "quality": SCREENCAST_QUALITY},
+                                        session_id=self._sid, timeout=5)
+            return base64.b64decode(shot.get("data") or "") or None
+        except (CDPError, ValueError):
+            return None
 
     async def page(self) -> tuple[str, str] | None:
         if self._target is None:
@@ -189,11 +204,22 @@ class BrowserScreen:
 
     async def next_frame(self) -> bytes | None:
         while True:
-            message = await self._cdp.events.get()
+            if self._needs_frame:
+                try:
+                    message = await asyncio.wait_for(self._cdp.events.get(), FIRST_FRAME_WAIT_SECONDS)
+                except TimeoutError:
+                    self._needs_frame = False
+                    still = await self._still()
+                    if still:
+                        return still
+                    continue
+            else:
+                message = await self._cdp.events.get()
             method = message.get("method")
             if method == "cai.disconnected":
                 return None
             if method == "Page.screencastFrame" and message.get("sessionId") == self._sid:
+                self._needs_frame = False
                 params = message.get("params") or {}
                 with contextlib.suppress(CDPError):
                     await self._cdp.call("Page.screencastFrameAck", {"sessionId": params.get("sessionId")},

@@ -15,7 +15,8 @@ type Step = 'retry' | 'reopen' | 'update' | 'recover' | 'reset';
  * phiên, vé mới) → **Cập nhật** (tải bản mới nhất của cAI) → **Khôi phục** (kết thúc phiên; bước kế của agent mở máy
  * mới, giữ đăng nhập) → **Đặt lại** (xoá hồ sơ của máy, tuỳ chọn cả mật khẩu đã lưu). Bước sau mạnh tay hơn bước trước.
  */
-export function ComputerFixSteps({ session, devUser, onRetry, onReopen, onSessionChange, collapsed = false }: {
+export function ComputerFixSteps({ session, devUser, onRetry, onReopen, onSessionChange, collapsed = false,
+  compact = false }: {
   session: ComputerSessionView;
   devUser: string;
   /** Có khi live view đang không kết nối được. */
@@ -24,6 +25,8 @@ export function ComputerFixSteps({ session, devUser, onRetry, onReopen, onSessio
   onSessionChange: (session: ComputerSessionView) => void;
   /** Gói trong "Máy tính không phản hồi?" (luôn có trong panel); không gói khi hiện trên khung hình mất kết nối. */
   collapsed?: boolean;
+  /** Một hàng nút đánh số, lời giải thích là mô tả của nút: vừa khung hình mất kết nối (kể cả trên điện thoại). */
+  compact?: boolean;
 }) {
   const { t } = useTranslation();
   const refDisplay = useRefDisplay();
@@ -65,7 +68,23 @@ export function ComputerFixSteps({ session, devUser, onRetry, onReopen, onSessio
     { id: 'recover', run: () => void recover() },
     { id: 'reset', run: () => setConfirmReset(true) },
   ];
-  const list = (
+  const list = compact ? (
+    <ol className="flex flex-wrap justify-center gap-1.5 text-xs" data-testid="computer-fix-steps">
+      {steps.map((step, index) => (
+        <li key={step.id} className="flex items-center gap-1">
+          <span aria-hidden="true" className="text-[var(--muted-foreground)]">{index + 1}.</span>
+          <button type="button" className={`btn !h-7 text-xs ${index === 0 ? 'primary' : 'ghost'}`}
+            disabled={running !== null} onClick={step.run} title={t(`computer.fix.${step.id}.hint`, { agent })}
+            aria-describedby={`computer-fix-${session.session_id}-${step.id}`} data-testid={`computer-fix-${step.id}`}>
+            {t(`computer.fix.${step.id}.label`)}
+          </button>
+          <span id={`computer-fix-${session.session_id}-${step.id}`} className="sr-only">
+            {t(`computer.fix.${step.id}.hint`, { agent })}
+          </span>
+        </li>
+      ))}
+    </ol>
+  ) : (
     <ol className="space-y-1.5 text-left text-xs" data-testid="computer-fix-steps">
       {steps.map((step, index) => (
         <li key={step.id} className="flex items-start gap-2">

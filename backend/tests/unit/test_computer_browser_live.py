@@ -219,3 +219,38 @@ def test_submit_gate_aborts_script_form_post_and_keeps_page(computer_env, fixtur
             button = _ref(driver.run("read_page", {}).text, r'button "Tiếp tục"')
             driver.run("left_click", {"target": {"type": "ref", "ref": button}})  # ngoài chốt (đã duyệt): gửi thật
             assert len(fixture_site.posts("/order")) == 1
+
+
+
+@pytest.mark.parametrize("silent", [False, True])
+def test_live_view_always_gets_a_first_frame(computer_env, monkeypatch, silent):
+    """Tab không vẽ lại (trang tĩnh, tab nền) thì screencast im lặng: live view vẫn nhận một ảnh chụp thay vì kẹt "đang kết nối"."""
+    import asyncio
+
+    from computer.cdp import AsyncCDP
+    from computer.live import BrowserScreen
+
+    stills: list[str] = []
+    real_call = AsyncCDP.call
+
+    async def call(self, method, params=None, **kwargs):
+        if silent and method == "Page.startScreencast":
+            return {}
+        if method == "Page.captureScreenshot":
+            stills.append(method)
+        return await real_call(self, method, params, **kwargs)
+
+    monkeypatch.setattr(AsyncCDP, "call", call)
+
+    async def first_frame(url, headers):
+        screen = await BrowserScreen.open(url, headers, (1280, 800), None)
+        try:
+            return await asyncio.wait_for(screen.next_frame(), 10)
+        finally:
+            await screen.close()
+
+    with local_session() as (backend, handle):
+        url, headers = backend.cdp_endpoint(handle)
+        frame = asyncio.run(first_frame(url, headers))
+    assert frame and frame[:2] == b"\xff\xd8"
+    assert bool(stills) is silent

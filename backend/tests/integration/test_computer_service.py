@@ -182,6 +182,26 @@ def test_new_session_tells_the_run_its_previous_session_ended(engine, org, tmp_p
     assert svc.actions_in_run(org, run_id) == 1
 
 
+def test_a_run_that_stopped_does_not_keep_the_computer_busy(engine, org, tmp_path):
+    """Người nhắn tiếp ngay khi agent vừa trả lời: run mới lái được máy, không chờ lease của run cũ hết hạn."""
+    svc, _ = service(engine, tmp_path)
+    key = SessionKey(org, "agent-a", "u-an", "browser")
+    first_run = f"run-a-{org}"
+    with engine.begin() as conn:
+        conn.execute(insert(execution_scopes).values(scope_ref=f"scope-{first_run}", org_id=org,
+                                                     initiator_user_id="u-an"))
+        conn.execute(insert(runs).values(run_id=first_run, org_id=org, initiator_id="u-an", agent_id="agent-a",
+                                         execution_scope_ref=f"scope-{first_run}", objective="mở trang",
+                                         status="running"))
+    lease = svc.acquire(key, run_id=first_run)
+    with pytest.raises(ComputerError) as busy:
+        svc.acquire(key, run_id="run-next", wait_seconds=0)
+    assert busy.value.code == "computer_busy"  # run cũ còn chạy: vẫn bận
+    with engine.begin() as conn:
+        conn.execute(update(runs).where(runs.c.run_id == first_run).values(status="succeeded"))
+    assert svc.acquire(key, run_id="run-next", wait_seconds=0).session_id == lease.session_id
+
+
 def test_saved_logins_are_sealed_scoped_and_deletable(engine, org, tmp_path):
     svc, _ = service(engine, tmp_path)
     key = SessionKey(org, "agent-a", "u-an", "browser")

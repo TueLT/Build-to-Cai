@@ -207,7 +207,7 @@ test('đăng nhập riêng, lưu bảo mật; phiên giữ qua máy mới; site 
   const form = signInStep.step.getByTestId('computer-sign-in');
   await expect(form).toContainText('Agent, hội thoại và nhật ký không bao giờ thấy chúng.');
   await form.getByLabel('Email').fill(email);
-  await form.getByLabel('Mật khẩu').fill(PASSWORD);
+  await form.getByLabel('Mật khẩu', { exact: true }).fill(PASSWORD);
   await form.getByTestId('computer-save-login').check();
   await page.screenshot({ path: testInfo.outputPath('signin-1-private-form.png') });
   await form.getByTestId('computer-sign-in-submit').click();
@@ -268,6 +268,12 @@ test('máy không phản hồi: trạng thái nối lại / không kết nối �
   tag: ['@ns:PC-8', '@ns:ER-4'],
 }, async ({ page }, testInfo) => {
   test.setTimeout(180_000);
+  // Đặt trước khi trang tải: websocket mở sau đó mới đi qua route; lúc đầu nối thẳng tới server.
+  let broken = false;
+  await page.routeWebSocket(/\/computer\/sessions\/[^/]+\/live/, (socket) => {
+    if (broken) socket.close({ code: 1011, reason: 'test' });
+    else socket.connectToServer();
+  });
   await signIn(page, OWNER);
   // Phiên còn sống từ test trước (cùng agent, cùng người): mở từ dòng trên dải của một hội thoại mới.
   await startChat(page, 'Mở trang tài khoản của tôi (J8-NHO).');
@@ -283,11 +289,7 @@ test('máy không phản hồi: trạng thái nối lại / không kết nối �
     .toHaveText(['Mở lại', 'Cập nhật', 'Khôi phục', 'Đặt lại']);
 
   // Live view mất kết nối: nối lại theo nhịp lùi rồi "Không kết nối được" với Thử lại đứng đầu.
-  let broken = true;
-  await page.routeWebSocket(/\/computer\/sessions\/[^/]+\/live/, (socket) => {
-    if (broken) socket.close({ code: 1011, reason: 'test' });
-    else socket.connectToServer();
-  });
+  broken = true;
   await panel.getByTestId('computer-fix-reopen').click();
   await expect(live).toHaveAttribute('data-status', 'reconnecting', { timeout: 10_000 });
   await expect(live.getByTestId('computer-status')).toHaveText('Đang nối lại');
@@ -303,6 +305,9 @@ test('máy không phản hồi: trạng thái nối lại / không kết nối �
   await panel.getByTestId('computer-fix-recover').click();
   await expect(live).toHaveAttribute('data-status', 'ended', { timeout: 20_000 });
   await expect(live.getByTestId('computer-status')).toHaveText('Đã kết thúc');
+  // Phiên đã kết thúc: không còn gì để sửa, chỉ còn lời nhắn phiên mới sẽ mở.
+  await expect(panel.getByText('Lần sau Trợ lý web cần máy tính, một phiên mới sẽ mở.')).toBeVisible({ timeout: 10_000 });
+  await expect(panel.getByRole('button', { name: 'Máy tính không phản hồi?' })).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath('fix-2-recovered.png') });
 });
 
@@ -330,6 +335,7 @@ test('quản trị: chính sách mạng chặn site của agent, xem và đặt 
     await page.getByTestId('live-computer').click();
     const blocked = page.getByTestId('computer-trace').locator('[data-member="navigate"][data-decision="blocked"]');
     await expect(blocked).toContainText('Site nằm trong danh sách chặn của tổ chức.', { timeout: 20_000 });
+    await expectFrames(page.getByTestId('computer-panel').getByTestId('computer-live'));
     await page.screenshot({ path: testInfo.outputPath('admin-2-blocked-in-trace.png') });
   } finally {
     await page.goto('/settings/computer-network');
@@ -338,15 +344,17 @@ test('quản trị: chính sách mạng chặn site của agent, xem và đặt 
     await expect(page.getByText('Đã lưu chính sách mạng.')).toBeVisible();
   }
 
-  // Máy tính của agent trong org (mọi người) và đặt lại máy của một người, xoá cả mật khẩu đã lưu.
+  // Máy tính của agent trong org (mọi người) và đặt lại máy của một người, xoá cả mật khẩu đã lưu (mật khẩu do test
+  // đăng nhập riêng ở trên lưu: file chạy tuần tự).
   await expect(page.getByTestId('org-computers')).toContainText('Trợ lý web');
   const owner = await apiAs(OWNER);
   expect(((await (await owner.get('computer/saved-logins')).json()) as { items: unknown[] }).items.length).toBeGreaterThan(0);
   await page.getByTestId('admin-reset-agent').selectOption(AGENT);
-  await page.getByLabel('Cho', { exact: true }).selectOption(OWNER);
+  await page.getByRole('combobox', { name: 'Cho', exact: true }).selectOption(OWNER);
   await page.getByLabel('Xoá cả mật khẩu đã lưu cho agent này').check();
   await page.getByRole('button', { name: 'Đặt lại', exact: true }).click();
-  await page.screenshot({ path: testInfo.outputPath('admin-3-reset-confirm.png') });
+  await expect(page.getByTestId('admin-reset-confirm')).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('admin-3-reset-confirm.png'), animations: 'disabled' });
   await page.getByTestId('admin-reset-confirm').click();
   await expect.poll(async () => ((await (await owner.get('computer/saved-logins')).json()) as { items: unknown[] }).items)
     .toHaveLength(0);
