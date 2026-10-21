@@ -1,8 +1,9 @@
 name: Deploy lên VPS
 
+# Legacy (21/10/2026): VPS demo đã đóng băng cho tới khi AWS chạy; deploy mới đi qua AWS (Terraform).
+# Workflow này không còn tự chạy khi push vào main, chỉ chạy tay nếu owner yêu cầu rõ.
 on:
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 # Chỉ chạy 1 deploy tại một thời điểm; huỷ deploy cũ nếu có deploy mới hơn
 concurrency:

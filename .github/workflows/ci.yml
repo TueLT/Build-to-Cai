@@ -1,5 +1,7 @@
 name: Kiểm tra CI
 
+# Hướng 21/10/2026 (AGENTS.md): CI là cổng merge. Chạy build FE, Vitest, pytest unit, pytest integration trên
+# PostgreSQL thật, E2E trình duyệt, rồi gộp scorecard goal check (tools/goal/run.mjs) từ report của chính các bước đó.
 on:
   pull_request:
   push:
@@ -11,10 +13,10 @@ jobs:
   scaffold:
     name: Build và test
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 75
 
-    # Service container PostgreSQL + pgvector cho E2E.
-    # Port 5433 khớp DEFAULT_DATABASE_URL trong tools/e2e/start-backend.mjs.
+    # Service container PostgreSQL + pgvector cho integration và E2E.
+    # Port 5433 khớp DEFAULT_DATABASE_URL trong tools/e2e/start-backend.mjs và URL test của backend/tests/integration.
     # GitHub Actions đảm bảo container healthy trước khi bất kỳ step nào chạy.
     services:
       postgres:
@@ -30,6 +32,11 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+
+    env:
+      # Integration chạy song song: mỗi worker xdist tự tạo database `cai_test_gw<n>` từ URL này.
+      CAI_TEST_DATABASE_URL: postgresql://cai:cai-local-only@127.0.0.1:5433/cai_test
+      GOAL_REPORTS: ${{ github.workspace }}/.local/goal
 
     steps:
       - uses: actions/checkout@v4
@@ -47,20 +54,40 @@ jobs:
         run: |
           npm ci
           uv sync --directory backend --locked
+          mkdir -p "$GOAL_REPORTS"
       - name: Type check và build FE
         run: npm run build
       - name: Test UI (Vitest)
         run: npm test
-      - name: Test API (Pytest)
-        run: npm run test:api
+      - name: Test API (Pytest unit)
+        run: npm run test:api -- --goal-report="$GOAL_REPORTS/pytest-unit.json"
+      - name: Test DB (Pytest integration, PostgreSQL thật)
+        run: npm run test:db -- --goal-report="$GOAL_REPORTS/pytest-db.json"
       - name: Cài browser cho Playwright
         run: npx playwright install --with-deps chromium
       - name: Kiểm tra FE kết nối BE thật (E2E)
-        run: npm run test:e2e
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/.local/goal/playwright.json
+        run: npx playwright test --reporter=list,json
+      - name: Scorecard goal check
+        if: ${{ !cancelled() }}
+        run: |
+          node tools/goal/run.mjs --from-reports --strict
+          cat "$GOAL_REPORTS/scorecard.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Lưu report goal check
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: goal-check
+          path: .local/goal/
+          retention-days: 30
       - name: Lưu Playwright report khi có lỗi
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report
-          path: playwright-report/
+          path: |
+            playwright-report/
+            test-results/
+            .local/e2e/backend.log
           retention-days: 7

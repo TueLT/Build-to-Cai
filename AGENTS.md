@@ -1,6 +1,20 @@
 # Hướng dẫn cho AI coding agent
 
-## Hướng hiện hành — 24/09/2026 (đọc trước)
+## Hướng hiện hành — 21/10/2026: production (đọc trước nhất)
+
+Owner (Project Lead) chốt ngày 21/10/2026: demo đã xong, cAI chuyển sang làm sản phẩm production. Mục tiêu là một platform dùng được như sản phẩm thương mại, chạy trên AWS; plan sống và scorecard do owner giữ ngoài repo. Các điểm dưới đây thay phần tương ứng ở các mục sau; phần còn lại vẫn hiệu lực.
+
+- **Use case đầu tiên:** đội agent digital marketing cho doanh nghiệp nhỏ (một người) tại Việt Nam, làm dưới dạng Template sau khi platform xong. Kênh đầu tiên: Meta, TikTok, Google.
+- **Hạ tầng:** AWS (ap-southeast-1) dựng bằng Terraform. VPS cũ đóng băng; workflow deploy lên VPS (`.github/workflows/cd.yml`) là legacy, chỉ chạy tay.
+- **CI là cổng merge:** build, Vitest, pytest (unit và DB), Playwright E2E và eval phải xanh trước khi merge. Được đầu tư CI (thay câu "Không đầu tư CI" ở mục Lệnh).
+- **Model:** nhiều provider (OpenAI, Anthropic, endpoint OpenAI-compatible), key riêng theo org (BYOK), đo usage và trần chi phí theo org.
+- **Eval:** eval runner và eval suite thuộc scope platform (thay câu "Eval runner do team AI làm, ngoài scope platform").
+- **Computer use:** agent được dùng trình duyệt và desktop trong máy ảo riêng của từng agent, có live view, take over và duyệt hành động hệ trọng. Thay quy tắc cấm computer use và teach-by-demo ở mục Giới hạn; Shared VM vẫn không khôi phục.
+- **Multi-tenant:** row-level security theo org cho mọi bảng thuộc org; route mới vẫn cần dòng trong `backend/tests/route_authorization.py`.
+- **Merge:** trong round 1 của plan production, các thread của plan được owner cho phép tự merge PR của mình khi full suite và browser pass xanh. Ngoài plan này giữ quy tắc "không tự merge".
+- **Lịch:** vẫn không tự đặt ngày hay lịch.
+
+## Hướng trước đó — 24/09/2026
 
 Project Lead đã reset scope. Hai nguồn hiện hành là [ADR 009](docs/decisions/009-platform-first-scope-reset.md) và [Scope v1.0](docs/scope.md); knowledge theo [ADR 010](docs/decisions/010-knowledge-retrieval-strategies.md).
 
@@ -10,7 +24,7 @@ Project Lead đã reset scope. Hai nguồn hiện hành là [ADR 009](docs/decis
 - **Feature legacy:** không tự khôi phục F07, F08, F16, F18, SharePoint scaffold, F23, Settings mock, F28, F30–F32 hoặc màn mock nếu task không yêu cầu rõ. Telegram gateway (Spec 027, ADR 012) là legacy từ 16/10/2026: đã tháo khỏi app (không route API, không trang web, không script dev), code còn ở `backend/gateways/telegram/`; không nối lại hay làm thêm cho Telegram nếu task không yêu cầu rõ. F17 (skill) đã quay lại dưới dạng skill trong Template (bổ sung ADR 009, 25/09/2026).
 - **Thứ tự việc:** theo Scope §5. Bước 4 (Template, member, assignment) cần spec đã duyệt trước khi code.
 - **Lịch:** do Project Lead quản lý. Không tự đặt ngày hay lịch trong tài liệu, plan hoặc ticket.
-- **Để sau:** integrations do một thành viên team phụ trách, chưa chốt thiết kế. Eval runner do team AI làm, ngoài scope platform.
+- **Integrations:** một thành viên team phụ trách; từ 21/10 connector Meta, TikTok và Google thuộc plan production (phối hợp, không làm đè). Eval runner thuộc scope platform (Hướng 21/10).
 
 ## Trước khi thực hiện task
 
@@ -26,7 +40,7 @@ Project Lead đã reset scope. Hai nguồn hiện hành là [ADR 009](docs/decis
 - Dùng task branch và PR. Không push trực tiếp vào main, không tự merge, không coi review của agent là approval của con người.
 - Không đưa credential, token, dữ liệu công ty thật, người thật hoặc agent session log vào repo. Template chỉ chứa role và người demo tổng hợp.
 - Không thay real connector bằng fake adapter khi task yêu cầu integration thật. Dữ liệu demo dùng tài liệu tổng hợp.
-- Không khôi phục Shared VM, computer use hay teach-by-demo.
+- Không khôi phục Shared VM. Computer use và teach-by-demo quay lại theo Hướng 21/10 (mỗi agent một máy riêng).
 - Không sửa diagram khi chưa được yêu cầu.
 
 ## Lệnh và kiểm chứng
@@ -36,7 +50,7 @@ Project Lead đã reset scope. Hai nguồn hiện hành là [ADR 009](docs/decis
 - Frontend: React + TypeScript + Vite + npm.
 - Backend: Python + FastAPI + Pydantic + uv, LangGraph.
 - Test: Vitest + React Testing Library, pytest, Playwright.
-- Không thêm ESLint, Prettier, Ruff hay gate lint/format. Không đầu tư CI. CD tạm dừng; không tự sửa pipeline deploy nếu task không yêu cầu.
+- Không thêm ESLint, Prettier, Ruff hay gate lint/format. CI là cổng merge (Hướng 21/10). CD lên VPS đã dừng hẳn; deploy mới đi qua AWS và không tự chạy deploy production.
 
 **Lệnh (chạy từ root):**
 
