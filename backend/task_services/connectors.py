@@ -526,6 +526,11 @@ class ConnectorServices:
             raise ApiError(422, "connector_family_mismatch",
                            f"Connector '{connector_id}' là connector của org: không chọn được tool personal_* "
                            "(tool cá nhân theo người dùng).")
+        foreign = [name for name in chosen if entry.tool_prefixes and not name.startswith(entry.tool_prefixes)]
+        if foreign:
+            raise ApiError(422, "connector_family_mismatch",
+                           f"Tool {', '.join(foreign)} không thuộc connector '{connector_id}' (chỉ tool bắt đầu bằng "
+                           f"{', '.join(entry.tool_prefixes)}).")
         by_name = {tool.name: tool for tool in tools}
         with self.engine.begin() as conn:
             lock_org(conn, org)
@@ -809,7 +814,10 @@ def _is_personal(tool_name: str) -> bool:
 
 
 def _in_family(entry: DirectoryEntry, tool_name: str) -> bool:
-    """Spec 032: tool `personal_*` thuộc mục `user_oauth`, tool khác thuộc mục org/thường."""
+    """Spec 032: tool `personal_*` thuộc mục `user_oauth`, tool khác thuộc mục org/thường. Spec 132 §1: mục khai
+    `tool_prefixes` (một server nhiều product) chỉ gồm tool có tên bắt đầu bằng một trong các tiền tố đó."""
+    if entry.tool_prefixes and not tool_name.startswith(entry.tool_prefixes):
+        return False
     return _is_personal(tool_name) == entry.user_oauth
 
 
@@ -835,8 +843,9 @@ def _preview_item(tool: Any, template: Template, entry: DirectoryEntry) -> dict[
     reason = _unbindable_reason(tool, template, entry.allow_write)
     annotations = tool_annotations(tool)
     tier = default_tier(annotations, entry.risk_tier)
-    # Spec 091 §4: đường duyệt suy ra của tool ghi (ra ngoài hoặc không khai openWorldHint → người duyệt).
-    approval = ("human" if outward(annotations) else "auto") if tier in WRITE_TIERS else None
+    # Spec 091 §4: đường duyệt suy ra của tool ghi (ra ngoài hoặc không khai openWorldHint → người duyệt); Spec 132 §5:
+    # mục `human_approval` luôn người duyệt.
+    approval = ("human" if entry.human_approval or outward(annotations) else "auto") if tier in WRITE_TIERS else None
     return {"remote_tool": tool.name, "tool_id": tool_id_for(tool.name), "description": tool.description or "",
             "read_only_hint": annotations.get("readOnlyHint"), "risk_tier": tier, "approval": approval,
             "bindable": reason is None, "reason": reason}

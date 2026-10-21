@@ -1033,11 +1033,26 @@ class ToolWriteBlockView(ContractModel):
     message: str
 
 
+class ToolWriteSpendView(ContractModel):
+    """Khoản chi cam kết nếu lời gọi được duyệt (Spec 132 §4, Spec 135): theo tiền tệ của tài khoản quảng cáo, đơn vị
+    chính (25.5 USD, 200000 VND). `monthly_max` = trần một tháng (ngân sách ngày × 30,4, hoặc ngân sách trọn đời)."""
+
+    ad_account_id: str | None = None
+    currency: str | None = None
+    daily_budget: float | None = None
+    lifetime_budget: float | None = None
+    monthly_max: float | None = None
+    account_spend_cap: float | None = None
+    amount_spent: float | None = None
+    note: str | None = None
+
+
 class ToolWritePreviewView(ContractModel):
     """Bản xem trước (dry-run) của tool ghi do server trả lúc đề xuất (Spec 032 §3); dữ liệu của server, chỉ hiển thị.
 
     `unavailable`: không lấy được (mã ở `code`); `blocked`: lời gọi sẽ bị server từ chối nếu duyệt (ví dụ
-    `formula_protected`). Sheet có thể đổi giữa lúc xem trước và lúc ghi.
+    `formula_protected`). Sheet có thể đổi giữa lúc xem trước và lúc ghi. `visibility` (Spec 132): ai nhìn thấy kết quả
+    (bài công khai, chỉ quản trị viên…); `spend`: khoản chi cam kết của lệnh quảng cáo.
     """
 
     status: Literal["ok", "unavailable"]
@@ -1053,6 +1068,8 @@ class ToolWritePreviewView(ContractModel):
     changes_truncated: bool = False
     warnings: list[str] = []
     blocked: ToolWriteBlockView | None = None
+    visibility: str | None = None
+    spend: ToolWriteSpendView | None = None
 
 
 class MeetingInviteeView(ContractModel):

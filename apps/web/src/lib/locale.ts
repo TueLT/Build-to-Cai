@@ -33,3 +33,12 @@ export function formatRelativeTime(value: string, language?: string): string {
   }
   return format.format(Math.round(diff / 60), 'minute');
 }
+
+/** Số tiền theo locale giao diện và tiền tệ ISO 4217 (`25,50 US$`, `200.000 ₫`); không có tiền tệ thì chỉ định dạng số. */
+export function formatMoney(amount: number, currency?: string | null, language?: string): string {
+  try {
+    return new Intl.NumberFormat(uiLocale(language), currency ? { style: 'currency', currency } : undefined).format(amount);
+  } catch {
+    return `${amount.toLocaleString(uiLocale(language))}${currency ? ` ${currency}` : ''}`;
+  }
+}

@@ -30,10 +30,11 @@ from typing import Any
 
 from connector_kit.http import HttpRequest, HttpResponse, Transport
 
-# `token`: form của lời gọi thu hồi (Google `/revoke`, RFC 7009) mang refresh token.
+# `token`: form của lời gọi thu hồi (Google `/revoke`, RFC 7009) mang refresh token; `input_token`: token được kiểm ở
+# `debug_token` của Meta.
 SCRUB_KEYS = frozenset({"access_token", "refresh_token", "client_secret", "secret", "appsecret_proof", "code",
                         "auth_code", "fb_exchange_token", "id_token", "code_verifier", "password", "client_key",
-                        "token"})
+                        "token", "input_token"})
 SCRUB_HEADERS = frozenset({"authorization", "access-token", "developer-token", "cookie", "set-cookie"})
 REDACTED = "<redacted>"
 

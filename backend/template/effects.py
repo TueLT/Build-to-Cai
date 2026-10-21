@@ -137,9 +137,12 @@ def agent_effect_types(template: Template, agent) -> list[str]:
 def approval_route(template: Template | None, effect: Effect, *, recipient_ref: str | None,
                    requester_id: str | None) -> ApprovalRoute:
     """Đường duyệt của effect (Spec 091 §3, ADR 017): `human` luôn chờ người; `auto` qua bộ duyệt tự động ở chế độ Tự
-    động. Thứ tự: `always_ask_human` (cũ) → `approval` của effect → `approval` của binding tool ghi → effect tool theo
-    `openWorldHint` (ra ngoài hoặc không khai → `human`) → effect task: người nhận là requester → `auto`, khác → `human`."""
+    động. Thứ tự: `always_ask_human` (cũ) → sàn `human_approval` của mục danh mục (Spec 132 §5) → `approval` của effect →
+    `approval` của binding tool ghi → effect tool theo `openWorldHint` (ra ngoài hoặc không khai → `human`) → effect
+    task: người nhận là requester → `auto`, khác → `human`."""
     if effect.always_ask_human:
+        return "human"
+    if effect.kind == "tool" and template is not None and human_only(template, effect.tool or ""):
         return "human"
     if effect.approval is not None:
         return effect.approval
@@ -152,6 +155,21 @@ def approval_route(template: Template | None, effect: Effect, *, recipient_ref: 
             return binding.approval
         return "human" if outward(manifest.annotations) else "auto"
     return "auto" if recipient_ref and recipient_ref == requester_id else "human"
+
+
+def human_only(template: Template, tool_id: str) -> bool:
+    """Spec 132 §5 (plan B3): tool ghi trên mục danh mục khai `human_approval: true` (đăng bài, chi tiền, nhắn khách
+    hàng) luôn chờ người duyệt. Danh mục không đọc được → coi như có (fail closed)."""
+    from integrations.mcp_client import McpCallError, directory_entry
+
+    tool = write_tool(template, tool_id)
+    if tool is None:
+        return False
+    try:
+        entry = directory_entry(tool[1])
+    except McpCallError:
+        return True
+    return entry is not None and entry.human_approval
 
 
 def builtin_effect(template: Template, effect_type: str) -> Effect | None:

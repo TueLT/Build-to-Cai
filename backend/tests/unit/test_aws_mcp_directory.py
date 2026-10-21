@@ -27,7 +27,8 @@ def test_aws_directory_points_only_at_internal_services_with_injected_tokens(mon
     directory = load_directory()
     catalog = _catalog()
     assert set(catalog) >= {"mcp-google", "mcp-meta", "mcp-tiktok", "mcp-google-marketing"}
-    assert {entry.connector_id for entry in directory.connectors} >= {"google-workspace", "google-personal"}
+    assert {entry.connector_id for entry in directory.connectors} >= {"google-workspace", "google-personal",
+                                                                      "meta-pages", "meta-ads"}
     for entry in directory.connectors:
         assert entry.internal and entry.origin in directory.internal_origins()
         service, port = re.fullmatch(r"http://([a-z-]+):(\d+)", entry.origin).groups()

@@ -28,6 +28,7 @@
     "mcp:fixture": "uv run --directory backend python ../tools/mcp_fixture/servicedesk_server.py --port 8765",
     "mcp:google": "uv run --directory backend python ../tools/mcp_google/server.py --port 8766",
     "mcp:fleet-db": "uv run --directory backend python ../tools/mcp_fleet_db/server.py --port 8768",
+    "mcp:meta": "uv run --directory backend python ../tools/mcp_meta/server.py --port 8770",
     "connectors:smoke": "uv run --directory backend python ../tools/connectors_smoke.py",
     "fleet:db:setup": "uv run --directory backend python ../tools/fleet_db/load_postgres.py setup",
     "fleet:db:verify": "uv run --directory backend python ../tools/fleet_db/load_postgres.py verify",

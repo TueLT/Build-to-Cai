@@ -56,6 +56,43 @@ connectors:
     risk_tier: RX
     allow_write: true
 
+  - connector_id: meta-pages
+    name: Facebook Page và Instagram
+    description: >-
+      Đọc bài, bình luận và số liệu của Facebook Page và tài khoản Instagram doanh nghiệp mà tài khoản Meta của org quản
+      lý (tools/mcp_meta, `npm run mcp:meta`). Đăng bài, trả lời, ẩn bình luận và xóa bài chỉ chạy qua effect đã được
+      con người duyệt; thẻ duyệt hiện bản xem trước (nội dung, Page, ai nhìn thấy).
+    url: http://127.0.0.1:8770/mcp
+    # Token chia sẻ giữa cAI và server (đặt cùng giá trị ở `.env` của cAI và ở server); không commit giá trị.
+    auth_ref: env:CAI_META_MCP_SHARED_TOKEN
+    org_oauth: true
+    risk_tier: RX
+    allow_write: true
+    preview_tool: meta_pages_preview_write
+    # Spec 132 §1: một server Meta, hai mục; mục này chỉ có tool Page/Instagram.
+    tool_prefixes: [facebook_, instagram_, meta_pages_]
+    # Plan B3: đăng bài, trả lời khách, ẩn/xóa luôn chờ người duyệt (Template không hạ xuống bộ duyệt tự động).
+    human_approval: true
+    # Đăng video/Reels chờ Meta xử lý tối đa CAI_META_VIDEO_WAIT_SECONDS (mặc định 90 giây).
+    timeout_seconds: 120
+
+  - connector_id: meta-ads
+    name: Quảng cáo Meta
+    description: >-
+      Đọc tài khoản quảng cáo, chiến dịch, nhóm quảng cáo và số liệu chi tiêu trên Facebook và Instagram (tools/mcp_meta).
+      Tạo chiến dịch (luôn ở trạng thái tạm dừng), bật/tắt và đổi ngân sách chỉ chạy qua effect đã được con người duyệt;
+      thẻ duyệt hiện khoản chi cam kết theo tiền tệ của tài khoản quảng cáo.
+    url: http://127.0.0.1:8770/mcp
+    auth_ref: env:CAI_META_MCP_SHARED_TOKEN
+    org_oauth: true
+    risk_tier: RX
+    allow_write: true
+    preview_tool: meta_ads_preview_write
+    tool_prefixes: [meta_ads_]
+    # Plan B3: tạo chiến dịch, bật/tắt và đổi ngân sách luôn chờ người duyệt.
+    human_approval: true
+    timeout_seconds: 60
+
   - connector_id: fleet-db
     name: DB mock đội xe Green SM
     description: >-

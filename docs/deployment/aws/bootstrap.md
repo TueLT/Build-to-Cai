@@ -90,7 +90,7 @@ aws secretsmanager put-secret-value --secret-id cai-staging/app --secret-string 
 | --- | --- |
 | `cai-<env>/app` | `CAI_SESSION_SECRET` (chuỗi ngẫu nhiên ≥ 32 byte), `CAI_GOOGLE_SIGNIN_CLIENT_ID`, `CAI_GOOGLE_SIGNIN_CLIENT_SECRET`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` (khi bật model Anthropic), tùy chọn `LANGSMITH_API_KEY` |
 | `cai-<env>/mcp/mcp-google` | `CAI_GOOGLE_MCP_CLIENT_ID`, `CAI_GOOGLE_MCP_CLIENT_SECRET` |
-| `cai-<env>/mcp/mcp-meta` | `CAI_META_APP_ID`, `CAI_META_APP_SECRET`, tùy chọn `CAI_META_LOGIN_CONFIG_ID` |
+| `cai-<env>/mcp/mcp-meta` | `CAI_META_APP_ID`, `CAI_META_APP_SECRET`, `CAI_META_LOGIN_CONFIG_ID` (cấu hình Facebook Login for Business cho Page/Instagram), `CAI_META_ADS_LOGIN_CONFIG_ID` (cấu hình cho quảng cáo); xem docs/guides/meta-connector-setup.md |
 | `cai-<env>/mcp/mcp-tiktok` | `CAI_TIKTOK_CLIENT_KEY`, `CAI_TIKTOK_CLIENT_SECRET`, `CAI_TIKTOK_ADS_APP_ID`, `CAI_TIKTOK_ADS_SECRET` |
 | `cai-<env>/mcp/mcp-google-marketing` | `CAI_GOOGLE_MARKETING_CLIENT_ID`, `CAI_GOOGLE_MARKETING_CLIENT_SECRET`, `CAI_GOOGLE_ADS_DEVELOPER_TOKEN`, tùy chọn `CAI_GOOGLE_ADS_LOGIN_CUSTOMER_ID` |
 

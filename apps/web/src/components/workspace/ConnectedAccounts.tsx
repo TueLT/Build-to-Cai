@@ -3,10 +3,12 @@ import { useTranslation } from 'react-i18next';
 import {
   asApiError,
   ApiError,
+  listConnectorAssets,
   setDefaultConnectorAccount,
   unlinkConnectorAccount,
   type AccountHealth,
   type ConnectedAccountView,
+  type ConnectorAssetsView,
 } from '../../api/client';
 import { formatDateTime } from '../../lib/locale';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
@@ -15,6 +17,7 @@ import { ApiErrorBanner } from '../common/ApiStateBanner';
  * Danh sách tài khoản đã kết nối của một connector (Spec 130 §9.2, north star AP-2/AP-3/AP-10): mỗi tài khoản có nhãn
  * (email, tên Page…), dấu mặc định, trạng thái sức khỏe bằng chữ và gợi ý việc cần làm; thao tác Kết nối lại đúng tài
  * khoản đó, Đặt làm mặc định, Ngắt một tài khoản (xác nhận ngay trong dòng, nói rõ cái gì được giữ lại), Thêm tài khoản.
+ * Tài khoản của org có tài sản (Page, Instagram, tài khoản quảng cáo… Spec 132) thì mở được danh sách tài sản ngay dưới dòng.
  *
  * Dùng cho tài khoản của org (`scope: org`, admin) và tài khoản cá nhân của chính người dùng (`scope: my`). Kết nối
  * lại / thêm tài khoản là luồng đăng nhập của trang cha (`onLink`) vì nó có cảnh báo và chuyển trình duyệt.
@@ -93,6 +96,10 @@ export function ConnectedAccounts({ scope, connectorId, connectorName, accounts,
                 <span className={`badge ${HEALTH_TONE[account.health] ?? ''}`}>{t(`connections.accounts.health.${account.health}`)}</span>
               </div>
               <HealthHint account={account} />
+              {scope === 'org' && id && (account.assets_count ?? 0) > 0 && (
+                <AccountAssets connectorId={connectorId} accountId={id} label={label} count={account.assets_count ?? 0}
+                  devUser={devUser} />
+              )}
               {confirming === id ? (
                 <div role="group" aria-label={t('connections.accounts.disconnectTitle', { label })}
                   className="space-y-2 rounded-md bg-[var(--muted)] p-3 text-xs">
@@ -136,6 +143,66 @@ export function ConnectedAccounts({ scope, connectorId, connectorName, accounts,
       <div className="flex justify-end">
         <button type="button" className="btn small" onClick={() => onLink()}>{t('connections.accounts.add')}</button>
       </div>
+    </div>
+  );
+}
+
+/** Tài sản của một tài khoản (Page, Instagram, tài khoản quảng cáo…): tải khi mở, mỗi dòng có loại và trạng thái bằng chữ. */
+function AccountAssets({ connectorId, accountId, label, count, devUser }: {
+  connectorId: string; accountId: string; label: string; count: number; devUser: string;
+}) {
+  const { t, i18n } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const [view, setView] = useState<ConnectorAssetsView | null>(null);
+  const [error, setError] = useState<ApiError | null>(null);
+  const listId = `assets-${connectorId}-${accountId}`;
+  const known = (key: string) => i18n.exists(key);
+
+  const toggle = async () => {
+    const next = !open;
+    setOpen(next);
+    if (!next || view) return;
+    setError(null);
+    try {
+      setView(await listConnectorAssets(connectorId, { devUser, accountId }));
+    } catch (cause) {
+      setError(asApiError(cause));
+    }
+  };
+
+  const kindOf = (kind?: string | null) => (kind && known(`connections.accounts.assets.kind.${kind}`)
+    ? t(`connections.accounts.assets.kind.${kind}`) : kind ?? '');
+  const statusOf = (status?: string | null) => (status && known(`connections.accounts.assets.status.${status}`)
+    ? t(`connections.accounts.assets.status.${status}`) : status ?? '');
+  return (
+    <div className="text-xs">
+      <button type="button" className="btn small ghost" aria-expanded={open} aria-controls={listId} onClick={() => void toggle()}>
+        {open ? t('connections.accounts.assets.hide') : t('connections.accounts.assets.show', { count })}
+      </button>
+      {open && (
+        <div id={listId} className="mt-2 space-y-2">
+          {error && <ApiErrorBanner error={error} />}
+          {!error && !view && <p className="text-[var(--muted-foreground)]" role="status">{t('connections.accounts.assets.loading')}</p>}
+          {view && view.assets.length === 0 && <p className="text-[var(--muted-foreground)]">{t('connections.accounts.assets.empty')}</p>}
+          {view && view.assets.length > 0 && (
+            <>
+              <ul className="space-y-1" aria-label={t('connections.accounts.assets.listLabel', { label })}>
+                {view.assets.map((asset) => (
+                  <li key={asset.id} className="flex flex-wrap items-center gap-2 rounded-md bg-[var(--muted)] px-2 py-1.5">
+                    <span className="min-w-0 truncate font-medium">{asset.name || asset.id}</span>
+                    {asset.kind && <span className="badge">{kindOf(asset.kind)}</span>}
+                    {asset.currency && <span className="text-[var(--muted-foreground)]">{asset.currency}</span>}
+                    {asset.status && (
+                      <span className={`badge ${asset.status === 'active' ? 'green' : 'amber'}`}>{statusOf(asset.status)}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              <p className="text-[var(--muted-foreground)]">{t('connections.accounts.assets.hint')}</p>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -8641,7 +8641,8 @@ export interface components {
      * @description Bản xem trước (dry-run) của tool ghi do server trả lúc đề xuất (Spec 032 §3); dữ liệu của server, chỉ hiển thị.
      *
      * `unavailable`: không lấy được (mã ở `code`); `blocked`: lời gọi sẽ bị server từ chối nếu duyệt (ví dụ
-     * `formula_protected`). Sheet có thể đổi giữa lúc xem trước và lúc ghi.
+     * `formula_protected`). Sheet có thể đổi giữa lúc xem trước và lúc ghi. `visibility` (Spec 132): ai nhìn thấy kết quả
+     * (bài công khai, chỉ quản trị viên…); `spend`: khoản chi cam kết của lệnh quảng cáo.
      */
     ToolWritePreviewView: {
       blocked?: components["schemas"]["ToolWriteBlockView"] | null;
@@ -8670,6 +8671,7 @@ export interface components {
       name?: string | null;
       /** Sheet */
       sheet?: string | null;
+      spend?: components["schemas"]["ToolWriteSpendView"] | null;
       /**
        * Status
        * @enum {string}
@@ -8679,11 +8681,36 @@ export interface components {
       summary?: string | null;
       /** Target */
       target?: string | null;
+      /** Visibility */
+      visibility?: string | null;
       /**
        * Warnings
        * @default []
        */
       warnings?: string[];
+    };
+    /**
+     * ToolWriteSpendView
+     * @description Khoản chi cam kết nếu lời gọi được duyệt (Spec 132 §4, Spec 135): theo tiền tệ của tài khoản quảng cáo, đơn vị
+     * chính (25.5 USD, 200000 VND). `monthly_max` = trần một tháng (ngân sách ngày × 30,4, hoặc ngân sách trọn đời).
+     */
+    ToolWriteSpendView: {
+      /** Account Spend Cap */
+      account_spend_cap?: number | null;
+      /** Ad Account Id */
+      ad_account_id?: string | null;
+      /** Amount Spent */
+      amount_spent?: number | null;
+      /** Currency */
+      currency?: string | null;
+      /** Daily Budget */
+      daily_budget?: number | null;
+      /** Lifetime Budget */
+      lifetime_budget?: number | null;
+      /** Monthly Max */
+      monthly_max?: number | null;
+      /** Note */
+      note?: string | null;
     };
     /**
      * UpdateAgentPinsCommand

@@ -2,8 +2,8 @@
 # qua CAI_MCP_DIRECTORY_FILE=/app/configs/environments/aws/mcp-directory.yaml (Terraform đặt).
 # Server chạy trong cùng cluster ECS, gọi qua Service Connect (`http://<tên service>:<cổng>/mcp`), nên mục khai
 # `internal: true`; không bật cờ này cho server bên ngoài. Token chia sẻ (`auth_ref`) do Terraform sinh và tiêm vào cả
-# api/worker và server (`<PREFIX>_SHARED_TOKEN`). Connector Meta, TikTok và Google marketing thêm mục khi server của step 6
-# vào main (cổng 8770, 8771, 8772).
+# api/worker và server (`<PREFIX>_SHARED_TOKEN`). Connector TikTok và Google marketing thêm mục khi server của step 6
+# vào main (cổng 8771, 8772).
 connectors:
   - connector_id: google-workspace
     name: Google Drive và Sheets
@@ -34,3 +34,39 @@ connectors:
     user_oauth: true
     risk_tier: RX
     allow_write: true
+
+  - connector_id: meta-pages
+    name: Facebook Page và Instagram
+    description: >-
+      Đọc bài, bình luận và số liệu của Facebook Page và tài khoản Instagram doanh nghiệp mà tài khoản Meta của org quản
+      lý. Đăng bài, trả lời, ẩn bình luận và xóa bài chỉ chạy qua effect đã được con người duyệt; thẻ duyệt hiện bản xem
+      trước (nội dung, Page, ai nhìn thấy).
+    url: http://mcp-meta:8770/mcp
+    internal: true
+    auth_ref: env:CAI_META_MCP_SHARED_TOKEN
+    org_oauth: true
+    risk_tier: RX
+    allow_write: true
+    preview_tool: meta_pages_preview_write
+    tool_prefixes: [facebook_, instagram_, meta_pages_]
+    # Plan B3: đăng bài, trả lời khách, ẩn/xóa luôn chờ người duyệt (Template không hạ xuống bộ duyệt tự động).
+    human_approval: true
+    timeout_seconds: 120
+
+  - connector_id: meta-ads
+    name: Quảng cáo Meta
+    description: >-
+      Đọc tài khoản quảng cáo, chiến dịch, nhóm quảng cáo và số liệu chi tiêu trên Facebook và Instagram. Tạo chiến dịch
+      (luôn ở trạng thái tạm dừng), bật/tắt và đổi ngân sách chỉ chạy qua effect đã được con người duyệt; thẻ duyệt hiện
+      khoản chi cam kết theo tiền tệ của tài khoản quảng cáo.
+    url: http://mcp-meta:8770/mcp
+    internal: true
+    auth_ref: env:CAI_META_MCP_SHARED_TOKEN
+    org_oauth: true
+    risk_tier: RX
+    allow_write: true
+    preview_tool: meta_ads_preview_write
+    tool_prefixes: [meta_ads_]
+    # Plan B3: tạo chiến dịch, bật/tắt và đổi ngân sách luôn chờ người duyệt.
+    human_approval: true
+    timeout_seconds: 60

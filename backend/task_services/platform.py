@@ -11,6 +11,8 @@ Hai tầng kiểm, cả hai đều bắt buộc (Spec 005 §2–§3):
    "được đọc việc giao cho người này". Quy ước resource này là đề xuất, cần chốt cùng registry (T04).
 """
 
+import math
+import re
 import uuid
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
@@ -102,8 +104,31 @@ class Conflict(Exception):
     pass
 
 
-_PREVIEW_TEXT = ("summary", "name", "link", "sheet", "target", "modified_time")
+_PREVIEW_TEXT = ("summary", "name", "link", "sheet", "target", "modified_time", "visibility")
 _CHANGE_TEXT = ("kind", "before_formula", "value_after")
+_SPEND_AMOUNTS = ("daily_budget", "lifetime_budget", "monthly_max", "account_spend_cap", "amount_spent")
+_CURRENCY = re.compile(r"^[A-Z]{3}$")
+
+
+def _spend(raw: Any) -> dict[str, Any] | None:
+    """Khối `spend` (Spec 132 §4): số không âm hữu hạn, tiền tệ ISO 4217; sai dạng thì bỏ từng field, không đoán."""
+    if not isinstance(raw, dict):
+        return None
+
+    def amount(value: Any) -> float | None:
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+            return None
+        return float(value)
+
+    currency = raw.get("currency")
+    spend = {key: amount(raw.get(key)) for key in _SPEND_AMOUNTS}
+    if not any(value is not None for value in spend.values()):
+        return None
+    account = raw.get("ad_account_id")
+    note = raw.get("note")
+    return {"ad_account_id": str(account)[:64] if account is not None else None,
+            "currency": currency if isinstance(currency, str) and _CURRENCY.match(currency) else None,
+            **spend, "note": str(note)[:500] if note is not None else None}
 
 
 def tool_write_preview(raw: Any) -> dict[str, Any] | None:
@@ -132,7 +157,8 @@ def tool_write_preview(raw: Any) -> dict[str, Any] | None:
             "changes_truncated": bool(raw.get("changes_truncated")) or len(changes) > 200,
             "warnings": [text(item, 500) for item in raw.get("warnings") or [] if item is not None][:20],
             "blocked": {"code": text(blocked.get("code"), 64) or "blocked", "message": text(blocked.get("message")) or ""}
-            if isinstance(blocked, dict) else None}
+            if isinstance(blocked, dict) else None,
+            "spend": _spend(raw.get("spend"))}
 
 
 def reply_payload(wait_id: str, wait_revision: int, text: str | None, judgment: dict[str, Any] | None = None,

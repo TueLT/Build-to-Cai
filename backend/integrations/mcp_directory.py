@@ -28,6 +28,8 @@ connectors:
       kind: folders                       #   tên loại (hiển thị, kiểm cấu hình)
       header: X-Cai-Allowed-Folders       #   header mang id đã resolve (bắt đầu X-Cai-)
       required: false                     #   true: lời gọi không có phạm vi bị từ chối (fail closed)
+    tool_prefixes: [facebook_, instagram_] # tùy chọn (Spec 132): chỉ tool có tên bắt đầu bằng các tiền tố này
+    human_approval: true                  # tùy chọn (Spec 132, plan B3): mọi tool ghi luôn chờ người duyệt
     reuse_tools: [export_x, describe_x]   # tùy chọn (Spec 052): tool (tên ở server) được tái dùng kết quả trong một request
     reuse_cover_args:                     # tùy chọn (R-03): arg của tool trong reuse_tools → loại, cho tái dùng file phủ
       columns: columns
@@ -50,6 +52,10 @@ với tập giá trị con, cột của lọc hẹp hơn có trong file, và `me
 `resource_scope` (Spec 039): agent khai `connector_scopes.<connector_id>.read|write` trong Template; gateway tính phạm vi
 hiệu lực mỗi lần gọi (`integrations.tool_scopes`) và gửi trong `header`. Mục không khai thì agent không khai phạm vi cho
 mục đó được (seed/validate báo lỗi, lời gọi bị từ chối).
+
+`human_approval` (Spec 132 §5, plan B3): sàn duyệt của deployment cho connector đăng bài, chi tiền hay nhắn khách hàng:
+mọi effect gọi tool ghi của mục đi đường người duyệt, Template khai `approval: auto` cũng không hạ được (bộ duyệt tự động
+không bao giờ duyệt thay).
 
 `allow_write` (Spec 022 §1) là trần của deployment: mục không khai `allow_write: true` thì seed/validate Template
 bind tool tier W/X trỏ tới mục đó bị từ chối, và gate lúc gọi cũng từ chối (fail closed) nếu mục bị đổi về `false`.
@@ -155,6 +161,12 @@ class DirectoryEntry(BaseModel):
     timeout_seconds: float | None = Field(default=None, gt=0)
     # Spec 039: loại phạm vi tài nguyên server hỗ trợ (agent khai `connector_scopes` cho mục này); None = không hỗ trợ.
     resource_scope: ResourceScopeDecl | None = None
+    # Spec 132 §1: server phục vụ nhiều product (Meta: Page + quảng cáo) → mục chỉ liệt kê và bật được tool có tên bắt
+    # đầu bằng một trong các tiền tố này; rỗng = mọi tool của server.
+    tool_prefixes: tuple[Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,40}$")], ...] = Field(
+        default=(), max_length=10)
+    # Spec 132 §5 (plan B3): tool ghi của mục luôn chờ người duyệt; Template không hạ xuống bộ duyệt tự động được.
+    human_approval: bool = False
     # Spec 052 B2: tool (tên ở server) được tái dùng kết quả đọc trong một request; rỗng = không tái dùng.
     reuse_tools: tuple[Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.-]{1,128}$")], ...] = ()
     # R-03: tên arg → loại, để file `result: file` đã có phủ lời gọi mới hẹp hơn (xem docstring module); rỗng = chỉ tái

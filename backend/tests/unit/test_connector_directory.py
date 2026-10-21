@@ -13,7 +13,7 @@ from governance.auth.context import ExecutionContext, ExecutionScope, ResourceRe
 from governance.auth.decision import Authorization, ReasonCode
 from governance.auth.evaluator import PolicyEvaluator
 from governance.auth.scopes import derive_scope_entries
-from integrations.mcp_client import McpCallError, allowed_origins, resolve_server
+from integrations.mcp_client import McpCallError, allowed_origins, check_tool_family, resolve_server
 from integrations.mcp_directory import DirectoryError, load_directory, parse_directory
 from task_services.connectors import tool_id_for
 from template.connectors import McpParams
@@ -56,6 +56,32 @@ def test_directory_parses_and_is_the_allowlist(monkeypatch, tmp_path):
 def test_directory_rejects_bad_entries(text, message):
     with pytest.raises(DirectoryError, match=message):
         parse_directory(text)
+
+
+def test_tool_prefixes_split_one_server_into_entries(monkeypatch, tmp_path):
+    """Spec 132 §1: server Meta phục vụ hai mục; mỗi mục chỉ bind/gọi được tool cùng họ tiền tố."""
+    url = "http://127.0.0.1:8770/mcp"
+    use_directory(monkeypatch, tmp_path, {"meta-pages": url, "meta-ads": url},
+                  **{"meta-pages": {"tool_prefixes": ["facebook_", "instagram_", "meta_pages_"]},
+                     "meta-ads": {"tool_prefixes": ["meta_ads_"]}})
+    directory = load_directory()
+    assert directory.get("meta-pages").tool_prefixes == ("facebook_", "instagram_", "meta_pages_")
+    assert directory.get("meta-ads").origin == directory.get("meta-pages").origin
+    pages = McpParams(server_ref="directory:meta-pages", remote_tool="facebook_list_pages", risk_tier="RX")
+    check_tool_family(pages)
+    check_tool_family(McpParams(server_ref="directory:meta-ads", remote_tool="meta_ads_insights", risk_tier="RX"))
+    with pytest.raises(McpCallError) as error:
+        check_tool_family(pages.model_copy(update={"remote_tool": "meta_ads_create_campaign"}))
+    assert (error.value.code, error.value.field) == ("not_allowed", "remote_tool")
+    # Pin manifest (seed/validate Template) từ chối trước khi gọi server.
+    from template.discovery import discover_manifest
+    with pytest.raises(McpCallError, match="không thuộc connector 'meta-pages'"):
+        discover_manifest("ads_campaign", pages.model_copy(update={"remote_tool": "meta_ads_create_campaign"}))
+    # Mục không khai tiền tố: mọi tool của server.
+    check_tool_family(McpParams(server_ref="env:SOME_URL", remote_tool="anything", risk_tier="R"))
+    for bad in ("['Facebook_']", "['']", "[" + ", ".join(f"p{i}_" for i in range(11)) + "]"):
+        with pytest.raises(DirectoryError, match="tool_prefixes"):
+            parse_directory(f"connectors: [{{connector_id: a, name: x, url: 'https://a.test/mcp', tool_prefixes: {bad}}}]")
 
 
 def test_directory_ref_resolves_url_from_directory_only(monkeypatch, tmp_path):

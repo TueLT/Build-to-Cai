@@ -65,7 +65,7 @@ from harness.runtime.types import (
     ConnectionNeeded, Evidence, SourceRef, ToolCallError, ToolCallOutcome, ToolCallResult, ToolOption,
 )
 from integrations.mcp_client import (
-    IDEMPOTENCY_META_KEY, McpCallError, McpSettings, call_tool, check_egress, check_write_allowed,
+    IDEMPOTENCY_META_KEY, McpCallError, McpSettings, call_tool, check_egress, check_tool_family, check_write_allowed,
     connector_settings, directory_entry, remote_error_code, remote_error_message, resolve_server, result_text,
     tool_annotations,
 )
@@ -427,6 +427,7 @@ class McpToolGateway:
 
         try:
             entry = directory_entry(params)
+            check_tool_family(params)
         except McpCallError as error:
             return unavailable(error.code, decision="deny")
         if entry is None or not entry.preview_tool:
@@ -568,6 +569,7 @@ class McpToolGateway:
             return failed(error.code, error.message)
         # 4–5. Trần ghi, egress và credential (resolve trước drift vì drift cần kết nối server).
         try:
+            check_tool_family(params)
             if effect_key is not None:
                 check_write_allowed(params)
             target = resolve_server(params, environment=self._environment, org_id=self._connection_org,
