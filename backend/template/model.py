@@ -382,7 +382,8 @@ _FIXED_SOURCE_TOOLS = frozenset({"knowledge_search", "knowledge_read", "sandbox_
                                  "plan_update", "routine_list", "routine_create", "routine_update", "routine_delete",
                                  "notify", "ticket_create", "ticket_list", "ticket_read", "ticket_comment",
                                  "ticket_update_status", "template_read", "trace_read", "template_update", "admin_overview",
-                                 "run_list", "approval_list", "connector_status", "audit_search"})
+                                 "run_list", "approval_list", "connector_status", "audit_search", "browser",
+                                 "computer"})
 # Built-in không có connector/params: nguồn, sandbox, file, kế hoạch và yêu cầu sửa Template là của platform.
 _PLATFORM_TOOLS = {
     "knowledge_search": "lấy nguồn từ corpora.yaml", "knowledge_read": "lấy nguồn từ corpora.yaml",
@@ -403,6 +404,8 @@ _PLATFORM_TOOLS = {
     "admin_overview": "là số liệu quản trị của platform", "run_list": "là danh sách run của platform",
     "approval_list": "là danh sách phê duyệt của platform", "connector_status": "là trạng thái kết nối của platform",
     "audit_search": "là audit của platform",
+    # Spec 170: máy tính của agent (phiên, chính sách mạng của org).
+    "browser": "là trình duyệt của platform", "computer": "là máy tính desktop của platform",
 }
 # Spec 063: tên built-in cũ → tên mới, chỉ để báo lỗi rõ khi nạp Template/cấu hình cũ (gợi ý, không phải alias).
 RENAMED_BUILTIN_TOOLS = {

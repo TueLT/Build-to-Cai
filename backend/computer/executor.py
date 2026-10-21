@@ -30,23 +30,12 @@ from computer.classify import (
 )
 from computer.client import SessiondError
 from computer.desktop import DesktopDriver
+from computer.members import BROWSER_MEMBERS, DESKTOP_MEMBERS, HUMAN_MEMBERS
 from computer.netpolicy import PolicyError, parse_navigation_url, url_host
 from computer.service import ComputerError, ComputerSessions, Lease, SessionKey
 
 logger = logging.getLogger("cai.computer")
 
-BROWSER_MEMBERS = frozenset({
-    "navigate", "screenshot", "zoom", "read_page", "find", "get_page_text", "left_click", "right_click",
-    "middle_click", "double_click", "triple_click", "hover", "mouse_move", "left_click_drag", "scroll", "scroll_to",
-    "type", "key", "wait", "form_input", "file_upload", "new_tab", "list_tabs", "switch_tab", "close_tab",
-    "handle_dialog", "request_sign_in", "handoff",
-})
-DESKTOP_MEMBERS = frozenset({
-    "screenshot", "zoom", "left_click", "right_click", "middle_click", "double_click", "triple_click",
-    "left_click_drag", "mouse_move", "left_mouse_down", "left_mouse_up", "cursor_position", "scroll", "type", "key",
-    "hold_key", "wait", "handoff", "export_file", "import_file",
-})
-HUMAN_MEMBERS = frozenset({"request_sign_in", "handoff"})
 TEXT_LIMIT = 5000
 ARG_TEXT_LIMIT = 500
 # Chuỗi Anthropic quy định cho lời gọi sau lỗi trong cùng lô (Spec 170 §5).
