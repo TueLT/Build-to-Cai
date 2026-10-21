@@ -179,6 +179,7 @@ writeFileSync(directoryPath, [
   '    preview_tool: meta_pages_preview_write',
   '    tool_prefixes: [facebook_, instagram_, meta_pages_]',
   '    human_approval: true',
+  '    timeout_seconds: 120',
   '  - connector_id: meta-ads',
   '    name: Quảng cáo Meta',
   '    description: Quảng cáo Meta trên server fake (E2E, tài khoản quảng cáo tổng hợp).',
@@ -190,6 +191,7 @@ writeFileSync(directoryPath, [
   '    preview_tool: meta_ads_preview_write',
   '    tool_prefixes: [meta_ads_]',
   '    human_approval: true',
+  '    timeout_seconds: 60',
   '',
 ].join('\n'), 'utf8');
 env.CAI_MCP_DIRECTORY_FILE = directoryPath;

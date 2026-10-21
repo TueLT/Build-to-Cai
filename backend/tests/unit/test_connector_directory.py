@@ -104,7 +104,8 @@ def test_local_directory_lists_fixture_google_and_fleet_db(monkeypatch):
     directory = load_directory()
     assert [(e.connector_id, e.origin) for e in directory.connectors] == [
         ("servicedesk", "http://127.0.0.1:8765"), ("google-workspace", "http://127.0.0.1:8766"),
-        ("google-personal", "http://127.0.0.1:8766"), ("fleet-db", "http://127.0.0.1:8768")]
+        ("google-personal", "http://127.0.0.1:8766"), ("meta-pages", "http://127.0.0.1:8770"),
+        ("meta-ads", "http://127.0.0.1:8770"), ("fleet-db", "http://127.0.0.1:8768")]
     # MCP server fleet-db (Spec 028, Template green_sm_fleet): bearer chia sẻ, chỉ đọc, không OAuth theo org; export lớn
     # cần timeout riêng.
     fleet = directory.get("fleet-db")
@@ -117,6 +118,11 @@ def test_local_directory_lists_fixture_google_and_fleet_db(monkeypatch):
     personal = directory.get("google-personal")
     assert (personal.user_oauth, personal.auth_ref) == (True, "env:CAI_GOOGLE_MCP_SHARED_TOKEN")
     assert directory.get("servicedesk").org_oauth is False
+    # Spec 132: một server Meta, hai mục tách bằng tool_prefixes; tool ghi luôn qua người duyệt.
+    pages, ads = directory.get("meta-pages"), directory.get("meta-ads")
+    assert (pages.tool_prefixes, pages.human_approval, pages.org_oauth) == (
+        ("facebook_", "instagram_", "meta_pages_"), True, True)
+    assert (ads.tool_prefixes, ads.human_approval, ads.preview_tool) == (("meta_ads_",), True, "meta_ads_preview_write")
 
 
 def test_org_oauth_entry_requires_auth_ref_and_org_header_is_sent(monkeypatch, tmp_path):

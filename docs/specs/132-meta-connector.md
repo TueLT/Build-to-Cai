@@ -227,7 +227,9 @@ Instagram (hết hạn sau 24 giờ, tạo lại an toàn), xóa và đặt tr�
 - `backend/tests/integration/test_connectors_meta.py` (PostgreSQL + HTTP): tài khoản và tài sản theo product, xem trước
   theo họ, bật khác họ → 422, mọi tool ghi của Meta có đường người duyệt.
 - Web: `ApprovalPanel.test.tsx` (ai nhìn thấy, khoản chi theo tiền tệ, cột "Mục"), `ConnectionsView.test.tsx` (tài sản
-  của tài khoản), `connectorLogo.test.tsx`.
+  của tài khoản), `ConnectedAccounts.test.tsx` (tên tài khoản không có email), `connectorLogo.test.tsx`.
+- E2E: `tests/e2e/connections-meta.spec.ts` (model scripted `meta-ads.json`): kết nối hai mục, tài khoản thứ hai, tài
+  sản, thẻ duyệt tạo chiến dịch có khoản chi, duyệt rồi chạy đúng một lần.
 - Smoke sống (D5): `npm run connectors:smoke -- --connector meta-pages` (bài ẩn rồi xóa) và `meta-ads` (`validate_only`).
 
 ### §8 Biến môi trường
@@ -271,4 +273,15 @@ Instagram (hết hạn sau 24 giờ, tạo lại an toàn), xóa và đặt tr�
 
 ## Kết quả review
 
-Chưa chạy (điền sau browser pass).
+- Suite: `npm run build`, `npm test` (web), `npm run test:api`, `npm run test:db` xanh, trừ
+  `test_debate_flow.py::test_tree_budget_mid_debate_ends_with_limitation_and_frees_request`, đỏ cả trên main sạch
+  (không liên quan).
+- Browser pass (Playwright, stack E2E, server Meta fake, model scripted): `tests/e2e/connections-meta.spec.ts`
+  (`@goal:J2 @ns:AP-2 @ns:AP-3 @ns:AP-11`): kết nối Page bằng token hệ thống, chỉ tool cùng họ, tool ghi "luôn chờ
+  người duyệt", tài sản, thêm tài khoản thứ hai và đổi mặc định, kết nối quảng cáo riêng (tài khoản VND/USD), thẻ duyệt
+  tạo chiến dịch có "Ai nhìn thấy" và "Khoản chi nếu duyệt" theo VND, duyệt xong chiến dịch tạm dừng, audit một lần
+  ghi. Ảnh và ghi chú: `/mnt/project-files/reviews/spec-132-meta-connector/`.
+- Sửa trong lượt này: dòng "Đã kết nối với …" dùng nhãn tài khoản mặc định khi không có email; helper E2E
+  `openConnections` thử lại khi cú bấm menu bị nuốt lúc workspace còn tải, `approveFromConversation` theo nhãn hiện
+  hành ("Mở yêu cầu duyệt").
+- Chưa chạy: đăng nhập Meta thật, smoke sống, ghi lại cassette (chờ app Meta của owner).

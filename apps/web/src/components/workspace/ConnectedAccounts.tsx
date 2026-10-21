@@ -31,6 +31,11 @@ export const HEALTH_TONE: Record<AccountHealth, string> = {
 export const isMultiAccount = (accounts: ConnectedAccountView[] | undefined) =>
   (accounts ?? []).length > 0 && (accounts ?? []).every((account) => !account.legacy && account.account_id);
 
+/** Tên của tài khoản đang dùng cho dòng "Đã kết nối với …": email (Google); không có email thì nhãn của tài khoản mặc
+ * định (tên doanh nghiệp, tên người… Spec 132). */
+export const accountName = (account: { email?: string | null; accounts?: ConnectedAccountView[] } | null | undefined) =>
+  account?.email || account?.accounts?.find((item) => item.default)?.label || account?.accounts?.[0]?.label || null;
+
 interface Props {
   scope: 'org' | 'my';
   connectorId: string;
