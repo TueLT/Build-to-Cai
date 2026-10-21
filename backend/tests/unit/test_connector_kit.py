@@ -411,6 +411,16 @@ def test_cassette_matching_and_recording(tmp_path: Path):
     recorder.save(out)
     text = out.read_text(encoding="utf-8")
     assert "live-token" not in text and "abc" not in text and "<redacted>" in text
+    # Cassette vừa ghi phát lại được: `<redacted>` khớp mọi giá trị của khóa; form thu hồi (`token`) cũng bị lọc.
+    again = CassetteTransport(out)
+    assert again(HttpRequest("GET", "https://graph.test/v1/token?client_secret=other"), 5).json()["id"] == "9"
+    with pytest.raises(CassetteMismatch):
+        CassetteTransport(out)(HttpRequest("GET", "https://graph.test/v1/token"), 5)
+    revoke = RecordingTransport(CassetteTransport({"interactions": [{"request": {"method": "POST", "url": "https://graph.test/revoke"},
+                                                                     "response": {"json": {}}}]}), source="thu hồi")
+    revoke(HttpRequest("POST", "https://graph.test/revoke", {"Content-Type": "application/x-www-form-urlencoded"},
+                       b"token=refresh-secret"), 5)
+    assert revoke.interactions[0]["request"]["form"] == {"token": "<redacted>"}
 
 
 def test_memory_ledger_states():

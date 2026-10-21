@@ -84,7 +84,7 @@ def test_loader_reads_folder_through_org_connection(google_fake_server, monkeypa
     monkeypatch.setenv("GSM_TEST_FOLDER", "fake-folder-gsm-chung")
     params = WorkspaceDriveParams(server_ref=SERVER, folder_id="env:GSM_TEST_FOLDER")
     # Org chưa kết nối Google: lỗi có cấu trúc (corpus pending).
-    google_fake_server.workspace.accounts.disconnect(ORG)
+    google_fake_server.manager.disconnect(ORG)
     with pytest.raises(CorpusSourceError) as error:
         loader.load(ORG, params)
     assert error.value.code == "google_not_connected"
@@ -107,7 +107,7 @@ def test_loader_reads_folder_through_org_connection(google_fake_server, monkeypa
     with pytest.raises(CorpusSourceError) as unset:
         loader.load(ORG, params)
     assert unset.value.code == "config_error"
-    google_fake_server.workspace.accounts.disconnect(ORG)
+    google_fake_server.manager.disconnect(ORG)
 
 
 def test_loader_file_types_keeps_only_declared_kinds(google_fake_server):
@@ -136,7 +136,7 @@ def test_loader_file_types_keeps_only_declared_kinds(google_fake_server):
         loader.load(ORG, WorkspaceDriveParams(server_ref=SERVER, folder_id="fake-folder-gsm-chung",
                                               file_types=["spreadsheet"]))
     assert empty.value.code == "empty"
-    google_fake_server.workspace.accounts.disconnect(ORG)
+    google_fake_server.manager.disconnect(ORG)
 
 
 def test_snapshot_id_depends_on_source_and_content():

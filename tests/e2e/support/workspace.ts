@@ -7,7 +7,7 @@ import { expect, request, type APIRequestContext, type Locator, type Page } from
 
 export const API_URL = `http://127.0.0.1:${process.env.CAI_E2E_API_PORT ?? '8000'}/api/v1`;
 
-/** Đăng nhập bằng người mẫu (chọn trong danh sách demo) và chờ workspace mount. */
+/** Đăng nhập bằng người mẫu (chọn trong danh sách demo) và chờ workspace mount (nút tài khoản ở chân thanh bên). */
 export async function loginAs(page: Page, principalId: string): Promise<void> {
   await page.goto('/');
   await page.getByRole('button', { name: 'Chọn người dùng mẫu' }).click();

@@ -66,6 +66,12 @@ describe('MeetingEffectCard — thẻ duyệt sự kiện lịch họp (Spec 057
     expect(parseAttendees('["a@x.example.test", "b@x.example.test"]')).toEqual(['a@x.example.test', 'b@x.example.test']);
     expect(parseAttendees('')).toEqual([]);
     expect(calendarErrorCode('tool failed: not_organizer')).toBe('not_organizer');
+    // Spec 131: mã chung của connector kit, khớp nguyên mã (không nhầm mã khác có cùng đuôi).
+    expect(calendarErrorCode(null, "MCP server báo lỗi khi chạy 'personal_calendar_create_event' (mã account_reauth_required)"))
+      .toBe('account_reauth_required');
+    expect(calendarErrorCode('account_not_connected')).toBe('account_not_connected');
+    expect(calendarErrorCode('user_account_not_connected')).toBe('user_account_not_connected');
+    expect(calendarErrorCode('connector_account_not_connected')).toBeNull();
   });
 
   it('tạo họp: tiêu đề, giờ VN, thời lượng, người mời theo tên, có link Meet', async () => {
@@ -111,6 +117,16 @@ describe('MeetingEffectCard — thẻ duyệt sự kiện lịch họp (Spec 057
     fireEvent.click(screen.getByRole('button', { name: 'Duyệt và cho chạy' }));
     const notice = await screen.findByTestId('calendar-error');
     expect(notice).toHaveTextContent('Bạn cần kết nối Google Calendar của mình ở Cài đặt › Kết nối.');
+    expect(within(notice).getByRole('link', { name: 'Mở Cài đặt › Kết nối' })).toHaveAttribute('href', '/settings/connectors');
+  });
+
+  it('lỗi account_reauth_required của connector kit: nhắc kết nối lại + link Cài đặt › Kết nối', async () => {
+    open(createView(CREATE_FIELDS),
+      () => errorResponse(409, 'account_reauth_required', 'token revoked'));
+    fireEvent.click(await screen.findByDisplayValue('approve'));
+    fireEvent.click(screen.getByRole('button', { name: 'Duyệt và cho chạy' }));
+    const notice = await screen.findByTestId('calendar-error');
+    expect(notice).toHaveTextContent('Kết nối Google Calendar của bạn đã hết hạn: kết nối lại ở Cài đặt › Kết nối.');
     expect(within(notice).getByRole('link', { name: 'Mở Cài đặt › Kết nối' })).toHaveAttribute('href', '/settings/connectors');
   });
 

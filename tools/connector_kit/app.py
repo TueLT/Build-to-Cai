@@ -123,7 +123,7 @@ def parse_json_arg(value: str, name: str, *, kind: type = dict, max_chars: int =
 class FakeConsent(Protocol):
     """Nhà cung cấp giả (simulator) cho màn đồng ý giả."""
 
-    def identities(self, product: str) -> list[tuple[str, str]]: ...
+    def identities(self, product: str, login_hint: str | None = None) -> list[tuple[str, str]]: ...
 
     def issue_code(self, product: str, identity_id: str, scopes: tuple[str, ...]) -> str: ...
 
@@ -516,7 +516,9 @@ class ConnectorApp:
             scopes = manager.product.scopes
             reduced = tuple(scope for scope in scopes if scope not in manager.product.write_scopes)
             links = []
-            for identity_id, label in self.fake.identities(pending.product):
+            # Như màn chọn tài khoản của nhà cung cấp: `login_hint` (kết nối lại đúng tài khoản) đứng đầu danh sách.
+            hint = request.query_params.get("login_hint") or None
+            for identity_id, label in self.fake.identities(pending.product, hint):
                 allow = self.callback_path + "?" + urllib.parse.urlencode(
                     {"state": state, "code": self.fake.issue_code(pending.product, identity_id, scopes)})
                 links.append(f'<li><a href="{html.escape(allow, quote=True)}">Cho phép bằng '

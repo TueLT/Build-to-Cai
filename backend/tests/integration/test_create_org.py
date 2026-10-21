@@ -88,7 +88,7 @@ def test_new_org_admin_has_the_assistant_and_can_build_from_scratch(api, engine,
     assert ASSISTANT not in {a["agent_id"] for a in other}
 
     # Admin chat với trợ lý: model nhận tool Drive cá nhân; admin chưa liên kết Google thì tool trả
-    # user_account_not_connected (không fallback tài khoản org) và run vẫn xong.
+    # account_not_connected (không fallback tài khoản org) và run vẫn xong.
     StarterModel.contexts = []
     monkeypatch.setattr(runner, "OpenAIModelPort", StarterModel)
     conversation = client.post("/api/v1/conversations", json={"target_agent_id": ASSISTANT}, headers=headers(ADMIN))
@@ -104,7 +104,7 @@ def test_new_org_admin_has_the_assistant_and_can_build_from_scratch(api, engine,
     assert {tool.tool_id for tool in first.tools} == {"personal_drive_search", "personal_drive_list", "personal_drive_read",
                                                        "personal_drive_export_text"}
     (error,) = [result.error for result in last.tool_results if result.error]
-    assert "user_account_not_connected" in error.message
+    assert "account_not_connected" in error.message
 
     # Chạy lại: không bao giờ seed đè Template admin đã dựng; `--skip-existing` (dev:all) thoát 0.
     assert org_cli("--org", ORG, "--admin", ADMIN, "--admin-name", "Quản trị thử") == 1
