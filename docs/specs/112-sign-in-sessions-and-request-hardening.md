@@ -260,6 +260,11 @@ mẫu test (`identities.test.ts`). Không đổi gì, chỉ ghi lại để chec
   build pass; Playwright `sessions.spec.ts` (`@ns:ST-5`, có quét axe trang và hộp thoại) cùng `a11y`, `ux-errors`,
   `ux-navigation`, `library`, `connect-card` pass dưới middleware CSRF/header mới
   (`/mnt/project-files/reviews/spec-112-sessions-browser-pass/`).
+- PR 3 (§7, B7): `test:api` (2879 pass) + `test:db` (1551 pass) không lỗi; `test_rate_limits.py` (12 test, gồm hai lần gửi
+  đồng thời tranh suất cuối: bỏ khóa advisory thì fail 4/4 lần), `test_request_guard.py`; `npm test` + typecheck + build
+  pass; toàn bộ Playwright (51 pass, 4 bỏ qua là hành trình chưa có) với giới hạn mặc định của production, gồm
+  `rate-limits.spec.ts` (giao việc khi tenant hết suất, đăng nhập bị chặn vi/en, tạo tổ chức khi mạng hết suất; axe sạch)
+  (`/mnt/project-files/reviews/spec-112-rate-limits-browser-pass/`).
 
 ## Kết quả review
 
