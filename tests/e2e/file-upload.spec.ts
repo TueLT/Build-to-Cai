@@ -1,6 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { signIn } from './support/ux';
-import { composer } from './support/workspace';
+import { composer, loginAs, newConversation } from './support/workspace';
 
 /**
  * Spec 026: tải file lên hội thoại. Model scripted (tests/e2e/model-scripts/file-upload.json) trả lời bằng mô tả file
@@ -10,11 +9,8 @@ import { composer } from './support/workspace';
 const CSV = Buffer.from('kho,so_luong\nkho-a,10\nkho-b,7\nkho-a,3\n', 'utf8');
 
 test('tải CSV lên, hỏi agent: agent thấy bảng, tin nhắn hiện file; file sai loại bị từ chối rõ ràng', async ({ page }) => {
-  await signIn(page, 'user-sample-manager');
-  // Thanh bên: agent điều phối (`sample-orchestrator`) → cuộc trò chuyện mới.
-  await page.getByRole('region', { name: 'Agent & cuộc trò chuyện' })
-    .getByRole('button', { name: /^Điều phối rà soát kho/ }).first().click();
-  await page.getByRole('button', { name: 'Cuộc trò chuyện mới' }).first().click();
+  await loginAs(page, 'user-sample-manager');
+  await newConversation(page, 'sample-orchestrator');
 
   const input = page.getByLabel('Chọn file đính kèm');
   // Sai loại (chặn ở web) và giả đuôi (backend kiểm nội dung thật) đều báo lỗi trên chip.
@@ -41,7 +37,7 @@ test('tải CSV lên, hỏi agent: agent thấy bảng, tin nhắn hiện file; 
   // Tin nhắn của người dùng hiện file đính kèm (bấm để tải về).
   await expect(page.getByRole('button', { name: 'Tải về ton-kho.csv' })).toBeVisible();
 
-  // Panel file của hội thoại liệt kê file để đính kèm lại.
+  // Panel file của cuộc trò chuyện (menu "+" của khung soạn) liệt kê file để đính kèm lại.
   await page.getByRole('button', { name: 'Mở công cụ soạn tin' }).click();
   await page.getByRole('menuitem', { name: 'File của cuộc trò chuyện' }).click();
   const panel = page.getByRole('dialog', { name: 'File của cuộc trò chuyện' });

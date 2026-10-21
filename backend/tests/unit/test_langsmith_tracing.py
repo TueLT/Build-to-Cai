@@ -6,6 +6,7 @@ chặn mọi request HTTP và bắt lô ở bước serialize. Model là scripte
 
 import json
 import logging
+import threading
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -58,8 +59,14 @@ class FailingExporter(CollectingExporter):
 
 
 class SlowExporter(CollectingExporter):
+    """Exporter treo tới khi test nhả `release`: run phải xong mà không chờ export (không phụ thuộc tốc độ máy)."""
+
+    def __init__(self):
+        super().__init__()
+        self.release = threading.Event()
+
     def export(self, posts, patches):
-        time.sleep(3)
+        self.release.wait(30)
         super().export(posts, patches)
 
 
@@ -639,12 +646,16 @@ def test_failing_exporter_never_breaks_a_run(caplog):
 
 def test_slow_exporter_does_not_slow_a_run():
     world = World(final=True)
-    tracer = Tracer(exporter=SlowExporter(), lineage=world.lineage, environment="test")
+    exporter = SlowExporter()
+    tracer = Tracer(exporter=exporter, lineage=world.lineage, environment="test")
     started = time.monotonic()
     root = world.start(world.process(tracer))
-    assert time.monotonic() - started < 2.5
+    # Export còn treo (tối đa 30 s) nhưng run đã xong: ngưỡng rộng để máy bận không làm test chập chờn.
+    assert time.monotonic() - started < 20
+    assert not exporter.release.is_set()
     assert world.runs.get(root.run_id).status == "succeeded"
-    tracer.shutdown(timeout=0.1)
+    exporter.release.set()
+    tracer.shutdown(timeout=1)
 
 
 def test_broken_lineage_and_masker_never_break_a_run():

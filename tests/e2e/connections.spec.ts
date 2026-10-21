@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
-import { apiAs, composer, loginAs, openConnections, switchPersona } from './support/workspace';
+import { apiAs, loginAs, openConnections, startConversation, switchPersona } from './support/workspace';
 
 /**
  * Spec 016 acceptance 8 + Spec 018 acceptance 1 (`_sample_b`), theo chuẩn connector (Spec 130/131): người không có
@@ -17,15 +17,6 @@ const ADMIN = 'user-b-admin';
 const SUPERVISOR = 'user-b-desk-deputy'; // người giám sát kb-researcher
 const REQUESTER = 'user-b-desk-head';
 const TRIAGE = 'Dẫn nhóm phân loại sự cố';
-
-/** Thanh bên: dòng agent → "Cuộc trò chuyện mới" → gửi tin đầu tiên. */
-async function startConversation(page: Page, agentName: string, text: string): Promise<void> {
-  await page.getByRole('region', { name: 'Agent & cuộc trò chuyện' }).getByRole('button', { name: agentName, exact: true }).click();
-  await page.getByRole('button', { name: 'Cuộc trò chuyện mới' }).first().click();
-  await composer(page).fill(text);
-  await composer(page).press('Enter');
-  await expect(page).toHaveURL(/\/conversations\/(?!new)[^/]+$/);
-}
 
 test('admin bật Google → gắn tool cho agent → chat → kết quả có citation → ngắt kết nối', {
   tag: ['@goal:J2'],
@@ -100,7 +91,9 @@ test('admin bật Google → gắn tool cho agent → chat → kết quả có c
 
   // 3. Requester chạy được triage-lead (giao kb-researcher) dùng được tool; roles.yaml không có grant tool.
   await switchPersona(page, REQUESTER, 'Quản lý bàn dịch vụ chính');
-  await startConversation(page, TRIAGE, 'Tìm quy trình xử lý máy in trên Drive (DRIVE-E2E).');
+  // Helper chung chọn agent theo `data-agent-id`: tên dòng agent có thêm số cuộc trò chuyện khi người này đã chat với
+  // agent đó ở spec chạy trước (cùng DB E2E).
+  await startConversation(page, 'Tìm quy trình xử lý máy in trên Drive (DRIVE-E2E).', 'triage-lead');
   const conclusion = page.getByRole('article', { name: `Tin nhắn từ ${TRIAGE}` })
     .filter({ hasText: 'Kết quả tìm trên Google Drive (E2E).' });
   await expect(conclusion).toBeVisible();

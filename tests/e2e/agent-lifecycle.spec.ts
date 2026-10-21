@@ -1,10 +1,10 @@
 import { expect, test } from '@playwright/test';
-import { apiAs, composer, loginAs, openAgentConfig, switchPersona } from './support/workspace';
+import { apiAs, composer, disableTemplateAgent, loginAs, switchPersona, toasts } from './support/workspace';
 
 /**
- * Spec 014 (`_sample`): ops-manager tạo agent từ trang Thành viên → chat với agent mới → org-admin tắt agent (tắt/bật cần
- * `agent.configure`, người giám sát không tự có) → request mới bị từ chối `agent_disabled`. Model scripted:
- * tests/e2e/model-scripts/agent-lifecycle.json.
+ * Spec 014 (`_sample`): ops-manager tạo agent từ trang Thành viên → chat với agent mới → org-admin tắt agent ở vùng nguy
+ * hiểm của trình sửa Template (tắt/bật cần `agent.configure`, người giám sát không tự có) → request mới bị từ chối
+ * `agent_disabled`. Model scripted: tests/e2e/model-scripts/agent-lifecycle.json.
  */
 const AGENT = 'e2e-tro-ly-kho';
 const NAME = 'Trợ lý kho E2E';
@@ -22,7 +22,7 @@ test('tạo agent → chat → tắt → chat bị từ chối', async ({ page }
   await form.getByLabel('Chuyên môn').fill('Tra cứu kho (E2E)');
   await form.getByLabel('Instructions').fill('Trả lời ngắn gọn; dữ liệu tổng hợp.');
   await form.getByRole('button', { name: 'Tạo agent', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: `Đã tạo agent ${AGENT}` })).toBeVisible();
+  await expect(toasts(page)).toContainText(`Đã tạo agent ${AGENT}`);
 
   // Tạo xong mở hồ sơ agent mới ở tab Cấu hình; role của người tạo chat được với agent mới.
   const profile = page.getByRole('article', { name: NAME });
@@ -34,14 +34,12 @@ test('tạo agent → chat → tắt → chat bị từ chối', async ({ page }
   await expect(page.getByRole('article', { name: `Tin nhắn từ ${NAME}` }))
     .toContainText('Trợ lý kho E2E đã nhận yêu cầu');
 
-  // Tắt agent (org-admin): tab Cấu hình hiện trạng thái, danh bạ có badge "Đã tắt"; API từ chối request mới.
+  // Tắt agent (org-admin): trình sửa Template → agent → Vùng nguy hiểm, gõ đúng tên để xác nhận; nút đổi thành
+  // "Bật lại agent"; API từ chối request mới.
   await switchPersona(page, 'user-sample-admin', 'Quản trị org mẫu');
-  const editor = await openAgentConfig(page, NAME);
-  await editor.getByRole('button', { name: 'Tắt agent' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Đã tắt agent' })).toBeVisible();
-  await expect(editor.getByText(/Agent đang tắt/)).toBeVisible();
-  await expect(page.getByRole('complementary', { name: 'Danh bạ' }).getByRole('button', { name: new RegExp(`^${NAME}`) }))
-    .toContainText('Đã tắt');
+  const danger = await disableTemplateAgent(page, NAME);
+  await expect(danger.getByRole('button', { name: 'Bật lại agent', exact: true })).toBeVisible();
+  await expect(danger).toContainText('Bật lại agent này');
 
   const api = await apiAs('user-sample-manager');
   const refused = await api.post('conversations', {

@@ -648,6 +648,27 @@ def google_signin_settings() -> GoogleSigninSettings | None:
                                 session_secret=secret)
 
 
+# Chỉ E2E (plan production 21/10/2026, hành trình J1): Google giả `tools/e2e/fake_google_signin.py` thay ba endpoint
+# OIDC của Google; luồng Spec 057 §1 (PKCE, state, nonce, xác minh chữ ký theo JWKS) giữ nguyên.
+GOOGLE_SIGNIN_FAKE_URL_ENV = "CAI_GOOGLE_SIGNIN_FAKE_URL"
+
+
+def google_signin_fake_url() -> str | None:
+    """Origin của Google giả cho E2E (`http://127.0.0.1:<cổng>`); None = Google thật. Chỉ nhận ở `CAI_ENV=test` và địa
+    chỉ loopback: đặt ở môi trường khác hoặc sai dạng → từ chối khởi động (ADR 007), để không deployment thật nào tin ID
+    token ký bằng khóa ngoài Google."""
+    value = os.environ.get(GOOGLE_SIGNIN_FAKE_URL_ENV, "").strip()
+    if not value:
+        return None
+    if deployment_environment() != "test":
+        raise ConfigurationError(f"{GOOGLE_SIGNIN_FAKE_URL_ENV} chỉ dùng được khi CAI_ENV=test")
+    parts = urlsplit(value)
+    if (parts.scheme != "http" or parts.hostname not in {"127.0.0.1", "localhost"} or parts.path not in {"", "/"}
+            or parts.query or parts.fragment):
+        raise ConfigurationError(f"{GOOGLE_SIGNIN_FAKE_URL_ENV} phải là http://127.0.0.1:<cổng>")
+    return value.rstrip("/")
+
+
 def session_secret() -> str | None:
     """Khóa ký phiên cookie (HMAC); None khi chưa đặt hoặc quá ngắn (không phiên nào được tạo hay chấp nhận)."""
     value = os.environ.get(SESSION_SECRET_ENV, "").strip()

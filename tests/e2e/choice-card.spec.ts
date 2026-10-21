@@ -44,7 +44,13 @@ test('một câu chọn một: bấm phương án là gửi, run chạy tiếp',
   expect(body).toMatchObject({ choice_answers: [{ question_index: 0, selected: [0] }] });
   expect(body.text).toBeUndefined();
 
-  await expect(page.getByText('Kho: Kho B', { exact: true })).toBeVisible();
+  // Câu trả lời hiện thành tin của người dùng: khối "Câu trả lời trắc nghiệm" liệt kê câu hỏi và phương án đã chọn.
+  const answered = page.getByRole('group', { name: 'Câu trả lời trắc nghiệm' });
+  await expect(answered.getByRole('button', { name: 'Câu trả lời của bạn · 1 câu' })).toBeVisible();
+  const line = answered.getByRole('listitem');
+  await expect(line).toHaveCount(1);
+  await expect(line).toContainText('Kiểm kho nào trước?');
+  await expect(line).toContainText('Kho B');
   await expect(page.getByRole('article', { name: AGENT_MESSAGE }).filter({ hasText: 'Đã nhận lựa chọn kho (E2E).' }))
     .toBeVisible();
   await expect(card).toHaveCount(0);
@@ -88,8 +94,14 @@ test('hai câu, câu sau chọn nhiều kèm "Khác": xem lại rồi gửi mộ
     choice_answers: [{ question_index: 0, selected: [0] }, { question_index: 1, selected: [0], other_text: 'Nhóm Zalo (E2E)' }],
   });
 
-  await expect(page.getByText('Đối tượng: Tài xế')).toBeVisible();
-  await expect(page.getByText('Kênh: Email, Nhóm Zalo (E2E)')).toBeVisible();
+  const answered = page.getByRole('group', { name: 'Câu trả lời trắc nghiệm' });
+  await expect(answered.getByRole('button', { name: 'Câu trả lời của bạn · 2 câu' })).toBeVisible();
+  const lines = answered.getByRole('listitem');
+  await expect(lines).toHaveCount(2);
+  await expect(lines.nth(0)).toContainText('Gửi cho ai?');
+  await expect(lines.nth(0)).toContainText('Tài xế');
+  await expect(lines.nth(1)).toContainText('Gửi qua kênh nào?');
+  await expect(lines.nth(1)).toContainText('Email, Khác: Nhóm Zalo (E2E)');
   await expect(page.getByRole('article', { name: AGENT_MESSAGE }).filter({ hasText: 'Đã nhận đối tượng và kênh (E2E).' }))
     .toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('4-answered.png'), fullPage: true });

@@ -24,7 +24,7 @@ from harness.coordination.runner import _DockerCleanerBackend
 from harness.runtime.sandbox import ProducedFile
 from harness.runtime.sandbox import docker_backend
 from harness.runtime.sandbox.docker_backend import DockerExecBackend
-from persistence.blobs import BlobGarbageCollector, LocalBlobStore, default_blob_store
+from persistence.blobs import BlobGarbageCollector, LocalBlobStore, default_blob_store, digest_of
 from persistence.sandbox import PgRunConversationFiles, PgSandboxStore, SandboxCleaner
 from persistence.schema import conversation_files, run_files, runs
 from scripts import migrate_blobs
@@ -48,6 +48,15 @@ def stores(engine):
 def db_content(engine, table, file_id):
     with engine.connect() as conn:
         return conn.execute(select(table.c.content).where(table.c.file_id == file_id)).scalar_one()
+
+
+def mismatched_conversation_files(engine) -> int:
+    """Dòng `conversation_files` còn `content` mà digest lệch nội dung, của mọi test cùng database (vd.
+    test_batch_authorization chèn sha256 giả); script quét cả bảng nên đếm và giữ nguyên cả các dòng đó."""
+    with engine.connect() as conn:
+        rows = conn.execute(select(conversation_files.c.sha256, conversation_files.c.content)
+                            .where(conversation_files.c.content.is_not(None))).all()
+    return sum(1 for digest, content in rows if digest_of(bytes(content)) != digest)
 
 
 class FakeDocker:
@@ -148,7 +157,9 @@ def test_old_rows_with_db_content_still_readable_and_migrate_script_is_idempoten
     assert client.get(f"/api/v1/files/{uploaded['file_id']}/content", headers=headers(OWNER)).content == old_csv
     assert store.file_content(exported.file_id) == old_export
 
-    # Dòng hỏng (digest lệch nội dung): script giữ nguyên, báo lệch.
+    # Dòng hỏng (digest lệch nội dung): script giữ nguyên, báo lệch. Dòng lệch sẵn có của test khác cùng database
+    # (thứ tự file trên worker xdist) được đếm và giữ như vậy.
+    others = mismatched_conversation_files(engine)
     broken_id = f"cf_{uuid.uuid4().hex}"
     with engine.begin() as conn:
         conn.execute(insert(conversation_files).values(
@@ -158,7 +169,7 @@ def test_old_rows_with_db_content_still_readable_and_migrate_script_is_idempoten
         before = migrate_blobs.pending(engine)
         assert before["conversation_files"][0] >= 2 and before["run_files"][0] >= 1
         first = migrate_blobs.migrate(engine, blobs)
-        assert first["conversation_files"]["mismatched"] == 1
+        assert first["conversation_files"]["mismatched"] == 1 + others
         assert first["conversation_files"]["moved"] >= 1 and first["run_files"]["moved"] >= 1
         assert db_content(engine, conversation_files, uploaded["file_id"]) is None
         assert db_content(engine, run_files, exported.file_id) is None
@@ -167,7 +178,7 @@ def test_old_rows_with_db_content_still_readable_and_migrate_script_is_idempoten
         # Lần hai: không còn gì để chuyển (trừ dòng lệch, vẫn giữ nguyên).
         second = migrate_blobs.migrate(engine, blobs)
         assert (second["conversation_files"]["moved"], second["run_files"]["moved"]) == (0, 0)
-        assert migrate_blobs.pending(engine)["conversation_files"][0] == 1
+        assert migrate_blobs.pending(engine)["conversation_files"][0] == 1 + others
         # Đọc sau khi chuyển: từ kho.
         assert client.get(f"/api/v1/files/{uploaded['file_id']}/content", headers=headers(OWNER)).content == old_csv
         assert store.file_content(exported.file_id) == old_export

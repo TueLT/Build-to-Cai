@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { loginAs, openAgentProfile, personaButton, sidebarAgent, switchPersona } from './support/workspace';
+import { apiAs, loginAs, openAgentProfile, personaButton, sidebarAgent, switchPersona } from './support/workspace';
 
 test('đăng nhập bằng người mẫu, gửi X-Dev-User, giữ phiên qua reload và đăng xuất', async ({ page, context }) => {
   await page.goto('/');
@@ -63,10 +63,14 @@ test('người không có role thấy UI bị giới hạn theo phản hồi API
   await expect(profile.getByRole('tab', { name: 'Cấu hình', exact: true })).toHaveCount(0);
   await expect(page.getByRole('form', { name: 'Sửa cấu hình agent' })).toHaveCount(0);
 
-  // Không có agent.execute: gửi yêu cầu cho agent bị API từ chối và lỗi hiển thị trong chat.
-  await page.getByRole('button', { name: 'Hội thoại mới', exact: true }).first().click();
-  const composer = page.getByRole('combobox', { name: 'Nhập yêu cầu gửi cho agent…' });
-  await composer.fill('Thử gửi khi không có role');
-  await composer.press('Enter');
-  await expect(page.getByRole('alert').filter({ hasText: 'HTTP 403' }).first()).toBeVisible();
+  // Không có agent.execute: sidebar không có agent để mở hội thoại, trang chính nói rõ lý do; API vẫn từ chối gửi thẳng.
+  await page.getByRole('button', { name: 'Trang chính', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Bạn chưa được cấp quyền dùng agent nào' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Agent & cuộc trò chuyện' }).locator('[data-agent-id]')).toHaveCount(0);
+  const api = await apiAs('user-sample-no-role');
+  const refused = await api.post('conversations', {
+    headers: { 'Idempotency-Key': `e2e-no-role-${Date.now()}` }, data: { target_agent_id: 'sample-orchestrator' },
+  });
+  expect(refused.status()).toBe(403);
+  await api.dispose();
 });

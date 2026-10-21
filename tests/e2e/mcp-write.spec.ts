@@ -7,12 +7,13 @@ import { apiAs, approveFromConversation, loginAs, openConnections, startConversa
  * tổng hợp) → agent nhận kết quả và trả lời. Trang Kết nối hiện mục cho ghi và giới hạn đang áp.
  * Model scripted: tests/e2e/model-scripts/mcp-write-sample-b.json.
  */
-test('tool ghi chạy qua effect sau khi con người duyệt đúng payload', async ({ page }) => {
+// Hành trình J4 của plan production: thao tác ghi chờ duyệt, được duyệt, chạy đúng một lần và được ghi lại.
+test('tool ghi chạy qua effect sau khi con người duyệt đúng payload', { tag: '@goal:J4' }, async ({ page }) => {
   await loginAs(page, 'user-b-desk-head');
   await startConversation(page, 'Đóng ticket TCK-1002 trên bàn dịch vụ (WRITE-E2E).', 'kb-researcher');
 
   const dialog = await approveFromConversation(page);
-  await expect(dialog.getByTestId('approval-kind')).toHaveText('Effect của Template');
+  await expect(dialog.getByTestId('approval-kind')).toHaveText('Việc có tác động');
   await expect(dialog).toContainText('Đóng ticket TCK-1002 (E2E)');
   await expect(dialog).not.toContainText('Đề xuất chuyển cho');
   const tool = dialog.getByRole('region', { name: 'Gọi tool ghi ra hệ thống ngoài' });

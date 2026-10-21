@@ -54,7 +54,8 @@
     "storage:blob-tools": "uv run --env-file ../.env --directory backend python -m scripts.blob_tools",
     "test:db": "uv run --directory backend pytest tests/integration -n auto --dist loadfile",
     "test:e2e": "playwright test",
-    "test:e2e:failover": "playwright test -c playwright.failover.config.ts"
+    "test:e2e:failover": "playwright test -c playwright.failover.config.ts",
+    "goal:check": "node tools/goal/run.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.13.0",
