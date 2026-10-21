@@ -1,13 +1,15 @@
 """Khóa API riêng của org (BYOK, Spec 121): bảng `org_provider_keys`.
 
 Một dòng cho mỗi (org gốc, provider): khóa mã hóa phong bì (bản mã + data key đã bọc + id khóa chủ), 4 ký tự cuối và
-vân tay để hiển thị, trạng thái và lần kiểm gần nhất. Không lưu khóa rõ. Xóa org xóa luôn khóa. SQL tường minh, không
-import `persistence.schema`.
+vân tay để hiển thị, trạng thái và lần kiểm gần nhất. Không lưu khóa rõ. Xóa org xóa luôn khóa. Policy tenant (Spec 110):
+chỉ đọc/ghi trong cây tenant của phạm vi hiện hành. SQL tường minh, không import `persistence.schema`.
 """
 from alembic import op
 
-revision = "0077"
-down_revision = "0076"
+from persistence.rls import disable_org_rls, enable_org_rls
+
+revision = "0080"
+down_revision = "0079"
 branch_labels = None
 depends_on = None
 
@@ -34,7 +36,11 @@ def upgrade():
             CONSTRAINT fk_org_provider_keys_org_id_orgs FOREIGN KEY (org_id) REFERENCES orgs (org_id) ON DELETE CASCADE
         )
     """)
+    for statement in enable_org_rls("org_provider_keys"):
+        op.execute(statement)
 
 
 def downgrade():
+    for statement in disable_org_rls("org_provider_keys"):
+        op.execute(statement)
     op.execute("DROP TABLE org_provider_keys")

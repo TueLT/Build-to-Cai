@@ -28,7 +28,6 @@
 - Khóa theo space hoặc theo agent: khóa thuộc org gốc (như tài khoản connector, Spec 087 §8).
 - Đo token/chi phí và trần chi phí: Spec 122 (bản ghi chi phí sẽ ghi nguồn khóa `deployment` hay `byok`).
 - Xoay khóa KMS: KMS tự xoay (bản mã mang id khóa); xoay khóa chủ local: §2.
-- RLS cho bảng mới: thêm khi mẫu RLS của bước 3 vào `main` (chưa có tại thời điểm viết).
 
 ## Thiết kế
 
@@ -49,13 +48,15 @@ flowchart LR
     mark --> db
 ```
 
-### §1 Lưu trữ (`backend/persistence/provider_keys.py`, migration `0077`)
+### §1 Lưu trữ (`backend/persistence/provider_keys.py`, migration `0080`)
 
 - Bảng `org_provider_keys`, khóa chính `(org_id, provider)`, provider `openai | anthropic`, `ON DELETE CASCADE` theo org.
 - Cột: `ciphertext`, `wrapped_key`, `kms_key_id` (ba phần của `Sealed`), `key_last4`, `key_fingerprint` (12 ký tự hex
   đầu của sha256 khóa, chỉ để phân biệt khóa; khóa API có entropy cao nên không dò ngược được), `status`
   (`active | invalid`), `validated_at`, `last_error`, `updated_by`, `created_at`, `updated_at`. Không có cột khóa rõ.
 - Dòng thuộc org gốc; space đọc khóa của org gốc (`root_org`).
+- Row-level security (Spec 110): policy `tenant_isolation` bật ngay trong migration tạo bảng; cây tenant gồm org gốc
+  và mọi space, nên lượt của space đọc được khóa của org gốc mà không cần phạm vi hệ thống.
 
 ### §2 Mã hóa phong bì (`backend/governance/crypto.py`)
 

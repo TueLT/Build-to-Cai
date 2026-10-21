@@ -343,10 +343,11 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     ("GET", f"{V1}/tickets/{{number}}"): Expectation(403, f"{V1}/tickets/1"),
     ("POST", f"{V1}/tickets/{{number}}/comments"): Expectation(403, f"{V1}/tickets/1/comments", {"text": "Bình luận"}),
     ("PUT", f"{V1}/tickets/{{number}}/status"): Expectation(403, f"{V1}/tickets/1/status", {"status": "in_progress"}),
-    # --- Khóa API riêng của org (Spec 121): connector.manage trên org gốc, kiểm quyền trước khi đọc hay kiểm khóa ---
+    # --- Khóa API riêng của org (Spec 121): connector.manage trên org gốc, kiểm quyền trước khi đọc hay kiểm khóa. Khóa
+    # sai dạng: admin của tenant khác (Spec 110 §6) dừng ở 422, không gọi provider hay KMS ---
     ("GET", f"{V1}/settings/provider-keys"): Expectation(403, f"{V1}/settings/provider-keys"),
     ("PUT", f"{V1}/settings/provider-keys/{{provider}}"): Expectation(
-        403, f"{V1}/settings/provider-keys/openai", {"api_key": "sk-route-authorization-0000000000"}),
+        403, f"{V1}/settings/provider-keys/openai", {"api_key": "not a key"}),
     ("DELETE", f"{V1}/settings/provider-keys/{{provider}}"): Expectation(403, f"{V1}/settings/provider-keys/openai"),
     # --- Trang Kết nối (Spec 016): cần connector.manage trên org của viewer; kiểm quyền trước khi tra danh mục ---
     ("GET", f"{V1}/connectors"): Expectation(403, f"{V1}/connectors"),
