@@ -4,7 +4,10 @@
   `HEARTBEAT_INTERVAL` giây **chỉ khi** vòng còn tiến trong `stall_seconds` (mặc định bằng lease của request): vòng treo
   thì file cũ dần và ECS thay task.
 - `emit_metrics_if_due()` (leader, mỗi `METRICS_INTERVAL` giây, khi `CAI_WORKER_METRICS_ENABLED=true`): ghi EMF
-  `QueuedRequests`, `OldestQueuedRequestAgeSeconds` và các nguồn đăng ký thêm (`add_source`, vd outbox email).
+  `QueuedRequests`, `OldestQueuedRequestAgeSeconds`, `ActiveRequests`, `ClaimableRequests` và các nguồn đăng ký thêm
+  (`add_source`, vd outbox email). `ClaimableRequests` chỉ đếm request worker rảnh claim được ngay (đầu hàng của
+  requester còn dưới trần active, Spec 062 §4): autoscaling của worker dựa trên `ActiveRequests + ClaimableRequests`
+  (Spec 104 §6), không tính request đang chờ trần của chính requester.
 """
 
 from __future__ import annotations
@@ -18,25 +21,45 @@ from collections.abc import Callable, Mapping
 from sqlalchemy import text
 
 from observability import heartbeat, metrics
+from runtime_config import max_active_requests_per_requester
 
 logger = logging.getLogger("cai.worker")
 HEARTBEAT_INTERVAL = 15.0
 METRICS_INTERVAL = 60.0
 
-# Request chờ worker (đủ điều kiện claim) trên mọi org; tuổi tính từ lúc tạo.
+# Request trên mọi org (hoặc một org cho test): chờ worker (đủ điều kiện thời gian), tuổi tính từ lúc tạo; đang chạy;
+# claim được ngay theo cùng điều kiện với `TurnQueue.claim_next`.
 _QUEUE_SQL = text(
     """
-    SELECT count(*) AS queued,
-           coalesce(extract(epoch FROM now() - min(created_at)), 0) AS oldest_seconds
-    FROM turn_requests
-    WHERE status = 'queued' AND (next_attempt_at IS NULL OR next_attempt_at <= now())
+    SELECT
+      (SELECT count(*) FROM turn_requests r
+        WHERE r.status = 'queued' AND (r.next_attempt_at IS NULL OR r.next_attempt_at <= now())
+          AND (CAST(:org_id AS text) IS NULL OR r.org_id = :org_id)) AS queued,
+      (SELECT coalesce(extract(epoch FROM now() - min(r.created_at)), 0) FROM turn_requests r
+        WHERE r.status = 'queued' AND (r.next_attempt_at IS NULL OR r.next_attempt_at <= now())
+          AND (CAST(:org_id AS text) IS NULL OR r.org_id = :org_id)) AS oldest_seconds,
+      (SELECT count(*) FROM turn_requests r
+        WHERE r.status = 'active' AND (CAST(:org_id AS text) IS NULL OR r.org_id = :org_id)) AS active,
+      (SELECT count(*) FROM turn_requests r
+        WHERE r.status = 'queued' AND (r.next_attempt_at IS NULL OR r.next_attempt_at <= now())
+          AND (CAST(:org_id AS text) IS NULL OR r.org_id = :org_id)
+          AND (SELECT count(*) FROM turn_requests a
+               WHERE a.org_id = r.org_id AND a.conversation_id = r.conversation_id
+                 AND a.requester_id = r.requester_id AND a.status = 'active') < :max_active
+          AND r.enqueue_sequence = (
+               SELECT min(q.enqueue_sequence) FROM turn_requests q
+               WHERE q.org_id = r.org_id AND q.conversation_id = r.conversation_id
+                 AND q.requester_id = r.requester_id AND q.status = 'queued')) AS claimable
     """
 )
 
 
-def queue_metrics(conn) -> dict[str, float]:
-    row = conn.execute(_QUEUE_SQL).one()
-    return {"QueuedRequests": float(row.queued), "OldestQueuedRequestAgeSeconds": float(row.oldest_seconds)}
+def queue_metrics(conn, *, org_id: str | None = None, max_active: int | None = None) -> dict[str, float]:
+    if max_active is None:
+        max_active = max_active_requests_per_requester()
+    row = conn.execute(_QUEUE_SQL, {"org_id": org_id, "max_active": max_active}).one()
+    return {"QueuedRequests": float(row.queued), "OldestQueuedRequestAgeSeconds": float(row.oldest_seconds),
+            "ActiveRequests": float(row.active), "ClaimableRequests": float(row.claimable)}
 
 
 class WorkerVitals:
