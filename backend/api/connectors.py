@@ -1,8 +1,7 @@
 """Route trang "Kết nối" `/api/v1/connectors` (Spec 016 §3, Spec 032).
 
 Mục quản trị (danh sách, xem trước, bật/tắt, tài khoản của org) cần `connector.manage` trên org của người gọi
-(qua `PlatformServices.authorize`, có audit). Bật/tắt (ghi Template version) chỉ chạy ở `local`/`test`/`demo`; thao tác
-tài khoản chạy ở mọi môi trường (Spec 130 §9.3). Chỉ bật được server có trong danh mục connector của deployment. Mục
+(qua `PlatformServices.authorize`, có audit), ở mọi môi trường (Spec 130 §9.3, Spec 112 §3.8). Chỉ bật được server có trong danh mục connector của deployment. Mục
 `org_oauth` có thêm bước kết nối tài khoản của org (Spec 018), nhiều tài khoản mỗi connector (Spec 130).
 
 Route tự phục vụ (`/my`, Spec 032) dành cho **mọi member**: xem trạng thái và kết nối/ngắt tài khoản Google cá nhân

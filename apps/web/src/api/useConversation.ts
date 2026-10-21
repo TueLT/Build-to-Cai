@@ -15,8 +15,8 @@ import { reuseItems, reuseRecord } from './sameData';
 import type { SentMessage } from '../components/workspace/ConversationView';
 import { rememberTargetAgent } from './useDirectory';
 
-/** Đuôi file được nhận (Spec 026); backend vẫn kiểm cả nội dung thật. */
-export const ALLOWED_UPLOAD_EXTENSIONS = ['csv', 'xlsx', 'txt', 'md', 'json', 'png', 'jpg', 'jpeg'] as const;
+/** Đuôi file được nhận (Spec 026; PDF/DOCX: Spec 169); backend vẫn kiểm cả nội dung thật. */
+export const ALLOWED_UPLOAD_EXTENSIONS = ['csv', 'xlsx', 'txt', 'md', 'json', 'png', 'jpg', 'jpeg', 'pdf', 'docx'] as const;
 /** `accept` của input chọn file. */
 export const UPLOAD_ACCEPT = ALLOWED_UPLOAD_EXTENSIONS.map(extension => `.${extension}`).join(',');
 
@@ -30,11 +30,21 @@ export interface ComposerAttachment {
   progress: number;
   fileId?: string;
   error?: ApiError;
+  /** PDF/DOCX (Spec 169): chữ agent đọc được (số trang, số ký tự, có bị cắt). */
+  textMeta?: ConversationFileView['text_meta'];
+}
+
+function extensionOf(name: string): string {
+  return name.includes('.') ? name.split('.').pop()!.toLowerCase() : '';
 }
 
 export function uploadExtensionAllowed(name: string): boolean {
-  const extension = name.includes('.') ? name.split('.').pop()!.toLowerCase() : '';
-  return (ALLOWED_UPLOAD_EXTENSIONS as readonly string[]).includes(extension);
+  return (ALLOWED_UPLOAD_EXTENSIONS as readonly string[]).includes(extensionOf(name));
+}
+
+/** PDF/DOCX: sau khi gửi xong byte, máy chủ còn rút chữ (Spec 169) trước khi trả kết quả. */
+export function isDocumentUpload(name: string): boolean {
+  return ['pdf', 'docx'].includes(extensionOf(name));
 }
 
 /** Lỗi cho thấy danh tính hiện tại không còn được xem hội thoại: phải bỏ nội dung đang giữ. */
@@ -230,7 +240,9 @@ export function useConversation(
             devUser, onProgress: progress => patchAttachment(localId, { progress }),
           });
           if (current !== generation.current) return;
-          patchAttachment(localId, { status: 'ready', progress: 1, fileId: uploaded.file_id, name: uploaded.name });
+          patchAttachment(localId, {
+            status: 'ready', progress: 1, fileId: uploaded.file_id, name: uploaded.name, textMeta: uploaded.text_meta,
+          });
         } catch (cause) {
           if (current !== generation.current) return;
           const failure = asApiError(cause);
@@ -244,7 +256,7 @@ export function useConversation(
   const attachExisting = useCallback((file: ConversationFileView) => {
     setAttachments(items => items.some(item => item.fileId === file.file_id) ? items : [...items, {
       localId: crypto.randomUUID(), name: file.name, size: file.size_bytes, status: 'ready', progress: 1,
-      fileId: file.file_id,
+      fileId: file.file_id, textMeta: file.text_meta,
     }]);
   }, []);
 

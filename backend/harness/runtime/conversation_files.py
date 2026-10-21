@@ -36,8 +36,9 @@ from typing import Any, Protocol
 from zoneinfo import ZoneInfo
 
 from agents.catalog import effective_tools
+from domain.documents import DOCUMENT_MIME_TYPES
 from domain.sources import parse_file_source_id
-from harness.runtime.attachments import attachment_evidence, file_source_ref
+from harness.runtime.attachments import attachment_evidence, document_notes, file_source_ref, has_text
 from harness.runtime.sandbox import RunFile, file_lines
 from harness.runtime.sandbox.runtime import SandboxStore
 from harness.runtime.types import (
@@ -79,6 +80,10 @@ class ConversationFileStore(Protocol):
     def tree_run_ids(self, run_id: str) -> set[str]: ...
 
     def content(self, file_id: str) -> bytes: ...
+
+    def text(self, file_id: str) -> str:
+        """Chữ để đọc: chữ rút từ PDF/DOCX (Spec 169) hoặc nội dung decode UTF-8."""
+        ...
 
     def pull(self, run_id: str, file_id: str) -> RunFile | None: ...
 
@@ -200,6 +205,11 @@ class ConversationFilesTool:
             return self._read_conversation_file(wanted, query, run_id=run_id, scope_ref=scope_ref, call_id=call_id)
         target = self._find(files, query)
         if target is not None:
+            pulled_from = parse_file_source_id(target.origin_source_id) if target.origin == "attachment" else None
+            if pulled_from and target.mime_type in DOCUMENT_MIME_TYPES:
+                # Spec 169: bản chép PDF/DOCX trong /work là file gốc; chữ đã rút nằm ở file hội thoại.
+                return self._read_conversation_file(pulled_from, query, run_id=run_id, scope_ref=scope_ref,
+                                                    call_id=call_id)
             return self._read(target, query, call_id)
         if query.name:
             row = self._conversation_row_by_name(run_id, query.name)
@@ -310,12 +320,19 @@ class ConversationFilesTool:
         if row.get("origin") == "agent":
             notes.append(AGENT_FILE_NOTE)
         mime = str(row.get("mime_type") or "")
-        textual = row["kind"] == "text" or mime.startswith("text/") or mime == "application/json"
-        if not textual or row["size_bytes"] > MAX_READ_BYTES:
-            notes.append("Bảng/nhị phân: không trả nội dung ở đây — đọc/lọc bằng sandbox_run.")
-            notes.append(DATA_NOTE)
-            return _ok(call_id, "", evidence=[attachment_evidence(row)], notes=notes)
-        text = self._files.content(file_id).decode("utf-8-sig", errors="replace")
+        if row.get("text_meta"):
+            # Spec 169: PDF/DOCX đọc phần chữ đã rút lúc tải lên (cỡ file gốc không liên quan).
+            notes.extend(document_notes(row))
+            if not has_text(row):
+                notes.append(DATA_NOTE)
+                return _ok(call_id, "", evidence=[attachment_evidence(row)], notes=notes)
+        else:
+            textual = row["kind"] == "text" or mime.startswith("text/") or mime == "application/json"
+            if not textual or row["size_bytes"] > MAX_READ_BYTES:
+                notes.append("Bảng/nhị phân: không trả nội dung ở đây — đọc/lọc bằng sandbox_run.")
+                notes.append(DATA_NOTE)
+                return _ok(call_id, "", evidence=[attachment_evidence(row)], notes=notes)
+        text = self._files.text(file_id)
         chunk, start, end = self._chunk(text, query)
         evidence = Evidence(
             evidence_id=f"{call_id}:0",

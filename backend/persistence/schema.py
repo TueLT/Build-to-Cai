@@ -1285,8 +1285,12 @@ conversation_files = Table(
     Column("agent_id", Text),
     Column("source_run_id", Text),
     Column("sources", JSONB(), nullable=False, server_default=text("'[]'::jsonb")),
+    # Spec 169 (migration 0080): blob chữ rút từ PDF/DOCX + {format, pages, chars, truncated}.
+    Column("text_sha256", Text),
+    Column("text_meta", JSONB()),
     UniqueConstraint("org_id", "file_id"),
     CheckConstraint(_in("kind", CONVERSATION_FILE_KINDS), name="kind"),
+    CheckConstraint("text_sha256 IS NULL OR text_sha256 ~ '^[0-9a-f]{64}$'", name="text_sha256"),
     CheckConstraint(_in("origin", CONVERSATION_FILE_ORIGINS), name="origin"),
     CheckConstraint("size_bytes >= 0", name="size_non_negative"),
     _same_org_fk(["conversation_id"], "conversations", ["conversation_id"]),
@@ -1297,6 +1301,31 @@ conversation_files = Table(
 # Thiết lập model của org (Spec 033, migration 0029): append-only, revision lớn nhất là hiện hành. Cột NULL = không ghi
 # đè: env (CAI_MODEL_MAX_OUTPUT_TOKENS, CAI_RUN_MAX_MODEL_STEPS, CAI_RUN_TREE_MAX_MODEL_STEPS, CAI_REASONING_SUMMARY) hoặc
 # model của từng agent. Run mới pin giá trị hiệu lực vào snapshot.
+# Spec 121 (migration 0081): khóa API riêng của org gốc (BYOK) cho một provider model. Space dùng khóa của org gốc. Khóa
+# mã hóa phong bì (`governance/crypto.py`, ngữ cảnh {cai:org, cai:purpose=provider-key:<provider>}); không lưu bản rõ.
+# `key_last4` để hiển thị, `key_fingerprint` (12 ký tự hex đầu của SHA-256 khóa) làm id của mạch và bucket TPM.
+# `status` = `invalid` khi provider từ chối khóa lúc chạy (admin thấy ở Cài đặt; worker không dùng khóa đó nữa).
+org_provider_keys = Table(
+    "org_provider_keys", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("provider", Text, primary_key=True),
+    Column("ciphertext", LargeBinary, nullable=False),
+    Column("wrapped_key", LargeBinary, nullable=False),
+    Column("kms_key_id", Text, nullable=False),
+    Column("key_last4", Text, nullable=False),
+    Column("key_fingerprint", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("validated_at", TIMESTAMP(timezone=True), nullable=False),
+    Column("last_error", Text),
+    Column("updated_by", Text, nullable=False),
+    _created(),
+    _updated(),
+    CheckConstraint(_in("provider", ("openai", "anthropic")), name="provider"),
+    CheckConstraint(_in("status", ("active", "invalid")), name="status"),
+    ForeignKeyConstraint(["org_id"], ["orgs.org_id"], ondelete="CASCADE"),
+)
+
+
 org_model_settings = Table(
     "org_model_settings", metadata,
     Column("org_id", Text, primary_key=True),
@@ -1461,6 +1490,35 @@ ticket_comments = Table(
     _same_org_fk(["ticket_id"], "tickets", ["ticket_id"]),
     _same_org_fk(["author_id"], "principals", ["principal_id"]),
     Index("ix_ticket_comments_org_ticket_seq", "org_id", "ticket_id", "created_seq"),
+)
+
+FEEDBACK_CATEGORIES = ("bug", "idea", "other")
+FEEDBACK_MESSAGE_MAX = 4000
+
+# Góp ý trong app (Spec 140 §7, migration 0078): lời nhắn người dùng gửi admin, kèm trang và phiên bản web lúc gửi. Như
+# ticket (Spec 087 §9): góp ý gửi trong space lưu ở org gốc (`org_id`) và ghi space ở `source_org_id` (NULL = org gốc),
+# để admin của org gốc đọc ở một chỗ. Không FK tới principals: người gửi trong space là principal của space.
+feedback = Table(
+    "feedback", metadata,
+    Column("feedback_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("source_org_id", Text),
+    Column("principal_id", Text, nullable=False),
+    Column("category", Text, nullable=False),
+    Column("message", Text, nullable=False),
+    Column("page_path", Text),
+    Column("app_version", Text),
+    Column("user_agent", Text),
+    _created(),
+    _created_seq(),
+    UniqueConstraint("org_id", "feedback_id"),
+    Index("ix_feedback_org_id_created_seq", "org_id", "created_seq"),
+    Index("ix_feedback_org_id_principal_id_created_at", "org_id", "principal_id", "created_at"),
+    CheckConstraint(_in("category", FEEDBACK_CATEGORIES), name="category"),
+    CheckConstraint(f"char_length(message) BETWEEN 1 AND {FEEDBACK_MESSAGE_MAX}", name="message_length"),
+    CheckConstraint("page_path IS NULL OR char_length(page_path) <= 500", name="page_path_length"),
+    CheckConstraint("app_version IS NULL OR char_length(app_version) <= 100", name="app_version_length"),
+    CheckConstraint("user_agent IS NULL OR char_length(user_agent) <= 300", name="user_agent_length"),
 )
 
 SESSION_AUTH_METHODS = ("google",)
@@ -1815,7 +1873,7 @@ Index("ix_email_outbox_finished", email_outbox.c.status, email_outbox.c.finished
       postgresql_where=text("status <> 'pending'"))
 Index("ix_email_outbox_org_id_created_at", email_outbox.c.org_id, email_outbox.c.created_at)
 
-# --- Máy tính của agent (Spec 170–172, ADR 032, migration 0080) ---
+# --- Máy tính của agent (Spec 170–172, ADR 032, migration 0083) ---
 
 COMPUTER_KINDS = ("browser", "desktop")
 # `starting`: đang mở trên backend; `ready`: dùng được; `ending`: đang lưu hồ sơ rồi dừng (phiên mới của cùng khóa chờ,

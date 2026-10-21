@@ -2,7 +2,7 @@
 
 Mọi thay đổi đi qua validator Template, tạo Template version mới (member/role giữ như version gốc),
 đặt hiện hành và ghi audit; idempotency + kiểm tranh chấp version như config editor
-(`agent_configuration.py`). Chỉ chạy ở `local`/`test`/`demo`; `production` → `demo_configuration_only`.
+(`agent_configuration.py`). Chạy ở mọi môi trường, chỉ theo quyền của role (Spec 112 §3.8).
 
 **Không tăng quyền (Q4, Q5'; tool theo Spec 016 Q9e''):** người tạo chỉ gắn được thứ mình đang có — tool
 T khi người tạo có `agent.execute` trên ít nhất một agent đang bật có T trong `tools` (áp cho `metrics_query`
@@ -34,7 +34,7 @@ from persistence.audit import append_audit
 from persistence.schema import agent_config_revisions, principals, role_memberships
 from task_services.agent_configuration import agent_models, config_directory
 from task_services.platform import Conflict, Denied, NotFound
-from runtime_config import demo_features_allowed
+from task_services.provider_keys import catalog_unavailable
 from template.errors import TemplateError, TemplateNotConfigured
 from template.loader import check_template
 from template.model import AgentMember, Permission, Template
@@ -59,10 +59,7 @@ class AgentLifecycleServices:
     # --- Quyền ---
 
     def _context(self, caller):
-        context = self.services.viewer(caller)
-        if not demo_features_allowed():
-            raise Denied("demo_configuration_only")
-        return context
+        return self.services.viewer(caller)
 
     def _allowed(self, context, action, resource_type, resource_id, digest=None) -> bool:
         """Người tạo có grant hay không. Approval rule (ví dụ `assign_to_role`) không phải thiếu quyền:
@@ -152,6 +149,7 @@ class AgentLifecycleServices:
             "supervisor_roles": grant["roles"],
             "model_catalog": sorted(models),
             "model_labels": {key: value["model"] for key, value in models.items()},
+            "model_unavailable": catalog_unavailable(self.engine, context.org_id, self.config_dir, models),
             "default_model_ref": DEFAULT_MODEL_REF,
             "tool_options": [{k: v[k] for k in ("tool_id", "description", "connector", "risk_tier")}
                              for v in tool_views(template) if v["tool_id"] in grant["tools"]],

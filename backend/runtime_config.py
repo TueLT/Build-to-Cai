@@ -34,27 +34,23 @@ def page_limits() -> tuple[int, int]:
 
 
 ENVIRONMENT_ENV = "CAI_ENV"
-# `test` chỉ dùng cho pytest/E2E. `demo`: deployment dùng thử có đăng nhập demo (X-Dev-User) và
-# config editor, BẮT BUỘC đặt sau access gate (Cloudflare Access / basic auth). `production` chặn cả hai.
+# `test` chỉ dùng cho pytest/E2E. `demo`: deployment dùng thử có đăng nhập demo (X-Dev-User), BẮT BUỘC đặt sau access
+# gate (Cloudflare Access / basic auth). `production` chặn đăng nhập demo. Sửa cấu hình (agent, role, Template, connector,
+# space, thiết lập model) chạy ở mọi môi trường, chỉ theo quyền của role và có audit (Spec 112 §3.8).
 ENVIRONMENTS = ("local", "test", "demo", "production")
-# Môi trường được bật nhận diện tạm (demo login) và config editor lưu trực tiếp.
+# Môi trường được bật nhận diện tạm (demo login).
 DEMO_FEATURE_ENVIRONMENTS = frozenset({"local", "test", "demo"})
 
 
 def deployment_environment() -> str:
     """`CAI_ENV` bắt buộc cho API và worker; không có mặc định để môi trường thật không vô tình
-    chạy như local (nhận diện tạm `X-Dev-User`, config editor demo)."""
+    chạy như local (nhận diện tạm `X-Dev-User`)."""
     value = os.environ.get(ENVIRONMENT_ENV)
     if not value:
         raise ConfigurationError(f"Chưa đặt {ENVIRONMENT_ENV} ({' | '.join(ENVIRONMENTS)}); xem .env.example")
     if value not in ENVIRONMENTS:
         raise ConfigurationError(f"{ENVIRONMENT_ENV} phải là một trong: {', '.join(ENVIRONMENTS)}")
     return value
-
-
-def demo_features_allowed() -> bool:
-    """Demo login và config editor chỉ chạy ở local/test/demo; `production` luôn chặn."""
-    return deployment_environment() in DEMO_FEATURE_ENVIRONMENTS
 
 
 # --- Tracing (Spec 013 §4 chỗ nối; Spec 038 LangSmith) ---
@@ -490,6 +486,27 @@ def upload_table_preview_rows() -> int:
     return _bounded_int(UPLOAD_PREVIEW_ROWS_ENV, DEFAULT_UPLOAD_PREVIEW_ROWS, UPLOAD_PREVIEW_ROWS_CEILING)
 
 
+# --- Chữ của tài liệu PDF/DOCX tải lên (Spec 169) ---
+
+DOCUMENT_TEXT_TIMEOUT_ENV = "CAI_DOCUMENT_TEXT_TIMEOUT_SECONDS"
+DOCUMENT_TEXT_CONCURRENCY_ENV = "CAI_DOCUMENT_TEXT_CONCURRENCY"
+DEFAULT_DOCUMENT_TEXT_TIMEOUT = 30
+DOCUMENT_TEXT_TIMEOUT_CEILING = 120
+DEFAULT_DOCUMENT_TEXT_CONCURRENCY = 2
+DOCUMENT_TEXT_CONCURRENCY_CEILING = 32
+
+
+def document_text_timeout_seconds() -> int:
+    """`CAI_DOCUMENT_TEXT_TIMEOUT_SECONDS` (mặc định 30, tối đa 120): thời gian tối đa rút chữ một PDF/DOCX (process con)."""
+    return _bounded_int(DOCUMENT_TEXT_TIMEOUT_ENV, DEFAULT_DOCUMENT_TEXT_TIMEOUT, DOCUMENT_TEXT_TIMEOUT_CEILING)
+
+
+def document_text_concurrency() -> int:
+    """`CAI_DOCUMENT_TEXT_CONCURRENCY` (mặc định 2, tối đa 32): số process rút chữ chạy cùng lúc trong một process API."""
+    return _bounded_int(DOCUMENT_TEXT_CONCURRENCY_ENV, DEFAULT_DOCUMENT_TEXT_CONCURRENCY,
+                        DOCUMENT_TEXT_CONCURRENCY_CEILING)
+
+
 def reasoning_summary_max_chars() -> int:
     """`CAI_REASONING_SUMMARY_MAX_CHARS` (mặc định 8000, tối đa 50000): độ dài tối đa của tóm tắt lưu theo bước."""
     value = positive_number(REASONING_SUMMARY_MAX_CHARS_ENV, integer=True,
@@ -635,6 +652,38 @@ def session_secret() -> str | None:
     """Khóa ký phiên cookie (HMAC); None khi chưa đặt hoặc quá ngắn (không phiên nào được tạo hay chấp nhận)."""
     value = os.environ.get(SESSION_SECRET_ENV, "").strip()
     return value if len(value) >= MIN_SESSION_SECRET_CHARS else None
+
+
+# --- Trợ giúp và trang trạng thái (Spec 140 §7, D13; north-star ER-3) ---
+
+STATUS_PAGE_URL_ENV = "CAI_STATUS_PAGE_URL"
+HELP_CENTER_URL_ENV = "CAI_HELP_CENTER_URL"
+
+
+@dataclass(frozen=True)
+class SupportLinks:
+    status_page_url: str | None
+    help_center_url: str | None
+
+
+def _public_url(name: str) -> str | None:
+    value = os.environ.get(name, "").strip()
+    if not value:
+        return None
+    parts = urlsplit(value)
+    if parts.scheme not in {"http", "https"} or not parts.netloc:
+        raise ConfigurationError(f"{name} phải là URL http(s) tuyệt đối")
+    if parts.scheme == "http" and deployment_environment() not in {"local", "test"}:
+        raise ConfigurationError(f"{name} phải là https ngoài CAI_ENV local/test")
+    return value
+
+
+def support_links() -> SupportLinks:
+    """Link công khai web hiện ở trang Trợ giúp: trang trạng thái (`CAI_STATUS_PAGE_URL`, dịch vụ ngoài owner chọn) và trung
+    tâm trợ giúp ngoài (`CAI_HELP_CENTER_URL`; bỏ trống = bài hướng dẫn trong app). Cấu hình lúc chạy, không lúc build,
+    vì bản web của AWS dùng chung cho staging và production. Đặt mà sai → từ chối khởi động (ADR 007)."""
+    return SupportLinks(status_page_url=_public_url(STATUS_PAGE_URL_ENV),
+                        help_center_url=_public_url(HELP_CENTER_URL_ENV))
 
 
 # --- Tự đăng ký org (Spec 098) ---

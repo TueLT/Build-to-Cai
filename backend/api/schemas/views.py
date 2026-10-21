@@ -143,6 +143,13 @@ class FileSearchHit(ContractModel):
     conversation: SearchConversationRef
 
 
+class FeedbackReceipt(ContractModel):
+    """`POST /feedback` (Spec 140 §7): góp ý đã lưu."""
+
+    feedback_id: OpaqueId
+    created_at: UtcDatetime
+
+
 class SearchResults(ContractModel):
     """`GET /search?q=` (Spec 140 D4; north-star NV-1, CV-16): tin nhắn và tệp khớp mọi từ của câu tìm (không dấu, không
     phân biệt hoa thường) trong hội thoại người xem đọc được, mới nhất trước."""
@@ -851,6 +858,16 @@ class FileTableMeta(ContractModel):
     sheets: list[FileSheetView] = []
 
 
+class FileTextMeta(ContractModel):
+    """Chữ rút từ tài liệu PDF/DOCX lúc tải lên (Spec 169): agent đọc phần chữ này; `chars = 0` là tài liệu không có lớp
+    chữ (bản scan), agent không đọc được nội dung."""
+
+    format: Literal["pdf", "docx"]
+    pages: int | None = Field(default=None, ge=0)
+    chars: int = Field(ge=0)
+    truncated: bool = False
+
+
 class ConversationFileView(ContractModel):
     """File của hội thoại (Spec 026 §1): người tải lên hoặc agent lưu (Spec 031 §1, `origin = agent`: `agent_id` là agent
     đã lưu, `source_run_id` là run tạo ra file, `uploader_ref` là requester của run đó). Nội dung tải qua
@@ -865,6 +882,7 @@ class ConversationFileView(ContractModel):
     size_bytes: int = Field(ge=0)
     sha256: str
     table_meta: FileTableMeta | None = None
+    text_meta: FileTextMeta | None = None
     created_at: UtcDatetime
     deleted_at: UtcDatetime | None = None
     origin: Literal["user", "agent"] = "user"
@@ -1315,7 +1333,7 @@ class MemberView(ContractModel):
     supervisor_ref: OpaqueId | None = None
     availability: Literal["available", "unavailable"]
     # Spec 014: agent bị tắt không nhận request/trigger mới; người luôn `false`. Trường danh bạ (không cần `agent.read`)
-    # để trang Thành viên báo trạng thái cả ở `production`, nơi `GET /agents` trả `demo_configuration_only`.
+    # để trang Thành viên báo trạng thái cho người không có quyền đọc cấu hình agent.
     disabled: bool = False
     agent: AgentDetailsView | None = None
     # Spec 057 §2: email Google admin đã nhập cho người này (None = chưa có; agent luôn None) và đã đăng nhập bằng Google

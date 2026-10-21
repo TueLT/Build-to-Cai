@@ -102,6 +102,10 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     ("PATCH", f"{V1}/conversations/{{conversation_id}}"): Expectation(
         403, f"{V1}/conversations/{{conversation_id}}", {"title": "Đổi tên", "expected_version": 1}),
     ("GET", f"{V1}/search"): Expectation(200, f"{V1}/search", reason=OWN_ITEMS, params={"q": "xin"}),
+    # Spec 140 §7: góp ý gửi dưới tên chính mình (owner rule S2 `feedback.submit`), không đọc/ghi item của người khác.
+    ("POST", f"{V1}/feedback"): Expectation(
+        201, f"{V1}/feedback", {"category": "idea", "message": "Góp ý thử"},
+        reason="201: owner rule S2 — ai cũng gửi được góp ý của chính mình; chỉ admin đọc (admin/feedback)."),
     ("GET", f"{V1}/conversations/{{conversation_id}}/requests"): Expectation(
         403, f"{V1}/conversations/{{conversation_id}}/requests"),
     # Spec 037: trao đổi giữa agent — đọc như history hội thoại (thành viên + conversation.read); gửi tin luôn bị từ
@@ -267,6 +271,7 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     ("GET", f"{V1}/admin/approvals"): Expectation(403, f"{V1}/admin/approvals"),
     ("GET", f"{V1}/admin/connectors"): Expectation(403, f"{V1}/admin/connectors"),
     ("GET", f"{V1}/admin/audit"): Expectation(403, f"{V1}/admin/audit"),
+    ("GET", f"{V1}/admin/feedback"): Expectation(403, f"{V1}/admin/feedback"),
     ("GET", f"{V1}/admin/template-versions"): Expectation(403, f"{V1}/admin/template-versions"),
     ("GET", f"{V1}/admin/template-versions/diff"): Expectation(
         403, f"{V1}/admin/template-versions/diff", params={"from_version": 1, "to_version": 1}),
@@ -345,6 +350,12 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     ("GET", f"{V1}/tickets/{{number}}"): Expectation(403, f"{V1}/tickets/1"),
     ("POST", f"{V1}/tickets/{{number}}/comments"): Expectation(403, f"{V1}/tickets/1/comments", {"text": "Bình luận"}),
     ("PUT", f"{V1}/tickets/{{number}}/status"): Expectation(403, f"{V1}/tickets/1/status", {"status": "in_progress"}),
+    # --- Khóa API riêng của org (Spec 121): connector.manage trên org gốc, kiểm quyền trước khi đọc hay kiểm khóa. Khóa
+    # sai dạng: admin của tenant khác (Spec 110 §6) dừng ở 422, không gọi provider hay KMS ---
+    ("GET", f"{V1}/settings/provider-keys"): Expectation(403, f"{V1}/settings/provider-keys"),
+    ("PUT", f"{V1}/settings/provider-keys/{{provider}}"): Expectation(
+        403, f"{V1}/settings/provider-keys/openai", {"api_key": "not a key"}),
+    ("DELETE", f"{V1}/settings/provider-keys/{{provider}}"): Expectation(403, f"{V1}/settings/provider-keys/openai"),
     # --- Trang Kết nối (Spec 016): cần connector.manage trên org của viewer; kiểm quyền trước khi tra danh mục ---
     ("GET", f"{V1}/connectors"): Expectation(403, f"{V1}/connectors"),
     ("GET", f"{V1}/connectors/{{connector_id}}/tools"): Expectation(403, f"{V1}/connectors/servicedesk/tools"),

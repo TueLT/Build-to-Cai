@@ -247,8 +247,8 @@ Chuyển trình duyệt về màn Kết nối: `?connector=<hint>&oauth=connecte
    `{account_id?}` (kết nối lại đúng tài khoản); bản `/my/...` cho connector cá nhân; `GET /api/v1/connectors/{id}/assets`.
    Danh sách connector kèm sức khỏe tổng (xấu nhất trong các tài khoản).
 3. Ở production, danh sách connector, xem trước tool và mọi route tài khoản (org và `/my`) chạy được; quyền vẫn theo vai
-   trò admin/thành viên. Bật/tắt connector (ghi Template version) vẫn sau `demo_features_allowed()`: bước 3 gỡ chặn này
-   cho cả nền tảng (kế hoạch v2.2, quyết định theo ủy quyền thường trực của owner ngày 21/10/2026).
+   trò admin/thành viên. Bật/tắt connector (ghi Template version) từng nằm sau `demo_features_allowed()`; bước 3 đã gỡ chặn
+   này cho cả nền tảng ([Spec 112](112-sign-in-sessions-and-request-hardening.md) §9).
 4. Effect: lỗi tool `outcome_unknown` / `write_in_progress` từ server → effect `unconfirmed` (không phải `failed`).
 5. Kiểm drift schema tool: thêm thuộc tính tùy chọn (như `account`) không làm tool bị coi là đã đổi; đổi/xóa thuộc tính
    vẫn bị coi là drift.

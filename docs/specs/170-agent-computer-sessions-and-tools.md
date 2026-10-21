@@ -109,12 +109,14 @@ Theo ADR 032: mỗi phiên là một `sessiond`; driver nói CDP.
   trước `StopBrowserSession`); `computer_profiles.external_profile_id` giữ id.
 - Trần: `CAI_COMPUTER_MAX_PROFILE_BYTES` (mặc định 100 MB sau nén). Vượt → không lưu, ghi audit `computer.profile_too_large`,
   giữ bản cũ.
-- Mã hoá: `backend/governance/crypto.py` — `seal(org_id, purpose, plaintext) -> Envelope` /
-  `open_sealed(org_id, purpose, envelope) -> bytes`. Envelope `{v: 1, provider, key_id, wrapped_key, nonce, ciphertext}`;
-  AES-256-GCM, data key ngẫu nhiên mỗi lần, AAD `cai:<org>:<purpose>`. Provider `local` bọc data key bằng
-  `CAI_DATA_KEY` (base64 32 byte; dev/test tự sinh vào `<CAI_DATA_DIR>/data-key` khi thiếu, production bắt buộc đặt);
-  provider `kms` gọi `GenerateDataKey`/`Decrypt` với `EncryptionContext {"cai:org", "cai:purpose"}`
-  (`CAI_DATA_KEY_PROVIDER=local|kms`, `CAI_KMS_KEY_ID`), tắt tới khi có AWS. Bước 4 dùng lại cho key BYOK.
+- Mã hoá: module chung với BYOK `backend/governance/crypto.py` (Spec 121 §2) — `seal(org_id, purpose, plaintext) ->
+  Sealed` / `open_sealed(org_id, purpose, sealed) -> bytes`, `seal_text`/`open_text` cho cột JSONB. AES-256-GCM, data
+  key ngẫu nhiên mỗi lần, ngữ cảnh `{cai:org, cai:purpose}` ở cả AAD lẫn `EncryptionContext` của KMS. Dạng lưu:
+  `Sealed.to_json()` `{v: 1, key_id, wrapped_key, ciphertext}` (JSONB) và `Sealed.to_bytes()` (kho blob, hồ sơ trình
+  duyệt). Khóa chủ: `CAI_KMS_KEY_ID` (AWS) hoặc `CAI_LOCAL_ENVELOPE_KEY` (dev/test; `CAI_ENV=local` tự tạo file
+  `.local/envelope.key`; production từ chối). Mục đích: `computer.profile`, `computer.login`, `computer.session`,
+  `computer.live`. Deployment chưa có khóa chủ → không mở phiên (`computer_unavailable`), vé live view và lưu mật khẩu
+  trả 503.
 - Xoá: xoá agent hoặc người khỏi org xoá hồ sơ và mật khẩu đã lưu của khóa tương ứng; xoá/xuất dữ liệu org (bước 3) đi
   qua `blob_references()` có thêm hai bảng mới.
 
@@ -231,7 +233,7 @@ có câu tiếng Việt + tiếng Anh cho UI và câu hướng dẫn cho model.
 | `CAI_COMPUTER_MAX_PROFILE_BYTES` | 104857600 | §4 |
 | `CAI_AGENTCORE_REGION`, `CAI_AGENTCORE_BROWSER_ID`, `CAI_COMPUTER_EGRESS_PROXY` | — | backend `agentcore` |
 | `CAI_ECS_CLUSTER`, `CAI_ECS_DESKTOP_TASK_DEFINITION`, `CAI_ECS_SUBNETS`, `CAI_ECS_SECURITY_GROUPS` | — | backend `ecs` |
-| `CAI_DATA_KEY_PROVIDER`, `CAI_DATA_KEY`, `CAI_KMS_KEY_ID` | `local` | §4 |
+| `CAI_KMS_KEY_ID`, `CAI_LOCAL_ENVELOPE_KEY` (Spec 121 §2) | — | §4 |
 
 ## 12. Máy tính cá nhân nối vào (thiết kế, không làm round 1)
 

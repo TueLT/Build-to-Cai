@@ -28,7 +28,9 @@ from typing import Any
 from openai import OpenAI
 from sqlalchemy import select
 from governance.auth.actions import Action, ResourceType
+from governance.crypto import envelope_from_env
 from persistence.orgs import root_org
+from persistence.provider_keys import CACHE_SECONDS, ProviderKeyring
 from persistence.schema import role_memberships, runs
 
 from runtime_config import (
@@ -923,7 +925,38 @@ def provider_router(settings: RunnerSettings, provider_client: Any, tracer: AnyT
     anthropic_key = env.get("ANTHROPIC_API_KEY")
     endpoints = AgentRegistry(Path(settings.config_dir) / "models.json").endpoints()
     return ProviderRouter(openai=provider_client, anthropic=anthropic_client(anthropic_key) if anthropic_key else None,
-                          endpoints=endpoints, env=env, compatible_factory=compatible_client, wrap=tracer.wrap_openai)
+                          endpoints=endpoints, env=env, compatible_factory=compatible_client, key_factory=byok_client,
+                          wrap=tracer.wrap_openai)
+
+
+def byok_client(provider: str, api_key: str) -> Any:
+    """Client SDK trên khóa riêng của org (Spec 121 §5), cùng cấu hình với client deployment (`max_retries=0`, hook)."""
+    if provider == "openai":
+        return model_client(api_key, factory=OpenAI)
+    return anthropic_client(api_key)
+
+
+def provider_key_cache_seconds(env: Mapping[str, str] | None = None) -> float:
+    """`CAI_PROVIDER_KEY_CACHE_SECONDS` (mặc định 60, 0..3600): thay/gỡ khóa riêng của org có hiệu lực sau tối đa chừng
+    đó giây (Spec 121 §5)."""
+    raw = ((os.environ if env is None else env).get("CAI_PROVIDER_KEY_CACHE_SECONDS") or "").strip()
+    if not raw:
+        return CACHE_SECONDS
+    try:
+        value = float(raw)
+    except ValueError:
+        raise ConfigurationError("CAI_PROVIDER_KEY_CACHE_SECONDS phải là số giây (0..3600)") from None
+    if not 0 <= value <= 3600:
+        raise ConfigurationError("CAI_PROVIDER_KEY_CACHE_SECONDS phải trong khoảng 0..3600")
+    return value
+
+
+def org_router(router: ProviderRouter | None, keyring: ProviderKeyring, org_id: str) -> Any:
+    """Router của lượt agent trong org (Spec 121 §5): khóa riêng của org gốc nếu có, khóa deployment nếu không."""
+    if router is None:
+        return None
+    return router.for_org(org_id, lambda: keyring.credentials(org_id),
+                          lambda credential, reason: keyring.mark_invalid(org_id, credential, reason))
 
 
 def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTracer = NOOP_TRACER) -> Worker:
@@ -947,6 +980,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
     # hiện trong trace) có event hook ghi header rate limit; embedding giữ client thường.
     provider_client = model_client(_required("OPENAI_API_KEY"), factory=OpenAI) if client is not None else None
     router = provider_router(settings, provider_client, tracer)
+    # Spec 121: khóa riêng của org, giải mã khi cần (khóa chủ KMS/local chỉ đọc khi có org đặt khóa).
+    keyring = ProviderKeyring(engine, envelope_from_env, ttl=provider_key_cache_seconds())
     retry = settings.provider_retry or provider_retry_settings()
     transient = TransientPolicy(max_attempts=retry.max_attempts, max_wait_seconds=retry.max_wait_seconds)
     provider_backoff = ProviderBackoff(schedule=retry.backoff_schedule)
@@ -1060,7 +1095,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
             # Tóm tắt suy nghĩ (Spec 025) chỉ truyền khi bật, như sandbox.
             model = OpenAIModelPort(tracer.wrap_openai(provider_client), registry,
                 max_output_tokens=snapshot.max_output_tokens, request_timeout_seconds=snapshot.model_timeout_seconds,
-                transient=transient, rate_limiter=rate_limiter, trace=tracer.record_step, router=router,
+                transient=transient, rate_limiter=rate_limiter, trace=tracer.record_step,
+                router=org_router(router, keyring, snapshot.template.org_id),
                 **({"sandbox": sandbox} if sandbox is not None else {}),
                 **({"sandbox_exec": True} if sandbox_exec_port is not None else {}),
                 **({"reasoning_summary": reasoning_mode} if reasoning_mode != "off" else {}),

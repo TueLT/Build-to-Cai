@@ -50,6 +50,15 @@ def _computer_error(exc: ComputerError) -> ApiError:
     return ApiError(_ERROR_STATUS.get(exc.code, 409), exc.code, str(exc), retryable=exc.code != "computer_session_lost")
 
 
+def _require_crypto() -> None:
+    """Vé live view và mật khẩu đã lưu cần khóa chủ của deployment; thiếu thì báo 503 trước khi làm gì trên trang."""
+    try:
+        crypto.default_envelope()
+    except crypto.CryptoUnavailable:
+        raise ApiError(503, "computer_unavailable", "Deployment chưa cấu hình khóa mã hóa cho máy tính của agent.",
+                       retryable=False) from None
+
+
 def _browser_error(exc: BrowserError) -> ApiError:
     status = 409 if exc.code in ("page_changed", "computer_session_lost") else 422
     return ApiError(status, exc.code, exc.message)
@@ -190,6 +199,7 @@ class ComputerServices:
         context, info = self._owned(caller, session_id, Action.IDENTITY_READ, f"computer.live:{session_id}")
         if info.status not in ("starting", "ready"):
             raise _computer_error(ComputerError("computer_session_lost", "Phiên đã kết thúc."))
+        _require_crypto()
         payload = {"s": session_id, "p": context.initiator_user_id, "e": int(time.time()) + LIVE_TICKET_SECONDS}
         sealed = crypto.seal_text(context.org_id, LIVE_TICKET_PURPOSE, json.dumps(payload, separators=(",", ":")))
         ticket = _b64(json.dumps({"o": context.org_id, "t": sealed}, separators=(",", ":")).encode())
@@ -201,7 +211,7 @@ class ComputerServices:
             outer = json.loads(_unb64(ticket))
             org_id = str(outer["o"])
             data = json.loads(crypto.open_text(org_id, LIVE_TICKET_PURPOSE, outer["t"]))
-        except (ValueError, KeyError, TypeError, crypto.DecryptionError):
+        except (ValueError, KeyError, TypeError, crypto.CryptoError):
             raise Denied("live_ticket_invalid") from None
         if data.get("s") != session_id or int(data.get("e", 0)) < time.time():
             raise Denied("live_ticket_invalid")
@@ -264,6 +274,8 @@ class ComputerServices:
                 origin: str) -> dict[str, Any]:
         # Không đưa giá trị vào digest/audit: chỉ số ô.
         context, info = self._sign_in_step(caller, session_id, f"computer.sign_in:{session_id}:{len(values)}")
+        if save:
+            _require_crypto()
 
         def work(driver: BrowserDriver) -> tuple[PageFields, int]:
             page = read_fields(driver)
@@ -290,6 +302,7 @@ class ComputerServices:
 
     def sign_in_saved(self, caller: str, session_id: str, login_id: str, *, submit: bool) -> dict[str, Any]:
         context, info = self._sign_in_step(caller, session_id, f"computer.sign_in_saved:{login_id}")
+        _require_crypto()
         key = SessionKey(info.org_id, info.agent_id, info.principal_id, info.kind)
 
         def work(driver: BrowserDriver) -> tuple[str, int]:

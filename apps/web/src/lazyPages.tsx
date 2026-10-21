@@ -15,6 +15,7 @@ const loaders = {
   tickets: () => import('./components/workspace/TicketsView'),
   thread: () => import('./components/workspace/AgentThreadView'),
   library: () => import('./components/workspace/library'),
+  help: () => import('./components/workspace/HelpView'),
 };
 
 export const MembersView = lazy(() => loaders.members().then((module) => ({ default: module.MembersView })));
@@ -28,11 +29,13 @@ export const TicketsView = lazy(() => loaders.tickets().then((module) => ({ defa
 export const LibraryView = lazy(() => loaders.library().then((module) => ({ default: module.LibraryView })));
 export const LibraryCatalogDetail = lazy(() => loaders.library().then((module) => ({ default: module.LibraryCatalogDetail })));
 export const LibraryTemplateDetail = lazy(() => loaders.library().then((module) => ({ default: module.LibraryTemplateDetail })));
+// Trợ giúp (Spec 140 §7).
+export const HelpView = lazy(() => loaders.help().then((module) => ({ default: module.HelpView })));
 export const AgentThreadView = lazy(() => loaders.thread().then((module) => ({ default: module.AgentThreadView })));
 
 const PREFETCH: Partial<Record<NavPage, () => Promise<unknown>>> = {
   members: loaders.members, admin: loaders.admin, overview: loaders.admin, template: loaders.admin,
-  settings: loaders.settings, tickets: loaders.tickets, library: loaders.library,
+  settings: loaders.settings, tickets: loaders.tickets, library: loaders.library, help: loaders.help,
 };
 
 /** Tải trước chunk của một mục điều hướng (lỗi mạng bỏ qua: lúc bấm sẽ tải lại qua `React.lazy`). */

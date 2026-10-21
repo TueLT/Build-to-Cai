@@ -1,9 +1,8 @@
 """Quản trị role + permission của org qua tab Role config (Spec 056).
 
 - **Quyền:** đọc cần `admin.view` trên `org:<org_id>` (như dashboard, có audit); ghi cần `role.manage`
-  trên cùng resource (Template mẫu cấp cho `org-admin`). Mọi thao tác qua `PlatformServices.authorize`.
-  Ghi chỉ chạy ở `local`/`test`/`demo` như config editor và connector; `production` →
-  `demo_configuration_only`.
+  trên cùng resource (Template mẫu cấp cho `org-admin`). Mọi thao tác qua `PlatformServices.authorize`, ở mọi môi
+  trường (Spec 112 §3.8).
 - **Lưu = Template version mới:** role là dữ liệu Template (ADR 009 §2), `template_versions` bất biến;
   mỗi lần tạo/sửa/xóa ghi một version mới (member + role membership giữ nguyên như version gốc qua
   `TemplateStore.append_edited_version`) rồi mới dịch con trỏ hiện hành. Run đang chạy giữ grant của
@@ -30,7 +29,6 @@ from governance.auth.actions import Action, ResourceType
 from persistence.audit import append_audit
 from persistence.schema import idempotency_keys, role_memberships
 from pydantic import ValidationError
-from runtime_config import demo_features_allowed
 from task_services.platform import Conflict, Denied, NotFound
 from integrations.mcp_client import McpCallError, directory_entry
 from task_services.template_changes import TemplateChangeServices
@@ -57,10 +55,8 @@ class RoleConfigServices:
         return context
 
     def _manage(self, caller: str, digest: str):
-        """Ghi role: `role.manage` trên org của chính viewer (action effect → bind digest), demo only."""
+        """Ghi role: `role.manage` trên org của chính viewer (action effect → bind digest)."""
         context = self.services.viewer(caller)
-        if not demo_features_allowed():
-            raise Denied("demo_configuration_only")
         self.services.authorize(context, Action.ROLE_MANAGE, ResourceType.ROLE, context.org_id,
                                 payload_digest=digest)
         return context

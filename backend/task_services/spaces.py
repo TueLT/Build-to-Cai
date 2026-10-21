@@ -1,7 +1,7 @@
 """Org con (space) của một org gốc: màn Spaces của admin org cha (Spec 087 §6, giai đoạn 2).
 
 - **Quyền:** `space.manage` trên org của caller, kiểm qua `PlatformServices.authorize` trong context org cha; mỗi thao tác
-  bind digest. Chỉ org gốc quản lý space (hai cấp). Route ghi chỉ chạy ở `local`/`test`/`demo`.
+  bind digest. Chỉ org gốc quản lý space (hai cấp). Chạy ở mọi môi trường (Spec 112 §3.8).
 - **Admin không đọc nội dung org con:** admin không có principal trong org con, nên mọi route đọc của org con từ chối họ
   (`org_not_member`). Danh sách chỉ có cấu hình (Template, slot, người và role) và số đếm.
 - **Hàng rào cứng (Q2):** không thêm vào org con người đang giữ `space.manage` ở org cha.
@@ -56,8 +56,6 @@ class SpaceServices:
 
     def _manage(self, caller: str, payload: dict[str, Any], *, write: bool) -> tuple[Any, str]:
         context = self.services.viewer(caller)
-        if write:
-            writes.require_demo_environment()
         with self.engine.connect() as conn:
             parent = conn.execute(select(orgs.c.parent_org_id).where(orgs.c.org_id == context.org_id)).scalar_one_or_none()
         if parent is not None:

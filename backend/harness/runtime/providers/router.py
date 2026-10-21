@@ -5,6 +5,11 @@
 `OpenAIChatClient`), bọc tracing, và giữ circuit breaker dùng chung của process. Binding của provider chưa có khóa thì
 không gọi được (`available` = False): chuỗi dự phòng bỏ qua nó, model chính không có khóa thì lượt fail rõ ràng.
 
+Khóa riêng của org (BYOK, Spec 121 §5): `for_org(org_id, credentials, on_unusable)` trả `OrgProviders`, cùng giao diện
+với router nhưng binding OpenAI/Anthropic dùng khóa của org khi org đã đặt khóa (client riêng theo khóa, mạch theo
+`route_key@byok:<org>:<vân tay>`, bucket TPM riêng). Org đặt khóa mà khóa không dùng được → provider đó tắt cho org,
+không dùng khóa deployment thay (chi phí không đổ sang platform). Org chưa đặt khóa → khóa deployment như cũ.
+
 `FailoverClient` cho lời gọi phụ một lần (bộ duyệt tự động, tóm tắt hội thoại): lỗi tạm thời hoặc khóa/model không dùng
 được của một model → thử ngay model kế tiếp trong cùng lần thử; hết chuỗi → raise lỗi cuối để caller thử lại theo
 Spec 051. Lượt agent không dùng lớp này: port đổi model ở cấp lượt vì transcript phải dựng lại theo model.
@@ -12,11 +17,12 @@ Spec 051. Lượt agent không dùng lớp này: port đổi model ở cấp lư
 
 import logging
 import os
+from collections import OrderedDict
 from collections.abc import Callable, Mapping
-from typing import Any
+from typing import Any, Protocol
 
 from agents.registry import ModelBinding, ModelEndpoint
-from harness.runtime.provider_errors import classify
+from harness.runtime.provider_errors import ProviderError, classify
 from harness.runtime.providers.anthropic_messages import AnthropicMessagesClient, AnthropicOptions
 from harness.runtime.providers.circuit import CircuitBreaker
 from harness.runtime.providers.openai_chat import ChatOptions, OpenAIChatClient
@@ -25,6 +31,18 @@ from harness.runtime.providers.openai_computer import OpenAIComputerClient
 logger = logging.getLogger(__name__)
 
 DEPLOYMENT_CREDENTIAL = "deployment"
+BYOK_PROVIDERS = ("openai", "anthropic")
+# Client SDK của khóa riêng giữ trong process (LRU): mỗi khóa một client (connection pool riêng).
+MAX_KEY_CLIENTS = 256
+
+
+class KeyCredential(Protocol):
+    """Khóa riêng của org đã giải mã (`persistence.provider_keys.Credential`)."""
+
+    provider: str
+    credential_id: str
+    limiter_key: str
+    api_key: str
 
 
 class ProviderNotConfigured(LookupError):
@@ -52,15 +70,55 @@ class ProviderRouter:
     def __init__(self, *, openai: Any | None = None, anthropic: Any | None = None,
                  endpoints: Mapping[str, ModelEndpoint] | None = None, env: Mapping[str, str] | None = None,
                  compatible_factory: Callable[[str, str | None], Any] | None = None,
+                 key_factory: Callable[[str, str], Any] | None = None,
                  wrap: Callable[[Any], Any] = _identity, breaker: CircuitBreaker | None = None) -> None:
         self._openai = openai
         self._anthropic = anthropic
         self._endpoints = dict(endpoints or {})
         self._env = os.environ if env is None else env
         self._compatible_factory = compatible_factory
+        self._key_factory = key_factory
         self._wrap = wrap
         self.breaker = breaker or CircuitBreaker()
         self._clients: dict[tuple[Any, ...], Any] = {}
+        self._key_clients: OrderedDict[tuple[Any, ...], Any] = OrderedDict()
+
+    @property
+    def deployment(self) -> "ProviderRouter":
+        return self
+
+    def limiter_key(self, binding: ModelBinding) -> str | None:
+        """Bucket TPM của lời gọi: None = bucket của khóa deployment."""
+        return None
+
+    def report_unusable(self, binding: ModelBinding, error: ProviderError) -> None:
+        """Khóa deployment bị từ chối: chỉ mạch ghi nhận (owner thay khóa trong env)."""
+
+    def byok_enabled(self) -> bool:
+        return self._key_factory is not None
+
+    def for_org(self, org_id: str, credentials: Callable[[], Mapping[str, "KeyCredential | None"]],
+                on_unusable: Callable[["KeyCredential", str], None] | None = None) -> "OrgProviders":
+        return OrgProviders(self, org_id, credentials, on_unusable)
+
+    def key_client(self, binding: ModelBinding, credential: KeyCredential) -> Any:
+        """Facade của binding trên khóa riêng của org (đã bọc tracing)."""
+        if self._key_factory is None:
+            raise ProviderNotConfigured("worker chưa bật khóa riêng của org")
+        image_input = binding.image_input is not False
+        key = (binding.provider, image_input, credential.credential_id)
+        cached = self._key_clients.get(key)
+        if cached is not None:
+            self._key_clients.move_to_end(key)
+            return cached
+        raw = self._key_factory(binding.provider, credential.api_key)
+        if binding.provider == "anthropic":
+            raw = AnthropicMessagesClient(raw, options=AnthropicOptions(image_input=image_input))
+        wrapped = self._wrap(raw)
+        self._key_clients[key] = wrapped
+        while len(self._key_clients) > MAX_KEY_CLIENTS:
+            self._key_clients.popitem(last=False)
+        return wrapped
 
     def available(self, binding: ModelBinding) -> bool:
         if binding.provider == "openai":
@@ -107,6 +165,73 @@ class ProviderRouter:
         return FailoverClient(self, chain)
 
 
+class OrgProviders:
+    """Router nhìn từ một org (Spec 121 §5); xem docstring module. `credentials()` đọc mỗi lần hỏi (keyring cache ngắn)
+    để thay/gỡ khóa có hiệu lực ở lượt sau; lỗi đọc khóa raise (fail closed, không đoán dùng khóa deployment)."""
+
+    def __init__(self, router: ProviderRouter, org_id: str,
+                 credentials: Callable[[], Mapping[str, KeyCredential | None]],
+                 on_unusable: Callable[[KeyCredential, str], None] | None = None) -> None:
+        self._router = router
+        self.org_id = org_id
+        self._credentials = credentials
+        self._on_unusable = on_unusable
+
+    @property
+    def breaker(self) -> CircuitBreaker:
+        return self._router.breaker
+
+    @property
+    def deployment(self) -> ProviderRouter:
+        """Router của khóa deployment (lượt sandbox hosted: container thuộc khóa deployment)."""
+        return self._router
+
+    def _own(self, binding: ModelBinding) -> tuple[bool, KeyCredential | None]:
+        """(org đã đặt khóa cho provider của binding, khóa dùng được hoặc None)."""
+        if binding.provider not in BYOK_PROVIDERS:
+            return False, None
+        found = self._credentials()
+        if binding.provider not in found:
+            return False, None
+        return True, found[binding.provider]
+
+    def available(self, binding: ModelBinding) -> bool:
+        own, credential = self._own(binding)
+        if not own:
+            return self._router.available(binding)
+        return credential is not None and self._router.byok_enabled()
+
+    def client(self, binding: ModelBinding) -> Any:
+        own, credential = self._own(binding)
+        if not own:
+            return self._router.client(binding)
+        if credential is None:
+            raise ProviderNotConfigured(f"khóa {binding.provider} của org {self.org_id} không dùng được")
+        return self._router.key_client(binding, credential)
+
+    def circuit_key(self, binding: ModelBinding, credential: str | None = None) -> str:
+        own, found = self._own(binding)
+        return self._router.circuit_key(binding, found.credential_id if own and found is not None
+                                        else credential or DEPLOYMENT_CREDENTIAL)
+
+    def limiter_key(self, binding: ModelBinding) -> str | None:
+        own, found = self._own(binding)
+        return found.limiter_key if own and found is not None else None
+
+    def report_unusable(self, binding: ModelBinding, error: ProviderError) -> None:
+        """Provider từ chối khóa của org lúc chạy (401/403: khóa sai, bị thu hồi, thiếu quyền): đánh dấu khóa hỏng cho
+        admin thấy và tắt provider cho org tới khi admin lưu khóa mới. Hết quota/model không tồn tại không đánh dấu (mạch
+        mở 300 giây rồi thử lại)."""
+        if error.status not in (401, 403):
+            return
+        own, found = self._own(binding)
+        if own and found is not None and self._on_unusable is not None:
+            self._on_unusable(found, error.describe())
+
+    def failover_client(self, chain: list[ModelBinding]) -> "FailoverClient":
+        return FailoverClient(self, chain)
+
+
 def _for_candidate(request: Mapping[str, Any], binding: ModelBinding) -> dict[str, Any]:
     out = {**request, "model": binding.model}
     reasoning = dict(out.get("reasoning") or {})
@@ -136,7 +261,7 @@ class _FailoverResponses:
 class FailoverClient:
     """Client của lời gọi phụ trên chuỗi [model chính, *dự phòng] (xem docstring module)."""
 
-    def __init__(self, router: ProviderRouter, chain: list[ModelBinding]) -> None:
+    def __init__(self, router: "ProviderRouter | OrgProviders", chain: list[ModelBinding]) -> None:
         if not chain:
             raise ValueError("chuỗi model rỗng")
         self._router = router
@@ -163,6 +288,8 @@ class FailoverClient:
                     router.breaker.release(key)
                     raise
                 router.breaker.failure(key, unusable=error.unusable)
+                if error.unusable:
+                    router.report_unusable(binding, error)
                 last_error = exc
                 if not last:
                     logger.warning("model %s lỗi (%s); thử model dự phòng", binding.route_key, error.describe())

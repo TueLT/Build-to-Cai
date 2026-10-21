@@ -75,9 +75,10 @@ import { focusMessageWhenReady } from './lib/messageFocus';
 import { setThemePreference, useResolvedTheme } from './lib/theme';
 import { changeLanguage } from './i18n';
 import {
-  AdminOverviewPage, AdminTemplatePage, AdminView, AgentThreadView, LibraryCatalogDetail, LibraryTemplateDetail, LibraryView,
-  MembersView, PageFallback, SettingsView, TicketsView,
+  AdminOverviewPage, AdminTemplatePage, AdminView, AgentThreadView, HelpView, LibraryCatalogDetail, LibraryTemplateDetail,
+  LibraryView, MembersView, PageFallback, SettingsView, TicketsView,
 } from './lazyPages';
+import { FeedbackDialog } from './components/workspace/FeedbackDialog';
 import { Inspector } from './components/workspace/Inspector';
 import { PanelResizeHandle, usePanelWidth } from './components/common/PanelResizeHandle';
 import { NewTaskModal } from './components/workspace/NewTaskModal';
@@ -132,6 +133,7 @@ function navPageFromPath(pathname: string): NavPage {
   // Trang Kết nối nằm trong Cài đặt; `/connections` (URL quay về của OAuth connector) chuyển sang `/settings/connectors`.
   if (pathname.startsWith('/settings') || pathname.startsWith('/connections')) return 'settings';
   if (pathname.startsWith('/tickets')) return 'tickets';
+  if (pathname.startsWith('/help')) return 'help';
   return 'workspace';
 }
 
@@ -195,7 +197,8 @@ const SIGNUP_PATH = '/signup';
 /** Trang chủ sau đăng nhập; `/` chỉ là điểm vào: chưa đăng nhập → /login, đã đăng nhập → đây. */
 const WORKSPACE_PATH = '/workspace';
 /** Đường dẫn người có quyền Quản trị được vào (`/template`, `/connections` tự chuyển hướng sang Quản trị, Cài đặt). */
-const ADMIN_ALLOWED_PATHS = ['/overview', '/admin', '/template', '/library', '/tickets', '/settings', '/connections', '/conversations'];
+const ADMIN_ALLOWED_PATHS = ['/overview', '/admin', '/template', '/library', '/tickets', '/settings', '/connections', '/conversations',
+  '/help'];
 
 /** Đích sau đăng nhập từ `?next=`; chỉ nhận đường dẫn nội bộ (không "//", không quay lại /login). */
 function safeNextPath(search: string): string {
@@ -824,6 +827,15 @@ function WorkspaceApp({
   const openPalette = useCallback(() => { setShortcutsOpen(false); setIsMobileSidebarOpen(false); setPaletteOpen(true); }, []);
   const closePalette = useCallback(() => setPaletteOpen(false), []);
   const showShortcuts = useCallback(() => { setPaletteOpen(false); setShortcutsOpen(true); }, []);
+  // Spec 140 §7: góp ý mở từ menu tài khoản, bảng lệnh và trang Trợ giúp.
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const openFeedback = useCallback(() => {
+    setPaletteOpen(false);
+    setIsMobileSidebarOpen(false);
+    setFeedbackOpen(true);
+  }, []);
+  const currentOrgName = orgs.find((org) => org.current)?.name ?? orgs[0]?.name ?? '';
+  const supportUser = `${currentPersona.full} (${devUser})`;
   const settingsSections = useSettingsSections(devUser).visible;
   const resolvedTheme = useResolvedTheme();
   const goToPath = useCallback((path: string) => {
@@ -853,7 +865,7 @@ function WorkspaceApp({
     agents: directory.agents, members: directory.members, tasks, theme: resolvedTheme, go: goToPath,
     openConversation, openRoom: openRoomFromPalette, startConversation: startAgentConversation,
     newConversation: newConversationFromAnywhere, openMember: openMemberFromPalette, openTask: openTaskFromPalette,
-    showShortcuts, toggleLanguage, toggleTheme, signOut: onLogout,
+    showShortcuts, sendFeedback: openFeedback, toggleLanguage, toggleTheme, signOut: onLogout,
   });
   const openMessageHit = useCallback((hit: MessageSearchHit) => {
     goToConversation(hit.conversation.conversation_id);
@@ -946,6 +958,7 @@ function WorkspaceApp({
                 <CommandPalette open={paletteOpen} onClose={closePalette} devUser={devUser} items={palette.items}
                   suggested={palette.suggested} onOpenMessage={openMessageHit} onOpenFile={openFileHit} />
                 <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+                <FeedbackDialog open={feedbackOpen} onClose={() => setFeedbackOpen(false)} devUser={devUser} />
                 {stream.status === 'denied' && <div role="alert" className="fixed bottom-12 left-4 z-50 p-2 rounded border bg-[var(--background)] text-xs">{t('common.streamDenied')} <button type="button" className="underline" onClick={stream.retry}>{t('common.retry')}</button></div>}
                 <Sidebar
                   onToggleSidebar={toggleSidebar}
@@ -967,6 +980,7 @@ function WorkspaceApp({
                   onDeleteConversation={removeConversation}
                   onRenameConversation={renameConversationItem}
                   onOpenSearch={openPalette}
+                  onSendFeedback={openFeedback}
                   isMobileOpen={isMobileSidebarOpen}
                   onCloseMobile={closeMobileSidebar}
                   showAdmin={canViewAdmin}
@@ -1184,6 +1198,11 @@ function WorkspaceApp({
 
                               <Route path="/tickets" element={ticketAccess === 'no' ? <NoAccessPage /> : <TicketsRoute devUser={devUser} />} />
                               <Route path="/tickets/:number" element={ticketAccess === 'no' ? <NoAccessPage /> : <TicketsRoute devUser={devUser} />} />
+
+                              <Route path="/help" element={
+                                <HelpView userLabel={supportUser} orgLabel={currentOrgName} onSendFeedback={openFeedback}
+                                  onShowShortcuts={showShortcuts} />
+                              } />
 
                               {/* Spec 140 §2: URL lạ hiện "Không tìm thấy trang", không chuyển thầm về Trang chính. */}
                               <Route path="*" element={<NotFoundPage />} />

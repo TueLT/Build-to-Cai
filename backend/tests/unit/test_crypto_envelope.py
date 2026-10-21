@@ -1,99 +1,165 @@
-"""Mã hoá phong bì theo org (Spec 170 §4): local provider, KMS provider (stub botocore), xoay khóa, sai org/purpose."""
+"""Mã hóa phong bì (Spec 121 §2, Spec 170 §4): khóa local và KMS (moto) — bản mã gắn với org + mục đích, hỏng là lỗi
+rõ; dạng lưu JSON/nhị phân và tiện ích theo env cho máy tính của agent."""
 
 import base64
 import os
-import secrets
 
 import boto3
 import pytest
-from botocore.stub import ANY, Stubber
+from moto import mock_aws
 
 from governance import crypto
-from governance.crypto import DecryptionError, Envelope, KmsDataKeyProvider, LocalDataKeyProvider, open_sealed, seal
-from runtime_config import ConfigurationError
+from governance.crypto import (
+    CryptoError, CryptoUnavailable, KmsEnvelope, LocalEnvelope, Sealed, envelope_from_env,
+)
+
+SECRET = b"sk-ant-test-secret-value-0001"
 
 
-def test_seal_round_trip_and_binary_form():
-    provider = LocalDataKeyProvider(secrets.token_bytes(32))
-    envelope = seal("org-a", "computer.profile", b"bi mat", provider=provider)
-    assert b"bi mat" not in envelope.to_bytes() and "bi mat" not in str(envelope.to_json())
-    assert open_sealed("org-a", "computer.profile", Envelope.from_bytes(envelope.to_bytes()), provider=provider) == \
-        b"bi mat"
-    assert open_sealed("org-a", "computer.profile", Envelope.from_json(envelope.to_json()), provider=provider) == \
-        b"bi mat"
-    # Mỗi lần seal một data key và nonce mới.
-    assert seal("org-a", "computer.profile", b"bi mat", provider=provider).ciphertext != envelope.ciphertext
+def local() -> LocalEnvelope:
+    return LocalEnvelope(os.urandom(32))
 
 
-def test_wrong_org_or_purpose_cannot_open():
-    provider = LocalDataKeyProvider(secrets.token_bytes(32))
-    envelope = seal("org-a", "computer.login", b"mat khau", provider=provider)
-    with pytest.raises(DecryptionError):
-        open_sealed("org-b", "computer.login", envelope, provider=provider)
-    with pytest.raises(DecryptionError):
-        open_sealed("org-a", "computer.profile", envelope, provider=provider)
-    tampered = Envelope(envelope.provider, envelope.key_id, envelope.wrapped_key, envelope.nonce,
-                        envelope.ciphertext[:-1] + bytes([envelope.ciphertext[-1] ^ 1]))
-    with pytest.raises(DecryptionError):
-        open_sealed("org-a", "computer.login", tampered, provider=provider)
-    with pytest.raises(ValueError):
-        seal("org-a", "unknown.purpose", b"x", provider=provider)
-    with pytest.raises(DecryptionError):
-        Envelope.from_bytes(b"not an envelope")
+def test_local_envelope_round_trips_and_never_stores_the_plaintext():
+    envelope = local()
+    sealed = envelope.seal(SECRET, org_id="org-a", purpose="provider-key:anthropic")
+    assert SECRET not in sealed.ciphertext and SECRET not in sealed.wrapped_key
+    assert sealed.key_id.startswith("local:")
+    assert envelope.open(sealed, org_id="org-a", purpose="provider-key:anthropic") == SECRET
 
 
-def test_key_rotation_reads_old_envelopes():
-    old_key, new_key = secrets.token_bytes(32), secrets.token_bytes(32)
-    envelope = seal("org-a", "computer.session", b"token", provider=LocalDataKeyProvider(old_key))
-    rotated = LocalDataKeyProvider(new_key, (old_key,))
-    assert open_sealed("org-a", "computer.session", envelope, provider=rotated) == b"token"
-    assert seal("org-a", "computer.session", b"x", provider=rotated).key_id == rotated.key_id
-    with pytest.raises(DecryptionError):
-        open_sealed("org-a", "computer.session", envelope, provider=LocalDataKeyProvider(new_key))
+def test_two_seals_of_the_same_secret_differ():
+    envelope = local()
+    first = envelope.seal(SECRET, org_id="org-a", purpose="p")
+    second = envelope.seal(SECRET, org_id="org-a", purpose="p")
+    assert first.ciphertext != second.ciphertext and first.wrapped_key != second.wrapped_key
 
 
-def test_env_provider_autogenerates_only_in_local_and_test(monkeypatch, tmp_path):
-    monkeypatch.setenv("CAI_DATA_DIR", str(tmp_path))
-    monkeypatch.delenv("CAI_DATA_KEY", raising=False)
-    monkeypatch.delenv("CAI_DATA_KEY_PROVIDER", raising=False)
-    monkeypatch.setenv("CAI_ENV", "test")
-    envelope = crypto.seal("org-a", "computer.profile", b"x")
-    key_file = tmp_path / "data-key"
-    assert key_file.exists() and (key_file.stat().st_mode & 0o777) == 0o600
-    assert crypto.open_sealed("org-a", "computer.profile", envelope) == b"x"
-    monkeypatch.setenv("CAI_ENV", "production")
-    monkeypatch.setenv("CAI_DATA_DIR", str(tmp_path / "other"))
-    with pytest.raises(ConfigurationError):
-        crypto.data_key_provider()
-    monkeypatch.setenv("CAI_DATA_KEY", base64.b64encode(os.urandom(32)).decode())
-    assert crypto.data_key_provider().name == "local"
-    monkeypatch.setenv("CAI_DATA_KEY", "too-short")
-    with pytest.raises(ConfigurationError):
-        crypto.data_key_provider()
-    monkeypatch.setenv("CAI_DATA_KEY_PROVIDER", "kms")
+@pytest.mark.parametrize("org_id, purpose", [("org-b", "provider-key:anthropic"), ("org-a", "provider-key:openai")])
+def test_local_envelope_refuses_another_org_or_purpose(org_id, purpose):
+    envelope = local()
+    sealed = envelope.seal(SECRET, org_id="org-a", purpose="provider-key:anthropic")
+    with pytest.raises(CryptoError):
+        envelope.open(sealed, org_id=org_id, purpose=purpose)
+
+
+def test_local_envelope_detects_tampering_and_a_different_master_key():
+    envelope = local()
+    sealed = envelope.seal(SECRET, org_id="org-a", purpose="p")
+    flipped = bytes([sealed.ciphertext[0], sealed.ciphertext[1]]) + bytes([sealed.ciphertext[2] ^ 1]) + sealed.ciphertext[3:]
+    with pytest.raises(CryptoError):
+        envelope.open(Sealed(flipped, sealed.wrapped_key, sealed.key_id), org_id="org-a", purpose="p")
+    with pytest.raises(CryptoError):
+        envelope.open(Sealed(sealed.ciphertext, sealed.wrapped_key[:-1] + b"\0", sealed.key_id), org_id="org-a",
+                      purpose="p")
+    with pytest.raises(CryptoError):
+        local().open(sealed, org_id="org-a", purpose="p")
+
+
+def test_errors_never_carry_the_secret():
+    envelope = local()
+    sealed = envelope.seal(SECRET, org_id="org-a", purpose="p")
+    with pytest.raises(CryptoError) as caught:
+        envelope.open(sealed, org_id="org-b", purpose="p")
+    assert SECRET.decode() not in str(caught.value)
+
+
+@pytest.fixture
+def kms():
+    with mock_aws():
+        client = boto3.client("kms", region_name="ap-southeast-1")
+        key_id = client.create_key(Description="cai envelope test")["KeyMetadata"]["Arn"]
+        yield client, key_id
+
+
+def test_kms_envelope_round_trips_with_the_org_context(kms):
+    client, key_id = kms
+    envelope = KmsEnvelope(client, key_id)
+    sealed = envelope.seal(SECRET, org_id="org-a", purpose="provider-key:openai")
+    assert sealed.key_id == key_id and SECRET not in sealed.ciphertext
+    assert envelope.open(sealed, org_id="org-a", purpose="provider-key:openai") == SECRET
+
+
+@pytest.mark.parametrize("org_id, purpose", [("org-b", "provider-key:openai"), ("org-a", "provider-key:anthropic")])
+def test_kms_refuses_to_unwrap_under_another_context(kms, org_id, purpose):
+    client, key_id = kms
+    envelope = KmsEnvelope(client, key_id)
+    sealed = envelope.seal(SECRET, org_id="org-a", purpose="provider-key:openai")
+    with pytest.raises(CryptoError, match="KMS từ chối"):
+        envelope.open(sealed, org_id=org_id, purpose=purpose)
+
+
+def test_envelope_from_env_picks_kms_then_local_and_refuses_local_in_production(kms):
+    client, key_id = kms
+    assert isinstance(envelope_from_env({"CAI_KMS_KEY_ID": key_id}, kms_client=client), KmsEnvelope)
+    master = base64.b64encode(os.urandom(32)).decode()
+    assert isinstance(envelope_from_env({"CAI_LOCAL_ENVELOPE_KEY": master, "CAI_ENV": "local"}), LocalEnvelope)
+    with pytest.raises(CryptoUnavailable, match="production"):
+        envelope_from_env({"CAI_LOCAL_ENVELOPE_KEY": master, "CAI_ENV": "production"})
+    with pytest.raises(CryptoUnavailable, match="CAI_LOCAL_ENVELOPE_KEY"):
+        envelope_from_env({"CAI_ENV": "test"})
+    with pytest.raises(CryptoUnavailable, match="base64"):
+        envelope_from_env({"CAI_LOCAL_ENVELOPE_KEY": "not base64!", "CAI_ENV": "local"})
+    with pytest.raises(CryptoUnavailable, match="32 byte"):
+        envelope_from_env({"CAI_LOCAL_ENVELOPE_KEY": base64.b64encode(b"short").decode(), "CAI_ENV": "local"})
+
+
+def test_rotated_local_key_still_opens_old_ciphertext_and_seals_with_the_new_one():
+    old, new = os.urandom(32), os.urandom(32)
+    sealed = LocalEnvelope(old).seal(SECRET, org_id="org-a", purpose="p")
+    env = {"CAI_ENV": "test", "CAI_LOCAL_ENVELOPE_KEY": base64.b64encode(new).decode(),
+           "CAI_LOCAL_ENVELOPE_KEY_PREVIOUS": f" {base64.b64encode(os.urandom(32)).decode()}, "
+                                              f"{base64.b64encode(old).decode()} "}
+    rotated = envelope_from_env(env)
+    assert rotated.open(sealed, org_id="org-a", purpose="p") == SECRET
+    fresh = rotated.seal(SECRET, org_id="org-a", purpose="p")
+    assert fresh.key_id == LocalEnvelope(new).key_id != sealed.key_id
+    with pytest.raises(CryptoError, match="khóa chủ khác"):
+        LocalEnvelope(new).open(sealed, org_id="org-a", purpose="p")  # bỏ khóa cũ thì bản mã cũ không mở được
+    with pytest.raises(CryptoUnavailable, match="PREVIOUS"):
+        envelope_from_env({**env, "CAI_LOCAL_ENVELOPE_KEY_PREVIOUS": "not base64!"})
+
+
+def test_local_dev_machine_creates_one_private_key_file_and_reuses_it(tmp_path):
+    path = tmp_path / "nested" / "envelope.key"
+    env = {"CAI_ENV": "local", "CAI_LOCAL_ENVELOPE_KEY_FILE": str(path)}
+    first = envelope_from_env(env)
+    assert path.stat().st_mode & 0o777 == 0o600 and len(base64.b64decode(path.read_text())) == 32
+    sealed = first.seal(SECRET, org_id="org-a", purpose="p")
+    assert envelope_from_env(env).open(sealed, org_id="org-a", purpose="p") == SECRET  # tiến trình khác, cùng file
+    assert list(path.parent.iterdir()) == [path]  # không sót file tạm
+    with pytest.raises(CryptoUnavailable):  # chỉ máy dev tự tạo khóa; test/staging phải đặt khóa
+        envelope_from_env({"CAI_ENV": "test", "CAI_LOCAL_ENVELOPE_KEY_FILE": str(path)})
+
+
+def test_sealed_round_trips_through_json_and_blob_forms_without_the_plaintext():
+    envelope = local()
+    sealed = envelope.seal(SECRET, org_id="org-a", purpose="computer.profile")
+    assert SECRET not in sealed.to_bytes() and SECRET.decode() not in str(sealed.to_json())
+    for stored in (Sealed.from_bytes(sealed.to_bytes()), Sealed.from_json(sealed.to_json())):
+        assert stored == sealed
+        assert envelope.open(stored, org_id="org-a", purpose="computer.profile") == SECRET
+    for broken in (b"not an envelope", b"CAIENV1\n\x00\x00\x00\x05nope!", sealed.to_bytes()[:12]):
+        with pytest.raises(CryptoError):
+            Sealed.from_bytes(broken)
+    for broken in (None, {}, {**sealed.to_json(), "v": 2}, {**sealed.to_json(), "ciphertext": "không phải base64"}):
+        with pytest.raises(CryptoError):
+            Sealed.from_json(broken)
+
+
+def test_module_helpers_use_the_environment_envelope(monkeypatch):
     monkeypatch.delenv("CAI_KMS_KEY_ID", raising=False)
-    with pytest.raises(ConfigurationError):
-        crypto.data_key_provider()
-
-
-def test_kms_provider_sends_encryption_context():
-    client = boto3.client("kms", region_name="ap-southeast-1", aws_access_key_id="test", aws_secret_access_key="test")
-    data_key = secrets.token_bytes(32)
-    context = {"cai:org": "org-a", "cai:purpose": "computer.login"}
-    with Stubber(client) as stub:
-        stub.add_response("generate_data_key", {"Plaintext": data_key, "CiphertextBlob": b"wrapped",
-                                                "KeyId": "arn:aws:kms:ap-southeast-1:1:key/k"},
-                          {"KeyId": "alias/test-app-envelope", "KeySpec": "AES_256", "EncryptionContext": context})
-        stub.add_response("decrypt", {"Plaintext": data_key, "KeyId": "arn:aws:kms:ap-southeast-1:1:key/k"},
-                          {"CiphertextBlob": b"wrapped", "KeyId": "arn:aws:kms:ap-southeast-1:1:key/k",
-                           "EncryptionContext": context})
-        stub.add_client_error("decrypt", "InvalidCiphertextException",
-                              expected_params={"CiphertextBlob": b"wrapped", "KeyId": ANY, "EncryptionContext": ANY})
-        provider = KmsDataKeyProvider("alias/test-app-envelope", client=client)
-        envelope = seal("org-a", "computer.login", b"mat khau", provider=provider)
-        assert envelope.provider == "kms" and envelope.wrapped_key == b"wrapped"
-        assert open_sealed("org-a", "computer.login", envelope, provider=provider) == b"mat khau"
-        with pytest.raises(DecryptionError):
-            open_sealed("org-a", "computer.login", envelope, provider=provider)
-    with pytest.raises(DecryptionError):
-        open_sealed("org-a", "computer.login", envelope, provider=LocalDataKeyProvider(secrets.token_bytes(32)))
+    monkeypatch.setenv("CAI_ENV", "test")
+    monkeypatch.setenv("CAI_LOCAL_ENVELOPE_KEY", base64.b64encode(os.urandom(32)).decode())
+    stored = crypto.seal_text("org-a", "computer.login", "mật khẩu")
+    assert "mật khẩu" not in str(stored)
+    assert crypto.open_text("org-a", "computer.login", stored) == "mật khẩu"
+    with pytest.raises(CryptoError):
+        crypto.open_text("org-b", "computer.login", stored)
+    assert crypto.default_envelope() is crypto.default_envelope()  # một envelope cho mỗi bộ giá trị env
+    monkeypatch.setenv("CAI_LOCAL_ENVELOPE_KEY", base64.b64encode(os.urandom(32)).decode())
+    with pytest.raises(CryptoError):  # đổi khóa chủ mà không giữ khóa cũ: bản mã cũ không mở được
+        crypto.open_text("org-a", "computer.login", stored)
+    monkeypatch.delenv("CAI_LOCAL_ENVELOPE_KEY")
+    with pytest.raises(CryptoUnavailable):
+        crypto.seal("org-a", "computer.login", b"x")

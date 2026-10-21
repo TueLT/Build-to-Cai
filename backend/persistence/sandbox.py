@@ -618,6 +618,11 @@ class PgRunConversationFiles:
         with self._engine.connect() as conn:
             return ConversationFileContent(self.blobs).read(conn, file_id=file_id)
 
+    def text(self, file_id: str) -> str:
+        """Chữ để agent đọc (Spec 169: chữ rút từ PDF/DOCX nếu có)."""
+        with self._engine.connect() as conn:
+            return ConversationFileContent(self.blobs).read_text(conn, file_id=file_id)
+
     def pull(self, run_id: str, file_id: str) -> RunFile | None:
         """Lấy file hội thoại vào run: dòng `run_files` `origin = attachment` (một lần mỗi run; gọi lại trả dòng cũ). None
         = file không thuộc hội thoại của run hoặc đã xóa. Caller đã kiểm quyền."""
@@ -664,6 +669,9 @@ class PgRunConversationFiles:
         try:
             inspected = inspect_upload(clean, content)
             mime, kind, meta = inspected.mime_type, inspected.kind, inspected.table_meta
+            if inspected.document:
+                # Spec 169: chữ PDF/DOCX chỉ rút lúc người dùng tải lên; file agent sinh ra giữ như file thường.
+                kind = "file"
         except UploadRejected:
             # Không thuộc loại tải lên được (vd .docx code sinh ra) hoặc nội dung không khớp đuôi: lưu như file thường.
             mime, kind, meta = mimetypes.guess_type(clean)[0] or "application/octet-stream", "file", None

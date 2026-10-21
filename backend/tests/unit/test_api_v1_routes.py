@@ -29,6 +29,8 @@ READ_ROUTES = [
     ("get", "/api/v1/notifications/unread-count"),
     # Spec 140 D4: tìm tin nhắn và tệp.
     ("get", "/api/v1/search"),
+    # Spec 140 §7: góp ý (admin đọc).
+    ("get", "/api/v1/admin/feedback"),
     ("get", "/api/v1/stream"),
     ("get", "/api/v1/agents"),
     ("get", "/api/v1/agents/creation-options"),
@@ -119,6 +121,8 @@ READ_ROUTES = [
     ("get", "/api/v1/settings/model"),
     ("get", "/api/v1/settings/model/revisions"),
     ("put", "/api/v1/settings/model"),
+    # Khóa API riêng của org (Spec 121): đọc; PUT/DELETE trong MUTATIONS.
+    ("get", "/api/v1/settings/provider-keys"),
     # Corpus nguồn Drive (Spec 032): trạng thái + làm mới (làm mới lặp lại an toàn, không cần Idempotency-Key).
     ("get", "/api/v1/corpora"),
     ("post", "/api/v1/corpora/{corpus_id}/refresh"),
@@ -167,6 +171,8 @@ MUTATIONS = [
     ("post", "/api/v1/conversations/{conversation_id}/typing", "/api/v1/conversations/c1/typing", {"typing": True}),
     # Xóa mềm hội thoại riêng (migration 0066): 204, chỉ người tạo.
     ("delete", "/api/v1/conversations/{conversation_id}", "/api/v1/conversations/c1", None),
+    # Spec 140 §7: góp ý trong app.
+    ("post", "/api/v1/feedback", "/api/v1/feedback", {"category": "bug", "message": "Lỗi"}),
     # Spec 140 D18: đặt tên hội thoại riêng (expected_version).
     (
         "patch",
@@ -325,6 +331,10 @@ MUTATIONS = [
     ("put", "/api/v1/members/{member_id}/google-identity", "/api/v1/members/m1/google-identity",
      {"email": "an@example.test"}),
     ("delete", "/api/v1/members/{member_id}/google-identity", "/api/v1/members/m1/google-identity", None),
+    # Spec 121: khóa API riêng của org (`connector.manage`, org gốc).
+    ("put", "/api/v1/settings/provider-keys/{provider}", "/api/v1/settings/provider-keys/openai",
+     {"api_key": "sk-route-test-0000000000000000"}),
+    ("delete", "/api/v1/settings/provider-keys/{provider}", "/api/v1/settings/provider-keys/openai", None),
 ]
 
 # Spec 057 §1: route đăng nhập. config/google/start/google/callback công khai (không cần danh tính), logout chỉ thu hồi
@@ -370,6 +380,8 @@ IMPLEMENTED = {
     ("delete", "/api/v1/conversations/{conversation_id}"),
     ("patch", "/api/v1/conversations/{conversation_id}"),
     ("get", "/api/v1/search"),
+    ("post", "/api/v1/feedback"),
+    ("get", "/api/v1/admin/feedback"),
     ("get", "/api/v1/conversations/{conversation_id}/requests"),
     ("post", "/api/v1/requests/{request_id}/cancel"),
     ("post", "/api/v1/requests/{request_id}/cancel-waiting"),
@@ -458,6 +470,9 @@ IMPLEMENTED = {
     ("get", "/api/v1/me/artifacts/{ref}/data"),
     ("post", "/api/v1/me/artifacts"),
     ("post", "/api/v1/me/artifacts/{artifact_id}/versions"),
+    ("get", "/api/v1/settings/provider-keys"),
+    ("put", "/api/v1/settings/provider-keys/{provider}"),
+    ("delete", "/api/v1/settings/provider-keys/{provider}"),
 }
 
 # (template, request path)

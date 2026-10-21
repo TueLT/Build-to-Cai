@@ -397,9 +397,10 @@ def blob_references() -> tuple[tuple[Table, str, str], ...]:
 
     # Spec 068 §1: artifact ghim vào workspace giữ blob HTML kể cả khi file hội thoại nguồn (cùng sha256) bị xoá.
     # Spec 087 §2: định nghĩa Template giữ byte trong kho của org sở hữu.
+    # Spec 169: chữ rút từ PDF/DOCX là blob riêng của dòng `conversation_files`.
     return ((run_files, "org_id", "digest"), (conversation_files, "org_id", "sha256"),
-            (template_blobs, "org_id", "digest"), (artifact_versions, "org_id", "html_sha256"),
-            (template_def_blobs, "owner_org_id", "digest"),
+            (conversation_files, "org_id", "text_sha256"), (template_blobs, "org_id", "digest"),
+            (artifact_versions, "org_id", "html_sha256"), (template_def_blobs, "owner_org_id", "digest"),
             # Spec 170 §4, §7, Spec 172 §7: hồ sơ máy tính đã mã hoá, ảnh chụp trace và ảnh trả model.
             (computer_profiles, "org_id", "digest"), (computer_actions, "org_id", "screenshot_digest"),
             (computer_actions, "org_id", "image_digest"))

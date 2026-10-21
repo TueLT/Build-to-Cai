@@ -190,7 +190,8 @@
           "template.propose",
           "ticket.create",
           "ticket.manage",
-          "space.manage"
+          "space.manage",
+          "feedback.submit"
         ],
         "title": "Action",
         "type": "string"
@@ -1107,6 +1108,35 @@
         "title": "AdminFeedbackMetricsView",
         "type": "object"
       },
+      "AdminFeedbackPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AdminFeedbackView"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "AdminFeedbackPage",
+        "type": "object"
+      },
       "AdminFeedbackSeries": {
         "additionalProperties": false,
         "properties": {
@@ -1146,6 +1176,108 @@
           "avg"
         ],
         "title": "AdminFeedbackSeries",
+        "type": "object"
+      },
+      "AdminFeedbackView": {
+        "additionalProperties": false,
+        "description": "Một góp ý (Spec 140 §7): `space_id`/`space_name` khi gửi từ một space của org gốc.",
+        "properties": {
+          "app_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Version"
+          },
+          "author_id": {
+            "title": "Author Id",
+            "type": "string"
+          },
+          "author_name": {
+            "title": "Author Name",
+            "type": "string"
+          },
+          "category": {
+            "enum": [
+              "bug",
+              "idea",
+              "other"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "feedback_id": {
+            "minLength": 1,
+            "title": "Feedback Id",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "page_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Path"
+          },
+          "space_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Space Id"
+          },
+          "space_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Space Name"
+          },
+          "user_agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Agent"
+          }
+        },
+        "required": [
+          "feedback_id",
+          "category",
+          "message",
+          "author_id",
+          "author_name",
+          "created_at"
+        ],
+        "title": "AdminFeedbackView",
         "type": "object"
       },
       "AdminFieldChange": {
@@ -2946,6 +3078,17 @@
             "title": "Model Ref",
             "type": "string"
           },
+          "model_unavailable": {
+            "additionalProperties": {
+              "enum": [
+                "provider_key_invalid",
+                "provider_not_configured"
+              ],
+              "type": "string"
+            },
+            "title": "Model Unavailable",
+            "type": "object"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -3166,6 +3309,17 @@
               "type": "string"
             },
             "title": "Model Labels",
+            "type": "object"
+          },
+          "model_unavailable": {
+            "additionalProperties": {
+              "enum": [
+                "provider_key_invalid",
+                "provider_not_configured"
+              ],
+              "type": "string"
+            },
+            "title": "Model Unavailable",
             "type": "object"
           },
           "parent_options": {
@@ -4673,6 +4827,28 @@
           "google_enabled": {
             "title": "Google Enabled",
             "type": "boolean"
+          },
+          "help_center_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Help Center Url"
+          },
+          "status_page_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Page Url"
           }
         },
         "required": [
@@ -7399,6 +7575,16 @@
               }
             ]
           },
+          "text_meta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileTextMeta"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "uploader_ref": {
             "minLength": 1,
             "title": "Uploader Ref",
@@ -9728,6 +9914,28 @@
         "title": "ErrorBody",
         "type": "object"
       },
+      "FeedbackReceipt": {
+        "additionalProperties": false,
+        "description": "`POST /feedback` (Spec 140 §7): góp ý đã lưu.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "feedback_id": {
+            "minLength": 1,
+            "title": "Feedback Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "feedback_id",
+          "created_at"
+        ],
+        "title": "FeedbackReceipt",
+        "type": "object"
+      },
       "FileSearchHit": {
         "additionalProperties": false,
         "properties": {
@@ -9825,6 +10033,48 @@
           "column_count"
         ],
         "title": "FileTableMeta",
+        "type": "object"
+      },
+      "FileTextMeta": {
+        "additionalProperties": false,
+        "description": "Chữ rút từ tài liệu PDF/DOCX lúc tải lên (Spec 169): agent đọc phần chữ này; `chars = 0` là tài liệu không có lớp\nchữ (bản scan), agent không đọc được nội dung.",
+        "properties": {
+          "chars": {
+            "minimum": 0.0,
+            "title": "Chars",
+            "type": "integer"
+          },
+          "format": {
+            "enum": [
+              "pdf",
+              "docx"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "pages": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "format",
+          "chars"
+        ],
+        "title": "FileTextMeta",
         "type": "object"
       },
       "GuidanceReceipt": {
@@ -11899,6 +12149,17 @@
             ],
             "title": "Model Ref"
           },
+          "model_unavailable": {
+            "additionalProperties": {
+              "enum": [
+                "provider_key_invalid",
+                "provider_not_configured"
+              ],
+              "type": "string"
+            },
+            "title": "Model Unavailable",
+            "type": "object"
+          },
           "reasoning_summary": {
             "anyOf": [
               {
@@ -13699,6 +13960,125 @@
         ],
         "title": "ProposalStatus",
         "type": "string"
+      },
+      "ProviderKeyView": {
+        "additionalProperties": false,
+        "description": "Một provider: khóa riêng của org (chỉ 4 ký tự cuối) hoặc chưa đặt. `platform_key`: deployment có khóa của\nprovider này (org chưa đặt khóa thì dùng khóa đó); `last_error`: lý do provider từ chối khóa lúc chạy.",
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "last4": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last4"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "platform_key": {
+            "title": "Platform Key",
+            "type": "boolean"
+          },
+          "provider": {
+            "enum": [
+              "openai",
+              "anthropic"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "invalid",
+              "not_configured"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By"
+          },
+          "validated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Validated At"
+          }
+        },
+        "required": [
+          "provider",
+          "label",
+          "configured",
+          "status",
+          "platform_key"
+        ],
+        "title": "ProviderKeyView",
+        "type": "object"
+      },
+      "ProviderKeysView": {
+        "additionalProperties": false,
+        "description": "Khóa của org gốc theo provider (Spec 121); cần `connector.manage`, chỉ ở org gốc.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderKeyView"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ProviderKeysView",
+        "type": "object"
       },
       "ReadinessResponse": {
         "properties": {
@@ -15629,6 +16009,23 @@
         "title": "SandboxOutputView",
         "type": "object"
       },
+      "SaveProviderKeyCommand": {
+        "additionalProperties": false,
+        "description": "PUT: khóa API mới (kiểm với provider trước khi lưu, không bao giờ trả lại). Độ dài/ký tự kiểm ở server để lỗi\nvalidate không in lại khóa.",
+        "properties": {
+          "api_key": {
+            "format": "password",
+            "title": "Api Key",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "api_key"
+        ],
+        "title": "SaveProviderKeyCommand",
+        "type": "object"
+      },
       "SaveTemplateConfigCommand": {
         "additionalProperties": false,
         "description": "Mục vắng mặt = giữ nguyên; mục có mặt thay thế toàn bộ mục đó. Lệch `expected_template_version` → 409.",
@@ -17494,6 +17891,57 @@
           "agent_ref"
         ],
         "title": "StepApprovalView",
+        "type": "object"
+      },
+      "SubmitFeedbackCommand": {
+        "additionalProperties": false,
+        "description": "Spec 140 §7: góp ý gửi admin. Web gửi kèm đường dẫn trang (không query) và phiên bản web; server lấy user agent.",
+        "properties": {
+          "app_version": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Version"
+          },
+          "category": {
+            "enum": [
+              "bug",
+              "idea",
+              "other"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "page_path": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Path"
+          }
+        },
+        "required": [
+          "category",
+          "message"
+        ],
+        "title": "SubmitFeedbackCommand",
         "type": "object"
       },
       "SubmitTaskResultCommand": {
@@ -21835,6 +22283,140 @@
           }
         },
         "summary": "Get Admin Cost Metrics",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/feedback": {
+      "get": {
+        "description": "Spec 140 §7: góp ý trong app, mới nhất trước. Admin org gốc thấy góp ý của org gốc và mọi space (kèm tên space);\nadmin của một space chỉ thấy góp ý của space đó.",
+        "operationId": "list_admin_feedback",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminFeedbackPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "List Admin Feedback",
         "tags": [
           "admin"
         ]
@@ -28883,7 +29465,7 @@
     },
     "/api/v1/auth/config": {
       "get": {
-        "description": "Công khai: đăng nhập Google có bật không (đủ biến môi trường), bộ chọn người mẫu có bật không.",
+        "description": "Công khai: đăng nhập Google có bật không (đủ biến môi trường), bộ chọn người mẫu có bật không, link trang trạng\nthái và trung tâm trợ giúp (Spec 140 §7) khi đã cấu hình.",
         "operationId": "get_auth_config",
         "responses": {
           "200": {
@@ -33816,7 +34398,7 @@
         ]
       },
       "post": {
-        "description": "Tải một file lên hội thoại (multipart, phần `file`). Quyền như gửi tin nhắn: kiểm thành viên + `conversation.read`\n**trước khi đọc body**, rồi `conversation.write` bind tên + sha256. Loại kiểm theo đuôi và nội dung thật (415\n`file_type_not_allowed`, 422 `file_content_mismatch`/`file_empty`), 413 `file_too_large`, 411 khi thiếu\n`Content-Length`. Idempotent theo Idempotency-Key. Audit `file.uploaded` (không nội dung).",
+        "description": "Tải một file lên hội thoại (multipart, phần `file`). Quyền như gửi tin nhắn: kiểm thành viên + `conversation.read`\n**trước khi đọc body**, rồi `conversation.write` bind tên + sha256. Loại kiểm theo đuôi và nội dung thật (415\n`file_type_not_allowed`, 422 `file_content_mismatch`/`file_empty`), 413 `file_too_large`, 411 khi thiếu\n`Content-Length`. PDF/DOCX (Spec 169): chữ được rút ngay (`text_meta`); 422 `file_encrypted` khi PDF có mật khẩu\nmở, 422 `file_unreadable` khi quá nặng/quá lâu, 503 `document_text_busy` khi đang rút quá nhiều tài liệu cùng lúc.\nIdempotent theo Idempotency-Key. Audit `file.uploaded` (không nội dung).",
         "operationId": "upload_conversation_file",
         "parameters": [
           {
@@ -33862,7 +34444,7 @@
               "schema": {
                 "properties": {
                   "file": {
-                    "description": "CSV, XLSX, TXT, MD, JSON, PNG hoặc JPG; tối đa CAI_UPLOAD_MAX_BYTES.",
+                    "description": "CSV, XLSX, TXT, MD, JSON, PNG, JPG, PDF hoặc DOCX; tối đa CAI_UPLOAD_MAX_BYTES.",
                     "format": "binary",
                     "type": "string"
                   }
@@ -33976,6 +34558,16 @@
               }
             },
             "description": "Not Implemented"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           }
         },
         "summary": "Upload Conversation File",
@@ -35216,6 +35808,136 @@
         "summary": "Refresh Corpus",
         "tags": [
           "corpora"
+        ]
+      }
+    },
+    "/api/v1/feedback": {
+      "post": {
+        "description": "Gửi góp ý cho admin (owner rule S2 `feedback.submit`): loại, nội dung, trang và phiên bản web; server ghi user agent\nrút gọn. Tối đa 20 góp ý mỗi người mỗi ngày (429 `feedback_rate_limited`). Audit `feedback.submitted`.",
+        "operationId": "submit_feedback",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitFeedbackCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Submit Feedback",
+        "tags": [
+          "preferences"
         ]
       }
     },
@@ -40538,6 +41260,380 @@
           }
         },
         "summary": "List Model Settings Revisions",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/provider-keys": {
+      "get": {
+        "description": "Khóa của org gốc theo provider (chỉ 4 ký tự cuối); cần `connector.manage`, từ space → 403.",
+        "operationId": "list_provider_keys",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderKeysView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "List Provider Keys",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/provider-keys/{provider}": {
+      "delete": {
+        "description": "Gỡ khóa riêng: lượt model sau (tối đa 60 giây) dùng lại khóa của platform, hoặc provider đó tắt nếu platform\nkhông có khóa.",
+        "operationId": "remove_provider_key",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "enum": [
+                "openai",
+                "anthropic"
+              ],
+              "title": "Provider",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderKeysView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Remove Provider Key",
+        "tags": [
+          "settings"
+        ]
+      },
+      "put": {
+        "description": "Kiểm khóa với provider (lời gọi miễn phí) rồi lưu mã hóa; thay khóa cũ. 422 `provider_key_invalid` khi provider\ntừ chối, 502 `provider_key_unverified` khi không kiểm được (không lưu).",
+        "operationId": "save_provider_key",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "enum": [
+                "openai",
+                "anthropic"
+              ],
+              "title": "Provider",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveProviderKeyCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderKeysView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Save Provider Key",
         "tags": [
           "settings"
         ]

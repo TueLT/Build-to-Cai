@@ -14,6 +14,8 @@
 // 3. `CAI_E2E_FAKE_PROVIDERS=1` (`npm run test:e2e:failover`, Spec 120 §6): worker dùng model thật trỏ provider giả trên
 //    loopback (tools/e2e/fake_providers.py, cổng CAI_E2E_PROVIDER_PORT, mặc định 8767): OpenAI từ chối khóa (hoặc
 //    `CAI_E2E_FAKE_OPENAI=down`: 503), Anthropic trả lời, nên mọi lượt chạy trên model dự phòng. Không gọi provider thật.
+//    API nhận base URL của provider giả để kiểm khóa riêng của org (Spec 121) và cùng khóa chủ mã hóa local ngẫu nhiên
+//    với worker; worker đọc lại khóa của org ở mỗi lượt (CAI_PROVIDER_KEY_CACHE_SECONDS=0).
 // 4. Một tiến trình con dừng thì dừng cả hai; Playwright kết thúc cây tiến trình này sau khi test xong.
 //    Log API/worker ghi vào .local/e2e/backend.log (ngoài git); tiến trình con dừng bất thường thì in
 //    phần cuối log ra stderr.
@@ -70,6 +72,8 @@ const env = {
   CAI_ORG_ID: '',
   // Thư viện Template (Spec 162): danh mục test thêm mục `content_team` (không tool MCP, `signup: true`) để thêm vào org.
   CAI_TEMPLATE_CATALOG_DIRS: resolve(repoRoot, 'backend', 'tests', 'fixtures', 'catalog'),
+  // Spec 140 §7 (north-star ER-3): trang Trợ giúp hiện link trạng thái khi deployment cấu hình (test chỉ kiểm link).
+  CAI_STATUS_PAGE_URL: 'https://status.example.com',
   // Worker poll ngắn để test không chờ lâu; lease vẫn phải lớn hơn nhịp poll.
   CAI_WORKER_POLL_SECONDS: process.env.CAI_E2E_WORKER_POLL_SECONDS ?? '0.2',
   // Fixture MCP server của E2E (Spec 012): URL cho binding `env:MCP_SERVICEDESK_URL`; allowlist là danh mục
@@ -79,9 +83,12 @@ const env = {
   CAI_GOOGLE_MCP_AUTH: 'fake',
   CAI_GOOGLE_MCP_SHARED_TOKEN: `e2e-${randomBytes(16).toString('hex')}`,
   CAI_GOOGLE_MCP_RETURN_URL: `http://127.0.0.1:${webPort}/connections`,
+  // Spec 121: khóa chủ mã hóa phong bì cho khóa API riêng của org (local, mỗi lần chạy một khóa mới).
+  CAI_LOCAL_ENVELOPE_KEY: randomBytes(32).toString('base64'),
   PYTHONUNBUFFERED: '1',
   PYTHONIOENCODING: 'utf-8',
 };
+delete env.CAI_KMS_KEY_ID;
 delete env.OPENAI_API_KEY;
 delete env.OPENAI_BASE_URL;
 delete env.ANTHROPIC_API_KEY;
@@ -220,9 +227,15 @@ if (prepare.status !== 0) {
   stopAll(1);
 }
 
-start('api', ['uvicorn', '--factory', 'api.main:create_app', '--host', '127.0.0.1', '--port', apiPort]);
-// Chỉ worker nhận khóa giả: seed và API chạy như E2E thường (không embed bằng provider giả).
+// API chỉ nhận base URL (kiểm khóa riêng của org) và khóa Anthropic giả (để biết platform có khóa), không có khóa OpenAI:
+// seed và API chạy như E2E thường (không embed bằng provider giả).
+start('api', ['uvicorn', '--factory', 'api.main:create_app', '--host', '127.0.0.1', '--port', apiPort], fakeProviders ? {
+  OPENAI_BASE_URL: `http://127.0.0.1:${providerPort}/v1`,
+  ANTHROPIC_API_KEY: 'test-only-fake-anthropic',
+  ANTHROPIC_BASE_URL: `http://127.0.0.1:${providerPort}`,
+} : {});
 start('worker', ['python', '-m', 'harness.coordination.runner'], fakeProviders ? {
+  CAI_PROVIDER_KEY_CACHE_SECONDS: '0',
   CAI_MODEL_PROVIDER: 'openai',
   CAI_MODEL_SCRIPT: '',
   OPENAI_API_KEY: 'test-only-fake-openai',

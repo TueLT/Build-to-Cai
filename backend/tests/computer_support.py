@@ -8,6 +8,7 @@ Test cần Chromium thật bỏ qua khi máy không có Chromium (Windows, máy 
 Xvfb, openbox, xdotool, ImageMagick và bubblewrap.
 """
 
+import base64
 import contextlib
 import html
 import json
@@ -295,12 +296,12 @@ def fixture_site():
 
 @pytest.fixture
 def computer_env(monkeypatch, tmp_path):
-    """Thư mục dữ liệu riêng, cho loopback (site fixture), khoá dữ liệu local sinh tự động."""
+    """Thư mục dữ liệu riêng, cho loopback (site fixture), khóa chủ local ngẫu nhiên cho bản mã."""
     monkeypatch.setenv("CAI_ENV", "test")
     monkeypatch.setenv("CAI_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("CAI_COMPUTER_ALLOW_LOOPBACK", "1")
-    monkeypatch.delenv("CAI_DATA_KEY", raising=False)
-    monkeypatch.delenv("CAI_DATA_KEY_PROVIDER", raising=False)
+    monkeypatch.delenv("CAI_KMS_KEY_ID", raising=False)
+    monkeypatch.setenv("CAI_LOCAL_ENVELOPE_KEY", base64.b64encode(os.urandom(32)).decode())
     return tmp_path
 
 

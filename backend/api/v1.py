@@ -9,7 +9,7 @@ from typing import Annotated, Any, Literal
 from urllib.parse import quote
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, FastAPI, Header, Query, Request, status
+from fastapi import APIRouter, Depends, FastAPI, Header, Path, Query, Request, status
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.routing import APIRoute
 from starlette.concurrency import run_in_threadpool
@@ -39,6 +39,7 @@ from task_services.routines import RoutineServices
 from task_services.agent_configuration import AgentConfigurationServices
 from task_services.agent_lifecycle import AgentLifecycleServices
 from task_services.model_settings import ModelSettingsServices
+from task_services.provider_keys import ProviderKeyServices
 from task_services.agent_pins import AgentPinServices
 from task_services.user_preferences import UserPreferenceServices
 from task_services.agent_activity import AgentActivityServices
@@ -53,9 +54,11 @@ from task_services.files import FileServices, too_large
 from task_services.agent_threads import AgentThreadServices
 from task_services.memory import MemoryServices
 from task_services.rooms import RoomServices
+from task_services.feedback import FeedbackServices
 from task_services.search import SearchServices
 
 from api.schemas.commands import (
+    SubmitFeedbackCommand,
     CancelRequestCommand,
     CancelTaskCommand,
     CreateConversationCommand,
@@ -85,6 +88,7 @@ from api.schemas.configuration import (
     UpdateRoutineCommand,
     AgentCreationOptions, AgentLifecycleReceipt, CreateAgentCommand, SetAgentStatusCommand,
     ModelSettingsRevisionPage, ModelSettingsView, UpdateModelSettingsCommand,
+    ProviderKeysView, SaveProviderKeyCommand,
     AgentPinsView, UpdateAgentPinsCommand,
     AgentActivityView,
     MemoryDeletedReceipt, MemoryFileContent, MemoryPage, MemoryWriteCommand,
@@ -92,6 +96,7 @@ from api.schemas.configuration import (
 )
 from api.schemas.views import (
     AcceptedRequest,
+    FeedbackReceipt,
     ConversationSummaryPage,
     AgentThreadPage,
     AgentThreadView,
@@ -504,11 +509,12 @@ def resume_request(
 
 # Phần dư cho boundary/header của multipart khi so `Content-Length` với trần byte của file.
 MULTIPART_OVERHEAD_BYTES = 64 * 1024
-_UPLOAD_ERRORS: dict[int | str, dict[str, Any]] = {**_MUTATION_ERRORS, 411: _ERROR, 413: _ERROR, 415: _ERROR, 422: _ERROR}
+_UPLOAD_ERRORS: dict[int | str, dict[str, Any]] = {**_MUTATION_ERRORS, 411: _ERROR, 413: _ERROR, 415: _ERROR, 422: _ERROR,
+                                                  503: _ERROR}
 _UPLOAD_BODY = {"requestBody": {"required": True, "content": {"multipart/form-data": {"schema": {
     "type": "object", "required": ["file"],
     "properties": {"file": {"type": "string", "format": "binary",
-                            "description": "CSV, XLSX, TXT, MD, JSON, PNG hoặc JPG; tối đa CAI_UPLOAD_MAX_BYTES."}},
+                            "description": "CSV, XLSX, TXT, MD, JSON, PNG, JPG, PDF hoặc DOCX; tối đa CAI_UPLOAD_MAX_BYTES."}},
 }}}}}
 
 
@@ -539,7 +545,9 @@ async def upload_conversation_file(
     """Tải một file lên hội thoại (multipart, phần `file`). Quyền như gửi tin nhắn: kiểm thành viên + `conversation.read`
     **trước khi đọc body**, rồi `conversation.write` bind tên + sha256. Loại kiểm theo đuôi và nội dung thật (415
     `file_type_not_allowed`, 422 `file_content_mismatch`/`file_empty`), 413 `file_too_large`, 411 khi thiếu
-    `Content-Length`. Idempotent theo Idempotency-Key. Audit `file.uploaded` (không nội dung)."""
+    `Content-Length`. PDF/DOCX (Spec 169): chữ được rút ngay (`text_meta`); 422 `file_encrypted` khi PDF có mật khẩu
+    mở, 422 `file_unreadable` khi quá nặng/quá lâu, 503 `document_text_busy` khi đang rút quá nhiều tài liệu cùng lúc.
+    Idempotent theo Idempotency-Key. Audit `file.uploaded` (không nội dung)."""
     files = FileServices(services)
     ticket = await run_in_threadpool(files.check_upload, caller, conversation_id)
     length = request.headers.get("content-length", "")
@@ -1058,6 +1066,37 @@ def update_model_settings(body: UpdateModelSettingsCommand, idempotency_key: Ide
     return ModelSettingsView.model_validate(ModelSettingsServices(services).save(caller, body, idempotency_key))
 
 
+# --- Khóa API riêng của org (BYOK, Spec 121 §3) ---
+
+ProviderPath = Annotated[Literal["openai", "anthropic"], Path()]
+_KEY_ERRORS: dict[int | str, dict[str, Any]] = {**_MUTATION_ERRORS, 422: _ERROR, 429: _ERROR, 502: _ERROR, 503: _ERROR}
+
+
+@router.get("/settings/provider-keys", response_model=ProviderKeysView, responses=_READ_ERRORS, tags=["settings"])
+def list_provider_keys(caller: Caller, services: Services) -> ProviderKeysView:
+    """Khóa của org gốc theo provider (chỉ 4 ký tự cuối); cần `connector.manage`, từ space → 403."""
+    return ProviderKeysView.model_validate(ProviderKeyServices(services).listing(caller))
+
+
+@router.put("/settings/provider-keys/{provider}", response_model=ProviderKeysView, responses=_KEY_ERRORS,
+            tags=["settings"])
+def save_provider_key(provider: ProviderPath, body: SaveProviderKeyCommand, idempotency_key: IdempotencyKey,
+                      caller: Caller, services: Services) -> ProviderKeysView:
+    """Kiểm khóa với provider (lời gọi miễn phí) rồi lưu mã hóa; thay khóa cũ. 422 `provider_key_invalid` khi provider
+    từ chối, 502 `provider_key_unverified` khi không kiểm được (không lưu)."""
+    return ProviderKeysView.model_validate(
+        ProviderKeyServices(services).save(caller, provider, body.api_key, idempotency_key))
+
+
+@router.delete("/settings/provider-keys/{provider}", response_model=ProviderKeysView, responses=_MUTATION_ERRORS,
+               tags=["settings"])
+def remove_provider_key(provider: ProviderPath, idempotency_key: IdempotencyKey, caller: Caller,
+                        services: Services) -> ProviderKeysView:
+    """Gỡ khóa riêng: lượt model sau (tối đa 60 giây) dùng lại khóa của platform, hoặc provider đó tắt nếu platform
+    không có khóa."""
+    return ProviderKeysView.model_validate(ProviderKeyServices(services).remove(caller, provider, idempotency_key))
+
+
 # --- Trạng thái làm việc của agent (sơ đồ agent ở Workspace, apps/web/AGENT.md §9.12) ---
 
 
@@ -1106,6 +1145,20 @@ def update_user_preferences(body: UpdateUserPreferencesCommand, idempotency_key:
         idempotency_key=idempotency_key, calendar_freebusy_shared=body.calendar_freebusy_shared, locale=body.locale,
         notification_preferences=None if body.notification_preferences is None
         else body.notification_preferences.model_dump()))
+
+
+# --- Góp ý trong app (Spec 140 §7) ---
+
+
+@router.post("/feedback", response_model=FeedbackReceipt, status_code=status.HTTP_201_CREATED,
+             responses={**_MUTATION_ERRORS, 429: _ERROR}, tags=["preferences"])
+def submit_feedback(body: SubmitFeedbackCommand, idempotency_key: IdempotencyKey, request: Request, caller: Caller,
+                    services: Services) -> FeedbackReceipt:
+    """Gửi góp ý cho admin (owner rule S2 `feedback.submit`): loại, nội dung, trang và phiên bản web; server ghi user agent
+    rút gọn. Tối đa 20 góp ý mỗi người mỗi ngày (429 `feedback_rate_limited`). Audit `feedback.submitted`."""
+    return FeedbackReceipt.model_validate(FeedbackServices(services).submit(
+        caller, category=body.category, message=body.message, page_path=body.page_path, app_version=body.app_version,
+        user_agent=request.headers.get("user-agent"), idempotency_key=idempotency_key))
 
 
 # --- Agent configuration (Spec 007) ---

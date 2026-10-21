@@ -238,7 +238,8 @@ def conversation_file_view(row: dict[str, Any]) -> ConversationFileView:
     return ConversationFileView(
         file_id=row["file_id"], conversation_id=row["conversation_id"], uploader_ref=row["uploader_ref"],
         name=row["name"], mime_type=row["mime_type"], kind=row["kind"], size_bytes=row["size_bytes"],
-        sha256=row["sha256"], table_meta=table, created_at=row["created_at"], deleted_at=row["deleted_at"],
+        sha256=row["sha256"], table_meta=table, text_meta=row.get("text_meta"), created_at=row["created_at"],
+        deleted_at=row["deleted_at"],
         origin=row.get("origin") or "user", agent_id=row.get("agent_id"), source_run_id=row.get("source_run_id"))
 
 

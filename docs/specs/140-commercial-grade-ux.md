@@ -59,7 +59,7 @@ hộp việc cần duyệt, trợ giúp và góp ý, và các check tự động
 | D10 | Hộp "Cần bạn xử lý" là trang `/inbox`: duyệt, câu hỏi, lựa chọn, ticket được trả lời; mục điều hướng có số đếm | dots: Activity gồm "requests for input"; gom một chỗ thay vì chuông + widget + từng hội thoại |
 | D11 | Lỗi: error boundary cho từng vùng trang và toàn app (thử lại, về Trang chính, gửi góp ý kèm mã lỗi); banner mất mạng; trang 404; trang "không có quyền" thay banner đỏ thô cho người không có quyền | Mẫu của GitHub, Linear; NN/g "Error message guidelines" (nói chuyện gì xảy ra, làm gì tiếp, không đổ lỗi) |
 | D12 | Góp ý trong app: hộp thoại (loại: lỗi, ý tưởng, khác; nội dung; đính kèm đường dẫn trang và phiên bản app), lưu DB, admin xem ở Quản trị; không gửi ra ngoài | E6; dữ liệu ở lại trong org (PDPL), không cần dịch vụ ngoài |
-| D13 | Trợ giúp: menu "Trợ giúp" ở chân sidebar: trung tâm trợ giúp (URL cấu hình `VITE_CAI_HELP_URL`, mặc định trang hướng dẫn trong app), phím tắt, góp ý, trang trạng thái (`VITE_CAI_STATUS_URL`, ẩn khi chưa cấu hình), điều khoản và quyền riêng tư (trang `/legal/*` của bước 3) | Trang trạng thái là dịch vụ ngoài (owner chọn, ghi ở owner-actions) |
+| D13 | Trợ giúp: mục "Trợ giúp" và "Gửi góp ý" trong menu tài khoản ở chân sidebar (sửa 21/10, thay cho nút riêng: chân sidebar giữ gọn, như menu tài khoản của ChatGPT). Trang `/help`: bài hướng dẫn trong app, trung tâm trợ giúp ngoài (`CAI_HELP_CENTER_URL`), phím tắt, góp ý, trang trạng thái (`CAI_STATUS_PAGE_URL`, ẩn khi chưa cấu hình), thông tin phiên bản chép được. URL là cấu hình runtime đọc qua `/auth/config` (sửa 21/10, thay cho `VITE_*`: bản web AWS dựng một lần cho mọi môi trường). Điều khoản và quyền riêng tư thêm khi trang `/legal/*` của bước 3 có | Trang trạng thái là dịch vụ ngoài (owner chọn, ghi ở owner-actions) |
 | D14 | Đọc chính tả trong ô nhập bằng Web Speech API của trình duyệt (vi-VN / en-US theo ngôn ngữ giao diện), nút micro chỉ hiện khi trình duyệt hỗ trợ; âm thanh do trình duyệt xử lý, cAI không lưu | Grok Bot: "Type, dictate, or start a voice chat"; không cần backend; nói rõ trong tooltip là trình duyệt xử lý giọng nói |
 | D15 | Accessibility: axe-core trong Playwright trên trang hành trình, 0 lỗi serious/critical là cổng merge; sửa lỗi hiện có (2.5.3 Label in Name, tương phản) | E4, WCAG 2.1 AA |
 | D16 | Tốc độ: đo LCP, CLS, INP bằng `web-vitals` trên build production (vite preview) với CPU chậm 4× trong Playwright; ngân sách JS ban đầu ≤ 300 KB gzip, mỗi chunk tải muộn ≤ 120 KB gzip, test fail khi vượt | E5; ngưỡng "good" của web.dev (LCP ≤ 2,5 s, INP ≤ 200 ms, CLS ≤ 0,1) |
@@ -171,14 +171,22 @@ quay lại.
 
 ## 7. Trợ giúp và góp ý (D12, D13)
 
-- Menu "Trợ giúp" ở chân sidebar (cạnh thẻ tài khoản): Trung tâm trợ giúp, Phím tắt, Gửi góp ý, Trạng thái hệ thống
-  (khi cấu hình), Điều khoản, Quyền riêng tư.
-- Trung tâm trợ giúp trong app: trang `/help` với các bài ngắn (bắt đầu, giao việc, duyệt, kết nối tài khoản, thông báo,
-  phím tắt), vi và en, tìm được từ bảng lệnh. `VITE_CAI_HELP_URL` thay bằng trang ngoài khi owner có.
-- Góp ý: bảng `feedback` (org_id, feedback_id, principal_id, category `bug|idea|other`, message ≤ 4000 ký tự, page_path,
-  app_version, user_agent rút gọn, created_at). `POST /api/v1/feedback` (owner rule S2 `feedback.submit`, resource_id =
-  chính mình, Idempotency-Key, audit `feedback.submitted`); `GET /api/v1/admin/feedback` (`admin.view`, phân trang). Tab
-  "Góp ý" trong Quản trị. Giới hạn: 20 góp ý mỗi người mỗi ngày (429 `feedback_rate_limited`).
+- Menu tài khoản ở chân sidebar có thêm "Trợ giúp" (mở `/help`) và "Gửi góp ý" (mở hộp thoại), trước "Đăng xuất". Bảng
+  lệnh có trang "Trợ giúp" và lệnh "Gửi góp ý". Không thêm nút riêng ở chân sidebar.
+- Trang `/help` (mọi người, kể cả admin của org gốc): bài ngắn trong app (bắt đầu, giao việc, duyệt, kết nối tài khoản,
+  thông báo, phím tắt; vi và en; `/help#help-<bài>` mở sẵn bài đó), link trung tâm trợ giúp ngoài khi
+  `CAI_HELP_CENTER_URL` có, mục Liên hệ (gửi góp ý; trang trạng thái khi `CAI_STATUS_PAGE_URL` có, mở tab mới), mục
+  Phiên bản (bản web, lúc build, trình duyệt, tổ chức, người dùng) với nút "Chép thông tin" để dán vào yêu cầu hỗ trợ.
+- Cấu hình: `CAI_STATUS_PAGE_URL`, `CAI_HELP_CENTER_URL` (tùy chọn; URL tuyệt đối, https ngoài local/test, sai thì app
+  không khởi động), trả trong `GET /auth/config`. Phiên bản web: `CAI_BUILD_SHA` lúc build (Dockerfile ARG, workflow AWS
+  truyền `github.sha`), không có thì `git rev-parse`, rồi `dev`.
+- Góp ý: bảng `feedback` (migration 0082, RLS theo tenant: feedback_id, org_id, source_org_id, principal_id, category
+  `bug|idea|other`, message ≤ 4000 ký tự, page_path ≤ 500, app_version ≤ 100, user_agent rút gọn 300, created_at,
+  created_seq). Góp ý gửi trong space lưu ở org gốc với `source_org_id` = space, như ticket, để admin đọc ở một chỗ.
+  `POST /api/v1/feedback` (owner rule S2 `feedback.submit`, resource_id = chính mình, Idempotency-Key, audit
+  `feedback.submitted` ở org lưu và org gửi); `GET /api/v1/admin/feedback` (`admin.view`, mới nhất trước, cursor; admin
+  của space chỉ thấy góp ý của space mình). Tab "Góp ý" trong Quản trị. Giới hạn: 20 góp ý mỗi người trong 24 giờ (429
+  `feedback_rate_limited`, báo ngay trong hộp thoại).
 
 ## 8. Đọc chính tả (D14)
 
@@ -289,3 +297,9 @@ Cập nhật theo từng PR.
   /conversations/{id}`, migration 0077, audit `conversation.renamed`). Browser test `tests/e2e/ux-navigation.spec.ts`
   (`@ns:NV-1`, `@ns:NV-2`, `@ns:NV-3`, `@ns:CV-16`); cổng axe thêm bảng lệnh và danh sách phím tắt. Ảnh:
   `/mnt/project-files/reviews/step-8/pr4-navigation/`.
+- PR 5 (D12, D13; ER-2, ER-3, E6): trang Trợ giúp `/help`, hộp thoại "Gửi góp ý" từ menu tài khoản, trang Trợ giúp và
+  bảng lệnh, tab "Góp ý" trong Quản trị, thông tin phiên bản chép được, link trang trạng thái theo cấu hình runtime
+  (`CAI_STATUS_PAGE_URL`). Migration 0082 (bảng `feedback`, RLS). Sửa thêm: thân Modal cuộn được thì nhận focus (axe
+  `scrollable-region-focusable` của danh sách phím tắt ở màn 1280×720). Browser test `tests/e2e/ux-help.spec.ts`
+  (`@goal:E6`, `@ns:ER-2`, `@ns:ER-3`); cổng axe thêm `/help`, hộp thoại góp ý và tab Góp ý. Ảnh:
+  `/mnt/project-files/reviews/step-8/pr5-help/`.

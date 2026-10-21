@@ -14,7 +14,7 @@ from collections.abc import Callable
 from datetime import date
 from typing import Any, Literal, Protocol
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 
 from openai import BadRequestError, NotFoundError, OpenAI
 from pydantic import BaseModel, ConfigDict, Field
@@ -462,6 +462,10 @@ class _Route:
     client: Any
     key: str | None
     fallback: bool = False
+    # Spec 121 §5: bucket TPM của khóa riêng của org (None = bucket của khóa deployment) và nơi báo provider từ chối khóa
+    # (router đã dựng route này: khóa riêng của org thì đánh dấu khóa hỏng).
+    limiter_key: str | None = None
+    on_unusable: Callable[[ProviderError], None] | None = field(default=None, compare=False, repr=False)
 
     @property
     def model(self) -> str:
@@ -682,7 +686,9 @@ class OpenAIModelPort:
         `model` của transcript) thì bắt đầu từ model đó."""
         if self._router is None:
             return [_Route(binding=self._registry.model_binding(model_ref), client=self._client, key=None)]
-        router = self._router
+        # Sandbox hosted (Spec 024): container thuộc khóa deployment nên lượt đó gọi bằng khóa deployment kể cả khi org có
+        # khóa riêng (Spec 121 §5).
+        router = self._router if turn is None else getattr(self._router, "deployment", self._router)
         chain = [binding for _, binding in fallback_chain(self._registry, model_ref)]
         openai_only = self._protocol == "decision" or turn is not None
         usable = [binding for binding in chain if router.available(binding)
@@ -695,15 +701,25 @@ class OpenAIModelPort:
                            context.agent_id, primary.route_key, reason)
             return FailureOutcome(code="model_unavailable", message=f"{primary.route_key}: {reason}")
         previous = (context.transcript or {}).get("model")
+        limiter_key = getattr(router, "limiter_key", lambda _binding: None)
+        report = getattr(router, "report_unusable", None)
         routes = [_Route(binding=binding, client=router.client(binding), key=router.circuit_key(binding),
-                         fallback=index < len(usable) - 1) for index, binding in enumerate(usable)]
+                         fallback=index < len(usable) - 1, limiter_key=limiter_key(binding),
+                         on_unusable=(lambda error, binding=binding: report(binding, error)) if report else None)
+                  for index, binding in enumerate(usable)]
         sticky = next((index for index, route in enumerate(routes) if index and route.transcript_model == previous),
                       None)
         if sticky is not None:
             ordered = [routes[sticky], *(route for index, route in enumerate(routes) if index != sticky)]
-            routes = [_Route(binding=route.binding, client=route.client, key=route.key,
-                             fallback=index < len(ordered) - 1) for index, route in enumerate(ordered)]
+            routes = [replace(route, fallback=index < len(ordered) - 1) for index, route in enumerate(ordered)]
         return routes
+
+    def _limiter_for(self, route: _Route) -> RateLimiter | None:
+        """Bucket TPM của lời gọi: khóa riêng của org có bucket riêng (học trần từ header provider)."""
+        if route.limiter_key is None or self._limiter is None:
+            return self._limiter
+        for_key = getattr(self._limiter, "for_key", None)
+        return for_key(route.limiter_key) if callable(for_key) else self._limiter
 
     def _decide_on(self, context: ModelContext, config: Any, route: _Route, turn: SandboxTurn | None, catalog: Any,
                    step: str) -> Outcome:
@@ -899,7 +915,7 @@ class OpenAIModelPort:
             if breaker is not None and route.fallback and number > 1 and breaker.state(route.key) == "open":
                 raise ProviderUnavailable(ProviderError(transient=True, kind="CircuitOpen"))
             try:
-                response = limited_call(self._limiter, route.model, estimate,
+                response = limited_call(self._limiter_for(route), route.model, estimate,
                                         lambda: self._call(route.client, request, streaming["sink"], reasoning),
                                         policy=self._transient, turn=turn, trace=self._trace)
             except ProviderSignal:
@@ -911,6 +927,8 @@ class OpenAIModelPort:
                         breaker.failure(route.key)
                     elif error.unusable and not _reference_rejected(exc):
                         breaker.failure(route.key, unusable=True)
+                        if route.on_unusable is not None:
+                            route.on_unusable(error)
                         if route.fallback:
                             raise ProviderUnusable(error) from exc
                     else:

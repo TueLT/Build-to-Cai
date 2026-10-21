@@ -183,7 +183,11 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 | `CAI_ENV` | (bắt buộc: `local`/`test`/`demo`/`production`) | API và worker từ chối khởi động khi thiếu/sai; production đặt tường minh trong compose. `demo`: deployment dùng thử có demo login + config editor, **bắt buộc nằm sau access gate** (Cloudflare Access / basic auth) |
 | `CAI_DEV_IDENTITY` | — | Nhận diện tạm `X-Dev-User` (demo login), chỉ khi `CAI_ENV` là `local`/`test`/`demo`; `production` từ chối khởi động |
 | `OPENAI_API_KEY` | (bắt buộc cho worker/ingest) | Model và embedding; không cần khi `CAI_MODEL_PROVIDER=scripted` |
-| `ANTHROPIC_API_KEY` | trống = tắt Anthropic | Bật provider Anthropic trên worker (Spec 120): model `anthropic` chạy được và là dự phòng của model OpenAI theo `fallbacks` trong `configs/models.json`; trống thì chuỗi dự phòng bỏ qua model Claude. Endpoint tương thích OpenAI lấy khóa từ biến `api_key_env` của endpoint |
+| `ANTHROPIC_API_KEY` | trống = tắt Anthropic | Bật provider Anthropic trên worker (Spec 120): model `anthropic` chạy được và là dự phòng của model OpenAI theo `fallbacks` trong `configs/models.json`; trống thì chuỗi dự phòng bỏ qua model Claude. Endpoint tương thích OpenAI lấy khóa từ biến `api_key_env` của endpoint. Đặt cả cho API: ô chọn model dựa vào đó để biết nền tảng có khóa Anthropic (Spec 121 §5) |
+| `CAI_KMS_KEY_ID` | trống | Khóa KMS mã hóa phong bì secret của org (Spec 121 §2: khóa API riêng, bước 5: hồ sơ trình duyệt); Terraform đặt cho API và worker. Trống thì dùng khóa local |
+| `CAI_LOCAL_ENVELOPE_KEY` | trống | Khóa chủ local (base64 của 32 byte, cùng giá trị cho API và worker) khi không có KMS; `production` từ chối. `CAI_ENV=local` không đặt thì tự tạo file `CAI_LOCAL_ENVELOPE_KEY_FILE` (mặc định `.local/envelope.key`, quyền 0600); môi trường khác thiếu cả KMS lẫn khóa này thì không lưu được khóa API riêng của org (503 `provider_keys_unavailable`) |
+| `CAI_LOCAL_ENVELOPE_KEY_PREVIOUS` | trống | Khóa chủ local cũ (base64, cách nhau dấu phẩy) khi xoay khóa: chỉ để mở bản mã cũ |
+| `CAI_PROVIDER_KEY_CACHE_SECONDS` | 60 (0..3600) | Worker cache khóa API riêng của org chừng đó giây: thay/gỡ khóa có hiệu lực sau tối đa chừng đó (Spec 121 §5) |
 | `CAI_MODEL_PROVIDER` | `openai` | `scripted` = model giả lập tất định cho E2E (Spec 011 §5), **chỉ khi `CAI_ENV=test`**; môi trường khác thì worker từ chối khởi động. Không có embedding: corpus `indexed` báo lỗi |
 | `CAI_MODEL_SCRIPT` | — | Bắt buộc khi `scripted`: file JSON hoặc thư mục các file JSON kịch bản (E2E dùng `tests/e2e/model-scripts`); thiếu/sai thì worker từ chối khởi động |
 | `CAI_ORG_ID` | trống = mọi org | Giới hạn worker/scheduler vào một org |
@@ -256,7 +260,7 @@ Migration 0017: `turn_requests.lease_expires_at`, `attempts`, `failure_code`, st
 - **Idempotency (B2):** `POST /conversations` dùng `Idempotency-Key` (operation `conversation.create`, digest theo `target_agent_id`): cùng key + payload trả lại conversation cũ (201), khác payload → 409; quyền `agent.execute` vẫn kiểm khi replay. Các mutation khác: `POST .../messages`, `/runs/{id}/replies`, `/tasks/{id}/result`, `/tasks/{id}/cancel`, routine create/update/trigger, config editor đã replay theo key. `POST /requests/{id}/cancel` và `POST /approvals/{id}/decisions` dựa vào `expected_version`: gửi lại sau khi thành công nhận 409 nhưng không tạo hủy/decision thứ hai; `POST /notifications/{id}/read` idempotent tự nhiên (giữ `read_at` đầu). Các route này không thêm key replay vì retry không tạo side effect trùng.
 - **Event rơi (B7):** stream không bỏ im lặng: event thiếu luật quyền (`no_access_rule`), thiếu wire model (`no_wire_model`) hoặc sai contract (`wire_validation_failed`) được log (`cai.stream`) và audit `stream.event_dropped` (chỉ event_id + loại, không payload). `routine.changed` có wire model và luật quyền (`routine.read`, audience creator). `tests/unit/test_emitted_events.py` quét mọi lời gọi `append_event` trong backend: event_type phải có wire model và luật quyền khớp dạng audience.
 - **Effect theo revision (B8):** `effect_ref` của `GET /approvals/{id}` lấy effect của đúng proposal + revision đang xem.
-- **`CAI_ENV=demo`:** như `local`/`test` cho demo login (`CAI_DEV_IDENTITY=1`) và config editor; `production` chặn cả hai (API từ chối khởi động nếu bật dev identity, config editor trả 403 `demo_configuration_only`). Deployment `demo` phải nằm sau access gate (Cloudflare Access hoặc basic auth) vì `X-Dev-User` không phải xác thực thật.
+- **`CAI_ENV=demo`:** như `local`/`test` cho demo login (`CAI_DEV_IDENTITY=1`); `production` chặn (API từ chối khởi động nếu bật dev identity). Config editor chạy ở mọi môi trường theo quyền + audit (Spec 112 §9). Deployment `demo` phải nằm sau access gate (Cloudflare Access hoặc basic auth) vì `X-Dev-User` không phải xác thực thật.
 
 ## 12. Lớp duyệt: approval rule của Template, agent xin duyệt, backoff (Phase H)
 
@@ -324,7 +328,7 @@ Migration 0018: `turn_requests.next_attempt_at`. Lượt lỗi (trong tiến tr�
 | Danh bạ dùng chung | `api/useDirectory.ts`: member (tên/avatar mọi `*_ref`) và agent đích; `GET /agents` bị 403 (production) thì lấy agent từ `GET /members?kind=agent` | `GET /members`, `GET /agents` |
 | Không gian làm việc `/` | Việc mở của tôi (được giao + tôi yêu cầu), phê duyệt đang chờ (notification `approval.requested` đọc lại `GET /approvals/{id}`, chỉ giữ `pending` chưa hết hạn), hội thoại gần đây | `/tasks`, `/notifications`, `/approvals/{id}`, `/conversations` |
 | Nhiệm vụ `/tasks` | Lọc *giao cho tôi / tôi yêu cầu / tất cả được xem* (phía FE, API chưa có tham số lọc), loại người nhận, trạng thái; cột Loại theo `assignee_kind`. Inspector: human task "Gửi kết quả" (assignee), "Hủy" (requester), kết quả đã ghi | `/tasks/{id}`, `/tasks/{id}/detail`, `/tasks/{id}/result`, `/tasks/{id}/cancel` |
-| Tác tử `/agents` | Config editor + chọn skill theo `skill_options` (tên, mô tả), chọn tool theo `tool_options` (tool đã bind trong Template, kèm risk tier và connector, §14); 403 thiếu `agent.read` và `demo_configuration_only` báo rõ | `/agents`, `/agents/{id}/configuration`, `/configuration-revisions` |
+| Tác tử `/agents` | Config editor + chọn skill theo `skill_options` (tên, mô tả), chọn tool theo `tool_options` (tool đã bind trong Template, kèm risk tier và connector, §14); 403 thiếu `agent.read` báo rõ | `/agents`, `/agents/{id}/configuration`, `/configuration-revisions` |
 | Thành viên `/members` | Danh bạ (lọc kind/role qua API), Sơ đồ (`HierarchyTree` theo `reports_to`; agent không báo cáo cho ai gắn dưới `supervisor_ref`), Template (role, agent, corpus, effect, tool + risk tier) | `/members`, `/templates/current` |
 | Hội thoại | `ActivityBlock`/`RunStepsPanel` với run thật + human task của cây run (`source_run_id`); menu "/" dùng `skill_options` của skill đang bind; trả lời input wait trong ô chat, cổng điều tra có nút trả lời nhanh; request `failed` hiện theo `failure_code` (`attempts_exhausted`, `approval_expired`), `next_attempt_at` hiện giờ thử lại | `/conversations/...`, `/runs/{id}`, `/runs/{id}/replies` |
 | Approval panel | `kind` (`effect`/`assignment`/`step`), effect type, ứng viên người nhận (khả dụng, người được đề xuất), bước: mô tả/lý do/nguồn/hành động/corpus; approve/reject/revise; chỉ `effect` theo dõi bản ghi chuyển việc | `/approvals/{id}`, `/decisions`, `/effect` |
@@ -485,7 +489,7 @@ API/SSE không thêm route hay event. Trường `delegation_role` bị bỏ kh�
 
 ## 17. Tạo và tắt/bật agent qua platform (Spec 014)
 
-[Spec 014](../specs/014-agent-create-disable.md), Project Lead chốt Q1–Q10 ngày 26/09/2026, xây trên graph hợp nhất (§16). Chỉ ở `local`/`test`/`demo`; `production` → 403 `demo_configuration_only` (như config editor). Không có xóa agent.
+[Spec 014](../specs/014-agent-create-disable.md), Project Lead chốt Q1–Q10 ngày 26/09/2026, xây trên graph hợp nhất (§16). Chạy ở mọi môi trường theo quyền + audit (Spec 112 §9). Không có xóa agent.
 
 ### Quyền
 
@@ -528,7 +532,7 @@ Màn Tác tử: nút "Tạo agent" chỉ khi `creation-options` trả 200; form 
 
 ## 18. Google Drive/Sheets qua MCP và danh mục connector (Spec 016)
 
-[Spec 016](../specs/016-google-workspace-mcp-and-connector-directory.md), Project Lead chốt Q1–Q9f. Agent đọc Drive/Sheets lúc chạy (chiến lược `live`) qua connector `mcp` sẵn có, không sửa core; admin org bật/tắt connector trong danh mục của deployment. Chỉ ở `local`/`test`/`demo` (`production` → 403 `demo_configuration_only`). Hướng dẫn service account: [google-drive-mcp-setup](../guides/google-drive-mcp-setup.md).
+[Spec 016](../specs/016-google-workspace-mcp-and-connector-directory.md), Project Lead chốt Q1–Q9f. Agent đọc Drive/Sheets lúc chạy (chiến lược `live`) qua connector `mcp` sẵn có, không sửa core; admin org bật/tắt connector trong danh mục của deployment. Chạy ở mọi môi trường theo quyền + audit (Spec 112 §9). Hướng dẫn service account: [google-drive-mcp-setup](../guides/google-drive-mcp-setup.md).
 
 ### MCP server Google (`tools/mcp_google/`)
 
@@ -604,7 +608,7 @@ Trang "Kết nối" (`/connections`, `ConnectionsView.tsx`): chỉ hiện khi `G
 | `POST /connectors/{id}/enable` | Mục `org_oauth` cần tài khoản `connected` (khác → 409 `connector_account_not_connected`); binding mang `auth_ref` của mục; audit thêm `connector.account_linked` (`resource_type = connector_account`, `resource_id` = email, `reason_code` = connector_id; không token) |
 | `POST /connectors/{id}/disable` | Mục `org_oauth` (Spec 092 §1): kiểm version trước (sai → 409, không thu hồi), rồi server thu hồi + xóa token; **không** ghi version: binding, manifest, tool của agent và effect giữ nguyên. Receipt: `template_version` hiện hành, `enabled` = còn binding, `tool_ids`/`removed_from_agents` rỗng, `account_unlinked: true`; audit `connector.account_unlinked`. Chưa có tài khoản → 409; server không truy cập được → 503 `connector_unreachable`, không đổi gì. Mục `user_oauth`: thu hồi token của mọi người đã liên kết, cũng không ghi version (không ai liên kết → 409) |
 | Gateway | `isError` của server có `{"error": {"code"}}` dạng slug → lỗi `tool_error` kèm mã trong message (ví dụ `google_reauth_required`); audit `tool_call` vẫn `tool_error`; run không chết. Spec 092: `google_not_connected`/`google_reauth_required` trên binding `account: org` thêm limitation cố định `ORG_ACCOUNT_NOTE` (admin bấm Kết nối lại ở Cài đặt › Kết nối; không phải requester thiếu quyền) trước lời server. Spec 137: mã tài khoản (`*_not_connected`, `*_reauth_required`, `insufficient_scope`) trên binding `directory:<id>` → `ToolCallResult.connection_needed` (`connector_id`, tên, `account`, `reason`; không vào view của model) + `CONNECT_CARD_NOTE` (và `USER_ACCOUNT_NOTE` cho `account: user`); graph lưu vào `run_steps.detail`, `GET /runs/{id}/activity` trả `connection_needed` |
-| Nhiều tài khoản (Spec 130 §9) | Server theo chuẩn connector: `account` thêm `accounts` (từng tài khoản: `account_id`, `label`, `default`, `status`, `health`, `problems`, `action`, thời điểm) và `health` gộp (xấu nhất); server cũ → một tài khoản `legacy`. Route `GET /connectors/{id}/accounts`, `POST …/accounts/{account_id}/default` (audit `connector.account_default`), `DELETE …/accounts/{account_id}` (audit `connector.account_unlinked`, `resource_id` = account_id), `GET /connectors/{id}/assets?account_id=&kind=`, `POST …/account-link` nhận `{account_id?}` (kết nối lại đúng tài khoản, không còn → 404); bản `/connectors/my/{id}/…` cho tài khoản cá nhân. Ở production danh sách, xem trước và route tài khoản chạy được, bật/tắt vẫn sau `demo_features_allowed()`. Gateway: `account_not_connected`/`account_reauth_required` cùng nhóm `ORG_ACCOUNT_NOTE`; `outcome_unknown`/`write_in_progress` của lệnh ghi → effect `unconfirmed`. Drift: server thêm thuộc tính tùy chọn (`account`) không phải drift |
+| Nhiều tài khoản (Spec 130 §9) | Server theo chuẩn connector: `account` thêm `accounts` (từng tài khoản: `account_id`, `label`, `default`, `status`, `health`, `problems`, `action`, thời điểm) và `health` gộp (xấu nhất); server cũ → một tài khoản `legacy`. Route `GET /connectors/{id}/accounts`, `POST …/accounts/{account_id}/default` (audit `connector.account_default`), `DELETE …/accounts/{account_id}` (audit `connector.account_unlinked`, `resource_id` = account_id), `GET /connectors/{id}/assets?account_id=&kind=`, `POST …/account-link` nhận `{account_id?}` (kết nối lại đúng tài khoản, không còn → 404); bản `/connectors/my/{id}/…` cho tài khoản cá nhân. Ở production mọi route connector chạy theo quyền (bật/tắt từ Spec 112 §9). Gateway: `account_not_connected`/`account_reauth_required` cùng nhóm `ORG_ACCOUNT_NOTE`; `outcome_unknown`/`write_in_progress` của lệnh ghi → effect `unconfirmed`. Drift: server thêm thuộc tính tùy chọn (`account`) không phải drift |
 | `GET /connectors` (Spec 092) | Mỗi mục thêm `used_elsewhere`: định nghĩa Template khác org sở hữu (version mới nhất, dựng thử) có binding của connector, mỗi mục `template_id`, `name`, `version`, `agents` (id + tên), `spaces` (tên space đang hoạt động chạy định nghĩa). Space luôn rỗng |
 
 **FE (`ConnectionsView.tsx`).** Thẻ có `account` hiện "Chưa kết nối tài khoản" / "Đã kết nối với <email>" / "Cần kết nối lại" / "Máy chủ không truy cập được" và cảnh báo tài khoản dùng chung (Q3). **Kết nối** khi chưa có tài khoản: hộp thoại cảnh báo → **Tiếp tục đăng nhập** → `account-link` → chuyển trình duyệt. Quay về (`?connector=&oauth=`): thông báo kết quả, xóa tham số khỏi URL, tài khoản đã kết nối mà connector chưa được dùng ở đâu → mở hộp thoại chọn tool. Spec 092: connector **đang được dùng** (`enabled` hoặc `used_elsewhere` khác rỗng) — `connected` có **Kết nối lại** (chỉ đăng nhập) + **Ngắt kết nối**, `not_connected`/`reauth_required` có nút chính **Kết nối**/**Kết nối lại** chỉ đăng nhập; **Thêm tool vào Template này** (hộp thoại chọn tool) chỉ khi Template này chưa bind; mục "Đang dùng ở" liệt kê agent của Template này và từng định nghĩa kèm space. **Ngắt kết nối** nói rõ chỉ ngắt tài khoản (agent giữ tool) kèm nơi đang dùng; connector không có tài khoản giữ câu gỡ tool kèm agent bị gỡ. i18n vi/en (`connections.account.*`, `connections.usedIn.*`). Spec 130: server nhiều tài khoản → `ConnectedAccounts.tsx` liệt kê từng tài khoản (trạng thái bằng chữ, Kết nối lại đúng tài khoản, Cấp quyền ghi, Đặt làm mặc định, Ngắt có xác nhận trong dòng nói rõ cái gì được giữ, Thêm tài khoản; `connections.accounts.*`). Spec 137: `ConnectCard.tsx` dưới câu trả lời của lượt (gom `connection_needed` của cả cây run; tài khoản riêng chỉ người yêu cầu thấy; tổ chức: admin có nút, người khác câu nhờ admin), đăng nhập ở cửa sổ con `cai-connect` (`connectWindow.ts`: trang Kết nối trong cửa sổ đó `postMessage` kết quả cùng origin rồi tự đóng; bị chặn thì đi thẳng trong tab), xong thì "Làm tiếp" gửi agent một câu; `connections.card.*`.
@@ -932,7 +936,7 @@ Người xem run thấy từng bước khi run đang chạy (bước model, giao
 
 | Route | Quyền | Ghi chú |
 | --- | --- | --- |
-| `POST /conversations/{id}/files` (multipart, phần `file`) | Thành viên + `conversation.read` **trước khi đọc body**; rồi `conversation.write` bind digest (tên + sha256) | 201 `ConversationFileView`. 415 `file_type_not_allowed`; 422 `file_content_mismatch`/`file_empty`/`file_missing`/`invalid_multipart`; 413 `file_too_large` (theo `Content-Length`, rồi theo byte đã đọc); 411 `length_required`. Idempotent theo Idempotency-Key (cùng key, khác file → 409). Audit `file.uploaded` |
+| `POST /conversations/{id}/files` (multipart, phần `file`) | Thành viên + `conversation.read` **trước khi đọc body**; rồi `conversation.write` bind digest (tên + sha256) | 201 `ConversationFileView` (PDF/DOCX có `text_meta`, Spec 169). 415 `file_type_not_allowed`; 422 `file_content_mismatch`/`file_empty`/`file_missing`/`invalid_multipart`/`file_encrypted`/`file_unreadable`; 503 `document_text_busy`; 413 `file_too_large` (theo `Content-Length`, rồi theo byte đã đọc); 411 `length_required`. Idempotent theo Idempotency-Key (cùng key, khác file → 409). Audit `file.uploaded` |
 | `GET /conversations/{id}/files` | Như đọc hội thoại | File chưa xóa, mới nhất trước (không có dòng preview) |
 | `GET /files/{file_id}/content` | Như đọc hội thoại chứa file | `Content-Disposition: attachment` (`?disposition=inline` chỉ có tác dụng với ảnh), `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`, CSP `sandbox`. File đã xóa → 410 `file_deleted` |
 | `DELETE /files/{file_id}` | Người tải lên (còn đọc được hội thoại) hoặc quản trị org (`admin.view` trên org) | Xóa mềm; gọi lại trả trạng thái hiện tại. Audit `file.deleted` |
@@ -941,6 +945,26 @@ Người xem run thấy từng bước khi run đang chạy (bước model, giao
 - `attachment_refs` của `POST /conversations/{id}/messages` và `POST /runs/{id}/replies`: bỏ trùng, ≤ `CAI_UPLOAD_MAX_FILES_PER_MESSAGE` (422 `too_many_attachments`), mỗi file phải thuộc **chính** hội thoại đó và chưa xóa (422 `attachment_invalid`; không phân biệt "không có" với "của hội thoại khác"). Kiểm sau quyền gửi tin/reply. Digest idempotency của tin nhắn/reply chỉ thêm `attachment_refs` khi có file, nên digest cũ không đổi.
 - `Message.attachments`: metadata file đính kèm (tên, mime, loại, kích thước, `deleted`) cho web; tin bị ẩn vì mất quyền nguồn thì rỗng.
 - Audit: `resource_type = file`, `resource_id = file_id`, `payload_digest = sha256:<hex>`, `reason_code` = loại file; tên/kích thước nằm ở dòng `conversation_files` cùng `file_id` (bảng audit không chứa nội dung hay tên).
+
+### Tài liệu PDF/DOCX (Spec 169, migration 0080)
+
+- Nhận `.pdf` và `.docx` (loại `text`, mime gốc). Kiểm nhanh trong process API (`domain/documents.looks_like`: `%PDF-`
+  trong 1024 byte đầu; DOCX là zip có `word/document.xml`, trần giải nén như XLSX), rồi rút chữ trong **process con**
+  (`task_services/document_text.py` → `python -m task_services.document_text_worker`): trần bộ nhớ 512 MB, trần CPU và
+  thời gian `CAI_DOCUMENT_TEXT_TIMEOUT_SECONDS`, env tối thiểu (không secret), tối đa `CAI_DOCUMENT_TEXT_CONCURRENCY`
+  process cùng lúc mỗi process API (hết chỗ → 503 `document_text_busy`).
+- PDF (pypdf): chữ từng trang, mỗi trang mở đầu `--- Trang N ---`, tối đa 1000 trang; mật khẩu mở → 422
+  `file_encrypted`; chỉ đặt quyền thì đọc được; bản scan → chữ rỗng (`text_meta.chars = 0`). DOCX (đọc thẳng XML):
+  tiêu đề theo tên style gốc → `#`, mục danh sách → `- `, bảng → `| ô | ô |`; bỏ header/footer, chú thích, phần đã xóa.
+  Chữ chuẩn NFC, tối đa 1.000.000 ký tự (`truncated`).
+- Lưu: file gốc là blob như cũ; chữ là blob riêng `conversation_files.text_sha256` (+ `text_meta` = format, pages, chars,
+  truncated). `blob_references()` có cột này nên GC giữ blob chữ. Tải về luôn là file gốc.
+- Đọc: `ConversationFileContent.read_text` (chữ đã rút, hoặc decode UTF-8 với file văn bản; tài liệu không có chữ → rỗng).
+  `files_read` (đính kèm và file hội thoại, kể cả bản chép `rf_` trong `/work`), source viewer và mô tả cho model
+  (`describe_for_model`: số trang, số ký tự hoặc "không có lớp chữ") dùng phần chữ này; ghi chú cho model nói hình,
+  biểu đồ, bố cục không có trong chữ. File agent lưu (`files_save`) dạng PDF/DOCX vẫn là `file` (không rút chữ).
+- Web: nhận `.pdf`, `.docx`; chip hiện "Đang đọc chữ…" sau khi gửi xong byte, rồi "N trang"; bản scan và tài liệu bị cắt
+  có cảnh báo; panel file hiện số trang.
 
 ### Nguồn `file:<file_id>` và quyền
 
@@ -972,12 +996,14 @@ Người xem run thấy từng bước khi run đang chạy (bước model, giao
 | `CAI_UPLOAD_MAX_BYTES` | 20000000 | Trần byte một file (Project Lead chọn 20 MB); trần cứng 50000000 |
 | `CAI_UPLOAD_MAX_FILES_PER_MESSAGE` | 5 | File đính kèm tối đa mỗi tin nhắn/reply; tối đa 20. Đề xuất, chưa chốt |
 | `CAI_UPLOAD_TABLE_PREVIEW_ROWS` | 5 | Dòng đầu của bảng vào context khi agent không có sandbox; tối đa 20. Đề xuất, chưa chốt |
+| `CAI_DOCUMENT_TEXT_TIMEOUT_SECONDS` | 30 | Spec 169: thời gian và CPU tối đa rút chữ một PDF/DOCX; tối đa 120 |
+| `CAI_DOCUMENT_TEXT_CONCURRENCY` | 2 | Spec 169: process rút chữ cùng lúc mỗi process API (mỗi process tối đa 512 MB); tối đa 32 |
 
 Giá trị sai → route trả 503 `dependency_unavailable` (API) / worker dừng khởi động.
 
 ### Test
 
-`tests/unit/test_file_upload.py` (loại, giả đuôi, nội dung hỏng, XLSX zip/DOCTYPE, metadata bảng, tên file, cấu hình, nguồn `file:`, validator `files_read`/`attachment`, Context Builder: metadata/preview/sandbox/ảnh/nguồn cite được, `files_read` theo đoạn, ảnh vào request, model không nhận ảnh, scripted), `tests/integration/test_file_upload_flow.py` (PostgreSQL + HTTP + runner, client OpenAI giả: quyền tải lên/liệt kê/tải về/xóa + audit + 410; `attachment_refs` khác hội thoại/đã xóa/quá số; điều phối → `files_read` + ảnh → giao agent sandbox (CSV trong container) và agent không tool (preview), con chỉ thấy file được truyền, file hội thoại khác không lọt; source viewer; dùng lại file ở tin sau; reply kèm file tới run đang chờ), route coverage. Web: `FileAttachments.test.tsx`, `useConversationAttachments.test.ts`, `ConversationView.test.tsx`. E2E `tests/e2e/file-upload.spec.ts` (script `model-scripts/file-upload.json`). Template test `templates/_sample_files` (`org-sample-files`; người tổng hợp `user-files-owner`, `user-files-other`, `user-files-admin`); seed tay cần `CAI_SANDBOX_BACKEND=openai_code_interpreter`.
+`tests/unit/test_file_upload.py` (loại, giả đuôi, nội dung hỏng, XLSX zip/DOCTYPE, metadata bảng, tên file, cấu hình, nguồn `file:`, validator `files_read`/`attachment`, Context Builder: metadata/preview/sandbox/ảnh/nguồn cite được, `files_read` theo đoạn, ảnh vào request, model không nhận ảnh, scripted), `tests/integration/test_file_upload_flow.py` (PostgreSQL + HTTP + runner, client OpenAI giả: quyền tải lên/liệt kê/tải về/xóa + audit + 410; `attachment_refs` khác hội thoại/đã xóa/quá số; điều phối → `files_read` + ảnh → giao agent sandbox (CSV trong container) và agent không tool (preview), con chỉ thấy file được truyền, file hội thoại khác không lọt; source viewer; dùng lại file ở tin sau; reply kèm file tới run đang chờ), route coverage. Web: `FileAttachments.test.tsx`, `useConversationAttachments.test.ts`, `ConversationView.test.tsx`. E2E `tests/e2e/file-upload.spec.ts` (script `model-scripts/file-upload.json`). Spec 169: `tests/unit/test_documents.py`, `tests/integration/test_document_upload.py`, E2E `tests/e2e/documents.spec.ts` (`@ns:CV-3`, script `model-scripts/documents.json`), tài liệu mẫu `backend/tests/fixtures/documents/`. Template test `templates/_sample_files` (`org-sample-files`; người tổng hợp `user-files-owner`, `user-files-other`, `user-files-admin`); seed tay cần `CAI_SANDBOX_BACKEND=openai_code_interpreter`.
 
 ### Giới hạn
 
@@ -2740,8 +2766,8 @@ test nào gọi model thật.
   `{action: role.manage, resource: org:<org_id>}`; Template mẫu (`_sample`, `_sample_b`) cấp cho `org-admin`.
   `ORG_SCOPED_ACTIONS` thêm `role.manage`; `DERIVATION_VERSION` 12.
 - Đọc `GET /api/v1/admin/roles` cần `admin.view` (như Spec 013); ghi cần `role.manage`. Service
-  `task_services/role_config.py` gọi `PlatformServices.authorize` cho mọi thao tác; ghi chỉ chạy ở
-  `local`/`test`/`demo` (`demo_configuration_only` ở production). Route-coverage có entry cho bốn route.
+  `task_services/role_config.py` gọi `PlatformServices.authorize` cho mọi thao tác; ghi chạy ở mọi
+  môi trường theo quyền + audit (Spec 112 §9). Route-coverage có entry cho bốn route.
 
 ### Lưu = Template version mới
 
@@ -2876,7 +2902,7 @@ phương án A (Spec 057 "Sửa đổi 06/10/2026"):
 - **cAI** (`integrations/mcp_account.start_link(expected_email=, return_path=)`, `task_services/connectors.py`):
   `link_my_account` gửi `expected_email` = `google_identities.email` của caller (không có → như trước);
   `GET /connectors/my` thêm `expected_email`. `chain_link_after_signin(principal, expected_email, return_path)`: mục
-  `user_oauth` đầu tiên có tool bind trong Template hiện hành + `demo_features_allowed()` + `account_status` là
+  `user_oauth` đầu tiên có tool bind trong Template hiện hành + `account_status` là
   `not_connected`/`reauth_required` → `identity.link` trên chính mình (qua `PlatformServices.authorize`) → `start_link`
   → audit `connector.account_linked`; mọi lỗi → None (log tên lỗi, không chi tiết).
 - **Đăng nhập** (`task_services/auth.py`): callback thành công tạo phiên rồi gọi `chain_link_after_signin` với email ID
@@ -3304,7 +3330,7 @@ mục trước (§13, §21, Spec 014, Spec 039, Spec 048): trang `/agents` khôn
 
 - **Hồ sơ agent** (Danh bạ của `/members`, `MembersView.tsx`) có tab con Tổng quan / Cấu hình / Memory. Cấu hình là trình sửa
   cũ tách thành `AgentConfigPanel.tsx` (lưu trực tiếp, tắt/bật, chỉ đọc khi thiếu `agent.configure`). Tab Cấu hình chỉ có khi
-  đọc được `GET /agents/{id}/configuration`; 403/404 (thiếu `agent.read`, hoặc `production` → `demo_configuration_only`) thì
+  đọc được `GET /agents/{id}/configuration`; 403/404 (thiếu `agent.read`) thì
   không có tab và Tổng quan hiện đủ cấu hình chỉ đọc từ `GET /members/{id}`. Có tab thì Tổng quan chỉ còn corpus và effect.
 - **Tạo agent** ở đầu danh bạ: nút "Tạo agent" khi `creation-options` trả 200; có thêm `role.manage` thì nút "Thêm" mở menu
   Thêm người / Tạo agent. Tạo xong mở hồ sơ agent mới ở tab Cấu hình.

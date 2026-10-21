@@ -56,7 +56,8 @@ class FakeBackend(ComputerBackend):
 @pytest.fixture
 def org(engine, monkeypatch, tmp_path):
     monkeypatch.setenv("CAI_ENV", "test")
-    monkeypatch.setenv("CAI_DATA_KEY", base64.b64encode(os.urandom(32)).decode())
+    monkeypatch.delenv("CAI_KMS_KEY_ID", raising=False)
+    monkeypatch.setenv("CAI_LOCAL_ENVELOPE_KEY", base64.b64encode(os.urandom(32)).decode())
     monkeypatch.setenv("CAI_DATA_DIR", str(tmp_path))
     org_id = f"org-cs-{uuid.uuid4().hex[:8]}"
     with engine.begin() as conn:

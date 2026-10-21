@@ -1,6 +1,8 @@
 """Live view (Spec 171 §2): kiểm input của người, giới hạn người xem, vé websocket. Không cần DB hay trình duyệt."""
 
+import base64
 import json
+import os
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
@@ -76,8 +78,8 @@ class Platform:
 def services(monkeypatch, tmp_path):
     monkeypatch.setenv("CAI_ENV", "test")
     monkeypatch.setenv("CAI_DATA_DIR", str(tmp_path))
-    monkeypatch.delenv("CAI_DATA_KEY", raising=False)
-    monkeypatch.delenv("CAI_DATA_KEY_PROVIDER", raising=False)
+    monkeypatch.delenv("CAI_KMS_KEY_ID", raising=False)
+    monkeypatch.setenv("CAI_LOCAL_ENVELOPE_KEY", base64.b64encode(os.urandom(32)).decode())
     sessions = Sessions(_info())
     return ComputerServices(Platform(), sessions=sessions), sessions
 

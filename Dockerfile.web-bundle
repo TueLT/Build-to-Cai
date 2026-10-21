@@ -12,6 +12,8 @@ COPY package.json package-lock.json ./
 COPY apps/web/package.json apps/web/package.json
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY apps/web/ apps/web/
+# Spec 140 §7: sha git của bản build (hiện ở Trợ giúp); không truyền thì `dev`.
+ARG CAI_BUILD_SHA=dev
 RUN npm run build
 
 FROM scratch

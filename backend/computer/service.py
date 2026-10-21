@@ -362,6 +362,7 @@ class ComputerSessions:
     def _start(self, key: SessionKey, row, run_id: str) -> Lease:
         settings = self.settings
         try:
+            crypto.default_envelope()  # hồ sơ, token và mật khẩu đã lưu đều cần khóa chủ: thiếu thì không mở phiên
             backend = self.backend(row.backend)
             if key.kind not in backend.kinds:
                 raise BackendUnavailable(f"backend {row.backend} không chạy loại {key.kind}")
@@ -371,7 +372,7 @@ class ComputerSessions:
                 viewport=(row.viewport_width, row.viewport_height), max_seconds=settings.max_seconds,
                 max_download_bytes=settings.max_download_bytes, max_downloads=settings.max_downloads,
                 profile_archive=archive, external_profile_id=external_profile, profile_key=key.profile_key))
-        except (BackendUnavailable, crypto.DecryptionError, OSError) as exc:
+        except (BackendUnavailable, crypto.CryptoError, crypto.CryptoUnavailable, OSError) as exc:
             logger.warning("computer: không mở được phiên %s (%s): %s", row.session_id, row.backend, exc)
             with self._engine.begin() as conn:
                 conn.execute(update(computer_sessions).where(computer_sessions.c.session_id == row.session_id)
@@ -797,7 +798,7 @@ class ComputerSessions:
         except BlobNotFound:
             logger.warning("computer: blob hồ sơ %s không còn; mở hồ sơ trống", row.digest[:12])
             return None, None
-        return crypto.open_sealed(key.org_id, PROFILE_PURPOSE, crypto.Envelope.from_bytes(raw)), None
+        return crypto.open_sealed(key.org_id, PROFILE_PURPOSE, crypto.Sealed.from_bytes(raw)), None
 
     def _save_profile(self, key: SessionKey, backend_name: str, snapshot: ProfileSnapshot, *, session_id: str) -> None:
         if snapshot.external_profile_id:

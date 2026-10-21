@@ -219,7 +219,11 @@ function ModelSettingsForm({ devUser, view, draft, onDraft, onReload }: {
   const modelOptions = [
     { value: DEFAULT, label: t('settings.modelPerAgent') },
     // Chọn một model = ghi đè model riêng của mọi agent; nhãn nói rõ để không nhầm với model của một agent.
-    ...view.model_catalog.map((id) => ({ value: id, label: t('settings.modelForAll', { model: id }), sublabel: view.model_labels?.[id] })),
+    ...view.model_catalog.map((id) => {
+      const reason = view.model_unavailable?.[id];
+      return { value: id, label: t('settings.modelForAll', { model: id }), disabled: Boolean(reason) && id !== draft.model_ref,
+        sublabel: reason ? `${view.model_labels?.[id] ?? id} · ${t(`settings.providers.unavailable.${reason}`)}` : view.model_labels?.[id] };
+    }),
   ];
   const reasoningOptions = [
     { value: DEFAULT, label: t('settings.reasoning.default', { mode: t(`settings.reasoning.modes.${view.default_reasoning_summary}`) }) },

@@ -55,6 +55,14 @@ export interface paths {
      */
     get: operations["get_admin_cost_metrics"];
   };
+  "/api/v1/admin/feedback": {
+    /**
+     * List Admin Feedback
+     * @description Spec 140 §7: góp ý trong app, mới nhất trước. Admin org gốc thấy góp ý của org gốc và mọi space (kèm tên space);
+     * admin của một space chỉ thấy góp ý của space đó.
+     */
+    get: operations["list_admin_feedback"];
+  };
   "/api/v1/admin/feedback-metrics": {
     /**
      * Get Admin Feedback Metrics
@@ -441,7 +449,8 @@ export interface paths {
   "/api/v1/auth/config": {
     /**
      * Get Auth Config
-     * @description Công khai: đăng nhập Google có bật không (đủ biến môi trường), bộ chọn người mẫu có bật không.
+     * @description Công khai: đăng nhập Google có bật không (đủ biến môi trường), bộ chọn người mẫu có bật không, link trang trạng
+     * thái và trung tâm trợ giúp (Spec 140 §7) khi đã cấu hình.
      */
     get: operations["get_auth_config"];
   };
@@ -776,7 +785,9 @@ export interface paths {
      * @description Tải một file lên hội thoại (multipart, phần `file`). Quyền như gửi tin nhắn: kiểm thành viên + `conversation.read`
      * **trước khi đọc body**, rồi `conversation.write` bind tên + sha256. Loại kiểm theo đuôi và nội dung thật (415
      * `file_type_not_allowed`, 422 `file_content_mismatch`/`file_empty`), 413 `file_too_large`, 411 khi thiếu
-     * `Content-Length`. Idempotent theo Idempotency-Key. Audit `file.uploaded` (không nội dung).
+     * `Content-Length`. PDF/DOCX (Spec 169): chữ được rút ngay (`text_meta`); 422 `file_encrypted` khi PDF có mật khẩu
+     * mở, 422 `file_unreadable` khi quá nặng/quá lâu, 503 `document_text_busy` khi đang rút quá nhiều tài liệu cùng lúc.
+     * Idempotent theo Idempotency-Key. Audit `file.uploaded` (không nội dung).
      */
     post: operations["upload_conversation_file"];
   };
@@ -849,6 +860,14 @@ export interface paths {
      * ghim. Nguồn chưa đọc được → `ok: false` + mã (không đổi trạng thái).
      */
     post: operations["refresh_corpus"];
+  };
+  "/api/v1/feedback": {
+    /**
+     * Submit Feedback
+     * @description Gửi góp ý cho admin (owner rule S2 `feedback.submit`): loại, nội dung, trang và phiên bản web; server ghi user agent
+     * rút gọn. Tối đa 20 góp ý mỗi người mỗi ngày (429 `feedback_rate_limited`). Audit `feedback.submitted`.
+     */
+    post: operations["submit_feedback"];
   };
   "/api/v1/files/{file_id}": {
     /**
@@ -1185,6 +1204,27 @@ export interface paths {
      */
     get: operations["list_model_settings_revisions"];
   };
+  "/api/v1/settings/provider-keys": {
+    /**
+     * List Provider Keys
+     * @description Khóa của org gốc theo provider (chỉ 4 ký tự cuối); cần `connector.manage`, từ space → 403.
+     */
+    get: operations["list_provider_keys"];
+  };
+  "/api/v1/settings/provider-keys/{provider}": {
+    /**
+     * Save Provider Key
+     * @description Kiểm khóa với provider (lời gọi miễn phí) rồi lưu mã hóa; thay khóa cũ. 422 `provider_key_invalid` khi provider
+     * từ chối, 502 `provider_key_unverified` khi không kiểm được (không lưu).
+     */
+    put: operations["save_provider_key"];
+    /**
+     * Remove Provider Key
+     * @description Gỡ khóa riêng: lượt model sau (tối đa 60 giây) dùng lại khóa của platform, hoặc provider đó tắt nếu platform
+     * không có khóa.
+     */
+    delete: operations["remove_provider_key"];
+  };
   "/api/v1/sources/{source_id}": {
     /** Get Source Content */
     get: operations["get_source_content"];
@@ -1360,7 +1400,7 @@ export interface components {
      * Action
      * @enum {string}
      */
-    Action: "conversation.read" | "conversation.create" | "conversation.write" | "agent.execute" | "agent.read" | "agent.configure" | "agent.create" | "routine.read" | "routine.configure" | "routine.trigger" | "request.read" | "request.cancel" | "request.reply" | "task.read" | "task.create" | "source.read" | "knowledge.retrieve" | "report.publish" | "approval.read" | "approval.decide" | "effect.read" | "notification.read" | "notification.create" | "notification.mark_read" | "tool.execute" | "admin.view" | "connector.manage" | "identity.read" | "identity.link" | "preference.read" | "preference.write" | "memory.read" | "memory.write" | "role.manage" | "template.propose" | "ticket.create" | "ticket.manage" | "space.manage";
+    Action: "conversation.read" | "conversation.create" | "conversation.write" | "agent.execute" | "agent.read" | "agent.configure" | "agent.create" | "routine.read" | "routine.configure" | "routine.trigger" | "request.read" | "request.cancel" | "request.reply" | "task.read" | "task.create" | "source.read" | "knowledge.retrieve" | "report.publish" | "approval.read" | "approval.decide" | "effect.read" | "notification.read" | "notification.create" | "notification.mark_read" | "tool.execute" | "admin.view" | "connector.manage" | "identity.read" | "identity.link" | "preference.read" | "preference.write" | "memory.read" | "memory.write" | "role.manage" | "template.propose" | "ticket.create" | "ticket.manage" | "space.manage" | "feedback.submit";
     /**
      * AdminAgentStatView
      * @description Số liệu 24 giờ gần nhất của một agent (theo lúc tạo run). Chỉ đếm và thời lượng, không có nội dung.
@@ -1709,6 +1749,13 @@ export interface components {
        */
       window_start: string;
     };
+    /** AdminFeedbackPage */
+    AdminFeedbackPage: {
+      /** Items */
+      items: components["schemas"]["AdminFeedbackView"][];
+      /** Next Cursor */
+      next_cursor?: string | null;
+    };
     /** AdminFeedbackSeries */
     AdminFeedbackSeries: {
       /**
@@ -1726,6 +1773,40 @@ export interface components {
        * @description Tên khóa phản hồi (feedback key) trên LangSmith
        */
       key: string;
+    };
+    /**
+     * AdminFeedbackView
+     * @description Một góp ý (Spec 140 §7): `space_id`/`space_name` khi gửi từ một space của org gốc.
+     */
+    AdminFeedbackView: {
+      /** App Version */
+      app_version?: string | null;
+      /** Author Id */
+      author_id: string;
+      /** Author Name */
+      author_name: string;
+      /**
+       * Category
+       * @enum {string}
+       */
+      category: "bug" | "idea" | "other";
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Feedback Id */
+      feedback_id: string;
+      /** Message */
+      message: string;
+      /** Page Path */
+      page_path?: string | null;
+      /** Space Id */
+      space_id?: string | null;
+      /** Space Name */
+      space_name?: string | null;
+      /** User Agent */
+      user_agent?: string | null;
     };
     /**
      * AdminFieldChange
@@ -2449,6 +2530,10 @@ export interface components {
       };
       /** Model Ref */
       model_ref: string;
+      /** Model Unavailable */
+      model_unavailable?: {
+        [key: string]: "provider_key_invalid" | "provider_not_configured";
+      };
       /** Name */
       name: string;
       /** Pending Revision */
@@ -2527,6 +2612,10 @@ export interface components {
       /** Model Labels */
       model_labels?: {
         [key: string]: string;
+      };
+      /** Model Unavailable */
+      model_unavailable?: {
+        [key: string]: "provider_key_invalid" | "provider_not_configured";
       };
       /** Parent Options */
       parent_options: components["schemas"]["AgentRefOption"][];
@@ -3065,6 +3154,10 @@ export interface components {
       dev_identity_enabled: boolean;
       /** Google Enabled */
       google_enabled: boolean;
+      /** Help Center Url */
+      help_center_url?: string | null;
+      /** Status Page Url */
+      status_page_url?: string | null;
     };
     /**
      * AuthMeView
@@ -4109,6 +4202,7 @@ export interface components {
       /** Source Run Id */
       source_run_id?: string | null;
       table_meta?: components["schemas"]["FileTableMeta"] | null;
+      text_meta?: components["schemas"]["FileTextMeta"] | null;
       /** Uploader Ref */
       uploader_ref: string;
     };
@@ -4938,6 +5032,19 @@ export interface components {
       /** Retryable */
       retryable: boolean;
     };
+    /**
+     * FeedbackReceipt
+     * @description `POST /feedback` (Spec 140 §7): góp ý đã lưu.
+     */
+    FeedbackReceipt: {
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Feedback Id */
+      feedback_id: string;
+    };
     /** FileSearchHit */
     FileSearchHit: {
       conversation: components["schemas"]["SearchConversationRef"];
@@ -4981,6 +5088,27 @@ export interface components {
        * @default []
        */
       sheets?: components["schemas"]["FileSheetView"][];
+    };
+    /**
+     * FileTextMeta
+     * @description Chữ rút từ tài liệu PDF/DOCX lúc tải lên (Spec 169): agent đọc phần chữ này; `chars = 0` là tài liệu không có lớp
+     * chữ (bản scan), agent không đọc được nội dung.
+     */
+    FileTextMeta: {
+      /** Chars */
+      chars: number;
+      /**
+       * Format
+       * @enum {string}
+       */
+      format: "pdf" | "docx";
+      /** Pages */
+      pages?: number | null;
+      /**
+       * Truncated
+       * @default false
+       */
+      truncated?: boolean;
     };
     /**
      * GuidanceReceipt
@@ -5772,6 +5900,10 @@ export interface components {
       };
       /** Model Ref */
       model_ref?: string | null;
+      /** Model Unavailable */
+      model_unavailable?: {
+        [key: string]: "provider_key_invalid" | "provider_not_configured";
+      };
       /** Reasoning Summary */
       reasoning_summary?: ("off" | "auto" | "detailed") | null;
       /** Reasoning Summary Available */
@@ -6497,6 +6629,47 @@ export interface components {
      * @enum {string}
      */
     ProposalStatus: "pending" | "approved" | "rejected" | "superseded";
+    /**
+     * ProviderKeyView
+     * @description Một provider: khóa riêng của org (chỉ 4 ký tự cuối) hoặc chưa đặt. `platform_key`: deployment có khóa của
+     * provider này (org chưa đặt khóa thì dùng khóa đó); `last_error`: lý do provider từ chối khóa lúc chạy.
+     */
+    ProviderKeyView: {
+      /** Configured */
+      configured: boolean;
+      /** Label */
+      label: string;
+      /** Last4 */
+      last4?: string | null;
+      /** Last Error */
+      last_error?: string | null;
+      /** Platform Key */
+      platform_key: boolean;
+      /**
+       * Provider
+       * @enum {string}
+       */
+      provider: "openai" | "anthropic";
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "active" | "invalid" | "not_configured";
+      /** Updated At */
+      updated_at?: string | null;
+      /** Updated By */
+      updated_by?: string | null;
+      /** Validated At */
+      validated_at?: string | null;
+    };
+    /**
+     * ProviderKeysView
+     * @description Khóa của org gốc theo provider (Spec 121); cần `connector.manage`, chỉ ở org gốc.
+     */
+    ProviderKeysView: {
+      /** Items */
+      items: components["schemas"]["ProviderKeyView"][];
+    };
     /** ReadinessResponse */
     ReadinessResponse: {
       /** Reason */
@@ -7155,6 +7328,18 @@ export interface components {
        * @constant
        */
       type: "logs";
+    };
+    /**
+     * SaveProviderKeyCommand
+     * @description PUT: khóa API mới (kiểm với provider trước khi lưu, không bao giờ trả lại). Độ dài/ký tự kiểm ở server để lỗi
+     * validate không in lại khóa.
+     */
+    SaveProviderKeyCommand: {
+      /**
+       * Api Key
+       * Format: password
+       */
+      api_key: string;
     };
     /**
      * SaveTemplateConfigCommand
@@ -7874,6 +8059,23 @@ export interface components {
       origin: "agent_request" | "approval_rule";
       /** Reason */
       reason: string;
+    };
+    /**
+     * SubmitFeedbackCommand
+     * @description Spec 140 §7: góp ý gửi admin. Web gửi kèm đường dẫn trang (không query) và phiên bản web; server lấy user agent.
+     */
+    SubmitFeedbackCommand: {
+      /** App Version */
+      app_version?: string | null;
+      /**
+       * Category
+       * @enum {string}
+       */
+      category: "bug" | "idea" | "other";
+      /** Message */
+      message: string;
+      /** Page Path */
+      page_path?: string | null;
     };
     /**
      * SubmitTaskResultCommand
@@ -9502,6 +9704,66 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["AdminLlmMetricsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * List Admin Feedback
+   * @description Spec 140 §7: góp ý trong app, mới nhất trước. Admin org gốc thấy góp ý của org gốc và mọi space (kèm tên space);
+   * admin của một space chỉ thấy góp ý của space đó.
+   */
+  list_admin_feedback: {
+    parameters: {
+      query?: {
+        cursor?: string | null;
+        limit?: number | null;
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AdminFeedbackPage"];
         };
       };
       /** @description Unauthorized */
@@ -12977,7 +13239,8 @@ export interface operations {
   };
   /**
    * Get Auth Config
-   * @description Công khai: đăng nhập Google có bật không (đủ biến môi trường), bộ chọn người mẫu có bật không.
+   * @description Công khai: đăng nhập Google có bật không (đủ biến môi trường), bộ chọn người mẫu có bật không, link trang trạng
+   * thái và trung tâm trợ giúp (Spec 140 §7) khi đã cấu hình.
    */
   get_auth_config: {
     responses: {
@@ -15508,7 +15771,9 @@ export interface operations {
    * @description Tải một file lên hội thoại (multipart, phần `file`). Quyền như gửi tin nhắn: kiểm thành viên + `conversation.read`
    * **trước khi đọc body**, rồi `conversation.write` bind tên + sha256. Loại kiểm theo đuôi và nội dung thật (415
    * `file_type_not_allowed`, 422 `file_content_mismatch`/`file_empty`), 413 `file_too_large`, 411 khi thiếu
-   * `Content-Length`. Idempotent theo Idempotency-Key. Audit `file.uploaded` (không nội dung).
+   * `Content-Length`. PDF/DOCX (Spec 169): chữ được rút ngay (`text_meta`); 422 `file_encrypted` khi PDF có mật khẩu
+   * mở, 422 `file_unreadable` khi quá nặng/quá lâu, 503 `document_text_busy` khi đang rút quá nhiều tài liệu cùng lúc.
+   * Idempotent theo Idempotency-Key. Audit `file.uploaded` (không nội dung).
    */
   upload_conversation_file: {
     parameters: {
@@ -15525,7 +15790,7 @@ export interface operations {
         "multipart/form-data": {
           /**
            * Format: binary
-           * @description CSV, XLSX, TXT, MD, JSON, PNG hoặc JPG; tối đa CAI_UPLOAD_MAX_BYTES.
+           * @description CSV, XLSX, TXT, MD, JSON, PNG, JPG, PDF hoặc DOCX; tối đa CAI_UPLOAD_MAX_BYTES.
            */
           file: string;
         };
@@ -15588,6 +15853,12 @@ export interface operations {
       };
       /** @description Not Implemented */
       501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };
@@ -16160,6 +16431,74 @@ export interface operations {
       };
       /** @description Service Unavailable */
       503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Submit Feedback
+   * @description Gửi góp ý cho admin (owner rule S2 `feedback.submit`): loại, nội dung, trang và phiên bản web; server ghi user agent
+   * rút gọn. Tối đa 20 góp ý mỗi người mỗi ngày (429 `feedback_rate_limited`). Audit `feedback.submitted`.
+   */
+  submit_feedback: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SubmitFeedbackCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        content: {
+          "application/json": components["schemas"]["FeedbackReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };
@@ -18835,6 +19174,198 @@ export interface operations {
       };
       /** @description Not Found */
       404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * List Provider Keys
+   * @description Khóa của org gốc theo provider (chỉ 4 ký tự cuối); cần `connector.manage`, từ space → 403.
+   */
+  list_provider_keys: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ProviderKeysView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Save Provider Key
+   * @description Kiểm khóa với provider (lời gọi miễn phí) rồi lưu mã hóa; thay khóa cũ. 422 `provider_key_invalid` khi provider
+   * từ chối, 502 `provider_key_unverified` khi không kiểm được (không lưu).
+   */
+  save_provider_key: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        provider: "openai" | "anthropic";
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SaveProviderKeyCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ProviderKeysView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Remove Provider Key
+   * @description Gỡ khóa riêng: lượt model sau (tối đa 60 giây) dùng lại khóa của platform, hoặc provider đó tắt nếu platform
+   * không có khóa.
+   */
+  remove_provider_key: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        provider: "openai" | "anthropic";
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ProviderKeysView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };
