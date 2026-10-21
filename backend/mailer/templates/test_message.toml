@@ -1,0 +1,15 @@
+# Email thử cấu hình gửi (`python -m mailer send-test`). Biến: environment.
+
+[vi]
+subject = "Email thử của cAI ($environment)"
+text = """
+Đây là email thử từ môi trường $environment. Nhận được email này nghĩa là cấu hình gửi email đã chạy."""
+html = """<p>Đây là email thử từ môi trường <strong>$environment</strong>.</p>
+<p>Nhận được email này nghĩa là cấu hình gửi email đã chạy.</p>"""
+
+[en]
+subject = "cAI test email ($environment)"
+text = """
+This is a test email from the $environment environment. If you received it, email sending works."""
+html = """<p>This is a test email from the <strong>$environment</strong> environment.</p>
+<p>If you received it, email sending works.</p>"""

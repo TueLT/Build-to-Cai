@@ -57,6 +57,8 @@ from harness.coordination.worker import DEFAULT_MAX_ATTEMPTS, DEFAULT_RETRY_BACK
 from observability.logs import configure_logging
 from observability.otel import mark_idle, setup_tracing, shutdown_tracing, stage_span
 from observability.worker_vitals import WorkerVitals
+from mailer.backends import backend_from_env as email_backend_from_env
+from mailer.outbox import EmailDispatcher, outbox_metrics
 from harness.runtime.access_needs import access_question
 from harness.runtime.attachments import AttachmentContextModel, FileReader
 from harness.runtime.budget import TreeLimits
@@ -1333,6 +1335,8 @@ def main() -> None:
     elif settings.model_provider == "openai" and sandbox_cfg is not None and sandbox_cfg.enabled:
         cleaner = sandbox_cleaner(engine, sandbox_cfg, OpenAI(api_key=_required("OPENAI_API_KEY")))
     blob_gc = BlobGarbageCollector(engine)
+    # Spec 102: outbox email; backend đọc lúc khởi động để cấu hình sai (vd SES thiếu CAI_EMAIL_FROM) dừng worker ngay.
+    emails = EmailDispatcher(engine, email_backend_from_env())
     # Spec 093 §3: corpus Drive chưa nạp tự nạp ở thread nền (cùng loader/embedder với nút làm mới).
     corpus_autoload = CorpusAutoloadLoop(
         CorpusAutoloader(engine, embedder=embedder_from_env(), org_id=settings.org_id), autoload_interval_from_env())
@@ -1341,6 +1345,7 @@ def main() -> None:
     leader = WorkerLeader(engine)
     # Spec 103 §3–§4: heartbeat cho health check của ECS, metric hàng đợi (EMF) ở leader.
     vitals = WorkerVitals(engine, stop, stall_seconds=settings.lease_seconds)
+    vitals.add_source(outbox_metrics)
     vitals.start()
     # Spec 038: tracing LangSmith khi CAI_TRACING_ENABLED=true (gửi nền, lỗi chỉ log); tắt = không gửi gì.
     tracer = tracer_from_env(engine)
@@ -1373,6 +1378,7 @@ def main() -> None:
                 removed = run_stage("blob gc", blob_gc.run_once, 0)
                 if removed:
                     logger.info("dọn kho file: đã xóa %s blob mồ côi", removed)
+                run_stage("email purge", emails.purge_once, 0)
             if leading and time.monotonic() - last_memo_purge >= MEMO_PURGE_INTERVAL_SECONDS:
                 last_memo_purge = time.monotonic()
                 run_stage("purge tool memos", lambda: purge_finished_memos(engine), 0)
@@ -1410,7 +1416,8 @@ def main() -> None:
                                    lambda: dispatcher.dispatch_once(batch_size=settings.outbox_batch_size), 0)
             if dispatched:
                 logger.info("đã gán delivery_seq cho %s event", dispatched)
-            if processed is None and not dispatched:
+            emailed = run_stage("email dispatch", emails.dispatch_once, 0)
+            if processed is None and not dispatched and not emailed:
                 stop.wait(settings.poll_seconds)
     logger.info("worker dừng")
     leader.release()

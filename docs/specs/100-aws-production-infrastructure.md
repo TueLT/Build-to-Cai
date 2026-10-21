@@ -9,7 +9,7 @@
 - Kế hoạch: bước 2 của `/mnt/project-files/plans/cai-production-plan.md`; sở hữu check A1, A2, A5, A6, B4.
 - Quyết định nền: [ADR 018](../decisions/018-aws-runtime-platform.md) (chọn ECS Fargate, một image backend, CloudFront
   VPC origin, đổi release FE bằng KeyValueStore).
-- Spec con: [Spec 101](101-s3-blob-store-and-secrets.md) (blob S3, nạp secret), Spec 102 (email: SES + outbox),
+- Spec con: [Spec 101](101-s3-blob-store-and-secrets.md) (blob S3, nạp secret), [Spec 102](102-email-port-and-outbox.md) (email: SES + outbox),
   [Spec 103](103-observability-health-and-shutdown.md) (trace, log JSON, health, dừng worker an toàn),
   [Spec 104](104-aws-delivery-and-recovery.md) (image, deploy, rollback, restore drill, dựng môi trường một lệnh).
 
