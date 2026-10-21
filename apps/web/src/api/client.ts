@@ -883,6 +883,18 @@ export const listModelSettingsRevisions = (options: CallOptions) =>
 export const updateModelSettings = (body: UpdateModelSettingsCommand, options: CallOptions) =>
   request<ModelSettingsView>('/settings/model', { ...options, method: 'PUT', body });
 
+// --- Khóa API riêng của org (BYOK, Spec 121): connector.manage ở org gốc; 403 = ẩn mục "Nhà cung cấp model" ---
+export type ProviderKeysView = Schemas['ProviderKeysView'];
+export type ProviderKeyView = Schemas['ProviderKeyView'];
+export type ByokProvider = ProviderKeyView['provider'];
+export type ModelUnavailableReason = NonNullable<ModelSettingsView['model_unavailable']>[string];
+export const listProviderKeys = (options: CallOptions) => request<ProviderKeysView>('/settings/provider-keys', options);
+/** Server kiểm khóa với provider (lời gọi miễn phí) rồi lưu mã hóa; không bao giờ trả lại khóa. */
+export const saveProviderKey = (provider: ByokProvider, apiKey: string, options: CallOptions) =>
+  request<ProviderKeysView>(`/settings/provider-keys/${provider}`, { ...options, method: 'PUT', body: { api_key: apiKey } });
+export const removeProviderKey = (provider: ByokProvider, options: CallOptions) =>
+  request<ProviderKeysView>(`/settings/provider-keys/${provider}`, { ...options, method: 'DELETE' });
+
 // --- Tài khoản Google cá nhân của chính mình (Spec 032): self-service qua owner rule S2 ---
 export type MyConnectorsView = Schemas['MyConnectorsView'];
 export type MyConnectorView = Schemas['MyConnectorView'];

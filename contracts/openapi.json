@@ -3045,6 +3045,17 @@
             "title": "Model Ref",
             "type": "string"
           },
+          "model_unavailable": {
+            "additionalProperties": {
+              "enum": [
+                "provider_key_invalid",
+                "provider_not_configured"
+              ],
+              "type": "string"
+            },
+            "title": "Model Unavailable",
+            "type": "object"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -3265,6 +3276,17 @@
               "type": "string"
             },
             "title": "Model Labels",
+            "type": "object"
+          },
+          "model_unavailable": {
+            "additionalProperties": {
+              "enum": [
+                "provider_key_invalid",
+                "provider_not_configured"
+              ],
+              "type": "string"
+            },
+            "title": "Model Unavailable",
             "type": "object"
           },
           "parent_options": {
@@ -11485,6 +11507,17 @@
             ],
             "title": "Model Ref"
           },
+          "model_unavailable": {
+            "additionalProperties": {
+              "enum": [
+                "provider_key_invalid",
+                "provider_not_configured"
+              ],
+              "type": "string"
+            },
+            "title": "Model Unavailable",
+            "type": "object"
+          },
           "reasoning_summary": {
             "anyOf": [
               {
@@ -13170,6 +13203,125 @@
         ],
         "title": "ProposalStatus",
         "type": "string"
+      },
+      "ProviderKeyView": {
+        "additionalProperties": false,
+        "description": "Một provider: khóa riêng của org (chỉ 4 ký tự cuối) hoặc chưa đặt. `platform_key`: deployment có khóa của\nprovider này (org chưa đặt khóa thì dùng khóa đó); `last_error`: lý do provider từ chối khóa lúc chạy.",
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "last4": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last4"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "platform_key": {
+            "title": "Platform Key",
+            "type": "boolean"
+          },
+          "provider": {
+            "enum": [
+              "openai",
+              "anthropic"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "invalid",
+              "not_configured"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By"
+          },
+          "validated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Validated At"
+          }
+        },
+        "required": [
+          "provider",
+          "label",
+          "configured",
+          "status",
+          "platform_key"
+        ],
+        "title": "ProviderKeyView",
+        "type": "object"
+      },
+      "ProviderKeysView": {
+        "additionalProperties": false,
+        "description": "Khóa của org gốc theo provider (Spec 121); cần `connector.manage`, chỉ ở org gốc.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderKeyView"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ProviderKeysView",
+        "type": "object"
       },
       "ReadinessResponse": {
         "properties": {
@@ -15058,6 +15210,23 @@
           "logs"
         ],
         "title": "SandboxOutputView",
+        "type": "object"
+      },
+      "SaveProviderKeyCommand": {
+        "additionalProperties": false,
+        "description": "PUT: khóa API mới (kiểm với provider trước khi lưu, không bao giờ trả lại). Độ dài/ký tự kiểm ở server để lỗi\nvalidate không in lại khóa.",
+        "properties": {
+          "api_key": {
+            "format": "password",
+            "title": "Api Key",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "api_key"
+        ],
+        "title": "SaveProviderKeyCommand",
         "type": "object"
       },
       "SaveTemplateConfigCommand": {
@@ -38249,6 +38418,380 @@
           }
         },
         "summary": "List Model Settings Revisions",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/provider-keys": {
+      "get": {
+        "description": "Khóa của org gốc theo provider (chỉ 4 ký tự cuối); cần `connector.manage`, từ space → 403.",
+        "operationId": "list_provider_keys",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderKeysView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "List Provider Keys",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/provider-keys/{provider}": {
+      "delete": {
+        "description": "Gỡ khóa riêng: lượt model sau (tối đa 60 giây) dùng lại khóa của platform, hoặc provider đó tắt nếu platform\nkhông có khóa.",
+        "operationId": "remove_provider_key",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "enum": [
+                "openai",
+                "anthropic"
+              ],
+              "title": "Provider",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderKeysView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Remove Provider Key",
+        "tags": [
+          "settings"
+        ]
+      },
+      "put": {
+        "description": "Kiểm khóa với provider (lời gọi miễn phí) rồi lưu mã hóa; thay khóa cũ. 422 `provider_key_invalid` khi provider\ntừ chối, 502 `provider_key_unverified` khi không kiểm được (không lưu).",
+        "operationId": "save_provider_key",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "enum": [
+                "openai",
+                "anthropic"
+              ],
+              "title": "Provider",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveProviderKeyCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderKeysView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Save Provider Key",
         "tags": [
           "settings"
         ]

@@ -10,8 +10,8 @@ from alembic import op
 
 from persistence.rls import disable_org_rls, enable_org_rls
 
-revision = "0081"
-down_revision = "0080"
+revision = "0082"
+down_revision = "0081"
 branch_labels = None
 depends_on = None
 

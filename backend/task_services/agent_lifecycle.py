@@ -34,6 +34,7 @@ from persistence.audit import append_audit
 from persistence.schema import agent_config_revisions, principals, role_memberships
 from task_services.agent_configuration import agent_models, config_directory
 from task_services.platform import Conflict, Denied, NotFound
+from task_services.provider_keys import catalog_unavailable
 from runtime_config import demo_features_allowed
 from template.errors import TemplateError, TemplateNotConfigured
 from template.loader import check_template
@@ -152,6 +153,7 @@ class AgentLifecycleServices:
             "supervisor_roles": grant["roles"],
             "model_catalog": sorted(models),
             "model_labels": {key: value["model"] for key, value in models.items()},
+            "model_unavailable": catalog_unavailable(self.engine, context.org_id, self.config_dir, models),
             "default_model_ref": DEFAULT_MODEL_REF,
             "tool_options": [{k: v[k] for k in ("tool_id", "description", "connector", "risk_tier")}
                              for v in tool_views(template) if v["tool_id"] in grant["tools"]],

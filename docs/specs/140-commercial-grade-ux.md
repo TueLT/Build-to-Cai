@@ -180,7 +180,7 @@ quay lại.
 - Cấu hình: `CAI_STATUS_PAGE_URL`, `CAI_HELP_CENTER_URL` (tùy chọn; URL tuyệt đối, https ngoài local/test, sai thì app
   không khởi động), trả trong `GET /auth/config`. Phiên bản web: `CAI_BUILD_SHA` lúc build (Dockerfile ARG, workflow AWS
   truyền `github.sha`), không có thì `git rev-parse`, rồi `dev`.
-- Góp ý: bảng `feedback` (migration 0081, RLS theo tenant: feedback_id, org_id, source_org_id, principal_id, category
+- Góp ý: bảng `feedback` (migration 0082, RLS theo tenant: feedback_id, org_id, source_org_id, principal_id, category
   `bug|idea|other`, message ≤ 4000 ký tự, page_path ≤ 500, app_version ≤ 100, user_agent rút gọn 300, created_at,
   created_seq). Góp ý gửi trong space lưu ở org gốc với `source_org_id` = space, như ticket, để admin đọc ở một chỗ.
   `POST /api/v1/feedback` (owner rule S2 `feedback.submit`, resource_id = chính mình, Idempotency-Key, audit
@@ -299,7 +299,7 @@ Cập nhật theo từng PR.
   `/mnt/project-files/reviews/step-8/pr4-navigation/`.
 - PR 5 (D12, D13; ER-2, ER-3, E6): trang Trợ giúp `/help`, hộp thoại "Gửi góp ý" từ menu tài khoản, trang Trợ giúp và
   bảng lệnh, tab "Góp ý" trong Quản trị, thông tin phiên bản chép được, link trang trạng thái theo cấu hình runtime
-  (`CAI_STATUS_PAGE_URL`). Migration 0081 (bảng `feedback`, RLS). Sửa thêm: thân Modal cuộn được thì nhận focus (axe
+  (`CAI_STATUS_PAGE_URL`). Migration 0082 (bảng `feedback`, RLS). Sửa thêm: thân Modal cuộn được thì nhận focus (axe
   `scrollable-region-focusable` của danh sách phím tắt ở màn 1280×720). Browser test `tests/e2e/ux-help.spec.ts`
   (`@goal:E6`, `@ns:ER-2`, `@ns:ER-3`); cổng axe thêm `/help`, hộp thoại góp ý và tab Góp ý. Ảnh:
   `/mnt/project-files/reviews/step-8/pr5-help/`.
