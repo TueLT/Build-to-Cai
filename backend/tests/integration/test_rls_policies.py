@@ -97,8 +97,8 @@ def test_app_role_cannot_bypass_rls(engine):
 
 
 def test_ensure_app_role_is_idempotent_and_skips_a_single_role_setup(owner_engine, engine):
-    """`python -m persistence.app_role ensure` (deploy): chạy lại vẫn ra cùng vai trò (cập nhật, không lỗi); hai URL cùng
-    vai trò thì không làm gì."""
+    """`python -m persistence.app_role ensure` (deploy): chạy lại vẫn ra cùng vai trò (không lỗi, giữ vai trò đã có); hai URL
+    cùng vai trò thì không làm gì."""
     owner_url = owner_engine.url.render_as_string(hide_password=False)
     app_url = engine.url.render_as_string(hide_password=False)
     assert ensure_app_role(owner_url, app_url) == engine.url.username

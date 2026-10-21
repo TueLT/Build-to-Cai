@@ -46,14 +46,23 @@ function envExample() {
   return values;
 }
 
+const adminDatabaseUrl = process.env.CAI_E2E_DATABASE_URL ?? DEFAULT_DATABASE_URL;
+const appDatabaseUrl = (() => {
+  const url = new URL(adminDatabaseUrl);
+  url.username = 'cai_app_e2e';
+  url.password = 'cai-app-e2e-only';
+  return url.toString();
+})();
+
 const env = {
   ...process.env,
   ...envExample(),
   CAI_ENV: 'test',
   CAI_DEV_IDENTITY: '1',
-  CAI_DATABASE_URL: process.env.CAI_E2E_DATABASE_URL ?? DEFAULT_DATABASE_URL,
-  // Spec 110: lệnh quản trị (seed, checkpoint) cũng vào DB E2E, không bao giờ vào DB dev của .env.example.
-  CAI_ADMIN_DATABASE_URL: process.env.CAI_E2E_DATABASE_URL ?? DEFAULT_DATABASE_URL,
+  // Spec 110: API/worker chạy bằng vai trò app dưới row-level security như production (prepare_db tạo vai trò); migration,
+  // seed và checkpoint bằng vai trò chủ bảng của DB E2E, không bao giờ vào DB dev của .env.example.
+  CAI_DATABASE_URL: appDatabaseUrl,
+  CAI_ADMIN_DATABASE_URL: adminDatabaseUrl,
   CAI_MODEL_PROVIDER: 'scripted',
   CAI_MODEL_SCRIPT: resolve(repoRoot, 'tests', 'e2e', 'model-scripts'),
   // People file của Template fixture test (người mẫu E2E đăng nhập; web E2E bật VITE_CAI_TEST_PERSONAS).
