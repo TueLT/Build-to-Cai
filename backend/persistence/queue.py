@@ -588,7 +588,70 @@ class TurnQueue:
                 audience={"conversation_id": row.conversation_id},
                 correlation_id=request_id,
             )
+            if to == "finished":
+                self.follow_up_late_guidance(conn, org_id, request_id)
         return True
+
+    @staticmethod
+    def follow_up_late_guidance(conn: Connection, org_id: str, request_id: str) -> list[str]:
+        """Spec 049: chỉ dẫn của requester cho run gốc tới sau lượt model cuối (run đã xong mà chưa thấy:
+        `guidance_revision > guidance_seen_revision`) không bị bỏ — mỗi tin chỉ dẫn chưa thấy thành một request `queued`
+        mới (cùng requester, cùng agent, số việc `#n` mới) mở bằng chính tin đó (`messages.request_id` chuyển sang request
+        mới), như tin gửi khi agent đã xong. Chỉ khi run gốc `succeeded` và không bị Dừng; request lỗi/hủy thì không.
+        Trong transaction kết thúc request; trả các request_id đã tạo."""
+        from persistence.audit import append_audit
+        from persistence.run_steering import guidance_message_id
+        from persistence.schema import runs
+
+        request = conn.execute(select(turn_requests).where(
+            turn_requests.c.org_id == org_id, turn_requests.c.request_id == request_id)).one_or_none()
+        if request is None or request.run_id is None:
+            return []
+        root = conn.execute(select(runs.c.run_id, runs.c.status, runs.c.output, runs.c.parent_run_id,
+                                   runs.c.guidance_revision, runs.c.guidance_seen_revision).where(
+            runs.c.org_id == org_id, runs.c.run_id == request.run_id)).one_or_none()
+        if (root is None or root.parent_run_id is not None or root.status != "succeeded"
+                or root.guidance_revision <= root.guidance_seen_revision
+                or ((root.output or {}).get("partial") or {}).get("reason") == "stopped_by_user"):
+            return []
+        ids = [guidance_message_id(root.run_id, revision)
+               for revision in range(root.guidance_seen_revision + 1, root.guidance_revision + 1)]
+        unseen = conn.execute(select(messages.c.message_id).where(
+            messages.c.org_id == org_id, messages.c.message_id.in_(ids),
+            messages.c.author_ref == request.requester_id, messages.c.request_id == request_id,
+        ).order_by(messages.c.sequence)).scalars().all()
+        if not unseen:
+            return []
+        conn.execute(select(conversations.c.conversation_id).where(
+            conversations.c.org_id == org_id, conversations.c.conversation_id == request.conversation_id)
+            .with_for_update()).one()
+        enqueue_seq = TurnQueue._next(conn, turn_requests.c.enqueue_sequence, turn_requests.c.conversation_id,
+                                      request.conversation_id)
+        task_number = (conn.execute(select(func.max(turn_requests.c.task_number)).where(
+            turn_requests.c.org_id == org_id, turn_requests.c.conversation_id == request.conversation_id)
+        ).scalar() or 0) + 1
+        approval_mode = effective_approval_mode(conn, org_id, request.requester_id)
+        created: list[str] = []
+        for offset, message_id in enumerate(unseen):
+            follow_up = _new_id("req")
+            conn.execute(insert(turn_requests).values(
+                request_id=follow_up, org_id=org_id, conversation_id=request.conversation_id,
+                requester_id=request.requester_id, enqueue_sequence=enqueue_seq + offset, message_id=message_id,
+                target_agent_id=request.target_agent_id, approval_mode=approval_mode,
+                task_number=task_number + offset))
+            conn.execute(update(messages).where(messages.c.org_id == org_id, messages.c.message_id == message_id)
+                         .values(request_id=follow_up))
+            audience = {"conversation_id": request.conversation_id}
+            append_event(conn, org_id=org_id, aggregate_type="request", aggregate_id=follow_up, aggregate_version=0,
+                         event_type="request.status_changed",
+                         payload={"request_id": follow_up, "conversation_id": request.conversation_id,
+                                  "status": "queued"},
+                         audience=audience, correlation_id=request_id)
+            append_audit(conn, org_id=org_id, actor_id=request.requester_id, event="run.guidance_follow_up",
+                         resource_type="request", resource_id=follow_up, decision="queued", run_id=root.run_id,
+                         agent_id=request.target_agent_id, reason_code="guidance_after_final_turn")
+            created.append(follow_up)
+        return created
 
     @staticmethod
     def _next(conn: Connection, column, scope_column, conversation_id: str) -> int:

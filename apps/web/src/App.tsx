@@ -1098,6 +1098,8 @@ function WorkspaceApp({
                                     onCancelQueued={(request) => void chat.cancelQueued(request)}
                                     onResumeRequest={(request, text) => void chat.resume(request, text)}
                                     onSteerRun={(request, run, text, sourceMessageId) => void chat.steer(request, run, text, sourceMessageId)}
+                                    onRedirectRun={(request, run, text) => void chat.steer(request, run, text, undefined,
+                                      { fallbackToMessage: true })}
                                     onStopRun={(run) => void chat.stopRun(run)}
                                     onFollowUpTask={(thread, text) => void sendMessage(text, {
                                       targetAgentId: thread.to_agent_ref, followUpAssignmentId: thread.thread_id
