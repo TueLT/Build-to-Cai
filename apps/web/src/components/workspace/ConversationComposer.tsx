@@ -1,6 +1,6 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowUp, AtSign, FolderOpen, Paperclip, Square, SquareSlash } from 'lucide';
+import { ArrowUp, AtSign, FolderOpen, ListEnd, Paperclip, Square, SquareSlash } from 'lucide';
 import type { ConversationFileView, RoomMemberView } from '../../api/client';
 import type { AgentOption } from '../../api/useDirectory';
 import { UPLOAD_ACCEPT, type ComposerAttachment } from '../../api/useConversation';
@@ -49,8 +49,12 @@ interface ConversationComposerProps {
   sendBlocked: boolean;
   sending: boolean;
   sendLabel: string;
-  /** Gửi chữ đã gõ (kèm ref được @); trả `true` khi đã gửi — khung soạn xóa chữ. */
-  onSend: (text: string, mentions: string[]) => boolean;
+  /** Gửi chữ đã gõ (kèm ref được @); trả `true` khi đã gửi — khung soạn xóa chữ. `queue` = người chọn xếp thành việc
+   * mới (Alt+Enter hoặc nút xếp hàng, chỉ khi có `queueLabel`). */
+  onSend: (text: string, mentions: string[], queue?: boolean) => boolean;
+  /** Spec 049: Enter đang là chỉ dẫn cho việc đang chạy — có nhãn thì Alt+Enter và nút cạnh nút gửi xếp chữ thành việc
+   * mới sau việc đó. */
+  queueLabel?: string;
   /** Có menu/panel nào của khung soạn đang mở (menu "+", panel file, menu "/" hoặc "@") — Esc khi đó không tạm dừng việc. */
   onOverlayChange?: (open: boolean) => void;
   /** Đúng một việc của viewer đang chạy: ô nhập trống thì nút gửi thành nút Dừng (như Esc). */
@@ -70,7 +74,8 @@ interface ConversationComposerProps {
 export const ConversationComposer = forwardRef<ConversationComposerHandle, ConversationComposerProps>(function ConversationComposer({
   conversationId, viewerId, isRoom, targetAgentId, loadSkills, mentionAgents, mentionMembers, leadAgentId,
   attachments, onAttachFiles, onRemoveAttachment, onAttachExisting, header, hashTasks, ariaLabel, placeholder,
-  placeholderHints, allowSlash, sendBlocked, sending, sendLabel, onSend, onOverlayChange, onStop, stopping = false,
+  placeholderHints, allowSlash, sendBlocked, sending, sendLabel, onSend, queueLabel, onOverlayChange, onStop,
+  stopping = false,
 }, ref) {
   const { t } = useTranslation();
   const refDisplay = useRefDisplay();
@@ -120,14 +125,25 @@ export const ConversationComposer = forwardRef<ConversationComposerHandle, Conve
     };
   }, [menuOpen]);
 
-  const submit = (event: React.FormEvent) => {
-    event.preventDefault();
+  const send = (queue: boolean) => {
     const value = inputValue.trim();
     if (!value || sendBlocked) return;
-    if (!onSend(value, mention.mentionsFor(value))) return;
+    if (!onSend(value, mention.mentionsFor(value), queue)) return;
     setInputValue('');
     typingReporter.stopped();
     setMenuOpen(false);
+  };
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault();
+    send(false);
+  };
+  /** Menu "@"/"/" nhận phím trước; Alt+Enter (khi Enter đang là chỉ dẫn) xếp chữ thành việc mới. */
+  const onKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    picker.onKeyDown(event);
+    if (event.defaultPrevented || !queueLabel || event.key !== 'Enter' || !event.altKey || event.shiftKey
+      || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    send(true);
   };
 
   /** Mục "Nhắc agent hoặc người" của menu "+": thêm "@" vào cuối chữ để mở menu nhắc agent/người. */
@@ -182,7 +198,7 @@ export const ConversationComposer = forwardRef<ConversationComposerHandle, Conve
         compact
         header={header}
         inputRef={inputRef}
-        onKeyDown={picker.onKeyDown}
+        onKeyDown={onKeyDown}
         inputProps={picker.inputProps}
         popover={inputValue === '#' && hashTasks.length > 0 ? (
           <HashTaskMenu tasks={hashTasks} onPick={(task) => {
@@ -256,8 +272,22 @@ export const ConversationComposer = forwardRef<ConversationComposerHandle, Conve
                 <MorphIcon icon={Square} size={11} className="fill-current" />
               </button>
             ) : (
+              <>
+              {queueLabel && inputValue.trim() && (
+                <button
+                  type="button"
+                  onClick={() => send(true)}
+                  disabled={sendBlocked}
+                  aria-label={queueLabel}
+                  title={queueLabel}
+                  className="composer-tool flex h-7 w-8 flex-none items-center justify-center rounded-md disabled:cursor-not-allowed disabled:opacity-30"
+                >
+                  <MorphIcon icon={ListEnd} size={14} />
+                </button>
+              )}
               <button
                 type="submit"
+                title={queueLabel ? sendLabel : undefined}
                 disabled={!inputValue.trim() || sendBlocked}
                 aria-label={sendLabel}
                 aria-busy={sending || undefined}
@@ -265,6 +295,7 @@ export const ConversationComposer = forwardRef<ConversationComposerHandle, Conve
               >
                 <MorphIcon icon={ArrowUp} size={14} />
               </button>
+              </>
             )}
           </>
         }

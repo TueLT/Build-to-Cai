@@ -22,11 +22,13 @@ header `Idempotency-Key` + JSON nên form của site khác không gửi được
 site).
 """
 
+import logging
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 
+from api.client_ip import device_of
 from api.deps import get_services
 from api.dev_identity import dev_identity_enabled, verified_user_id
 from api.errors import ApiError
@@ -47,6 +49,8 @@ from task_services.signup import (
 )
 from template.errors import TemplateError
 
+security_log = logging.getLogger("cai.security")
+LOGIN_ERROR_PREFIX = "/login?error="
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"], generate_unique_id_function=lambda route: route.name)
 Caller = Annotated[str, Depends(verified_user_id)]
 Services = Annotated[Any, Depends(get_services)]
@@ -61,8 +65,10 @@ def _disabled() -> ApiError:
 
 
 def _auth(request: Request, services: Any) -> AuthServices:
-    # Test tiêm client giả (JWKS/token endpoint) qua `app.state.google_signin_client`.
-    return AuthServices(services, client=getattr(request.app.state, "google_signin_client", None))
+    # Test tiêm client giả (JWKS/token endpoint) qua `app.state.google_signin_client`. Thiết bị (User-Agent, IP rút gọn)
+    # ghi vào phiên mới cho trang Phiên đăng nhập (Spec 112 §2).
+    return AuthServices(services, client=getattr(request.app.state, "google_signin_client", None),
+                        device=device_of(request))
 
 
 @router.get("/config", response_model=AuthConfigView)
@@ -142,6 +148,10 @@ def finish_google_signin(
                                                    state_cookie=request.cookies.get(STATE_COOKIE))
     except GoogleSigninDisabled:
         raise _disabled() from None
+    if result.redirect.startswith(LOGIN_ERROR_PREFIX):
+        # Spec 112 §8: chưa biết org nên không có audit của org; log có cấu trúc, không email.
+        security_log.warning("security.signin_failed reason=%s ip_hint=%s", result.redirect[len(LOGIN_ERROR_PREFIX):],
+                             device_of(request).ip_hint)
     response = RedirectResponse(result.redirect, status_code=302)
     response.delete_cookie(STATE_COOKIE, path=STATE_COOKIE_PATH, secure=secure_cookies(), httponly=True,
                            samesite="lax")
@@ -187,8 +197,9 @@ def create_signup_org(request: Request, body: CreateSignupOrgCommand, idempotenc
     `cai_session`, xóa `cai_signup`. 429 `signup_limit_reached` khi hôm nay (giờ Việt Nam) đã đủ
     `CAI_SIGNUP_DAILY_LIMIT` org; 409 `google_email_taken` khi tài khoản Google đã thuộc một người."""
     try:
-        created = SignupServices(services).create_org(request.cookies.get(SIGNUP_COOKIE), org_name=body.org_name,
-                                                      display_name=body.display_name, template=body.template)
+        created = SignupServices(services, device=device_of(request)).create_org(
+            request.cookies.get(SIGNUP_COOKIE), org_name=body.org_name, display_name=body.display_name,
+            template=body.template)
     except (SignupDisabled, SignupTicketInvalid, SignupLimitReached, SignupEmailTaken, SignupTemplateUnavailable,
             TemplateError) as error:
         raise _signup_error(error) from None

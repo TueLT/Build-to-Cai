@@ -317,6 +317,10 @@ export const vi = {
     attendee_not_in_org: 'Có người được mời không thuộc org hoặc chưa liên kết tài khoản Google.',
     not_organizer: 'Bạn không phải người tổ chức sự kiện này nên không dời hay hủy được.',
     user_account_not_connected: 'Bạn cần kết nối Google Calendar ở Cài đặt › Kết nối.',
+    // Spec 112: yêu cầu bị chặn vì đến từ trang khác; phiên đã hết hiệu lực; đăng xuất thiết bị khác khi không có phiên Google.
+    csrf_rejected: 'Yêu cầu bị chặn vì không đến từ trang cAI. Hãy tải lại trang rồi thử lại.',
+    session_not_found: 'Phiên đăng nhập này đã hết hiệu lực hoặc đã được đăng xuất.',
+    no_current_session: 'Bạn không đăng nhập bằng Google nên không có phiên nào để giữ lại.',
     network: 'Không kết nối được tới cAI. Kiểm tra mạng rồi thử lại.',
     unauthenticatedGoogle: 'Phiên đăng nhập Google đã hết hạn hoặc bị thu hồi. Hãy đăng xuất rồi đăng nhập lại.',
     unauthenticatedDev: 'Phiên của người dùng mẫu không còn hợp lệ. Hãy đăng nhập lại.',
@@ -1706,7 +1710,7 @@ export const vi = {
     navLabel: 'Mục cài đặt',
     nav: {
       profile: 'Hồ sơ', preferences: 'Tùy chọn', notifications: 'Thông báo', connectors: 'Kết nối', approval: 'Chế độ duyệt',
-      appearance: 'Giao diện chat', model: 'Model', providers: 'Nhà cung cấp model',
+      appearance: 'Giao diện chat', sessions: 'Phiên đăng nhập', model: 'Model', providers: 'Nhà cung cấp model',
     },
     // Spec 140 §4: hai nhóm mục của Cài đặt.
     groups: { personal: 'Cá nhân', org: 'Tổ chức' },
@@ -1755,6 +1759,37 @@ export const vi = {
     },
     intro: 'Thiết lập model cho mọi agent của org. Giá trị của deployment là mặc định và là trần: org chỉ hạ xuống, không nâng lên. Lượt chạy mới dùng thiết lập đã lưu; lượt chạy đang diễn ra giữ thiết lập lúc bắt đầu.',
     loading: 'Đang tải cài đặt…',
+    // Spec 112 §4: các phiên Google còn hiệu lực của chính mình (north-star ST-5).
+    sessions: {
+      title: 'Phiên đăng nhập',
+      intro: 'Các thiết bị đang đăng nhập bằng tài khoản Google của bạn. Phiên không dùng quá {{idle}} hoặc đủ 7 ngày sẽ tự hết hạn. Thấy thiết bị lạ thì đăng xuất nó.',
+      loading: 'Đang tải phiên đăng nhập…',
+      empty: 'Không có phiên đăng nhập nào khác.',
+      listLabel: 'Danh sách phiên đăng nhập',
+      deviceName: '{{browser}} trên {{os}}',
+      unknownDevice: 'Thiết bị không rõ',
+      thisDevice: 'Thiết bị này',
+      activeNow: 'Đang dùng',
+      lastActive: 'Dùng lần cuối {{when}}',
+      network: 'mạng {{network}}',
+      signedIn: 'Đăng nhập lúc {{when}}',
+      revoke: 'Đăng xuất',
+      revokeLabel: 'Đăng xuất {{device}}',
+      revokeOthers: 'Đăng xuất mọi thiết bị khác',
+      revoked: 'Đã đăng xuất thiết bị đó.',
+      revokedOthers_one: 'Đã đăng xuất {{count}} thiết bị khác.',
+      revokedOthers_other: 'Đã đăng xuất {{count}} thiết bị khác.',
+      confirmOneTitle: 'Đăng xuất thiết bị này?',
+      confirmOneBody: 'Thiết bị đó sẽ phải đăng nhập lại bằng Google. Việc agent đang làm vẫn tiếp tục.',
+      confirmCurrentTitle: 'Đăng xuất khỏi trình duyệt này?',
+      confirmCurrentBody: 'Bạn sẽ về màn đăng nhập và cần đăng nhập lại bằng Google.',
+      confirmOthersTitle: 'Đăng xuất mọi thiết bị khác?',
+      confirmOthersBody_one: '{{count}} thiết bị khác sẽ phải đăng nhập lại. Trình duyệt này vẫn đăng nhập.',
+      confirmOthersBody_other: '{{count}} thiết bị khác sẽ phải đăng nhập lại. Trình duyệt này vẫn đăng nhập.',
+      cancel: 'Hủy',
+      confirm: 'Đăng xuất',
+      working: 'Đang đăng xuất…',
+    },
     // Spec 121: khóa API riêng của tổ chức (BYOK).
     providers: {
       title: 'Nhà cung cấp model',
@@ -2650,6 +2685,12 @@ export const vi = {
       guidancePlaceholder: 'Nhập chỉ dẫn mới cho agent…',
       sendGuidance: 'Gửi chỉ dẫn và tiếp tục',
     },
+    // Spec 049: gõ khi việc của bạn đang chạy = chỉ dẫn cho agent ở bước kế tiếp; Alt+Enter xếp thành việc mới.
+    redirect: {
+      placeholder: 'Chỉnh hướng {{name}} đang làm… (Alt+Enter: xếp thành việc mới)',
+      send: 'Gửi chỉ dẫn cho {{name}}',
+      queue: 'Xếp thành việc mới (Alt+Enter)',
+    },
     cancelWaiting: {
       action: 'Hủy yêu cầu đang chờ',
       confirm: 'Hủy yêu cầu này? Phần việc đang dở và yêu cầu duyệt đang chờ sẽ không được thực hiện.',
@@ -3268,6 +3309,8 @@ export const vi = {
     stopNo: 'Không',
     stopping: 'Đang dừng…',
     label: 'Điều hướng việc của {{name}}',
+    // Spec 049: chỉ dẫn tới sau khi agent đã trả lời → thành việc mới.
+    lateLabel: 'Gửi khi {{name}} đã trả lời xong · thành việc #{{number}}',
     apply: 'Áp dụng',
     applyHint: 'Gửi tin này làm chỉ dẫn cho việc {{name}} đang làm cho bạn',
     queued: 'Chờ · bắt đầu sau việc hiện tại',

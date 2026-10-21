@@ -86,6 +86,9 @@ const DIALOGUE_KINDS = new Set<string>(['delegation', 'ask_parent', 'answer_chil
 /** Tin giữa agent (Spec 055 §2): thuộc một việc của agent — giao việc, câu tiến độ/kết quả của agent con, hỏi/đáp con ↔
  * cha, điều hướng. Câu hỏi/phiếu duyệt của agent con và câu người trả lời vẫn là tin của luồng chính. */
 export function isAgentDialogue(message: Message): boolean {
+  // Spec 049: chỉ dẫn người gửi cho run gốc (gõ khi agent đang chạy; không thuộc việc nào, `thread_id` NULL) là tin của
+  // luồng chính; chỉ dẫn cho việc agent giao (có `thread_id`) ở luồng của việc đó.
+  if (message.kind === 'guidance' && !message.thread_id) return false;
   return DIALOGUE_KINDS.has(message.kind ?? 'message')
     || (!!message.thread_id && (message.kind === 'progress' || message.kind === 'result'));
 }

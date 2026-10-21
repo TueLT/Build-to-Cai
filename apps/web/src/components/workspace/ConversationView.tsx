@@ -143,6 +143,9 @@ interface ConversationViewProps {
   /** Spec 055 §4: Điều hướng riêng một run của request đang chạy của viewer (`sourceMessageId` khi "Áp dụng" tin của
    * người khác); không truyền thì ẩn nút Điều hướng/Áp dụng. */
   onSteerRun?: (request: RequestView, run: RunView, text: string, sourceMessageId?: string) => void;
+  /** Spec 049: chữ gõ khi việc của viewer đang chạy → chỉ dẫn cho run gốc (Spec 055 §4); việc đã xong trước khi chỉ dẫn
+   * tới (409) thì gửi thành tin mới. Không truyền thì Enter xếp tin mới như trước. */
+  onRedirectRun?: (request: RequestView, run: RunView, text: string) => void;
   /** Spec 055 §4: Dừng riêng một run; không truyền thì ẩn nút Dừng. */
   onStopRun?: (run: RunView) => void;
   /** Wireframe 04/10: nhắn tiếp trong luồng của một việc đã xong — việc MỚI giao cùng agent, tiếp nối luồng đó
@@ -256,6 +259,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   onCancelQueued,
   onResumeRequest,
   onSteerRun,
+  onRedirectRun,
   onStopRun,
   onFollowUpTask,
   currentPersona,
@@ -720,6 +724,13 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const pausing = pauseRequest?.pause_state === 'pausing';
   const pausedRequest = pauseRequest?.pause_state === 'paused' ? pauseRequest : undefined;
   const guidanceMode = !!pausedRequest && !inputWait && !!onResumeRequest;
+  /* Spec 049: đúng một việc của viewer đang chạy trong hội thoại riêng → Enter gửi chữ làm chỉ dẫn cho run gốc, agent đọc ở
+     bước kế tiếp (không ngắt bước đang chạy); Alt+Enter hoặc nút cạnh nút gửi xếp thành việc mới. Có file đính kèm, đang
+     trả lời câu hỏi hoặc phòng nhóm (tin không @ là tin giữa người) thì như cũ. */
+  const redirectRun = runningRequest?.run_id ? runs[runningRequest.run_id] : undefined;
+  const redirectMode = !!onRedirectRun && !!redirectRun && !TERMINAL_RUN_STATUSES.includes(redirectRun.status)
+    && !inputWait && !guidanceMode && !isRoom && attachments.length === 0;
+  const redirectName = redirectMode ? refDisplay(redirectRun!.agent_ref).label : '';
   /* Spec 062 §6: việc có số của viewer (thẻ ghim); việc vừa xong còn "✓ Xong" vài giây rồi ẩn. */
   const openNumbered = useRef(new Set<string>());
   const [recentDone, setRecentDone] = useState<ReadonlySet<string>>(() => new Set());
@@ -854,11 +865,15 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   };
 
   /** Khung soạn gửi chữ (đã trim) và ref được @; trả true khi đã gửi (khung soạn xóa chữ). */
-  const sendText = React.useCallback((value: string, mentions: string[]): boolean => {
+  const sendText = React.useCallback((value: string, mentions: string[], queue = false): boolean => {
     if (!value || sending || replyPending || uploading || pausing) return false;
     if (routeHashRef.current(value)) { /* đã gửi vào việc #n */ }
     else if (inputWait) onReply(inputWait, value);
     else if (guidanceMode) onResumeRequest!(pausedRequest!, value);
+    // Spec 049: "/skill …" mở việc mới với skill đó, không phải chỉ dẫn.
+    else if (redirectMode && !queue && !mentions.length && !value.startsWith('/')) {
+      onRedirectRun!(runningRequest!, redirectRun!, value);
+    }
     else if (mentions.length) onSendMessage(value, mentions);
     else onSendMessage(value);
     // Tự gửi tin thì luôn kéo về đáy để thấy tin vừa gửi, kể cả khi đang đọc tin cũ.
@@ -866,7 +881,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     scrollToBottom('smooth');
     return true;
   }, [sending, replyPending, uploading, pausing, inputWait, guidanceMode, onReply, onResumeRequest, pausedRequest,
-    onSendMessage, scrollToBottom]);
+    redirectMode, onRedirectRun, runningRequest, redirectRun, onSendMessage, scrollToBottom]);
 
   /** Nút giao việc trong artifact của agent (`data-cai-action`, Spec 068 §7.5): gửi câu giao việc như gõ ở ô soạn của hội
    * thoại này, tới agent đã dựng thẻ (tác giả câu trả lời mang thẻ); phòng nhóm kèm @tên agent — tin không nhắc agent chỉ là tin
@@ -1202,7 +1217,12 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
     if (!fromAgent) {
       // Tin của người: nội dung trong khung màu — của mình (căn phải, xem MessageRow `own`) khác màu tin người khác.
       const steeredAgent = guidanceAgent(message);
-      const replyLabel = isOwnMessage && steeredAgent ? t('steer.label', { name: refDisplay(steeredAgent).label })
+      // Spec 049: chỉ dẫn tới khi agent đã viết xong câu trả lời → platform mở việc mới bằng chính tin này.
+      const lateTask = steeredAgent && message.run_id && message.request_id
+        ? requests.find((item) => item.request_id === message.request_id && item.run_id !== message.run_id) : undefined;
+      const replyLabel = isOwnMessage && steeredAgent && lateTask?.task_number != null
+        ? t('steer.lateLabel', { name: refDisplay(steeredAgent).label, number: lateTask.task_number })
+        : isOwnMessage && steeredAgent ? t('steer.label', { name: refDisplay(steeredAgent).label })
         : isOwnMessage && thread ? t('threads.replyTo', { name: refDisplay(thread.to_agent_ref).label }) : null;
       // Spec 055 §4 (Q10.3): tin của người khác nhắc agent đang làm việc cho viewer → nút "Áp dụng" (thành chỉ dẫn).
       const applyTo = !isOwnMessage && onSteerRun
@@ -1836,19 +1856,23 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         hashTasks={runningTasksOfMine}
         ariaLabel={inputWait ? t('conversation.replyToQuestion')
           : guidanceMode ? t('conversation.pause.guidancePlaceholder')
+          : redirectMode ? t('conversation.redirect.placeholder', { name: redirectName })
           : roomPlaceholder ?? t('conversation.placeholder')}
         placeholder={inputWait ? t('conversation.replyToQuestion')
           : guidanceMode ? t('conversation.pause.guidancePlaceholder')
+          : redirectMode ? t('conversation.redirect.placeholder', { name: redirectName })
           // Phòng và chat riêng cùng một placeholder; tên phòng và gợi ý "@" vẫn có trong nhãn cho screen reader.
           : t('conversation.composerPlaceholder')}
-        placeholderHints={inputWait || guidanceMode ? undefined : placeholderHints}
-        allowSlash={!inputWait && !guidanceMode}
+        placeholderHints={inputWait || guidanceMode || redirectMode ? undefined : placeholderHints}
+        allowSlash={!inputWait && !guidanceMode && !redirectMode}
         // Hội thoại mới mà danh bạ agent chưa về: chưa biết gửi cho ai, giữ nút gửi thay vì báo lỗi `no_target_agent`.
         sendBlocked={sending || replyPending || uploading || pausing || (!conversation && !targetAgentId)}
         sending={sending}
         sendLabel={sending ? t('conversation.sendingStatus') : inputWait ? t('conversation.replyToAgent')
-          : guidanceMode ? t('conversation.pause.sendGuidance') : t('conversation.send')}
+          : guidanceMode ? t('conversation.pause.sendGuidance')
+          : redirectMode ? t('conversation.redirect.send', { name: redirectName }) : t('conversation.send')}
         onSend={sendText}
+        queueLabel={redirectMode ? t('conversation.redirect.queue') : undefined}
         onOverlayChange={setComposerOverlay}
         onStop={runningRequest || retryingRequest ? () => pauseNow.current() : undefined}
         stopping={pausing}

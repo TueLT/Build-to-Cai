@@ -170,6 +170,8 @@ const CODE_MESSAGES = new Set([
   'template_not_configured', 'no_target_agent',
   // Spec 057 §5: lỗi của luồng đặt họp (phiếu duyệt có thông báo i18n riêng, đây là bản dự phòng cho banner chung).
   'attendee_not_in_org', 'not_organizer', 'user_account_not_connected',
+  // Spec 112: CSRF, phiên đăng nhập.
+  'csrf_rejected', 'session_not_found', 'no_current_session',
 ]);
 
 export function describeApiError(error: ApiError): string {
@@ -1309,6 +1311,16 @@ export const getMemberships = (devUser: string, signal?: AbortSignal) =>
 
 /** Thu hồi phiên Google ở server và xóa cookie. */
 export const logoutSession = () => request<unknown>('/auth/logout', { devUser: '', method: 'POST', body: {} });
+
+// --- Phiên đăng nhập của chính mình (Spec 112 §3–§4, hợp đồng Spec 140 §9): thiết bị, lần dùng cuối, đăng xuất từ xa ---
+export type SessionView = Schemas['SessionView'];
+export const listMySessions = (options: CallOptions) => request<Schemas['SessionsView']>('/me/sessions', options);
+/** Đăng xuất một phiên của mình; phiên hiện tại thì server xóa luôn cookie. 404 `session_not_found` = đã hết hiệu lực. */
+export const revokeMySession = (sessionId: string, options: CallOptions) =>
+  request<unknown>(`/me/sessions/${encodeURIComponent(sessionId)}`, { ...options, method: 'DELETE' });
+/** Đăng xuất mọi thiết bị khác, giữ phiên hiện tại; trả số phiên đã thu hồi. */
+export const revokeMyOtherSessions = (options: CallOptions) =>
+  request<Schemas['RevokeOtherSessionsReceipt']>('/me/sessions/revoke-others', { ...options, method: 'POST', body: {} });
 
 // --- Tự đăng ký org (Spec 098): theo cookie `cai_signup` do callback Google đặt; không gửi X-Dev-User ---
 export type SignupView = Schemas['SignupView'];
