@@ -11,7 +11,10 @@
 //    `_sample`, `_sample_b`, `_sample_debate` từ backend/tests/fixtures (tools/e2e/prepare_db.py).
 // 2. Chạy API (uvicorn, cổng CAI_E2E_API_PORT, mặc định 8000) và worker với CAI_ENV=test, nhận diện tạm X-Dev-User và model
 //    scripted (tests/e2e/model-scripts) — không gọi OpenAI; OPENAI_API_KEY bị xóa khỏi môi trường con.
-// 3. Một tiến trình con dừng thì dừng cả hai; Playwright kết thúc cây tiến trình này sau khi test xong.
+// 3. `CAI_E2E_FAKE_PROVIDERS=1` (`npm run test:e2e:failover`, Spec 120 §6): worker dùng model thật trỏ provider giả trên
+//    loopback (tools/e2e/fake_providers.py, cổng CAI_E2E_PROVIDER_PORT, mặc định 8767): OpenAI từ chối khóa (hoặc
+//    `CAI_E2E_FAKE_OPENAI=down`: 503), Anthropic trả lời, nên mọi lượt chạy trên model dự phòng. Không gọi provider thật.
+// 4. Một tiến trình con dừng thì dừng cả hai; Playwright kết thúc cây tiến trình này sau khi test xong.
 //    Log API/worker ghi vào .local/e2e/backend.log (ngoài git); tiến trình con dừng bất thường thì in
 //    phần cuối log ra stderr.
 //
@@ -67,6 +70,9 @@ const env = {
   PYTHONIOENCODING: 'utf-8',
 };
 delete env.OPENAI_API_KEY;
+delete env.OPENAI_BASE_URL;
+delete env.ANTHROPIC_API_KEY;
+delete env.ANTHROPIC_BASE_URL;
 delete env.VIRTUAL_ENV;
 delete env.CAI_MCP_ALLOWED_SERVERS;
 delete env.CAI_GOOGLE_SA_KEY_FILE;
@@ -126,8 +132,8 @@ function stopAll(code) {
   process.exit(code);
 }
 
-function start(name, args) {
-  const child = spawn(...uv(args), { cwd: repoRoot, env, stdio: ['ignore', 'pipe', 'pipe'] });
+function start(name, args, extraEnv = {}) {
+  const child = spawn(...uv(args), { cwd: repoRoot, env: { ...env, ...extraEnv }, stdio: ['ignore', 'pipe', 'pipe'] });
   const prefix = (stream) => {
     let buffer = '';
     stream.setEncoding('utf8');
@@ -170,9 +176,16 @@ async function waitForPort(port, timeoutMs = 30_000, label = 'fixture MCP server
 
 start('mcp', ['python', '../tools/mcp_fixture/servicedesk_server.py', '--port', mcpPort]);
 start('google', ['python', '../tools/mcp_google/server.py', '--port', googlePort, '--fake']);
+const fakeProviders = process.env.CAI_E2E_FAKE_PROVIDERS === '1';
+const providerPort = process.env.CAI_E2E_PROVIDER_PORT ?? '8767';
+if (fakeProviders) {
+  start('providers', ['python', '../tools/e2e/fake_providers.py', '--port', providerPort,
+    '--openai', process.env.CAI_E2E_FAKE_OPENAI ?? 'unusable']);
+}
 try {
   await waitForPort(mcpPort);
   await waitForPort(googlePort, 30_000, 'MCP server Google (fake)');
+  if (fakeProviders) await waitForPort(providerPort, 30_000, 'provider giả');
 } catch (error) {
   console.error(`[e2e] ${error.message} (log: ${logPath})`);
   stopAll(1);
@@ -187,6 +200,14 @@ if (prepare.status !== 0) {
 }
 
 start('api', ['uvicorn', '--factory', 'api.main:create_app', '--host', '127.0.0.1', '--port', apiPort]);
-start('worker', ['python', '-m', 'harness.coordination.runner']);
+// Chỉ worker nhận khóa giả: seed và API chạy như E2E thường (không embed bằng provider giả).
+start('worker', ['python', '-m', 'harness.coordination.runner'], fakeProviders ? {
+  CAI_MODEL_PROVIDER: 'openai',
+  CAI_MODEL_SCRIPT: '',
+  OPENAI_API_KEY: 'test-only-fake-openai',
+  OPENAI_BASE_URL: `http://127.0.0.1:${providerPort}/v1`,
+  ANTHROPIC_API_KEY: 'test-only-fake-anthropic',
+  ANTHROPIC_BASE_URL: `http://127.0.0.1:${providerPort}`,
+} : {});
 
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => stopAll(0));

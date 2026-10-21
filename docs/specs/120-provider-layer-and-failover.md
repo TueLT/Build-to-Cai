@@ -163,7 +163,12 @@ một facade cùng mặt `.responses.create/parse/stream` và thuộc tính `pro
 
 - `uv run pytest tests/unit/test_provider_anthropic.py tests/unit/test_provider_chat.py tests/unit/test_provider_router.py
   tests/unit/test_model_failover.py tests/unit/test_provider_recorded.py` — xanh (tiêu chí 1–8).
-- Bộ đầy đủ trước merge: `npm run build`, `npm test`, `npm run test:api`, `npm run test:db`, một lượt trình duyệt.
+- Diễn tập trên trình duyệt: `npm run test:e2e:failover` (`tests/e2e-failover/provider-failover.spec.ts`, provider giả
+  `tools/e2e/fake_providers.py`): OpenAI từ chối khóa → một request OpenAI, Claude trả lời, người dùng thấy câu trả lời;
+  tin nhắn sau trong cùng hội thoại không gọi lại OpenAI (mạch mở). Xanh 21/10/2026.
+- Bộ đầy đủ trước merge: `npm run build`, `npm test` (912), `npm run test:api` (2582), `npm run test:db` — xanh trừ
+  `test_queue.py::test_parallel_claims_never_exceed_cap` và `test_debate_flow.py::test_tree_budget_mid_debate…`, cùng
+  lỗi trên `main` (đã kiểm trên worktree `main`).
 
 Chờ khóa (owner-actions bước 4): ghi fixture thật bằng `uv run --env-file ../.env --directory backend python -m
 scripts.record_provider_fixtures --provider anthropic`, chạy một run thật trên Claude và một lần diễn tập dự phòng.
