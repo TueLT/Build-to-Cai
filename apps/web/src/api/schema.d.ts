@@ -859,6 +859,28 @@ export interface paths {
      */
     put: operations["update_user_preferences"];
   };
+  "/api/v1/me/sessions": {
+    /**
+     * List My Sessions
+     * @description Phiên Google còn hiệu lực của chính mình (thiết bị, lần dùng cuối, IP rút gọn), đánh dấu phiên hiện tại.
+     */
+    get: operations["list_my_sessions"];
+  };
+  "/api/v1/me/sessions/revoke-others": {
+    /**
+     * Revoke My Other Sessions
+     * @description Đăng xuất mọi phiên khác của chính mình, giữ phiên hiện tại. Không đi bằng phiên Google (người mẫu) → 409
+     * `no_current_session`.
+     */
+    post: operations["revoke_my_other_sessions"];
+  };
+  "/api/v1/me/sessions/{session_id}": {
+    /**
+     * Revoke My Session
+     * @description Đăng xuất một phiên của chính mình. Phiên không thuộc mình, đã thu hồi hay hết hạn → 404 `session_not_found`.
+     */
+    delete: operations["revoke_my_session"];
+  };
   "/api/v1/me/workspace": {
     /**
      * Get Workspace
@@ -6397,6 +6419,14 @@ export interface components {
       text?: string | null;
     };
     /**
+     * RevokeOtherSessionsReceipt
+     * @description Số phiên khác vừa bị đăng xuất (phiên hiện tại giữ nguyên).
+     */
+    RevokeOtherSessionsReceipt: {
+      /** Revoked */
+      revoked: number;
+    };
+    /**
      * RoleConfigView
      * @description Toàn bộ role của org theo Template version hiện hành.
      *
@@ -6995,6 +7025,53 @@ export interface components {
       files: components["schemas"]["FileSearchHit"][];
       /** Messages */
       messages: components["schemas"]["MessageSearchHit"][];
+    };
+    /**
+     * SessionView
+     * @description Một phiên đăng nhập Google còn hiệu lực của chính người gọi (Spec 112 §3). `current` = phiên của request này.
+     * `user_agent` cắt ở 256 ký tự; `ip_hint` là mạng rút gọn (IPv4 /24, IPv6 /48), không phải IP đầy đủ.
+     */
+    SessionView: {
+      /**
+       * Auth Method
+       * @constant
+       */
+      auth_method: "google";
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Current */
+      current: boolean;
+      /**
+       * Expires At
+       * Format: date-time
+       */
+      expires_at: string;
+      /** Ip Hint */
+      ip_hint?: string | null;
+      /**
+       * Last Seen At
+       * Format: date-time
+       */
+      last_seen_at: string;
+      /** Session Id */
+      session_id: string;
+      /** User Agent */
+      user_agent?: string | null;
+    };
+    /**
+     * SessionsView
+     * @description Phiên còn hiệu lực của chính người gọi, dùng gần nhất trước. Người mẫu (dev identity) không có phiên → rỗng.
+     * `idle_timeout_seconds` = hạn khi không dùng của deployment (`CAI_SESSION_IDLE_SECONDS`) để trang giải thích cho người
+     * dùng.
+     */
+    SessionsView: {
+      /** Idle Timeout Seconds */
+      idle_timeout_seconds: number;
+      /** Items */
+      items: components["schemas"]["SessionView"][];
     };
     /** SetAgentStatusCommand */
     SetAgentStatusCommand: {
@@ -15745,6 +15822,173 @@ export interface operations {
       };
       /** @description Not Implemented */
       501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * List My Sessions
+   * @description Phiên Google còn hiệu lực của chính mình (thiết bị, lần dùng cuối, IP rút gọn), đánh dấu phiên hiện tại.
+   */
+  list_my_sessions: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["SessionsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Revoke My Other Sessions
+   * @description Đăng xuất mọi phiên khác của chính mình, giữ phiên hiện tại. Không đi bằng phiên Google (người mẫu) → 409
+   * `no_current_session`.
+   */
+  revoke_my_other_sessions: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["RevokeOtherSessionsReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Revoke My Session
+   * @description Đăng xuất một phiên của chính mình. Phiên không thuộc mình, đã thu hồi hay hết hạn → 404 `session_not_found`.
+   */
+  revoke_my_session: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        session_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        content: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };

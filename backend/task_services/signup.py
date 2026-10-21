@@ -30,7 +30,9 @@ from persistence.audit import UNKNOWN_ORG_ID, append_audit
 from persistence.google_identities import normalize_email
 from persistence.schema import google_identities, orgs, principals
 from runtime_config import google_signin_settings, session_secret, signup_daily_limit
-from task_services.auth import CALENDAR_RETURN_PATH, AuthServices, SignupTicket, mask_email, read_signup_ticket
+from task_services.auth import (
+    CALENDAR_RETURN_PATH, AuthServices, Device, SignupTicket, mask_email, read_signup_ticket,
+)
 from task_services.connectors import ConnectorServices
 from task_services.platform import PlatformServices, utcnow
 from template.catalog import CatalogEntry, get_entry, load_catalog, load_full
@@ -119,9 +121,10 @@ def _free_ids(conn: Connection, slug: str) -> tuple[str, str]:
 
 
 class SignupServices:
-    def __init__(self, services: PlatformServices) -> None:
+    def __init__(self, services: PlatformServices, *, device: Device | None = None) -> None:
         self.services = services
         self.engine = services.engine
+        self._device = device
 
     @staticmethod
     def _enabled() -> int:
@@ -176,7 +179,7 @@ class SignupServices:
                              reason_code="signup_limit_reached")
             raise SignupLimitReached()
         bind_request_org(org_id)
-        session_token = AuthServices(self.services).new_session(org_id, admin_id)
+        session_token = AuthServices(self.services, device=self._device).new_session(org_id, admin_id)
         # Như lần đăng nhập đầu (Spec 057, sửa 06/10/2026): mời kết nối Calendar bằng cùng tài khoản.
         chained = ConnectorServices(self.services).chain_link_after_signin(
             admin_id, expected_email=email, return_path=f"{CALENDAR_RETURN_PATH}?{urlencode({'next': NEXT_PATH})}")

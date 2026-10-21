@@ -2890,6 +2890,29 @@ Vận hành Google Cloud: [google-workspace-setup.md §11](../guides/google-work
 - `GET /auth/me` (`identity.read` trên chính mình) → principal, org, tên, `auth_method`, `google_email`. `POST /auth/logout`
   → có phiên hợp lệ thì `identity.link` trên chính mình + thu hồi; luôn xóa cookie; trả `{signed_out}`.
 
+### Phiên đăng nhập, CSRF và header bảo mật (Spec 112)
+
+[Spec 112](../specs/112-sign-in-sessions-and-request-hardening.md) §1–§6.
+
+- Hạn phiên: tuyệt đối 7 ngày + không dùng quá `CAI_SESSION_IDLE_SECONDS` (mặc định 86400, 900–604800). `resolve_session`
+  lọc `last_seen_at`, kéo `last_seen_at` tối đa 5 phút một lần (`SESSION_TOUCH_SECONDS`). Migration 0083 thêm
+  `last_seen_at`, `user_agent` (≤ 256 ký tự), `ip_hint` (IPv4 /24, IPv6 /48; không lưu IP đầy đủ).
+- `api/client_ip.py`: `CAI_TRUSTED_PROXY_HOPS=N` (0–5, AWS = 2) lấy phần tử thứ N từ phải của `X-Forwarded-For`; chuỗi
+  ngắn hơn hoặc 0 → địa chỉ peer. Thiết bị (User-Agent + `ip_hint`) ghi khi tạo phiên (đăng nhập, tự đăng ký).
+- `/api/v1/me/sessions` (`api/me_sessions.py`, `task_services/sessions.py`): `GET` (phiên còn hiệu lực của chính mình,
+  `current`, `idle_timeout_seconds`), `DELETE /{session_id}` (204; xóa phiên hiện tại thì xóa cookie; không thuộc mình
+  → 404 `session_not_found`), `POST /revoke-others` (`{revoked}`; người mẫu → 409 `no_current_session`). Quyền
+  `identity.read`/`identity.link` trên chính mình; audit `auth.session_revoked`, `auth.sessions_revoked_others`.
+  Web: mục Cài đặt › Phiên đăng nhập (`SessionsSettings.tsx`), chỉ hiện với phiên Google.
+- `api/request_guard.py` (`RequestGuardMiddleware`, ASGI thuần, trước định tuyến): method không an toàn có
+  `Sec-Fetch-Site` khác `same-origin`/`none`, hoặc không có Fetch Metadata mà `Origin` khác host của request (theo
+  `X-Forwarded-Host`/`-Proto` khi có) → 403 `csrf_rejected`, trừ origin trong `CAI_ALLOWED_ORIGINS`. Header mặc định
+  của mọi response API (route đặt riêng thì giữ của route): `nosniff`, `X-Frame-Options: DENY`,
+  CSP `default-src 'none'; frame-ancestors 'none'`, `Cache-Control: no-store`, CORP `same-origin`; HSTS 1 năm chỉ khi
+  `CAI_ENV=production`.
+- E2E: `start-backend.mjs` đặt `CAI_SESSION_SECRET` ngẫu nhiên mỗi lần chạy (ghi `.local/e2e/session-secret`);
+  `tools/e2e/seed_session.py` chèn phiên Google cho test `sessions.spec.ts` (`@ns:ST-5`).
+
 ### Liên kết Google ↔ người (`task_services/google_identity.py`)
 
 - Bảng `google_identities` (org, principal PK; `email` lowercase, `sub` NULL tới lần đăng nhập đầu; unique toàn cục theo
