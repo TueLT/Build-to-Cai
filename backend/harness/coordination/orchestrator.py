@@ -943,7 +943,8 @@ class Coordinator:
     # --- Chỉ dẫn mới khi đang chờ con (Spec 066 §3) ---
 
     def _seen_guidance(self, run_id: str, values: Mapping[str, Any]) -> dict[str, Any]:
-        """Run vào `waiting_children`: chỉ dẫn graph đã đưa vào history (`guidance_revision` của state) là đã thấy."""
+        """Run vào `waiting_children` hoặc kết thúc: chỉ dẫn graph đã đưa vào history (`guidance_revision` của state) là
+        đã thấy."""
         state_seen = int(values.get("guidance_revision", 0) or 0)
         if state_seen <= self._runs.get(run_id).guidance_seen_revision:
             return {}
@@ -1141,8 +1142,11 @@ class Coordinator:
             output["publish_to_conversation"] = True
             if values.get("report"):
                 output["report"] = values["report"]
+        # Spec 049: ghi số chỉ dẫn graph đã đưa vào history; chỉ dẫn tới sau lượt model cuối thành việc tiếp nối khi
+        # request xong (`TurnQueue.finish`).
         run = self._runs.update(
-            run_id, status=values["status"], output=output or None, failure=values.get("failure")
+            run_id, status=values["status"], output=output or None, failure=values.get("failure"),
+            **self._seen_guidance(run_id, values),
         )
         if run.status == "failed" and (run.failure or {}).get("code") == TREE_BUDGET_EXCEEDED:
             # Hết budget của cả cây: dừng mọi run còn mở trong cây (Spec 015 §2, Q15.13).

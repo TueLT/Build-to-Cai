@@ -2674,6 +2674,12 @@ export const en: Translations = {
       guidancePlaceholder: 'Type new guidance for the agent…',
       sendGuidance: 'Send guidance and continue',
     },
+    // Spec 049: typing while your task runs = an instruction the agent reads at its next step; Alt+Enter queues a new task.
+    redirect: {
+      placeholder: 'Redirect {{name}} while it works… (Alt+Enter: queue as a new task)',
+      send: 'Send instruction to {{name}}',
+      queue: 'Queue as a new task (Alt+Enter)',
+    },
     cancelWaiting: {
       action: 'Cancel waiting request',
       confirm: 'Cancel this request? Unfinished work and the pending approval will not be carried out.',
@@ -3285,6 +3291,8 @@ export const en: Translations = {
     stopNo: 'No',
     stopping: 'Stopping…',
     label: 'Steering {{name}}’s task',
+    // Spec 049: an instruction that arrived after the agent answered becomes a new task.
+    lateLabel: 'Sent after {{name}} had answered · became task #{{number}}',
     apply: 'Apply',
     applyHint: 'Send this message as guidance to the task {{name}} is doing for you',
     queued: 'Waiting · starts after the current task',

@@ -1938,6 +1938,49 @@ cùng run, tool đã chọn bị bỏ, tin chỉ dẫn + audit; không dừng đ
 - Test: `test_pause_and_redirect_flow.py` (mốc dừng ở request + danh sách hội thoại, xóa khi tiếp tục), web
   `pausedSince.test.tsx` (định dạng, Workspace), `Sidebar.test.tsx`, `ConversationView.test.tsx`.
 
+### Gõ khi agent đang chạy = chỉnh hướng (Spec 049)
+
+[Spec 049](../specs/049-type-to-redirect.md). Không tạm dừng: chữ gõ khi việc của viewer đang chạy là chỉ dẫn cho run gốc qua
+route điều hướng của Spec 055 §4, agent đọc ở bước kế tiếp.
+
+```mermaid
+sequenceDiagram
+    participant W as Web (khung soạn)
+    participant A as API
+    participant G as Graph run gốc
+    participant Q as TurnQueue.finish
+    W->>A: Enter: POST guidance cho run gốc
+    A-->>W: 202, tin chỉ dẫn, guidance_revision tăng 1
+    alt Run còn bước model
+        G->>G: đầu lượt kế tiếp: chỉ dẫn vào history
+    else Đang chờ con
+        G->>G: lượt guidance_waiting (Spec 066 §3)
+    else Đang viết câu trả lời cuối
+        G->>Q: run xong khi còn chỉ dẫn chưa đọc
+        Q->>Q: request queued mới mở bằng chính tin chỉ dẫn
+    end
+    A-->>W: 409 khi việc đã xong, web gửi chữ thành tin mới
+```
+
+- Web (`ConversationView.tsx`): `redirectMode` khi đúng một việc của viewer đang chạy (`runningOwnRequest`), run gốc chưa kết
+  thúc, hội thoại riêng, không có file đính kèm, không đang trả lời câu hỏi/đã tạm dừng. Placeholder và nhãn nút gửi nêu tên
+  agent; "/skill …" và tin có "@" vẫn là việc mới. `ConversationComposer` nhận `queueLabel`: Alt+Enter hoặc nút "Xếp thành việc
+  mới" (icon `ListEnd`) gửi `onSend(text, mentions, queue=true)` → tin mới xếp hàng như Spec 029. Ô trống vẫn là nút Dừng.
+- `useConversation.steer(…, { fallbackToMessage: true })`: 409 (request không còn active, version khác, run đã kết thúc) →
+  `sendMessage(text)`; lỗi khác hiện như cũ. App nối `onRedirectRun`.
+- Tin chỉ dẫn cho run gốc (`kind = guidance`, `thread_id` NULL) là tin của luồng chính (`isAgentDialogue` = false) với nhãn
+  "Điều hướng việc của <agent>"; tin đã thành việc mới (request của tin khác request của run) ghi "Gửi khi <agent> đã trả lời xong
+  · thành việc #n". Chỉ dẫn cho việc con vẫn ở luồng của việc.
+- Backend: `Coordinator` ghi `runs.guidance_seen_revision` = `guidance_revision` của state khi run kết thúc (như khi vào
+  `waiting_children`). `TurnQueue._transition(active → finished)` gọi `TurnQueue.follow_up_late_guidance` trong cùng
+  transaction: run gốc `succeeded`, không bị Dừng, có tin `msg:<run>:guidance:<n>` (n > seen) của requester → mỗi tin một
+  request `queued` (cùng requester và agent, `task_number` mới, chế độ duyệt pin lại), `messages.request_id` chuyển sang request
+  mới, event `request.status_changed`, audit `run.guidance_follow_up` (`reason_code = guidance_after_final_turn`). Đường dọn
+  lỗi (`finish_locked`, dead letter, kết quả một phần) không tạo việc tiếp nối.
+- Test: integration `tests/integration/test_type_to_redirect_flow.py` (chỉ dẫn trong lượt cuối → việc mới chạy với objective là
+  chỉ dẫn, history có câu trả lời trước; chỉ dẫn trước lượt cuối → run đọc, không việc mới); web `TypeToRedirect.test.tsx`;
+  E2E `tests/e2e/redirect.spec.ts` (`@ns:CV-7`, kịch bản `model-scripts/redirect.json`).
+
 ## 40. Function calling gốc (Spec 043)
 
 [Spec 043](../specs/043-native-function-calling.md). Công tắc `CAI_MODEL_PROTOCOL=native|decision` (mặc định `native`),

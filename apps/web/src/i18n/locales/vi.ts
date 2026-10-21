@@ -2685,6 +2685,12 @@ export const vi = {
       guidancePlaceholder: 'Nhập chỉ dẫn mới cho agent…',
       sendGuidance: 'Gửi chỉ dẫn và tiếp tục',
     },
+    // Spec 049: gõ khi việc của bạn đang chạy = chỉ dẫn cho agent ở bước kế tiếp; Alt+Enter xếp thành việc mới.
+    redirect: {
+      placeholder: 'Chỉnh hướng {{name}} đang làm… (Alt+Enter: xếp thành việc mới)',
+      send: 'Gửi chỉ dẫn cho {{name}}',
+      queue: 'Xếp thành việc mới (Alt+Enter)',
+    },
     cancelWaiting: {
       action: 'Hủy yêu cầu đang chờ',
       confirm: 'Hủy yêu cầu này? Phần việc đang dở và yêu cầu duyệt đang chờ sẽ không được thực hiện.',
@@ -3303,6 +3309,8 @@ export const vi = {
     stopNo: 'Không',
     stopping: 'Đang dừng…',
     label: 'Điều hướng việc của {{name}}',
+    // Spec 049: chỉ dẫn tới sau khi agent đã trả lời → thành việc mới.
+    lateLabel: 'Gửi khi {{name}} đã trả lời xong · thành việc #{{number}}',
     apply: 'Áp dụng',
     applyHint: 'Gửi tin này làm chỉ dẫn cho việc {{name}} đang làm cho bạn',
     queued: 'Chờ · bắt đầu sau việc hiện tại',
