@@ -1,7 +1,7 @@
 """Helper dùng chung cho các service ghi Template version từ `/admin/` (Spec 061).
 
-Cùng quy ước với `role_config` (Spec 056): ghi chỉ chạy ở `local`/`test`/`demo`, `expected_template_version` chống ghi
-đè, `Idempotency-Key` replay cùng receipt, validate bằng `check_template` và audit trong cùng transaction.
+Cùng quy ước với `role_config` (Spec 056): quyền theo role ở mọi môi trường (Spec 112 §3.8), `expected_template_version`
+chống ghi đè, `Idempotency-Key` replay cùng receipt, validate bằng `check_template` và audit trong cùng transaction.
 """
 
 import hashlib
@@ -14,8 +14,7 @@ from api.errors import ApiError
 from domain.canonical import canonical_json
 from persistence.audit import append_audit
 from persistence.schema import idempotency_keys
-from runtime_config import demo_features_allowed
-from task_services.platform import Conflict, Denied
+from task_services.platform import Conflict
 from template.errors import TemplateError
 from template.loader import check_template
 from template.model import Template
@@ -24,11 +23,6 @@ from template.repository import current_pin
 
 def digest_of(payload: Any) -> str:
     return hashlib.sha256(canonical_json(payload).encode()).hexdigest()
-
-
-def require_demo_environment() -> None:
-    if not demo_features_allowed():
-        raise Denied("demo_configuration_only")
 
 
 def check_version(conn, org: str, expected: int) -> int:

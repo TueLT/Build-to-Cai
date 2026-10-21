@@ -1,7 +1,7 @@
 """Thiết lập model của org (Spec 033): trần token, model áp cho mọi agent, budget lượt model, tóm tắt suy nghĩ.
 
 Thiết lập ảnh hưởng mọi agent của org nên đọc/lưu cần `agent.configure` trên **mọi** agent của Template hiện hành
-(người giám sát các agent đó); thiếu một agent là 403. Như config editor, chỉ chạy ở `local`/`test`/`demo`.
+(người giám sát các agent đó); thiếu một agent là 403. Như config editor, chạy ở mọi môi trường (Spec 112 §3.8).
 
 Giá trị None = không ghi đè. Env là trần, giá trị org chỉ hạ xuống:
 - `max_output_tokens`: 1..CAI_MODEL_MAX_OUTPUT_TOKENS.
@@ -34,7 +34,7 @@ from persistence.audit import append_audit
 from persistence.model_settings import EnvDefaults, OrgModelSettings, current_model_settings, model_settings_history
 from persistence.schema import org_model_settings
 from runtime_config import (
-    demo_features_allowed, positive_number, reasoning_summary_mode, run_budgets_from_env, token_time_budgets_from_env,
+    positive_number, reasoning_summary_mode, run_budgets_from_env, token_time_budgets_from_env,
 )
 from task_services.agent_configuration import config_directory
 from task_services.pagination import paginate_authorized
@@ -67,10 +67,7 @@ class ModelSettingsServices:
         self.config_dir = config_dir or config_directory()
 
     def _context(self, caller):
-        context = self.services.viewer(caller)
-        if not demo_features_allowed():
-            raise Denied("demo_configuration_only")
-        return context
+        return self.services.viewer(caller)
 
     def _authorize_all(self, context, digest):
         """`agent.configure` trên mọi agent của org; dừng ở agent đầu tiên bị từ chối (Denied → 403)."""

@@ -1,8 +1,7 @@
 """Route cấu hình Template `/api/v1/admin/template-config` và quản trị thành viên `/api/v1/admin/members` (Spec 061).
 
 Cả hai cần `role.manage` trên org của caller (đọc cấu hình cũng vậy vì nội dung gồm instructions của agent); mỗi lần ghi
-tạo Template version mới (bất biến) rồi mới trả receipt, có audit. Chỉ chạy ở `local`/`test`/`demo`; `production` → 403
-`demo_configuration_only`.
+tạo Template version mới (bất biến) rồi mới trả receipt, có audit, ở mọi môi trường (Spec 112 §3.8).
 """
 
 from typing import Annotated, Any

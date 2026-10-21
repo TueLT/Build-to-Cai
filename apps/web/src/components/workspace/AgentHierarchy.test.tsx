@@ -33,10 +33,10 @@ function stubReadable() {
   });
 }
 
-/** Môi trường không mở config editor hoặc viewer thiếu agent.read: mọi cấu hình trả 403. */
+/** Viewer thiếu agent.read: mọi cấu hình trả 403. */
 function stubDenied() {
   return stubFetch((url) => {
-    if (url.includes('/configuration')) return errorResponse(403, 'demo_configuration_only', 'Không được phép');
+    if (url.includes('/configuration')) return errorResponse(403, 'forbidden', 'Không được phép');
     if (url.includes('/api/v1/routines')) return jsonResponse({ items: [], next_cursor: null });
     return undefined;
   });
@@ -79,7 +79,7 @@ describe('Sơ đồ phân cấp agent trên Workspace', () => {
     let activity = [{ agent_id: COORDINATOR, state: 'working', working_runs: 1, waiting_runs: 0 }];
     const stub = stubFetch((url) => {
       if (url.endsWith('/api/v1/agent-activity')) return jsonResponse({ items: activity });
-      if (url.includes('/configuration')) return errorResponse(403, 'demo_configuration_only', 'Không được phép');
+      if (url.includes('/configuration')) return errorResponse(403, 'forbidden', 'Không được phép');
       if (url.includes('/api/v1/routines')) return jsonResponse({ items: [], next_cursor: null });
       return undefined;
     });

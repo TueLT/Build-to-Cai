@@ -411,7 +411,7 @@ describe('MembersView — hồ sơ agent', () => {
     tool_options: [], corpus_options: [], skill_options: [], effect_options: [], delegate_options: [], parent_options: [],
   };
 
-  /** Danh bạ + cấu hình agent; `config` = null thì GET cấu hình trả `demo_configuration_only` (như `production`). */
+  /** Danh bạ + cấu hình agent; `config` = null thì GET cấu hình trả 403 (viewer thiếu `agent.read`). */
   function agentHandler({ config = CONFIG as object | null, members = MEMBERS, extra }: {
     config?: object | null; members?: typeof MEMBERS; extra?: (url: string, init?: RequestInit) => Response | undefined;
   } = {}) {
@@ -419,7 +419,7 @@ describe('MembersView — hồ sơ agent', () => {
       const handled = extra?.(url, init);
       if (handled) return handled;
       if (url.includes(`/api/v1/agents/${ORCH}/configuration`)) {
-        return config ? jsonResponse(config) : errorResponse(403, 'demo_configuration_only', 'Config editor chỉ bật ở local/test/demo');
+        return config ? jsonResponse(config) : errorResponse(403, 'forbidden', 'Không đủ quyền');
       }
       if (url.includes('/memory')) return jsonResponse(MEMORY);
       if (url.includes(`/api/v1/members/${ORCH}`)) {
@@ -482,7 +482,7 @@ describe('MembersView — hồ sơ agent', () => {
     expect(await screen.findByText('Kho memory còn trống.')).toBeInTheDocument();
   });
 
-  it('production (GET cấu hình bị demo_configuration_only): không có tab Cấu hình, Tổng quan hiện đủ cấu hình chỉ đọc', async () => {
+  it('thiếu agent.read (GET cấu hình 403): không có tab Cấu hình, Tổng quan hiện đủ cấu hình chỉ đọc', async () => {
     stubFetch(agentHandler({ config: null }));
     renderAgent();
     const profile = await screen.findByRole('article', { name: 'Điều phối mẫu' });

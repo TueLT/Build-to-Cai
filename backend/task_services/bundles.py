@@ -2,7 +2,7 @@
 
 - **Quyền:** xuất/nhập skill và Template cần `role.manage` trên org (như màn Template, `TemplateConfigServices._manage`);
   nhập Template có binding tool `mcp` cần thêm `connector.manage` (Spec 016). Xuất space cần `space.manage` ở org gốc
-  (`SpaceServices._manage`). Mọi lần kiểm bind digest của thao tác; chỉ `local`/`test`/`demo` như màn Template.
+  (`SpaceServices._manage`). Mọi lần kiểm bind digest của thao tác; chạy ở mọi môi trường như màn Template.
 - **Nhập luôn qua xem trước:** `preview_*` đọc gói, validate như seed và trả thay đổi; `apply_*` nhận lại đúng file kèm
   `expected_bundle_digest` (lệch → `409 bundle_changed`) và version gốc mong đợi, kiểm lại mọi thứ trong transaction.
 - **Skill** (Spec 160): lưu bằng đúng `TemplateConfigServices.save` (một version, khóa `skill_files_locked` chỉ mở cho

@@ -88,8 +88,8 @@ Quyết định dưới sự chấp thuận chung của owner ngày 21/10/2026.
 7. **Quyền:** dùng lại `role.manage` trên `org:<org>` (như đọc/sửa màn Template), không thêm action. Admin bấm Lưu sau khi
    xem trước chính là bước duyệt (như lưu ở màn Template; không dựng luồng duyệt riêng).
 8. **Đơn vị:** một file chứa một hoặc nhiều skill; không có "gói skill" có tên riêng.
-9. **Môi trường:** như màn Template: chỉ `local`/`test`/`demo` (`require_demo_environment`), để một công tắc duy nhất bật
-   màn Template và nhập/xuất ở production khi bước 3 mở.
+9. **Môi trường:** như màn Template. Từ [Spec 112](112-sign-in-sessions-and-request-hardening.md) §9 màn Template chạy ở
+   mọi môi trường theo quyền + audit (`require_demo_environment` đã bỏ), nên nhập/xuất cũng vậy.
 10. **Nguồn gốc:** không ghi `cai-source` vào skill; audit `skill.imported` ghi digest của gói và id skill.
 
 ## Thiết kế

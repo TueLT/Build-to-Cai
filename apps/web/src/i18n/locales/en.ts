@@ -240,7 +240,6 @@ export const en: Translations = {
   apiError: {
     server: 'cAI hit an error handling this. Try again in a few minutes; if it keeps failing, send the request ID to your admin.',
     technical: 'Technical details',
-    demo_configuration_only: 'This environment does not allow editing agent configuration (local/test/demo only).',
     template_not_configured: 'Your organization is not fully set up yet. Ask your admin to finish setup.',
     attendee_not_in_org: 'Some invitees are not in the org or have not linked a Google account.',
     not_organizer: 'You are not the organizer of this event, so you cannot reschedule or cancel it.',
