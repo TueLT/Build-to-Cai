@@ -177,7 +177,7 @@ describe('Spec 062 §3 (D3): "Đang xem yêu cầu…" → "Đang lập kế ho�
       subscribePlanDrafting: (listener: (event: PlanDraftingEvent) => void) => {
         listeners.add(listener);
         return () => { listeners.delete(listener); };
-      } };
+      }, subscribeNotifications: () => () => {} };
     const fresh = { 'run-1': run({ status: 'running', has_plan: false }) };
     render(
       <WorkspaceStreamContext.Provider value={stream}>

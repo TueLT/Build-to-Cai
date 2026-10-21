@@ -76,6 +76,22 @@ describe('useWorkspaceStream với event dòng hoạt động', () => {
     expect(result.current.revision).toBe(1);
     unmount();
   });
+
+  it('Spec 140 §5: notification.created báo id cho listener một lần dù frame lặp', async () => {
+    const created = { event_id: 'evt-2', event_type: 'notification.created',
+      payload: { notification_id: 'ntf-1', sequence: 3 } };
+    const frame = `event: notification.created\nid: c2\ndata: ${JSON.stringify(created)}\n\n`;
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(sseBody([
+      'event: ready\ndata: {"frame_type":"ready","cursor":"c0"}\n\n', frame, frame]), {
+      status: 200, headers: { 'content-type': 'text/event-stream' } }))));
+    const ids: string[] = [];
+    const { result, unmount } = renderHook(() => useWorkspaceStream('user-sample-manager'));
+    result.current.subscribeNotifications((id) => ids.push(id));
+    await waitFor(() => expect(ids).toEqual(['ntf-1']));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(ids).toEqual(['ntf-1']);
+    unmount();
+  });
 });
 
 describe('useRunActivity với cây run đã kết thúc', () => {
@@ -91,7 +107,7 @@ describe('useRunActivity với cây run đã kết thúc', () => {
     const stream = (revision: number) => ({
       revision, status: 'live' as const, retry: () => {}, subscribeAnswerDeltas: () => () => {},
       subscribeReasoningDeltas: () => () => {}, subscribeActivity: () => () => {}, subscribeTyping: () => () => {},
-      subscribePlanDrafting: () => () => {},
+      subscribePlanDrafting: () => () => {}, subscribeNotifications: () => () => {},
     });
     let revision = 0;
     const wrapper = ({ children }: { children: ReactNode }) =>

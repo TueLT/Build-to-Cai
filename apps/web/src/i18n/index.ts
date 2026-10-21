@@ -29,10 +29,16 @@ i18n
     },
   });
 
+// `<html lang>` theo ngôn ngữ đang dùng (cả lúc mở trang với ngôn ngữ đã lưu), để trình đọc màn hình đọc đúng giọng.
+const applyDocumentLanguage = (lng: string) => {
+  if (typeof document !== 'undefined') document.documentElement.lang = lng.startsWith('en') ? 'en' : 'vi';
+};
+applyDocumentLanguage(i18n.language);
+i18n.on('languageChanged', applyDocumentLanguage);
+
 export const changeLanguage = (lng: 'vi' | 'en') => {
   if (typeof window !== 'undefined') {
     localStorage.setItem('cai-language', lng);
-    document.documentElement.lang = lng;
   }
   return i18n.changeLanguage(lng);
 };

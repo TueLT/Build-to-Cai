@@ -33,7 +33,7 @@ describe('ActionWidget "Cần bạn xử lý"', () => {
     const onOpenConversation = vi.fn();
     const asking = [{ conversation_id: 'conv-1', target_agent_id: 'agent-a', created_at: '2026-10-14T00:00:00Z', version: 1,
       title: 'Báo cáo tuần', waiting_reason: 'access' as const, waiting_since: '2026-10-14T01:00:00Z' }];
-    const duplicate = { notification_id: 'n1', kind: 'access.requested', target_ref: 'conv-1', sequence: 1,
+    const duplicate = { notification_id: 'n1', kind: 'access.requested', category: 'approvals' as const, target_ref: 'conv-1', sequence: 1,
       summary: 'Agent đang chờ xử lý quyền truy cập.', created_at: '2026-10-14T01:00:00Z', read_at: null };
     render(
       <ActionWidget size="m" unread={[duplicate]} waiting={[]} asking={asking} humanize={(text) => text} refLabel={() => 'A01'}
@@ -47,7 +47,7 @@ describe('ActionWidget "Cần bạn xử lý"', () => {
 
   it('Spec 097: thông báo và việc chờ hiện chữ thường, tooltip là chữ đầy đủ không markdown', () => {
     // Spec 096: chỉ thông báo có việc đi kèm vào widget, nên mẫu markdown đặt ở thông báo duyệt.
-    const note = { notification_id: 'n1', kind: 'approval.requested', target_ref: 'prp-1', sequence: 1,
+    const note = { notification_id: 'n1', kind: 'approval.requested', category: 'approvals' as const, target_ref: 'prp-1', sequence: 1,
       summary: '**Xe 51A** cần `bảo dưỡng`:\n- lốp\n- phanh [xem](cai:ticket/3)', created_at: '2026-10-14T01:00:00Z',
       read_at: null };
     const waiting = task({ task_id: 'task-1', objective: '## Kiểm tra **kho A**', status: 'open', assignee_ref: MANAGER });
@@ -61,7 +61,7 @@ describe('ActionWidget "Cần bạn xử lý"', () => {
 });
 
 const note = (id: string, kind: string, target: string, overrides: Partial<NotificationView> = {}): NotificationView => ({
-  notification_id: id, kind, target_ref: target, sequence: Number(id.replace(/\D/g, '')) || 1, summary: `Tóm tắt ${id}`,
+  notification_id: id, kind, category: 'approvals', target_ref: target, sequence: Number(id.replace(/\D/g, '')) || 1, summary: `Tóm tắt ${id}`,
   created_at: '2026-10-14T01:00:00Z', read_at: null, ...overrides,
 });
 

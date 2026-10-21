@@ -491,6 +491,50 @@ class UpdateModelSettingsCommand(CommandModel):
 
 ApprovalModeValue = Literal["auto", "plan_first"]
 
+# --- Ngôn ngữ và preference thông báo (Spec 140 §5) ---
+
+LocaleValue = Literal["vi", "en"]
+
+
+class NotificationChannelsView(ContractModel):
+    """Kênh gửi: `in_app` luôn bật (chuông, hộp việc); `email`, `browser` người dùng bật/tắt."""
+
+    in_app: Literal[True] = True
+    email: bool
+    browser: bool
+
+
+class NotificationCategoryChannels(ContractModel):
+    email: bool
+    browser: bool
+
+
+class NotificationCategoriesView(ContractModel):
+    approvals: NotificationCategoryChannels
+    questions: NotificationCategoryChannels
+    task_results: NotificationCategoryChannels
+    mentions: NotificationCategoryChannels
+    tickets: NotificationCategoryChannels
+    routines: NotificationCategoryChannels
+
+
+class NotificationPreferencesView(ContractModel):
+    channels: NotificationChannelsView
+    categories: NotificationCategoriesView
+
+
+class NotificationChannelsCommand(CommandModel):
+    email: bool
+    browser: bool
+
+
+class NotificationPreferencesCommand(CommandModel):
+    """Bản đầy đủ kênh × nhóm; nhóm thiếu giữ mặc định của platform. Không có `in_app` (luôn bật)."""
+
+    channels: NotificationChannelsCommand
+    categories: dict[Literal["approvals", "questions", "task_results", "mentions", "tickets", "routines"],
+                     NotificationChannelsCommand] = Field(default_factory=dict)
+
 
 class UserPreferencesView(ContractModel):
     """Preference của chính viewer. `approval_mode` là lựa chọn của người dùng (chưa chọn = `auto`, version 0);
@@ -502,17 +546,23 @@ class UserPreferencesView(ContractModel):
     org_auto_mode_disabled: bool = False
     # Spec 057 Q14: đồng nghiệp tìm giờ họp thấy khối bận (không tiêu đề/người/địa điểm) của chính viewer; mặc định bật.
     calendar_freebusy_shared: bool = True
+    # Spec 140 §5: ngôn ngữ của người dùng (null = theo trình duyệt) để email/thông báo gửi đúng ngôn ngữ.
+    locale: LocaleValue | None = None
+    notification_preferences: NotificationPreferencesView
     version: Annotated[int, Field(ge=0)]
     updated_at: UtcDatetime | None = None
 
 
 class UpdateUserPreferencesCommand(CommandModel):
-    """PUT: đặt chế độ duyệt của chính mình; lệch `expected_version` → 409. Áp cho request kế tiếp.
-    `calendar_freebusy_shared` (Spec 057 Q14, tùy chọn): bật/tắt cho đồng nghiệp xem lúc rảnh/bận; không gửi = giữ."""
+    """PUT: đặt preference của chính mình; lệch `expected_version` → 409. Mỗi trường tùy chọn, không gửi = giữ.
+    `approval_mode` áp cho request kế tiếp; `calendar_freebusy_shared` (Spec 057 Q14): cho đồng nghiệp xem lúc rảnh/bận;
+    `locale`, `notification_preferences` (Spec 140 §5): gửi bản đầy đủ của nhóm/kênh muốn đổi (khóa thiếu = mặc định)."""
 
-    approval_mode: ApprovalModeValue
+    approval_mode: ApprovalModeValue | None = None
     expected_version: Annotated[int, Field(ge=0)]
     calendar_freebusy_shared: bool | None = None
+    locale: LocaleValue | None = None
+    notification_preferences: NotificationPreferencesCommand | None = None
 
 
 # --- Agent ghim của người dùng (Spec 040) ---

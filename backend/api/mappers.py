@@ -20,6 +20,7 @@ from api.schemas.views import (
     TaskView,
 )
 from persistence.message_kinds import published_message_kind
+from persistence.notification_preferences import category_of as notification_category
 from task_services.plans import approval_plan_view
 
 
@@ -351,6 +352,7 @@ def notification_view(row: dict[str, Any]) -> NotificationView:
         notification_id=row["notification_id"],
         sequence=row["sequence"],
         kind=row["kind"],
+        category=notification_category(row["kind"]),
         target_ref=row["target_ref"],
         summary=row["summary"],
         read_at=row["read_at"],

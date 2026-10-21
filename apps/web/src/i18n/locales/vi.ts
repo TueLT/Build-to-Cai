@@ -1360,8 +1360,8 @@ export const vi = {
   settings: {
     navLabel: 'Mục cài đặt',
     nav: {
-      profile: 'Hồ sơ', preferences: 'Tùy chọn', connectors: 'Kết nối', approval: 'Chế độ duyệt', appearance: 'Giao diện chat',
-      model: 'Model',
+      profile: 'Hồ sơ', preferences: 'Tùy chọn', notifications: 'Thông báo', connectors: 'Kết nối', approval: 'Chế độ duyệt',
+      appearance: 'Giao diện chat', model: 'Model',
     },
     // Spec 140 §4: hai nhóm mục của Cài đặt.
     groups: { personal: 'Cá nhân', org: 'Tổ chức' },
@@ -1378,6 +1378,35 @@ export const vi = {
       managedByAdmin: 'Tên, vị trí và tuyến báo cáo do quản trị viên của tổ chức quản lý.',
       signOutTitle: 'Đăng xuất',
       signOutIntro: 'Đăng xuất khỏi cAI trên trình duyệt này.',
+    },
+    // Spec 140 §5: mục "Thông báo" — kênh × nhóm, lưu theo tài khoản.
+    notifications: {
+      title: 'Kênh nhận thông báo',
+      intro: 'Chuông và mục "Cần bạn xử lý" luôn hiện mọi thông báo. Chọn thêm nơi bạn muốn được báo.',
+      channels: {
+        in_app: { label: 'Trong app', short: 'Trong app', help: 'Chuông và "Cần bạn xử lý". Luôn bật.' },
+        email: { label: 'Email', short: 'Email', help: 'Gửi tới {{email}}.', noEmail: 'Gửi tới email Google của bạn khi bạn đăng nhập bằng Google.' },
+        browser: { label: 'Thông báo trình duyệt', short: 'Trình duyệt', help: 'Hiện thông báo của hệ thống khi bạn không ở trên tab cAI.' },
+      },
+      alwaysOn: 'Luôn bật',
+      permission: {
+        unsupported: 'Trình duyệt này không hỗ trợ thông báo. Trên iPhone, hãy thêm cAI vào màn hình chính rồi mở từ đó.',
+        denied: 'Trình duyệt đang chặn thông báo của cAI. Bấm biểu tượng ổ khóa cạnh địa chỉ trang, chọn Thông báo › Cho phép, rồi bật lại ở đây.',
+        default: 'Trình duyệt này chưa được phép hiện thông báo.',
+        allow: 'Cho phép trên trình duyệt này',
+      },
+      categoriesTitle: 'Theo loại thông báo',
+      categoriesIntro: 'Chọn loại nào được gửi qua email và trình duyệt. Cột nào đang tắt ở trên thì không gửi.',
+      categoryColumn: 'Loại',
+      categories: {
+        approvals: { label: 'Phê duyệt', help: 'Agent cần bạn duyệt trước khi làm, xin quyền.' },
+        questions: { label: 'Câu hỏi và việc giao cho bạn', help: 'Agent hỏi bạn, việc được giao.' },
+        task_results: { label: 'Kết quả', help: 'Việc xong, yêu cầu không hoàn tất, tin từ agent.' },
+        mentions: { label: 'Nhắc tên', help: 'Có người nhắc bạn trong phòng.' },
+        tickets: { label: 'Ticket', help: 'Ticket mới và cập nhật.' },
+        routines: { label: 'Lịch chạy', help: 'Routine có kết quả hoặc chạy lỗi.' },
+      },
+      toggle: '{{channel}}: {{category}}',
     },
     intro: 'Thiết lập model cho mọi agent của org. Giá trị của deployment là mặc định và là trần: org chỉ hạ xuống, không nâng lên. Lượt chạy mới dùng thiết lập đã lưu; lượt chạy đang diễn ra giữ thiết lập lúc bắt đầu.',
     loading: 'Đang tải cài đặt…',
@@ -2058,6 +2087,8 @@ export const vi = {
     viewAllTickets: 'Mở Tickets',
     unread: 'chưa đọc',
     unreadCount: '{{count}} chưa đọc',
+    // Spec 140 §5: thông báo hệ thống khi có nhiều thông báo mới cùng lúc.
+    browserMany: '{{count}} thông báo mới trong cAI',
   },
   conversation: {
     withheld: {

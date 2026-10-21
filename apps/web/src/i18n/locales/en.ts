@@ -1356,8 +1356,8 @@ export const en: Translations = {
   settings: {
     navLabel: 'Settings sections',
     nav: {
-      profile: 'Profile', preferences: 'Preferences', connectors: 'Connections', approval: 'Approval mode',
-      appearance: 'Chat appearance', model: 'Model',
+      profile: 'Profile', preferences: 'Preferences', notifications: 'Notifications', connectors: 'Connections',
+      approval: 'Approval mode', appearance: 'Chat appearance', model: 'Model',
     },
     groups: { personal: 'Personal', org: 'Organization' },
     backToList: 'Settings',
@@ -1373,6 +1373,34 @@ export const en: Translations = {
       managedByAdmin: 'Your name, position and reporting line are managed by your organization admin.',
       signOutTitle: 'Sign out',
       signOutIntro: 'Sign out of cAI in this browser.',
+    },
+    notifications: {
+      title: 'Where you get notified',
+      intro: 'The bell and "Needs your action" always show every notification. Choose where else you want to hear about them.',
+      channels: {
+        in_app: { label: 'In the app', short: 'App', help: 'The bell and "Needs your action". Always on.' },
+        email: { label: 'Email', short: 'Email', help: 'Sent to {{email}}.', noEmail: 'Sent to your Google email when you sign in with Google.' },
+        browser: { label: 'Browser notifications', short: 'Browser', help: 'Show a system notification when you are not on the cAI tab.' },
+      },
+      alwaysOn: 'Always on',
+      permission: {
+        unsupported: 'This browser does not support notifications. On iPhone, add cAI to your Home Screen and open it from there.',
+        denied: 'Your browser is blocking notifications from cAI. Click the lock icon next to the address, set Notifications to Allow, then turn this on again.',
+        default: 'This browser is not allowed to show notifications yet.',
+        allow: 'Allow in this browser',
+      },
+      categoriesTitle: 'By type',
+      categoriesIntro: 'Choose which types go to email and the browser. A channel that is off above sends nothing.',
+      categoryColumn: 'Type',
+      categories: {
+        approvals: { label: 'Approvals', help: 'An agent needs your approval or someone asks for access.' },
+        questions: { label: 'Questions and tasks for you', help: 'An agent asks you something or you get a task.' },
+        task_results: { label: 'Results', help: 'Work is done, a request did not finish, a message from an agent.' },
+        mentions: { label: 'Mentions', help: 'Someone mentions you in a room.' },
+        tickets: { label: 'Tickets', help: 'New tickets and updates.' },
+        routines: { label: 'Schedules', help: 'A routine has a result or failed.' },
+      },
+      toggle: '{{channel}}: {{category}}',
     },
     intro: 'Model settings for every agent in the org. Deployment values are the defaults and the ceilings: the org can only lower them. New runs use the saved settings; running runs keep the settings they started with.',
     loading: 'Loading settings…',
@@ -2050,6 +2078,7 @@ export const en: Translations = {
     viewAllTickets: 'Open Tickets',
     unread: 'unread',
     unreadCount: '{{count}} unread',
+    browserMany: '{{count}} new notifications in cAI',
   },
   conversation: {
     withheld: {

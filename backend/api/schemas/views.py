@@ -1177,6 +1177,8 @@ class NotificationView(ContractModel):
     notification_id: OpaqueId
     sequence: Sequence
     kind: str = Field(min_length=1)
+    # Spec 140 §5: nhóm của kind (khớp preference thông báo kênh × nhóm); FE lọc thông báo trình duyệt theo nhóm này.
+    category: Literal["approvals", "questions", "task_results", "mentions", "tickets", "routines"]
     target_ref: OpaqueId
     summary: str
     read_at: UtcDatetime | None = None

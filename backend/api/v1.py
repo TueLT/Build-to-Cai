@@ -1066,11 +1066,13 @@ def get_user_preferences(caller: Caller, services: Services) -> UserPreferencesV
 @router.put("/me/preferences", response_model=UserPreferencesView, responses=_MUTATION_ERRORS, tags=["preferences"])
 def update_user_preferences(body: UpdateUserPreferencesCommand, idempotency_key: IdempotencyKey, caller: Caller,
                             services: Services) -> UserPreferencesView:
-    """Đặt chế độ duyệt của chính mình (`preference.write`); lệch `expected_version` → 409; audit `preference.updated`.
-    Áp cho request kế tiếp; request đang chạy giữ chế độ đã pin."""
+    """Đặt preference của chính mình (`preference.write`): chế độ duyệt, lúc rảnh/bận, ngôn ngữ, thông báo (Spec 140 §5);
+    lệch `expected_version` → 409; audit `preference.updated`. Chế độ duyệt áp cho request kế tiếp."""
     return UserPreferencesView.model_validate(UserPreferenceServices(services).save(
         caller, approval_mode=body.approval_mode, expected_version=body.expected_version,
-        idempotency_key=idempotency_key, calendar_freebusy_shared=body.calendar_freebusy_shared))
+        idempotency_key=idempotency_key, calendar_freebusy_shared=body.calendar_freebusy_shared, locale=body.locale,
+        notification_preferences=None if body.notification_preferences is None
+        else body.notification_preferences.model_dump()))
 
 
 # --- Agent configuration (Spec 007) ---

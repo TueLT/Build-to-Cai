@@ -137,10 +137,14 @@ quay lại.
 - `PUT /api/v1/me/preferences`: `approval_mode` thành tùy chọn (thiếu = giữ nguyên); thêm `locale`,
   `notification_preferences` (tùy chọn). Cùng `preference.write`, `expected_version`, Idempotency-Key, audit
   `preference.updated` với `reason_code` theo trường đổi.
-- Helper backend `notification_preferences.allows(conn, org_id, principal_id, kind, channel) -> bool` cho sender email
-  và web push của bước 7; `in_app` luôn `True`. Map `kind` → nhóm: `approval.*` → approvals, `room.question`,
-  `request.question*` → questions, `task.*`/`effect.*` → task_results, `room.mention` → mentions, `ticket.*` → tickets,
-  `routine.*` → routines; kind lạ → approvals (an toàn: vẫn báo).
+- Helper backend `persistence.notification_preferences.allows(conn, org_id, principal_id, kind, channel) -> bool` cho
+  sender email và web push của bước 7; `in_app` luôn `True`. Map `kind` → nhóm (tiền tố dài nhất thắng): `approval.*`,
+  `access.requested`, `template_change.*` → approvals; `room.question`, `request.question*`, `task.assigned` (việc giao
+  cho người là việc chờ người đó) → questions; `task.*`, `effect.*`, `agent.message`, `request.*`, `org.*` →
+  task_results; `room.mention` → mentions; `ticket.*` → tickets; `routine.*` → routines; kind lạ → approvals (an toàn:
+  vẫn báo). `NotificationView` có thêm `category` (nhóm của kind, server tính) để FE lọc mà không lặp bảng map.
+- Email gửi theo `locale` của người nhận; `locale` null (chưa chọn) → `vi`. Chọn ngôn ngữ ở "Tùy chọn" thì lưu `locale`;
+  mở app ở máy khác thì ngôn ngữ của tài khoản thắng ngôn ngữ đã lưu ở trình duyệt đó.
 - FE: mục "Thông báo" bật/tắt từng kênh × nhóm; bật "trình duyệt" thì xin `Notification.requestPermission()`; bị từ chối
   thì nói cách mở lại trong trình duyệt. Khi tab ẩn và SSE báo thông báo mới thuộc nhóm đã bật, hiện thông báo hệ thống;
   bấm vào thì mở đúng chỗ.
@@ -249,3 +253,14 @@ Theo rule 8 và rule 18: test đích khi làm; trước merge chạy `npm run bu
 ## 12. Kết quả triển khai
 
 Cập nhật theo từng PR.
+
+- PR #242 (D6, D7 phần FE): Cài đặt thành trung tâm tài khoản: registry mục (`components/settings/sections.tsx`), nhóm
+  Cá nhân / Tổ chức, Hồ sơ, Tùy chọn (ngôn ngữ, sáng/tối), bố cục điện thoại kiểu danh sách. Ảnh:
+  `/mnt/project-files/reviews/step-8/pr1-settings/`.
+- PR 2 (D7 phần server, D8, D9, G9, G28): migration 0075 (`user_preferences.locale`, `notification_preferences`),
+  route preference nhận từng trường riêng (không gửi = giữ), audit theo trường đổi; `allows` cho bước 7; mục
+  `/settings/notifications` (kênh × nhóm, xin quyền trình duyệt khi bật, hướng dẫn khi bị chặn hoặc không hỗ trợ);
+  `BrowserNotifier` hiện thông báo hệ thống khi người dùng không ở trên tab (gom 800 ms, quá 3 thì một thông báo gộp),
+  bấm vào mở đúng chỗ như trong chuông; `<html lang>` đúng ngôn ngữ ngay lúc mở trang. Browser pass: bật kênh trình
+  duyệt, người quản lý duyệt phiếu → người rà soát (đang ở tab khác) nhận "Được giao việc", bấm vào mở /tasks; chọn
+  English → trình duyệt mới mở bằng English; axe 0 lỗi. Ảnh: `/mnt/project-files/reviews/step-8/pr2-notifications/`.

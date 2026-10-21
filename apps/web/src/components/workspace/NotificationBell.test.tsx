@@ -4,7 +4,7 @@ import { NotificationBell, notificationKindKey } from './NotificationBell';
 import type { NotificationView } from '../../api/client';
 
 const notification = (kind: string, overrides: Partial<NotificationView> = {}): NotificationView => ({
-  notification_id: `ntf-${kind}`, kind, summary: `Tóm tắt ${kind}`, target_ref: `target-${kind}`, sequence: 1, read_at: null,
+  notification_id: `ntf-${kind}`, kind, category: 'approvals', summary: `Tóm tắt ${kind}`, target_ref: `target-${kind}`, sequence: 1, read_at: null,
   created_at: new Date(Date.now() - 3 * 3600 * 1000).toISOString(),
   ...overrides,
 });

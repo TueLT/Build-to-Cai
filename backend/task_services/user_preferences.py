@@ -6,12 +6,15 @@ nghiệp xem lúc rảnh/bận (`calendar_freebusy_shared`, mặc định bật,
 - Lưu: `expected_version` chống ghi đè (lệch → 409); Idempotency-Key qua bảng `idempotency_keys` (cùng key + cùng
   payload trả kết quả cũ, khác payload → 409); audit `preference.updated`.
 - Chế độ chỉ áp cho request kế tiếp (pin lúc tạo request); không đổi request đang chạy, không tự duyệt phiếu đang chờ.
+- Spec 140 §5: ngôn ngữ (`locale`) và preference thông báo (`notification_preferences`, kênh × nhóm) cùng route, cùng
+  version; mỗi trường tùy chọn (không gửi = giữ), audit `preference.updated` một dòng cho mỗi trường đổi.
 """
 from sqlalchemy import insert, select
 
 from domain.canonical import content_digest
 from governance.auth.actions import Action, ResourceType
 from persistence.audit import append_audit
+from persistence.notification_preferences import normalize as normalize_notifications, view as notifications_view
 from persistence.schema import idempotency_keys
 from persistence.user_preferences import UserPreferences, load_preferences, org_auto_mode_disabled, save_preferences
 from task_services.platform import Conflict, PlatformServices
@@ -29,6 +32,7 @@ class UserPreferenceServices:
         return {"approval_mode": prefs.approval_mode,
                 "effective_approval_mode": "plan_first" if org_disabled else prefs.approval_mode,
                 "org_auto_mode_disabled": org_disabled, "calendar_freebusy_shared": prefs.calendar_freebusy_shared,
+                "locale": prefs.locale, "notification_preferences": notifications_view(prefs.notification_preferences),
                 "version": prefs.version, "updated_at": prefs.updated_at}
 
     def get(self, caller: str) -> dict:
@@ -38,15 +42,18 @@ class UserPreferenceServices:
             prefs = load_preferences(conn, context.org_id, context.initiator_user_id)
             return self._view(prefs, org_auto_mode_disabled(conn, context.org_id))
 
-    def save(self, caller: str, *, approval_mode: str, expected_version: int, idempotency_key: str,
-             calendar_freebusy_shared: bool | None = None) -> dict:
+    def save(self, caller: str, *, expected_version: int, idempotency_key: str, approval_mode: str | None = None,
+             calendar_freebusy_shared: bool | None = None, locale: str | None = None,
+             notification_preferences: dict | None = None) -> dict:
         context = self.services.viewer(caller)
         org, principal = context.org_id, context.initiator_user_id
-        fields = {"operation": UPDATE_OPERATION, "approval_mode": approval_mode,
-                  "expected_version": expected_version, "requester": caller}
-        if calendar_freebusy_shared is not None:
-            # Chỉ có trong digest khi được gửi: digest của lời gọi chỉ đổi chế độ duyệt giữ nguyên như trước.
-            fields["calendar_freebusy_shared"] = calendar_freebusy_shared
+        notifications = None if notification_preferences is None else normalize_notifications(notification_preferences)
+        fields = {"operation": UPDATE_OPERATION, "expected_version": expected_version, "requester": caller}
+        # Trường chỉ có trong digest khi được gửi: digest của lời gọi chỉ đổi chế độ duyệt giữ nguyên như trước.
+        for name, value in (("approval_mode", approval_mode), ("calendar_freebusy_shared", calendar_freebusy_shared),
+                            ("locale", locale), ("notification_preferences", notifications)):
+            if value is not None:
+                fields[name] = value
         digest = content_digest(fields)
         self.services.authorize(context, Action.PREFERENCE_WRITE, ResourceType.PREFERENCE, principal,
                                 payload_digest=digest)
@@ -62,17 +69,21 @@ class UserPreferenceServices:
                 return self._view(current, org_auto_mode_disabled(conn, org))
             if expected_version != current.version:
                 raise Conflict("Thiết lập đã được sửa ở nơi khác. Tải lại trước khi lưu để tránh ghi đè.")
-            saved = save_preferences(conn, org, principal, approval_mode=approval_mode, current=current,
-                                     calendar_freebusy_shared=calendar_freebusy_shared)
+            saved = save_preferences(conn, org, principal, current=current, approval_mode=approval_mode,
+                                     calendar_freebusy_shared=calendar_freebusy_shared, locale=locale,
+                                     notification_preferences=notifications)
             conn.execute(insert(idempotency_keys).values(
                 org_id=org, requester_id=principal, operation=UPDATE_OPERATION, idempotency_key=idempotency_key,
                 payload_digest=digest, result_ref={"version": saved.version}))
-            append_audit(conn, org_id=org, actor_id=caller, event="preference.updated", resource_type="preference",
-                         resource_id=principal, decision="allow", reason_code=f"approval_mode_{approval_mode}",
-                         payload_digest=digest)
+            audit = dict(conn=conn, org_id=org, actor_id=caller, event="preference.updated", resource_type="preference",
+                         resource_id=principal, decision="allow", payload_digest=digest)
+            if approval_mode is not None:
+                append_audit(**audit, reason_code=f"approval_mode_{approval_mode}")
             if calendar_freebusy_shared is not None and calendar_freebusy_shared != current.calendar_freebusy_shared:
                 state = "true" if calendar_freebusy_shared else "false"
-                append_audit(conn, org_id=org, actor_id=caller, event="preference.updated",
-                             resource_type="preference", resource_id=principal, decision="allow",
-                             reason_code=f"calendar_freebusy_shared_{state}", payload_digest=digest)
+                append_audit(**audit, reason_code=f"calendar_freebusy_shared_{state}")
+            if locale is not None and locale != current.locale:
+                append_audit(**audit, reason_code=f"locale_{locale}")
+            if notifications is not None and notifications != current.notification_preferences:
+                append_audit(**audit, reason_code="notification_preferences")
             return self._view(saved, org_auto_mode_disabled(conn, org))

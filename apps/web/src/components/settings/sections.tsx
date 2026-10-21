@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
-import { Cpu, ListChecks, MessageSquare, Plug, SlidersHorizontal, UserRound, type IconNode } from 'lucide';
+import { Bell, Cpu, ListChecks, MessageSquare, Plug, SlidersHorizontal, UserRound, type IconNode } from 'lucide';
 import { ApprovalModeSettings, ChatAppearanceSettings, ModelSettingsPanel, useModelSettingsAccess } from '../workspace/SettingsView';
 import { ConnectionsView } from '../workspace/ConnectionsView';
 import { ProfileSettings } from './ProfileSettings';
 import { PreferencesSettings } from './PreferencesSettings';
+import { NotificationSettings } from './NotificationSettings';
 
 export type SettingsGroup = 'personal' | 'org';
 
@@ -27,6 +28,7 @@ const always = () => true;
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   { id: 'profile', path: 'profile', group: 'personal', icon: UserRound, render: () => <ProfileSettings /> },
   { id: 'preferences', path: 'preferences', group: 'personal', icon: SlidersHorizontal, render: () => <PreferencesSettings /> },
+  { id: 'notifications', path: 'notifications', group: 'personal', icon: Bell, render: () => <NotificationSettings /> },
   // Kết nối luôn hiện (Spec 032: phần "Tài khoản của bạn" cho mọi member; phần quản trị tự ẩn khi GET /connectors 403).
   { id: 'connectors', path: 'connectors', group: 'personal', icon: Plug,
     render: ({ devUser }) => <ConnectionsView devUser={devUser} /> },
