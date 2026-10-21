@@ -261,3 +261,38 @@ async def _pipe_both(client_reader, client_writer, up_reader, up_writer) -> None
     finally:
         with contextlib.suppress(Exception):
             up_writer.close()
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Proxy dùng chung cho AgentCore trong VPC (Spec 170 §3): chặn mạng không public và `CAI_COMPUTER_DENY_DOMAINS`;
+    danh sách theo org do executor kiểm. `python -m computer.egress --bind 0.0.0.0 --port 3128`."""
+    import argparse
+    import os
+
+    from computer.netpolicy import PolicyError, normalize_pattern
+
+    parser = argparse.ArgumentParser(prog="computer.egress")
+    parser.add_argument("--bind", default="0.0.0.0")
+    parser.add_argument("--port", type=int, default=3128)
+    args = parser.parse_args(argv)
+    deny: list[str] = []
+    for item in os.environ.get("CAI_COMPUTER_DENY_DOMAINS", "").split(","):
+        if item.strip():
+            try:
+                deny.append(normalize_pattern(item))
+            except PolicyError:
+                parser.error("CAI_COMPUTER_DENY_DOMAINS có mẫu không hợp lệ")
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+
+    async def serve() -> None:
+        proxy = EgressProxy(NetworkRules(deployment_deny=tuple(deny)), host=args.bind, port=args.port)
+        port = await proxy.start()
+        log.info("egress proxy nghe %s:%s", args.bind, port)
+        await asyncio.Event().wait()
+
+    asyncio.run(serve())
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

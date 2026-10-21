@@ -116,6 +116,8 @@ class Config:
             "rules": json.loads(env.get("CAI_SESSIOND_RULES") or '{"policy": {}}'),
             "sandbox": env.get("CAI_SESSIOND_SANDBOX", "none"), "chromium": env.get("CAI_COMPUTER_CHROMIUM", ""),
             "max_seconds": int(env.get("CAI_SESSIOND_MAX_SECONDS", "3600")), "bind": "0.0.0.0",
+            "max_download_bytes": int(env.get("CAI_SESSIOND_MAX_DOWNLOAD_BYTES", str(25 * 1024 * 1024))),
+            "max_downloads": int(env.get("CAI_SESSIOND_MAX_DOWNLOADS", "20")),
             "port": int(env.get("CAI_SESSIOND_PORT", "7070")),
         })
 

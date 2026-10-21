@@ -33,6 +33,7 @@ class StartRequest:
     max_downloads: int
     profile_archive: bytes | None = None  # local/ecs: tar.gz đã giải mã
     external_profile_id: str | None = None  # agentcore: browser profile resource
+    profile_key: str = ""  # khóa phiên ổn định (org, agent, người, loại) để đặt tên hồ sơ ở backend ngoài
 
 
 @dataclass
@@ -78,6 +79,9 @@ class ComputerBackend(ABC):
         if not self.has_sessiond:
             raise BackendUnavailable(f"backend {self.name} không có sessiond")
         return SessiondClient(handle.endpoint, handle.token)
+
+    def delete_profile(self, external_profile_id: str) -> None:
+        """Hồ sơ giữ ở backend ngoài (agentcore); local/ecs giữ hồ sơ trong kho blob của cAI."""
 
     def set_rules(self, handle: Handle, rules: NetworkRules) -> None:
         if not self.has_sessiond:
