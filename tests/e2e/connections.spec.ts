@@ -24,7 +24,8 @@ test('admin bật Google → gắn tool cho agent → chat → kết quả có c
   const catalog = page.waitForResponse((item) => /\/api\/v1\/connectors(\?|$)/.test(item.url()));
   await openConnections(page);
   expect((await catalog).status()).toBe(403);
-  await expect(page.getByRole('region', { name: 'Tài khoản Google của bạn' })).toBeVisible();
+  const mine = page.getByRole('region', { name: 'Tài khoản của bạn', exact: true });
+  await expect(mine.getByRole('region', { name: 'Google Workspace cá nhân' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Danh mục connector' })).toHaveCount(0);
   await expect(page.getByRole('tab', { name: 'Khám phá' })).toHaveCount(0);
 
