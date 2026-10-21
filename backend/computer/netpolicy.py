@@ -159,9 +159,8 @@ class NetworkRules:
             if self.policy.mode == "allowlist":
                 return HostDecision("deny", "not_in_allowlist")
             return HostDecision("allow", "public_ip")
-        if name == "localhost" or name.endswith(".localhost"):
-            if self.allow_loopback:
-                return HostDecision("allow", "loopback_test")
+        loopback = name == "localhost" or name.endswith(".localhost")
+        if loopback and not self.allow_loopback:
             return HostDecision("deny", "private_network")
         for pattern in self.deployment_deny:
             if matches(name, pattern):
@@ -172,6 +171,8 @@ class NetworkRules:
         for pattern in self.policy.ask:
             if matches(name, pattern):
                 return HostDecision("ask", "org_ask", pattern)
+        if loopback:
+            return HostDecision("allow", "loopback_test")  # site fixture của test: danh sách chặn/hỏi vẫn áp
         if self.policy.mode == "allowlist":
             for pattern in self.policy.allow:
                 if matches(name, pattern):

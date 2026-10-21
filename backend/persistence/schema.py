@@ -1783,7 +1783,9 @@ COMPUTER_SESSION_STATUSES = ("starting", "ready", "ending", "ended", "failed")
 COMPUTER_LIVE_STATUSES = ("starting", "ready", "ending")
 COMPUTER_CONTROLLERS = ("agent", "user")
 COMPUTER_ACTION_CLASSES = ("read", "navigate", "interact", "consequential", "handoff", "blocked", "control")
-COMPUTER_ACTION_DECISIONS = ("allowed", "approved", "denied", "refused", "failed", "blocked")
+# `pending`: hành động chờ người duyệt hoặc bước giao cho người (thẻ duyệt hiện ảnh của dòng này); duyệt xong thành
+# `approved` (kết quả và ảnh sau hành động ghi vào cùng dòng) hoặc `denied`.
+COMPUTER_ACTION_DECISIONS = ("allowed", "pending", "approved", "denied", "refused", "failed", "blocked")
 COMPUTER_ACTORS = ("agent", "user", "platform")
 COMPUTER_POLICY_MODES = ("allow_all", "allowlist")
 

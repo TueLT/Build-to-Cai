@@ -166,8 +166,12 @@ class EgressProxy:
             await self._reply(writer, 403, f"cAI chặn cổng {port}")
             return None
         try:
-            addresses = [name] if _is_ip_literal(name) else await asyncio.wait_for(self._resolver(name, port),
-                                                                                   CONNECT_TIMEOUT)
+            if _is_ip_literal(name):
+                addresses = [name]
+            elif loopback_test:
+                addresses = ["127.0.0.1"]  # RFC 6761: *.localhost là loopback (chỉ khi test cho loopback)
+            else:
+                addresses = await asyncio.wait_for(self._resolver(name, port), CONNECT_TIMEOUT)
         except (OSError, TimeoutError):
             await self._reply(writer, 502, f"không tra được DNS của {name}")
             return None

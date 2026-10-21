@@ -15,7 +15,13 @@ import hashlib
 import os
 from urllib.parse import urlsplit
 
-from computer.backends import BackendUnavailable, ComputerBackend, Handle, ProfileSnapshot, StartRequest
+from computer.backends import (
+    BackendUnavailable,
+    ComputerBackend,
+    Handle,
+    ProfileSnapshot,
+    StartRequest,
+)
 from runtime_config import ConfigurationError, deployment_environment
 
 SERVICE = "bedrock-agentcore"

@@ -13,7 +13,13 @@ import os
 import secrets
 import time
 
-from computer.backends import BackendUnavailable, ComputerBackend, Handle, ProfileSnapshot, StartRequest
+from computer.backends import (
+    BackendUnavailable,
+    ComputerBackend,
+    Handle,
+    ProfileSnapshot,
+    StartRequest,
+)
 from computer.client import SessiondClient, SessiondError
 
 SESSIOND_PORT = 7070

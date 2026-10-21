@@ -21,7 +21,13 @@ import sys
 import time
 
 from computer import sandbox as sb
-from computer.backends import BackendUnavailable, ComputerBackend, Handle, ProfileSnapshot, StartRequest
+from computer.backends import (
+    BackendUnavailable,
+    ComputerBackend,
+    Handle,
+    ProfileSnapshot,
+    StartRequest,
+)
 from computer.client import SessiondClient, SessiondError
 from computer.sessiond import build_archive
 from runtime_config import data_dir, deployment_environment

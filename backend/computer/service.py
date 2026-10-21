@@ -541,6 +541,36 @@ class ComputerSessions:
                 duration_ms=duration_ms))
         return action_id
 
+    def pending_action(self, org_id: str, action_id: str, *, run_id: str, member: str) -> dict[str, Any] | None:
+        with self._engine.connect() as conn:
+            row = conn.execute(select(computer_actions).where(
+                computer_actions.c.action_id == action_id, computer_actions.c.org_id == org_id,
+                computer_actions.c.run_id == run_id, computer_actions.c.member == member,
+                computer_actions.c.decision == "pending")).first()
+        return _action_json(row) if row is not None else None
+
+    def decide_action(self, action_id: str, *, decision: str, outcome: str | None, screenshot: bytes | None = None,
+                      url: str | None = None, title: str | None = None, duration_ms: int | None = None,
+                      org_id: str | None = None) -> bool:
+        """Dòng `pending` → quyết định (duyệt rồi chạy / từ chối / trang đã đổi). Dòng đã quyết định thì giữ nguyên."""
+        with self._engine.begin() as conn:
+            row = conn.execute(select(computer_actions.c.org_id).where(
+                computer_actions.c.action_id == action_id, computer_actions.c.decision == "pending",
+                *([computer_actions.c.org_id == org_id] if org_id else [])).with_for_update()).first()
+            if row is None:
+                return False
+            values: dict[str, Any] = {"decision": decision, "outcome": (outcome or None) and outcome[:500]}
+            if screenshot:
+                values["screenshot_digest"] = self.blobs.put(row.org_id, screenshot)
+            if url:
+                values["url"] = url[:2000]
+            if title:
+                values["title"] = title[:500]
+            if duration_ms is not None:
+                values["duration_ms"] = duration_ms
+            conn.execute(update(computer_actions).where(computer_actions.c.action_id == action_id).values(**values))
+        return True
+
     def actions_in_run(self, org_id: str, run_id: str) -> int:
         with self._engine.connect() as conn:
             return conn.execute(select(func.count()).select_from(computer_actions).where(
