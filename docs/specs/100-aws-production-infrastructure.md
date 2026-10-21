@@ -128,7 +128,11 @@ TikTok) qua NAT, IP cố định để allowlist.
 - CloudFront Function `web-router` đọc khóa `release` từ CloudFront KeyValueStore và viết lại đường dẫn thành
   `releases/<sha>/...`; đường dẫn SPA (không có đuôi file) → `index.html`. Deploy FE = upload release mới rồi đổi khóa;
   rollback = đổi khóa về sha cũ, có hiệu lực trong vài giây, không cần invalidation.
-- Header bảo mật: HSTS 2 năm, `nosniff`, `SAMEORIGIN`, referrer policy, Permissions-Policy.
+- Header bảo mật: HSTS 2 năm, `nosniff`, `SAMEORIGIN`, referrer policy, Permissions-Policy (micro chỉ cho chính app để đọc
+  chính tả, Spec 140; camera, vị trí, thanh toán tắt).
+- IP người dùng: X-Forwarded-For tới api là `<IP người xem>, <IP CloudFront trong VPC>`. Uvicorn chỉ tin địa chỉ trong
+  VPC (`request.client` = IP người xem, giá trị client tự gửi ở đầu header bị bỏ qua); app đọc theo
+  `CAI_TRUSTED_PROXY_HOPS=2` (Spec 112). ALB không có IP public và chỉ nhận từ CloudFront nên không đi vòng được.
 - WAF (scope CloudFront): bộ luật quản lý của AWS (IP reputation, Common, Known bad inputs, SQLi, Anonymous IP), giới
   hạn tốc độ theo IP chung và riêng cho đường dẫn đăng nhập, log ra CloudWatch.
 - ALB: TLS 1.2/1.3, xóa header không hợp lệ, access log, chặn xóa ở production.
