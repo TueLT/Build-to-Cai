@@ -1,0 +1,49 @@
+name: Môi trường release AWS
+description: >-
+  Assume role deploy của một môi trường bằng OIDC, nạp cấu hình deploy từ SSM vào biến môi trường của job và cài
+  dependency Python để chạy scripts.aws_release (Spec 104 §3).
+inputs:
+  environment:
+    description: staging hoặc production
+    required: true
+  role-to-assume:
+    description: ARN role deploy của môi trường (output deploy_role_arn)
+    required: true
+  aws-region:
+    description: Region của môi trường
+    required: true
+  config-parameter:
+    description: Tham số SSM chứa cấu hình deploy (mặc định /cai-<environment>/deploy-config)
+    required: false
+    default: ""
+outputs:
+  app-url:
+    description: URL của app
+    value: ${{ steps.config.outputs.app-url }}
+runs:
+  using: composite
+  steps:
+    - uses: aws-actions/configure-aws-credentials@v4
+      with:
+        role-to-assume: ${{ inputs.role-to-assume }}
+        aws-region: ${{ inputs.aws-region }}
+        role-session-name: cai-${{ inputs.environment }}-${{ github.run_id }}
+    - id: config
+      name: Nạp cấu hình deploy từ SSM
+      shell: bash
+      env:
+        PARAMETER: ${{ inputs.config-parameter || format('/cai-{0}/deploy-config', inputs.environment) }}
+      run: |
+        set -euo pipefail
+        aws ssm get-parameter --name "$PARAMETER" --query Parameter.Value --output text > "$RUNNER_TEMP/deploy-config.json"
+        jq -r 'to_entries[] | "\(.key)=\(.value)"' "$RUNNER_TEMP/deploy-config.json" >> "$GITHUB_ENV"
+        echo "app-url=$(jq -r .APP_URL "$RUNNER_TEMP/deploy-config.json")" >> "$GITHUB_OUTPUT"
+    - uses: astral-sh/setup-uv@v5
+      with:
+        version: "0.9.26"
+        python-version: "3.12"
+        enable-cache: true
+        cache-dependency-glob: backend/uv.lock
+    - name: Cài dependency backend (không dev)
+      shell: bash
+      run: uv sync --directory backend --locked --no-dev

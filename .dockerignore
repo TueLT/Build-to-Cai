@@ -16,3 +16,7 @@
 .local
 .uv-cache
 .npm-cache
+# Không cần trong image chạy (Dockerfile.backend chép backend/ và tools/)
+backend/tests
+tools/e2e
+infra/terraform

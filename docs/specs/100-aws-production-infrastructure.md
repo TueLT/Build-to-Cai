@@ -10,7 +10,8 @@
 - Quyết định nền: [ADR 018](../decisions/018-aws-runtime-platform.md) (chọn ECS Fargate, một image backend, CloudFront
   VPC origin, đổi release FE bằng KeyValueStore).
 - Spec con: [Spec 101](101-s3-blob-store-and-secrets.md) (blob S3, nạp secret), Spec 102 (email: SES + outbox),
-  [Spec 103](103-observability-health-and-shutdown.md) (trace, log JSON, health, dừng worker an toàn).
+  [Spec 103](103-observability-health-and-shutdown.md) (trace, log JSON, health, dừng worker an toàn),
+  [Spec 104](104-aws-delivery-and-recovery.md) (image, deploy, rollback, restore drill, dựng môi trường một lệnh).
 
 ## Mục tiêu
 
@@ -149,8 +150,9 @@ production access.
 
 ### 3.8 Image (`modules/ecr`, stack `shared`)
 
-ECR dùng chung cho hai môi trường: build một lần, staging và production chạy cùng digest. Tag bất biến (= git sha), quét
-lỗ hổng khi đẩy, mã hóa KMS, lifecycle giữ 50 image gần nhất.
+ECR dùng chung cho hai môi trường: build một lần, staging và production chạy cùng digest. Repository `cai/backend`,
+`cai/web` (bản build web, Spec 104 §2) và `cai/desktop`. Tag bất biến (= git sha), quét lỗ hổng khi đẩy, mã hóa KMS,
+lifecycle giữ 100 image gần nhất.
 
 ### 3.9 Quan sát và cảnh báo (`modules/monitoring`)
 

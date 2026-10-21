@@ -2,9 +2,11 @@ name: Kiểm tra CI
 
 # Hướng 21/10/2026 (AGENTS.md): CI là cổng merge. Chạy build FE, Vitest, pytest unit, pytest integration trên
 # PostgreSQL thật, E2E trình duyệt, rồi gộp scorecard goal check (tools/goal/run.mjs) từ report của chính các bước đó.
+# push chỉ trên main: nhánh của PR đã chạy qua pull_request, không chạy hai lần mỗi lần push.
 on:
   pull_request:
   push:
+    branches: [main]
 
 permissions:
   contents: read

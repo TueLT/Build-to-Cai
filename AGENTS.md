@@ -5,7 +5,7 @@
 Owner (Project Lead) chốt ngày 21/10/2026: demo đã xong, cAI chuyển sang làm sản phẩm production. Mục tiêu là một platform dùng được như sản phẩm thương mại, chạy trên AWS; plan sống và scorecard do owner giữ ngoài repo. Các điểm dưới đây thay phần tương ứng ở các mục sau; phần còn lại vẫn hiệu lực.
 
 - **Use case đầu tiên:** đội agent digital marketing cho doanh nghiệp nhỏ (một người) tại Việt Nam, làm dưới dạng Template sau khi platform xong. Kênh đầu tiên: Meta, TikTok, Google.
-- **Hạ tầng:** AWS (ap-southeast-1) dựng bằng Terraform. VPS cũ đóng băng; workflow deploy lên VPS (`.github/workflows/cd.yml`) là legacy, chỉ chạy tay.
+- **Hạ tầng:** AWS (ap-southeast-1) dựng bằng Terraform. VPS cũ đóng băng; workflow deploy lên VPS (`.github/workflows/cd.yml`) là legacy, chỉ deploy khi `VPS_DEPLOY_ENABLED = 'true'`.
 - **CI là cổng merge:** build, Vitest, pytest (unit và DB), Playwright E2E và eval phải xanh trước khi merge. Được đầu tư CI (thay câu "Không đầu tư CI" ở mục Lệnh).
 - **Model:** nhiều provider (OpenAI, Anthropic, endpoint OpenAI-compatible), key riêng theo org (BYOK), đo usage và trần chi phí theo org.
 - **Eval:** eval runner và eval suite thuộc scope platform (thay câu "Eval runner do team AI làm, ngoài scope platform").

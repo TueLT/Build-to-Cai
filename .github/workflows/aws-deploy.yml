@@ -1,0 +1,90 @@
+name: AWS deploy
+
+# Spec 104 §3 (check A2): deploy một git sha đã có image lên staging hoặc production. Production chạy tay từ tab Actions
+# (hoặc `gh workflow run aws-deploy.yml -f environment=production -f sha=<sha>`); GitHub environment `production` có người
+# duyệt bắt buộc nên job chờ owner bấm duyệt. Thứ tự: migrate (task admin), service mới ổn định, ghi release, web lên
+# `releases/<sha>/`, đổi khóa release của CloudFront, smoke qua URL thật. Biến của GitHub environment: AWS_REGION,
+# AWS_DEPLOY_ROLE_ARN (output deploy_role_arn); phần còn lại workflow đọc từ SSM sau khi assume role.
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: true
+      sha:
+        type: string
+        required: true
+      migrate:
+        type: boolean
+        default: true
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Môi trường
+        type: choice
+        options: [staging, production]
+        required: true
+      sha:
+        description: Git sha (40 ký tự) đã có image trên ECR
+        type: string
+        required: true
+      migrate:
+        description: Chạy migration trước khi đổi service
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: aws-release-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy ${{ inputs.environment }}
+    if: vars.AWS_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    environment:
+      name: ${{ inputs.environment }}
+      url: ${{ steps.env.outputs.app-url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Sha hợp lệ và đã nằm trên main
+        env:
+          SHA: ${{ inputs.sha }}
+        run: |
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::sha phải đủ 40 ký tự hex"; exit 1; }
+          git merge-base --is-ancestor "$SHA" origin/main || { echo "::error::$SHA không nằm trên main"; exit 1; }
+      - id: env
+        uses: ./.github/actions/aws-release-env
+        with:
+          environment: ${{ inputs.environment }}
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          config-parameter: ${{ vars.DEPLOY_CONFIG_PARAMETER }}
+      - uses: aws-actions/amazon-ecr-login@v2
+      - name: Lấy bản build web của sha
+        env:
+          SHA: ${{ inputs.sha }}
+        run: |
+          set -euo pipefail
+          docker pull "$WEB_IMAGE:$SHA"
+          container=$(docker create "$WEB_IMAGE:$SHA" /nonexistent)
+          mkdir -p "$RUNNER_TEMP/web"
+          docker cp "$container:/web/." "$RUNNER_TEMP/web/"
+          docker rm "$container" >/dev/null
+          test -f "$RUNNER_TEMP/web/index.html"
+      - name: Deploy
+        env:
+          SHA: ${{ inputs.sha }}
+          MIGRATE: ${{ inputs.migrate }}
+        run: |
+          args=(deploy --sha "$SHA" --web-dir "$RUNNER_TEMP/web")
+          [[ "$MIGRATE" == "true" ]] || args+=(--skip-migrations)
+          uv run --directory backend --no-dev python -m scripts.aws_release "${args[@]}"

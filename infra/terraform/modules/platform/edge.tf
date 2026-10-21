@@ -86,6 +86,13 @@ data "aws_iam_policy_document" "deploy" {
     resources = ["*"]
   }
 
+  # Revision mới mang lại tag của revision trước (DescribeTaskDefinition include=TAGS, RegisterTaskDefinition tags).
+  statement {
+    sid       = "TaskDefinitionTags"
+    actions   = ["ecs:ListTagsForResource", "ecs:TagResource"]
+    resources = ["arn:${local.partition}:ecs:${local.region}:${local.account_id}:task-definition/${local.name}-*"]
+  }
+
   statement {
     sid       = "Services"
     actions   = ["ecs:UpdateService", "ecs:DescribeServices"]
@@ -105,7 +112,7 @@ data "aws_iam_policy_document" "deploy" {
 
   statement {
     sid       = "WatchTasks"
-    actions   = ["ecs:DescribeTasks", "ecs:ListTasks", "ecs:TagResource"]
+    actions   = ["ecs:DescribeTasks", "ecs:ListTasks", "ecs:StopTask", "ecs:TagResource"]
     resources = ["*"]
     condition {
       test     = "ArnEquals"
@@ -132,9 +139,28 @@ data "aws_iam_policy_document" "deploy" {
   }
 
   statement {
+    sid       = "DeployConfig"
+    actions   = ["ssm:GetParameter"]
+    resources = [aws_ssm_parameter.deploy_config.arn]
+  }
+
+  statement {
     sid       = "ImagesExist"
     actions   = ["ecr:DescribeImages"]
     resources = [for repo in data.aws_ecr_repository.this : repo.arn]
+  }
+
+  # Bản build web (image scratch, Spec 104 §2): workflow kéo về rồi đưa lên bucket web.
+  statement {
+    sid       = "WebBundleLogin"
+    actions   = ["ecr:GetAuthorizationToken"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid       = "WebBundlePull"
+    actions   = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:BatchCheckLayerAvailability"]
+    resources = [data.aws_ecr_repository.this["web"].arn]
   }
 
   statement {

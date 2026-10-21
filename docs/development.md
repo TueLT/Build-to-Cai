@@ -282,7 +282,7 @@ PostgreSQL giữ metadata. Chi tiết: [Spec 064](specs/064-storage-refactor.md)
 
 ## Quyết định vận hành
 
-Hướng 21/10/2026 (AGENTS.md) thay quyết định 21/09 và ADR 009 về CI: CI là cổng merge. `.github/workflows/ci.yml` chạy build FE, Vitest, `test:api`, `test:db` (PostgreSQL service container, `CAI_TEST_DATABASE_URL`), E2E và scorecard goal check. CD lên VPS (`cd.yml`) chỉ còn chạy tay; deploy mới đi qua AWS (Terraform). Vẫn chạy kiểm chứng cục bộ cho flow thay đổi.
+Hướng 21/10/2026 (AGENTS.md) thay quyết định 21/09 và ADR 009 về CI: CI là cổng merge. `.github/workflows/ci.yml` chạy build FE, Vitest, `test:api`, `test:db` (PostgreSQL service container, `CAI_TEST_DATABASE_URL`), E2E và scorecard goal check. Job deploy lên VPS trong `cd.yml` chỉ chạy khi biến repository `VPS_DEPLOY_ENABLED = 'true'` (VPS đóng băng, Spec 104 §6); deploy mới đi qua AWS (`docs/deployment/aws/`). Vẫn chạy kiểm chứng cục bộ cho flow thay đổi.
 
 ## File đưa vào Git
 
