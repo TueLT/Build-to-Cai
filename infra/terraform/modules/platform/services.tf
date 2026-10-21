@@ -463,8 +463,10 @@ module "admin" {
   subnet_ids          = module.network.app_subnet_ids
   egress_cidrs        = var.app_egress
   create_service      = false
-  cluster_arn         = module.cluster.cluster_arn
-  cluster_name        = module.cluster.cluster_name
+  # ECS Exec cho task admin: chuyển dữ liệu từ VPS qua port forwarding (docs/deployment/aws/cutover-from-vps.md).
+  enable_execute_command = var.enable_execute_command
+  cluster_arn            = module.cluster.cluster_arn
+  cluster_name           = module.cluster.cluster_name
 }
 
 # --- Task db-bootstrap: tạo role/extension bằng user master của RDS ---

@@ -12,6 +12,13 @@ export interface paths {
      */
     get: operations["health_api_health_get"];
   };
+  "/api/health/ready": {
+    /**
+     * Ready
+     * @description Readiness: DB trả lời và schema không cũ hơn head Alembic của image.
+     */
+    get: operations["ready_api_health_ready_get"];
+  };
   "/api/v1/admin/agent-stats": {
     /**
      * Get Admin Agent Stats
@@ -5631,6 +5638,16 @@ export interface components {
      * @enum {string}
      */
     ProposalStatus: "pending" | "approved" | "rejected" | "superseded";
+    /** ReadinessResponse */
+    ReadinessResponse: {
+      /** Reason */
+      reason?: ("database_not_configured" | "database_unavailable" | "migrations_pending") | null;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "ready" | "not_ready";
+    };
     /**
      * RefreshTooSoonBody
      * @description 429 `refresh_too_soon`: bấm Làm mới dồn trong 5 giây; thử lại sau `retry_after` giây.
@@ -8161,6 +8178,26 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["HealthResponse"];
+        };
+      };
+    };
+  };
+  /**
+   * Ready
+   * @description Readiness: DB trả lời và schema không cũ hơn head Alembic của image.
+   */
+  ready_api_health_ready_get: {
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ReadinessResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ReadinessResponse"];
         };
       };
     };

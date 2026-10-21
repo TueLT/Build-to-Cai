@@ -85,8 +85,45 @@ resource "aws_ssm_parameter" "release" {
   }
 }
 
+# Cấu hình của workflow deploy (Spec 104 §3): workflow assume role deploy rồi đọc tham số này, nên GitHub environment
+# chỉ cần ARN của role; Terraform đổi tài nguyên thì workflow thấy ngay.
+locals {
+  deploy_config = {
+    AWS_REGION            = local.region
+    ECS_CLUSTER           = module.cluster.cluster_name
+    ECS_SERVICES          = join(",", concat(["api", "worker"], keys(local.mcp_servers)))
+    ECS_ADMIN_TASK        = module.admin.task_definition_family
+    ECS_BOOTSTRAP_TASK    = module.db_bootstrap.task_definition_family
+    ECS_TASK_SUBNETS      = join(",", module.network.app_subnet_ids)
+    ECS_ADMIN_SG          = module.admin.security_group_id
+    ECS_BOOTSTRAP_SG      = module.db_bootstrap.security_group_id
+    RELEASE_PARAMETER     = aws_ssm_parameter.release["backend"].name
+    WEB_RELEASE_PARAMETER = aws_ssm_parameter.release["web"].name
+    WEB_BUCKET            = module.storage.web_bucket
+    WEB_RELEASE_KVS_ARN   = module.edge.release_kvs_arn
+    CLOUDFRONT_ID         = module.edge.distribution_id
+    APP_URL               = "https://${var.domain_name}"
+    BACKEND_IMAGE         = data.aws_ecr_repository.this["backend"].repository_url
+    BACKEND_REPOSITORY    = data.aws_ecr_repository.this["backend"].name
+    WEB_IMAGE             = data.aws_ecr_repository.this["web"].repository_url
+    DB_INSTANCE           = module.database.instance_identifier
+    DB_DRILL_PREFIX       = "${local.name}-drill-"
+    DB_SUBNET_GROUP       = module.database.subnet_group_name
+    DB_PARAMETER_GROUP    = module.database.parameter_group_name
+    DB_SECURITY_GROUP     = module.database.security_group_id
+  }
+}
+
+resource "aws_ssm_parameter" "deploy_config" {
+  #checkov:skip=CKV2_AWS_34:Chỉ chứa tên và id tài nguyên (cluster, subnet, bucket), không có bí mật; dạng String để workflow đọc.
+  name           = "/${local.name}/deploy-config"
+  description    = "Deploy settings of ${local.name} read by the GitHub deploy workflows (JSON)"
+  type           = "String"
+  insecure_value = jsonencode(local.deploy_config)
+}
+
 data "aws_ecr_repository" "this" {
-  for_each = toset(concat(["backend"], var.agent_computer.enabled ? ["desktop"] : []))
+  for_each = toset(concat(["backend", "web"], var.agent_computer.enabled ? ["desktop"] : []))
   name     = "${var.ecr_name_prefix}/${each.key}"
 }
 

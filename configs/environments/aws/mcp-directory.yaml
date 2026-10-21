@@ -1,0 +1,36 @@
+# Danh mục connector MCP của môi trường AWS (staging và production, Spec 100 §3.11, Spec 130 §9.7). Task api/worker đọc
+# qua CAI_MCP_DIRECTORY_FILE=/app/configs/environments/aws/mcp-directory.yaml (Terraform đặt).
+# Server chạy trong cùng cluster ECS, gọi qua Service Connect (`http://<tên service>:<cổng>/mcp`), nên mục khai
+# `internal: true`; không bật cờ này cho server bên ngoài. Token chia sẻ (`auth_ref`) do Terraform sinh và tiêm vào cả
+# api/worker và server (`<PREFIX>_SHARED_TOKEN`). Connector Meta, TikTok và Google marketing thêm mục khi server của step 6
+# vào main (cổng 8770, 8771, 8772).
+connectors:
+  - connector_id: google-workspace
+    name: Google Drive và Sheets
+    description: >-
+      Đọc Google Docs, Sheets và file văn bản mà tài khoản Google của org xem được. Tài khoản đó thấy gì thì mọi người
+      dùng agent có tool này thấy nấy. Tool ghi (thêm dòng, ghi đè ô Sheets, tạo file) chỉ chạy qua effect đã được con
+      người duyệt.
+    url: http://mcp-google:8766/mcp
+    internal: true
+    auth_ref: env:CAI_GOOGLE_MCP_SHARED_TOKEN
+    org_oauth: true
+    risk_tier: RX
+    allow_write: true
+    preview_tool: sheets_preview_write
+    max_output_chars: 30000
+    timeout_seconds: 60
+    resource_scope: {kind: folders, header: X-Cai-Allowed-Folders, required: false}
+
+  - connector_id: google-personal
+    name: Google Workspace cá nhân
+    description: >-
+      Cùng MCP server với google-workspace nhưng dùng tài khoản Google cá nhân của từng người dùng: mỗi member tự kết
+      nối tài khoản của mình; agent chạy task do ai yêu cầu thì dùng Google của người đó. Không bao giờ dùng tài khoản
+      của org thay thế.
+    url: http://mcp-google:8766/mcp
+    internal: true
+    auth_ref: env:CAI_GOOGLE_MCP_SHARED_TOKEN
+    user_oauth: true
+    risk_tier: RX
+    allow_write: true

@@ -8,7 +8,7 @@ Thiết kế: [Spec 100](../../docs/specs/100-aws-production-infrastructure.md) 
 | Thư mục | Nội dung | Apply |
 | --- | --- | --- |
 | `bootstrap/` | Bucket state + khóa KMS, OIDC provider của GitHub, CloudTrail, GuardDuty, chặn S3 public cấp tài khoản | Một lần, credential quản trị của owner |
-| `shared/` | ECR (`cai/backend`, `cai/desktop`), role build của GitHub Actions, ngân sách, phát hiện chi phí bất thường | Sau bootstrap |
+| `shared/` | ECR (`cai/backend`, `cai/web`, `cai/desktop`), role build của GitHub Actions, ngân sách, phát hiện chi phí bất thường | Sau bootstrap |
 | `environments/staging/`, `environments/production/` | Một môi trường hoàn chỉnh: gọi `modules/platform` với cỡ khác nhau | Sau shared |
 | `modules/` | `network`, `kms`, `database`, `storage`, `ecr`, `ecs_cluster`, `ecs_app`, `loadbalancer`, `edge`, `email`, `monitoring`, `github_role`, `platform` (ghép tất cả) | Qua môi trường |
 
@@ -43,13 +43,13 @@ Mọi finding checkov bị bỏ qua đều có lý do ngay tại resource (`#che
 
 ## Dựng một môi trường
 
-Thứ tự (chi tiết ở Spec 100 §4):
+Runbook đầy đủ: [docs/deployment/aws/bootstrap.md](../../docs/deployment/aws/bootstrap.md). Tóm tắt (Spec 100 §4):
 
 1. `bootstrap/`: `terraform init && terraform apply` bằng credential quản trị, rồi chuyển state vào bucket vừa tạo.
 2. Tạo `backend.hcl` từ `backend.hcl.example` (không commit).
 3. `shared/`: `terraform init -backend-config=../backend.hcl -backend-config="key=shared/terraform.tfstate"`, apply.
-4. Build và đẩy image đầu tiên lên ECR, rồi trong `environments/<env>/`: sao chép `terraform.tfvars.example` thành
-   `terraform.tfvars`, `init` với key `<env>/terraform.tfstate`, apply.
-5. Chạy task `db-bootstrap`, rồi task `admin` (migrate), rồi đưa bản build web lên và đổi khóa `release`.
+4. Đẩy image đầu tiên lên ECR (workflow "AWS delivery").
+5. Sao chép `environments/<env>/terraform.tfvars.example` thành `terraform.tfvars`, điền, rồi một lệnh:
+   `./env-up.sh <env> [sha]` (apply, `db-bootstrap`, migrate, service, web, smoke; Spec 104 §5).
 
 Không bao giờ commit `terraform.tfvars`, `backend.hcl` hay state: `.gitignore` đã chặn.

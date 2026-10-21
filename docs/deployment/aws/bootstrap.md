@@ -1,0 +1,102 @@
+# Dựng tài khoản và môi trường lần đầu
+
+Làm một lần cho tài khoản, rồi một lần cho mỗi môi trường. Thứ tự theo Spec 100 §4. Cần trên máy: Terraform >= 1.11, AWS
+CLI v2, jq, Docker, uv, `gh` (GitHub CLI). Trên Windows chạy trong WSL hoặc Git Bash.
+
+## 1. Tài khoản AWS
+
+1. Tạo tài khoản AWS, bật MFA cho root, tạo một user/role quản trị qua IAM Identity Center; không dùng root hằng ngày.
+2. Cấu hình profile: `aws configure sso` → `export AWS_PROFILE=cai-admin`; kiểm `aws sts get-caller-identity`.
+3. Chọn region `ap-southeast-1` (Spec 100 §2).
+
+## 2. Stack `bootstrap` (state, OIDC GitHub, CloudTrail, GuardDuty)
+
+```bash
+cd infra/terraform/bootstrap
+terraform init
+terraform apply
+```
+
+State lần đầu nằm local. Chuyển vào bucket vừa tạo: bỏ comment dòng `# backend "s3" {}` trong `bootstrap/versions.tf`
+(chỉ trên máy, không commit), rồi:
+
+```bash
+cp ../backend.hcl.example ../backend.hcl      # điền bucket = output state_bucket, kms_key_id = output state_kms_key_arn
+terraform init -migrate-state -backend-config=../backend.hcl -backend-config="key=bootstrap/terraform.tfstate"
+rm -f terraform.tfstate terraform.tfstate.backup
+```
+
+## 3. Stack `shared` (ECR, role build, ngân sách)
+
+```bash
+cd ../shared
+terraform init -backend-config=../backend.hcl -backend-config="key=shared/terraform.tfstate"
+terraform apply -var 'github_repository=HoangPhong210703/vsf-cAI-prj' \
+  -var "github_oidc_provider_arn=$(terraform -chdir=../bootstrap output -raw github_oidc_provider_arn)" \
+  -var 'alert_emails=["<email owner>"]' -var 'monthly_budget_usd=<số>'
+```
+
+Mở email "AWS Notification - Subscription Confirmation" và bấm xác nhận (cảnh báo chi phí).
+
+## 4. GitHub
+
+Settings → Actions → General: bật Actions cho repository. Settings → Secrets and variables → Actions → Variables:
+
+| Biến repository | Giá trị |
+| --- | --- |
+| `AWS_REGION` | `ap-southeast-1` |
+| `AWS_BUILD_ROLE_ARN` | `terraform -chdir=infra/terraform/shared output -raw build_role_arn` |
+| `ECR_NAME_PREFIX` | `cai` |
+| `AWS_DEPLOY_ENABLED` | `true` (chỉ khi sẵn sàng; trước đó mọi workflow AWS bỏ qua) |
+| `VPS_DEPLOY_ENABLED` | không đặt (VPS đóng băng) |
+
+Settings → Environments: tạo `staging` và `production`. Mỗi environment có biến `AWS_REGION` và `AWS_DEPLOY_ROLE_ARN`
+(output `deploy_role_arn` của môi trường, bước 6). `production`: bật "Required reviewers" = owner, và "Deployment
+branches" = `main`.
+
+Image đầu tiên: merge bất kỳ vào `main` sau khi bật `AWS_DEPLOY_ENABLED`, hoặc chạy tay workflow "AWS delivery". Job
+staging sẽ lỗi cho tới khi môi trường staging có (bước 6); đó là bình thường.
+
+## 5. Domain, chứng chỉ, email
+
+- Domain ở Route 53: đặt `route53_zone_id` trong `terraform.tfvars`, Terraform tự tạo bản ghi.
+- Domain ở nhà đăng ký khác: apply lần đầu với `wait_for_certificate = false`, lấy bản ghi từ
+  `terraform output dns_records_to_create` (xác thực ACM, CNAME app, DKIM/MAIL FROM/DMARC của SES), tạo ở nhà đăng ký,
+  chờ ACM `ISSUED`, đặt `wait_for_certificate = true`, apply lại.
+- SES: tài khoản mới ở sandbox. SES console → Account dashboard → Request production access (mô tả: email giao dịch của
+  ứng dụng B2B, có xử lý bounce/complaint qua SNS).
+
+## 6. Môi trường (một lệnh)
+
+```bash
+cp infra/terraform/environments/staging/terraform.tfvars.example infra/terraform/environments/staging/terraform.tfvars
+# điền domain_name, github_oidc_provider_arn, email_sending_domain, alert_emails, ...
+infra/terraform/env-up.sh staging            # SHA mặc định: origin/main, image phải có trên ECR
+```
+
+Script apply Terraform, chạy `db-bootstrap` (role `cai_app`, `cai_migrator`, `cai_connector`, extension, database
+connector), migrate, bật service, đưa web lên và smoke. Production giống hệt với `production`. Xác nhận email đăng ký
+SNS của `alert_emails`.
+
+## 7. Secret ứng dụng
+
+Terraform tạo secret rỗng; owner điền giá trị (JSON map tên biến → giá trị). Không có trong repo.
+
+```bash
+aws secretsmanager put-secret-value --secret-id cai-staging/app --secret-string file://app.json   # rồi xóa app.json
+```
+
+| Secret | Khóa |
+| --- | --- |
+| `cai-<env>/app` | `CAI_SESSION_SECRET` (chuỗi ngẫu nhiên ≥ 32 byte), `CAI_GOOGLE_SIGNIN_CLIENT_ID`, `CAI_GOOGLE_SIGNIN_CLIENT_SECRET`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` (khi bật model Anthropic), tùy chọn `LANGSMITH_API_KEY` |
+| `cai-<env>/mcp/mcp-google` | `CAI_GOOGLE_MCP_CLIENT_ID`, `CAI_GOOGLE_MCP_CLIENT_SECRET` |
+| `cai-<env>/mcp/mcp-meta` | `CAI_META_APP_ID`, `CAI_META_APP_SECRET`, tùy chọn `CAI_META_LOGIN_CONFIG_ID` |
+| `cai-<env>/mcp/mcp-tiktok` | `CAI_TIKTOK_CLIENT_KEY`, `CAI_TIKTOK_CLIENT_SECRET`, `CAI_TIKTOK_ADS_APP_ID`, `CAI_TIKTOK_ADS_SECRET` |
+| `cai-<env>/mcp/mcp-google-marketing` | `CAI_GOOGLE_MARKETING_CLIENT_ID`, `CAI_GOOGLE_MARKETING_CLIENT_SECRET`, `CAI_GOOGLE_ADS_DEVELOPER_TOKEN`, tùy chọn `CAI_GOOGLE_ADS_LOGIN_CUSTOMER_ID` |
+
+Token chia sẻ giữa api/worker và connector, khóa state OAuth và mật khẩu database do Terraform sinh (write-only), không
+cần điền. Redirect URI cần khai ở Google/Meta/TikTok: `https://<domain>/oauth/callback` (Google MCP),
+`https://<domain>/api/v1/auth/google/callback` (đăng nhập), `https://<domain>/oauth/<meta|tiktok|google-marketing>/callback`.
+
+Sau khi điền secret: chạy lại deploy (task mới đọc secret lúc khởi động) — `gh workflow run aws-deploy.yml -f
+environment=staging -f sha=$(git rev-parse origin/main) -f migrate=false`.
