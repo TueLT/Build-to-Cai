@@ -8,6 +8,7 @@ hạn; `fail_next_request` giả lỗi request vì container hết hạn giữa 
 
 import itertools
 import json
+import uuid
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any, Callable
@@ -66,7 +67,9 @@ class _Containers:
         self.files = _ContainerFiles(owner)
 
     def create(self, *, name: str, file_ids=(), expires_after=None, network_policy=None, **_: Any):
-        container_id = f"cntr_{next(self._owner.ids)}"
+        # Id container của OpenAI duy nhất toàn cục: test dùng chung DB giữa các tenant không được trùng (Spec 110, khóa
+        # chính `sandbox_containers.container_id` không theo org).
+        container_id = f"cntr_{uuid.uuid4().hex[:12]}_{next(self._owner.ids)}"
         self._owner.log.append(("containers.create", container_id, tuple(file_ids), network_policy, expires_after))
         files = {}
         for file_id in file_ids:

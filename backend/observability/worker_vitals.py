@@ -21,6 +21,7 @@ from collections.abc import Callable, Mapping
 from sqlalchemy import text
 
 from observability import heartbeat, metrics
+from persistence.tenancy import system_scope
 from runtime_config import max_active_requests_per_requester
 
 logger = logging.getLogger("cai.worker")
@@ -117,7 +118,8 @@ class WorkerVitals:
             return False
         self._last_metrics = now
         values: dict[str, float] = {}
-        with self._engine.connect() as conn:
+        # Spec 110: số đo của cả deployment (mọi org), không trả dữ liệu của org nào ra ngoài.
+        with system_scope("worker vitals: đếm hàng đợi của mọi org"), self._engine.connect() as conn:
             for source in self._sources:
                 values.update(source(conn))
         metrics.emit(values, units=self._units, stream=stream)

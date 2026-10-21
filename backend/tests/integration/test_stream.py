@@ -21,6 +21,7 @@ from persistence.outbox import DELIVERY_LOCK_KEY, OutboxDispatcher, append_event
 from persistence.schema import outbox_events
 from task_services.platform import PlatformServices
 from task_services.stream import encode_cursor
+from persistence.tenancy import in_current_scope
 
 SUFFIX = uuid.uuid4().hex[:8]
 ORG = f"org-stream-{SUFFIX}"
@@ -322,7 +323,7 @@ def test_replay_roi_chuyen_live_khong_ho(client, engine, dispatcher):
         live_holder["event_id"] = emit_effect_for_ops(engine)
         dispatcher.drain(batch_size=BATCH)
 
-    emitter = threading.Thread(target=emit_while_streaming)
+    emitter = threading.Thread(target=in_current_scope(emit_while_streaming))
     emitter.start()
     frames = open_stream(client, OPS, cursor=cursor)
     emitter.join()
@@ -494,7 +495,7 @@ def stream_answer_later(engine, run_id, words, *, delay=0.35, final=True, then=N
         if then is not None:
             then()
 
-    thread = threading.Thread(target=work, daemon=True)
+    thread = threading.Thread(target=in_current_scope(work), daemon=True)
     thread.start()
     return thread
 
@@ -543,7 +544,7 @@ def test_delta_theo_thu_tu_roi_tin_nhan_hoan_chinh_chi_toi_thanh_vien(
     def read_hr():
         results["hr"] = open_stream(client, HR, cursor=cursor_at_head(engine, HR))
 
-    hr_reader = threading.Thread(target=read_hr)
+    hr_reader = threading.Thread(target=in_current_scope(read_hr))
     hr_reader.start()
     worker = stream_answer_later(engine, run_id, words, then=publish_final_message, subscribers=2)
     ops_frames = open_stream(client, OPS, cursor=cursor_at_head(engine, OPS))

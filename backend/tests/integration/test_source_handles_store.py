@@ -18,6 +18,7 @@ from persistence.schema import conversation_source_handles, conversations, execu
 from persistence.source_handles import PgSourceHandleStore, conversation_handles
 from test_agent_threads import ROOT_TEXT, ThreadFlowModel, _conversation_of, _start, _worker
 from test_template_platform import MANAGER, ORCH, ORG, sample, seed  # noqa: F401
+from persistence.tenancy import in_current_scope
 
 STORE_ORG = "org-source-handles"
 
@@ -87,7 +88,8 @@ def test_parallel_children_never_share_a_number(engine):
         barrier.wait()
         results[run_id] = store.assign(run_id, sources(*shared, *(ref(f"{own}-{n}") for n in range(5))))
 
-    threads = [threading.Thread(target=assign, args=(first, "a")), threading.Thread(target=assign, args=(second, "b"))]
+    threads = [threading.Thread(target=in_current_scope(assign), args=(first, "a")),
+               threading.Thread(target=in_current_scope(assign), args=(second, "b"))]
     for thread in threads:
         thread.start()
     for thread in threads:

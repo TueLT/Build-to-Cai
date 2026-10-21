@@ -123,7 +123,8 @@ from persistence.debates import PgDebateStore
 from persistence.plans import PgPlanPort, PgPlanStore
 from persistence.request_waits import PgPauseGate
 from persistence.run_steering import PgRunSteering, pending_guidance_ancestor
-from persistence.db import create_engine_from_env, database_url
+from persistence.db import create_engine_from_env, database_url, require_rls_role
+from persistence.tenancy import in_current_scope
 from persistence.effect import PgEffectPort, ToolEffectCall
 from persistence.effect_gates import PolicyEffectGates
 from persistence.leader import WorkerLeader
@@ -180,7 +181,8 @@ class GuidanceWakeHook:
         fence = current()
         for _ in range(self.MAX_WAKES):
             target = pending_guidance_ancestor(self._engine, run_id)
-            if target is None or not contextvars.Context().run(self._wake, fence, target):
+            # Context mới (không mang config LangGraph của node đang chạy) nhưng giữ phạm vi DB của lượt (Spec 110).
+            if target is None or not contextvars.Context().run(in_current_scope(self._wake), fence, target):
                 return
 
     def _wake(self, fence, target: str) -> bool:
@@ -1323,6 +1325,8 @@ def main() -> None:
     signal.signal(signal.SIGTERM, request_stop)
 
     engine = create_engine_from_env()
+    # Spec 110: ở production vai trò DB của worker không được đi qua row-level security.
+    require_rls_role(engine, deployment_environment())
     dispatcher = OutboxDispatcher(engine)
     routines = RoutineServices(PlatformServices(engine, policies=policy_repository(engine)))
     # Spec 085: kết quả của người nhận cho task do effect tạo mở lượt mới cho agent.

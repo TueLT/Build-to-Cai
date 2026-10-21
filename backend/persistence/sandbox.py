@@ -60,6 +60,7 @@ from persistence.conversation_files import META_COLUMNS, ConversationFileContent
 from persistence.schema import (
     assignments, conversation_files, run_files, runs, sandbox_containers, sandbox_executions,
 )
+from persistence.tenancy import system_entry
 
 logger = logging.getLogger("cai.sandbox")
 
@@ -846,6 +847,7 @@ class SandboxCleaner:
             logger.warning("hủy container idle: %s lỗi, thử lại lượt sau", len(failures))
         return len(rows) - len(failures)
 
+    @system_entry("sandbox cleanup: container/file hết hạn của mọi org")
     def run_once(self, now: datetime | None = None) -> int:
         """Số mục (container + file + cây mồ côi) đã xóa trong lượt này."""
         now = now or datetime.now(UTC)

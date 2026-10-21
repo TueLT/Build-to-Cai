@@ -26,12 +26,13 @@ import sys
 from sqlalchemy import select
 
 from persistence.blobs import BlobGarbageCollector
-from persistence.db import create_engine_from_env
+from persistence.db import create_admin_engine_from_env
 from persistence.schema import metadata
 from runtime_config import deployment_environment
 from scripts import clear_conversations, reset_template_tests
 from scripts.clear_conversations import ALLOWED_ENVIRONMENTS, _add_rows, _close
 from scripts.reset_template_tests import _delete
+from persistence.tenancy import system_entry
 
 DEFAULT_ROOT_ORGS = ("org-green-sm", "org-new")
 # Version do CLI tạo là bản gốc; version do người tạo trên UI (trợ lý quản trị, màn Template) là thay đổi khi test.
@@ -93,6 +94,7 @@ def clear_user_data(engine, org_id: str, *, keep_memory: bool, yes: bool) -> Non
         print(f"  đã xóa {BlobGarbageCollector(engine).collect(org_id, digests)} blob HTML artifact")
 
 
+@system_entry("cli: dọn dữ liệu demo của các org được chọn")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Đưa org demo về trạng thái sạch (chỉ local/test).")
     parser.add_argument("--org", action="append", help=f"org (lặp lại được; mặc định {', '.join(DEFAULT_ROOT_ORGS)} "
@@ -114,7 +116,7 @@ def main(argv: list[str] | None = None) -> int:
         print("--base chỉ dùng khi chọn đúng một --org.", file=sys.stderr)
         return 2
 
-    engine = create_engine_from_env()
+    engine = create_admin_engine_from_env()
     with engine.connect() as conn:
         orgs = args.org or default_orgs(conn)
         bases = {org: args.base if args.base is not None else base_version(conn, org) for org in orgs}

@@ -31,9 +31,11 @@ from knowledge.corpora import CorpusNotFound  # noqa: E402
 from knowledge.documents import SourceUnavailable  # noqa: E402
 from knowledge.embedding import EmbeddingError, OpenAIEmbedder, load_embedding_config  # noqa: E402
 from knowledge.ingest import IngestError, ingest_corpus  # noqa: E402
-from persistence.db import create_engine_from_env  # noqa: E402
+from persistence.db import create_admin_engine_from_env  # noqa: E402
+from persistence.tenancy import system_entry  # noqa: E402
 
 
+@system_entry("cli: nạp corpus demo cho org được chọn")
 def main() -> None:
     parser = argparse.ArgumentParser(description="Ingest corpus indexed của Template vào pgvector.")
     parser.add_argument("--org", required=True, help="org_id có Template đã seed.")
@@ -45,7 +47,7 @@ def main() -> None:
     config_dir = Path(os.environ.get("CAI_CONFIG_DIR", REPO_ROOT / "configs"))
     try:
         embedder = OpenAIEmbedder(OpenAI(api_key=api_key), load_embedding_config(config_dir))
-        summary = ingest_corpus(create_engine_from_env(), org_id=args.org, corpus_id=args.corpus,
+        summary = ingest_corpus(create_admin_engine_from_env(), org_id=args.org, corpus_id=args.corpus,
                                 embedder=embedder, drive_loader=drive_loader_from_env())
     except (CorpusNotFound, SourceUnavailable, EmbeddingError, IngestError) as error:
         raise SystemExit(f"Ingest thất bại: {error}") from None

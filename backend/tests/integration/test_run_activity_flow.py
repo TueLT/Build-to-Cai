@@ -23,6 +23,7 @@ from test_template_platform import ANALYST, MANAGER, NO_ROLE, ORCH, ORG, READER,
 from test_unified_graph_flow import UnifiedFlowModel, analyst_delegates_template, settings_for, tree
 from test_effect_routing import start_chat
 from test_template_platform import seed
+from persistence.tenancy import in_current_scope
 
 THOUGHT = "FIXTURE tóm tắt suy nghĩ: cần số liệu kho-a trước, giao cho chuyên viên phân tích."
 ACTIVITY_EVENTS = {"run.step_started", "run.step_finished", "tool.call_started", "tool.call_finished",
@@ -184,8 +185,8 @@ def test_reasoning_delta_streams_only_to_readers_and_is_not_replayed(sample, eng
         capture.close()
 
     results = {}
-    outsider = threading.Thread(target=lambda: results.update(no_role=open_stream(client, NO_ROLE, None)))
-    thinker = threading.Thread(target=think_later)
+    outsider = threading.Thread(target=in_current_scope(lambda: results.update(no_role=open_stream(client, NO_ROLE, None))))
+    thinker = threading.Thread(target=in_current_scope(think_later))
     outsider.start()
     thinker.start()
     frames = open_stream(client, MANAGER, None)

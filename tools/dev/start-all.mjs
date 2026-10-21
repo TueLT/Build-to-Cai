@@ -224,7 +224,9 @@ function runStep(label, script, args = []) {
 
 /** `--restore-db`: pg_restore bản dump vào DB của `CAI_DATABASE_URL`, qua container Postgres của compose local. */
 function restoreDatabase(file) {
-  const url = new URL((process.env.CAI_DATABASE_URL || caiEnv.CAI_DATABASE_URL || '').replace(/^postgresql\+\w+:/, 'postgresql:'));
+  // Restore cần quyền chủ bảng: vai trò quản trị khi có (Spec 110), không thì URL của app (máy dev một vai trò).
+  const url = new URL((process.env.CAI_ADMIN_DATABASE_URL || caiEnv.CAI_ADMIN_DATABASE_URL || process.env.CAI_DATABASE_URL
+    || caiEnv.CAI_DATABASE_URL || '').replace(/^postgresql\+\w+:/, 'postgresql:'));
   const database = url.pathname.replace(/^\//, '');
   // Chỉ DB của Postgres docker local (cổng 5433 của compose); không bao giờ restore đè DB ở nơi khác.
   if (!['127.0.0.1', 'localhost'].includes(url.hostname) || url.port !== '5433' || !database) {

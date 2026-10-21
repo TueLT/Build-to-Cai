@@ -34,6 +34,7 @@ from persistence.schema import (
 from task_services.platform import PlatformServices
 from task_services.routines import RoutineServices
 from task_services.stream import StreamService
+from persistence.tenancy import in_current_scope
 
 OWNER_ACTIONS = [
     ("conversation.read", "conversation"), ("conversation.write", "conversation"),
@@ -248,7 +249,7 @@ def test_heartbeat_keeps_long_active_run_alive(env):
     worker = worker_for(e, slow, lease_seconds=3)
     rival = worker_for(e, lease_seconds=3)
     outcome = {}
-    thread = threading.Thread(target=lambda: outcome.setdefault("processed", worker.poll_once()))
+    thread = threading.Thread(target=in_current_scope(lambda: outcome.setdefault("processed", worker.poll_once())))
     thread.start()
     reclaimed = []
     while thread.is_alive():

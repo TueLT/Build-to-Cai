@@ -26,6 +26,7 @@ from knowledge.indexed import PgCorpusIndex
 from knowledge.retrieval import RetrievalPipeline, openai_reranker, rrf_fuse
 from knowledge.router import KnowledgeRouter
 from runtime_config import ConfigurationError, RetrievalSettings, retrieval_settings
+from persistence.tenancy import system_entry
 
 MODES = ("vector", "fts", "hybrid", "rerank")
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -125,6 +126,7 @@ def print_report(report: dict[str, Any], *, show_all: bool) -> None:
         print(f"\nGhi chú: {note}")
 
 
+@system_entry("cli: thử tìm kiếm corpus của một org")
 def main(argv: list[str] | None = None) -> None:
     for stream in (sys.stdout, sys.stderr):
         reconfigure = getattr(stream, "reconfigure", None)
@@ -142,7 +144,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.top_k is not None and args.top_k < 1:
         parser.error("--top-k phải >= 1")
 
-    from persistence.db import create_engine_from_env
+    from persistence.db import create_admin_engine_from_env
 
     try:
         base = retrieval_settings()
@@ -162,7 +164,7 @@ def main(argv: list[str] | None = None) -> None:
     settings = mode_settings(base, args.mode)
     reranker = None if client is None else openai_reranker(client, settings)
     try:
-        report = run_search(create_engine_from_env(), org_id=args.org, corpus_ids=list(dict.fromkeys(args.corpus)),
+        report = run_search(create_admin_engine_from_env(), org_id=args.org, corpus_ids=list(dict.fromkeys(args.corpus)),
                             query=args.q, mode=args.mode, embedder_factory=lambda: embedder,
                             reranker_factory=None if reranker is None else (lambda: reranker),
                             embedding_version=embedding.version, base=base, top_k=args.top_k)

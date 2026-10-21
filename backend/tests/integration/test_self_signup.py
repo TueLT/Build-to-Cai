@@ -30,6 +30,7 @@ from tests.mcp_support import use_directory
 from tests.signin_support import SESSION_SECRET, SIGNIN_ENV, FakeGoogle
 from test_google_sign_in import cookies, session, sign_in
 from test_template_platform import CONFIG
+from persistence.tenancy import in_current_scope
 
 SIGNUP = "/api/v1/auth/signup"
 CREATE = "/api/v1/auth/signup/orgs"
@@ -159,7 +160,7 @@ def test_daily_limit_holds_under_concurrency_and_resets_next_day(signup, engine,
             return None
 
     with ThreadPoolExecutor(max_workers=4) as pool:
-        results = list(pool.map(attempt, range(4)))
+        results = list(pool.map(in_current_scope(attempt), range(4)))
     assert sum(result is not None for result in results) == 2, results
 
     sub, email = unique("late")

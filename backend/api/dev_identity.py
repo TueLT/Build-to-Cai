@@ -11,6 +11,11 @@ Thứ tự (`verified_user_id`):
 
 Mọi bước authorize/approval/audit phía sau không đổi: danh tính chỉ là principal id đã xác minh. `request.state.auth_method`
 (`google` | `dev`) cho `GET /auth/me`.
+
+Phạm vi DB của request (Spec 110): sau khi xác minh, request vào cây tenant của một org mà danh tính là thành viên active
+— org chọn bằng `X-CAI-Org` nếu người đó là thành viên, không thì org của phiên Google hoặc org mặc định của người mẫu.
+Header chỉ chọn trong các org của chính người đó (một người có thể thuộc nhiều org gốc, Spec 087 §7); org khác vẫn bị từ
+chối có audit ở bước resolve viewer như trước.
 """
 
 import os
@@ -19,6 +24,7 @@ from typing import Annotated
 from fastapi import Header, Request
 
 from api.errors import ApiError, unauthorized
+from persistence.tenancy import bind_request_org, bind_request_resolver, system_scope
 from runtime_config import DEMO_FEATURE_ENVIRONMENTS, ENVIRONMENT_ENV, deployment_environment
 
 DEV_IDENTITY_ENV = "CAI_DEV_IDENTITY"
@@ -54,12 +60,41 @@ def _session_principal(request: Request) -> str | None:
         return None
     from api.deps import get_services
 
-    resolved = resolve_session(get_services(request).engine, token)
+    with system_scope("auth: tra phiên đăng nhập theo cookie trước khi biết org"):
+        resolved = resolve_session(get_services(request).engine, token)
     if resolved is None:
         return None
     request.state.auth_method = "google"
     request.state.session_id = resolved.session_id
+    _bind_member_org(request, resolved.principal_id, default_org=resolved.org_id)
     return resolved.principal_id
+
+
+def _bind_member_org(request: Request, principal_id: str, *, default_org: str | None = None) -> None:
+    """Org của danh tính đã xác minh cho phạm vi DB. Phiên Google không chọn org khác → org của phiên, không tra gì. Còn
+    lại tra ở transaction đầu tiên của request (request sai bị từ chối trước khi chạm DB): org chọn bằng header nếu là
+    thành viên, không thì `default_org` hoặc org mặc định; không là thành viên org nào → phạm vi rỗng (bước resolve viewer
+    trả 403 có audit như trước)."""
+    from task_services.org_context import requested_org
+
+    requested = requested_org()
+    if default_org is not None and requested in (None, default_org):
+        bind_request_org(default_org)
+        return
+
+    def resolve() -> str | None:
+        from api.deps import get_services
+        from persistence.identity import user_memberships, working_orgs
+
+        with system_scope("auth: org mà người đã xác minh là thành viên (mọi tenant)"), \
+                get_services(request).engine.connect() as conn:
+            memberships = user_memberships(conn, principal_id)
+        if not memberships:
+            return default_org
+        chosen = next((item.org_id for item in memberships if item.org_id == requested), None)
+        return chosen or default_org or working_orgs(memberships)[0].org_id
+
+    bind_request_resolver(resolve)
 
 
 def verified_user_id(
@@ -75,4 +110,5 @@ def verified_user_id(
     if not x_dev_user:
         raise ApiError(401, "unauthenticated", f"Chưa đăng nhập (thiếu phiên hoặc header {DEV_USER_HEADER}).")
     request.state.auth_method = "dev"
+    _bind_member_org(request, x_dev_user)
     return x_dev_user

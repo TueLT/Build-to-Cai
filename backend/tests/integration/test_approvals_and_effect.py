@@ -12,6 +12,7 @@ from harness.runtime.types import EffectPayload, EffectRequest
 from persistence.approvals import ApprovalConflict, PgApprovalStore
 from persistence.effect import GateVerdict, PgEffectPort
 from persistence.schema import execution_scopes, notifications, outbox_events, principals, proposals, receipts, runs, tasks
+from persistence.tenancy import in_current_scope
 
 NOW = datetime.now(UTC)
 PAYLOAD = EffectPayload(
@@ -185,7 +186,7 @@ def test_concurrent_effects_create_one_task(engine, org, run_id, people):
         barrier.wait()
         results.append(port.apply(effect_request(run_id, people)))
 
-    threads = [threading.Thread(target=call) for _ in range(6)]
+    threads = [threading.Thread(target=in_current_scope(call)) for _ in range(6)]
     for thread in threads:
         thread.start()
     for thread in threads:
@@ -230,7 +231,7 @@ def test_concurrent_effect_inserts_all_get_the_committed_receipt(engine, org, ru
             except Exception as exc:  # báo ở assert bên dưới
                 errors.append(exc)
 
-        threads = [threading.Thread(target=call) for _ in range(callers)]
+        threads = [threading.Thread(target=in_current_scope(call)) for _ in range(callers)]
         for thread in threads:
             thread.start()
         for thread in threads:

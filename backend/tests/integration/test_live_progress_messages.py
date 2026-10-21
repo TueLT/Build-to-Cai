@@ -153,3 +153,5 @@ def test_model_text_is_the_progress_note_and_never_reaches_history(sample, engin
     texts = [item["text"] for item in history]
     assert texts == ["Phân tích đơn xuất trễ ở kho-a.", "Đã tổng hợp\nĐơn xuất trễ ở kho-a theo số liệu tổng hợp."]
     assert all(NOTE not in text and CHILD_NOTE not in text for text in texts)
+    # DB test dùng chung: không để request sau xếp hàng trong `org-sample` (worker ở test sau nhận request cũ nhất của org).
+    assert services.cancel_request(MANAGER, request_id=second, expected_version=0)

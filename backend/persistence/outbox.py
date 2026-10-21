@@ -28,6 +28,7 @@ from typing import Any
 from sqlalchemy import Connection, Engine, Row, func, insert, select, text
 
 from persistence.schema import outbox_events
+from persistence.tenancy import system_scope
 
 SCHEMA_VERSION = "1"
 
@@ -104,10 +105,13 @@ class OutboxDispatcher:
         self._engine = engine
 
     def dispatch_once(self, *, batch_size: int) -> int:
-        """Số event được gán seq ở lượt này; 0 nghĩa là không còn event chờ phát."""
+        """Số event được gán seq ở lượt này; 0 nghĩa là không còn event chờ phát.
+
+        Luôn ở phạm vi hệ thống, kể cả khi gọi từ lượt của một run (phát ngay sau commit): `delivery_seq` là một dãy chung
+        của cả instance, đếm trong một tenant sẽ cấp trùng số (Spec 110). Chỉ gán số, không trả dữ liệu cho người gọi."""
         if batch_size < 1:
             raise ValueError("batch_size phải >= 1")
-        with self._engine.begin() as conn:
+        with system_scope("outbox: gán delivery_seq cho event của mọi org"), self._engine.begin() as conn:
             # Lock trước, trong cùng transaction: đợt gán sau chỉ bắt đầu khi đợt trước đã commit.
             conn.execute(_LOCK_SQL, {"lock_key": DELIVERY_LOCK_KEY})
             dispatched = conn.execute(_DISPATCH_SQL, {"batch_size": batch_size}).all()

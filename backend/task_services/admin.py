@@ -37,7 +37,6 @@ from persistence.schema import (
     audit_events, decisions, orgs, proposals, runs, template_current, template_defs, template_versions, turn_requests,
 )
 import logging
-import threading
 import time
 from statistics import median
 from collections.abc import Callable
@@ -63,6 +62,7 @@ from template.loader import SECTION_FILES, TEMPLATE_FILE, template_from_content
 from template.model import Template, TemplateMeta
 from template.repository import current_pin, load_template
 from template.validate import destructive_hint
+from persistence.tenancy import start_thread
 
 # Cửa sổ của tab Tổng quan (Spec 013 §2), chỉ cho số liệu dạng sự kiện (run lỗi, dead letter, phê duyệt
 # hết hạn, lỗi tool call) tính theo thời điểm xảy ra. Run đang chạy/chờ và phê duyệt đang chờ đếm theo
@@ -80,7 +80,7 @@ LANGSMITH_REFRESHING: set[tuple] = set()
 
 def spawn_background(work: Callable[[], None]) -> None:
     """Chạy `work` ở thread nền (test thay bằng chạy đồng bộ)."""
-    threading.Thread(target=work, daemon=True, name="langsmith-refresh").start()
+    start_thread(work, name="langsmith-refresh")
 
 # Trần số run đọc khi tính số liệu theo agent (mới nhất trước); vượt trần thì số liệu chỉ phản ánh phần mới nhất.
 AGENT_STATS_MAX_RUNS = 20_000
