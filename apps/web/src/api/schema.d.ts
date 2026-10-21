@@ -12,6 +12,13 @@ export interface paths {
      */
     get: operations["health_api_health_get"];
   };
+  "/api/health/ready": {
+    /**
+     * Ready
+     * @description Readiness: DB trả lời và schema ở head của Alembic.
+     */
+    get: operations["ready_api_health_ready_get"];
+  };
   "/api/v1/admin/agent-stats": {
     /**
      * Get Admin Agent Stats
@@ -613,6 +620,13 @@ export interface paths {
      * `conversation_busy`. Gọi lại sau khi đã xóa vẫn 204. Audit `conversation.deleted`.
      */
     delete: operations["delete_conversation"];
+    /**
+     * Rename Conversation
+     * @description Spec 140 D18: đặt tên hội thoại riêng (chỉ người tạo); `title = null` hoặc chỉ khoảng trắng → quay về tên tự động.
+     * Phòng → 409 `conversation_not_renamable`; lệch `expected_version` → 409 `version_conflict`. Gọi lại cùng tên không
+     * ghi thêm. Audit `conversation.renamed`.
+     */
+    patch: operations["rename_conversation"];
   };
   "/api/v1/conversations/{conversation_id}/files": {
     /**
@@ -1005,6 +1019,15 @@ export interface paths {
      * request không active hoặc run đã kết thúc → 409; đã bấm Dừng → trả như cũ.
      */
     post: operations["stop_run"];
+  };
+  "/api/v1/search": {
+    /**
+     * Search Workspace
+     * @description Spec 140 D4 (north-star NV-1, CV-16): tin nhắn và tệp khớp mọi từ của `q` (không dấu, không phân biệt hoa
+     * thường) trong hội thoại riêng của người xem và phòng họ là thành viên, mới nhất trước. Tin "xem riêng" của người khác
+     * và tin/tệp dựa trên nguồn người xem không đọc được không có trong kết quả.
+     */
+    get: operations["search_workspace"];
   };
   "/api/v1/settings/model": {
     /**
@@ -4406,6 +4429,21 @@ export interface components {
       /** Retryable */
       retryable: boolean;
     };
+    /** FileSearchHit */
+    FileSearchHit: {
+      conversation: components["schemas"]["SearchConversationRef"];
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** File Id */
+      file_id: string;
+      /** Mime Type */
+      mime_type: string;
+      /** Name */
+      name: string;
+    };
     /** FileSheetView */
     FileSheetView: {
       /** Column Count */
@@ -4890,6 +4928,21 @@ export interface components {
        * @default []
        */
       observations?: components["schemas"]["MessageObservationView"][];
+    };
+    /** MessageSearchHit */
+    MessageSearchHit: {
+      /** Author Ref */
+      author_ref: string;
+      conversation: components["schemas"]["SearchConversationRef"];
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Message Id */
+      message_id: string;
+      /** Snippet */
+      snippet: string;
     };
     /**
      * MessageShareReceipt
@@ -5631,6 +5684,16 @@ export interface components {
      * @enum {string}
      */
     ProposalStatus: "pending" | "approved" | "rejected" | "superseded";
+    /** ReadinessResponse */
+    ReadinessResponse: {
+      /** Reason */
+      reason?: ("database_not_configured" | "database_unavailable" | "migrations_pending") | null;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "ready" | "not_ready";
+    };
     /**
      * RefreshTooSoonBody
      * @description 429 `refresh_too_soon`: bấm Làm mới dồn trong 5 giây; thử lại sau `retry_after` giây.
@@ -5646,6 +5709,16 @@ export interface components {
       retry_after: number;
       /** Retryable */
       retryable: boolean;
+    };
+    /**
+     * RenameConversationCommand
+     * @description Spec 140 D18: đặt tên hội thoại riêng; `null` hoặc chuỗi chỉ có khoảng trắng = quay về tên tự động.
+     */
+    RenameConversationCommand: {
+      /** Expected Version */
+      expected_version: number;
+      /** Title */
+      title: string | null;
     };
     /**
      * ReplyReceipt
@@ -6314,6 +6387,37 @@ export interface components {
       triggers?: {
           [key: string]: unknown;
         }[] | null;
+    };
+    /**
+     * SearchConversationRef
+     * @description Hội thoại chứa kết quả tìm (Spec 140 D4): web mở `/conversations/{conversation_id}`; `title` = tên đặt, tên tự động
+     * hoặc tên phòng (None khi hội thoại riêng chưa có tên).
+     */
+    SearchConversationRef: {
+      /** Conversation Id */
+      conversation_id: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "direct" | "room";
+      /** Room Id */
+      room_id?: string | null;
+      /** Target Agent Id */
+      target_agent_id?: string | null;
+      /** Title */
+      title?: string | null;
+    };
+    /**
+     * SearchResults
+     * @description `GET /search?q=` (Spec 140 D4; north-star NV-1, CV-16): tin nhắn và tệp khớp mọi từ của câu tìm (không dấu, không
+     * phân biệt hoa thường) trong hội thoại người xem đọc được, mới nhất trước.
+     */
+    SearchResults: {
+      /** Files */
+      files: components["schemas"]["FileSearchHit"][];
+      /** Messages */
+      messages: components["schemas"]["MessageSearchHit"][];
     };
     /** SetAgentStatusCommand */
     SetAgentStatusCommand: {
@@ -8161,6 +8265,26 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["HealthResponse"];
+        };
+      };
+    };
+  };
+  /**
+   * Ready
+   * @description Readiness: DB trả lời và schema ở head của Alembic.
+   */
+  ready_api_health_ready_get: {
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ReadinessResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ReadinessResponse"];
         };
       };
     };
@@ -13063,6 +13187,72 @@ export interface operations {
     };
   };
   /**
+   * Rename Conversation
+   * @description Spec 140 D18: đặt tên hội thoại riêng (chỉ người tạo); `title = null` hoặc chỉ khoảng trắng → quay về tên tự động.
+   * Phòng → 409 `conversation_not_renamable`; lệch `expected_version` → 409 `version_conflict`. Gọi lại cùng tên không
+   * ghi thêm. Audit `conversation.renamed`.
+   */
+  rename_conversation: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        conversation_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RenameConversationCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ConversationView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
    * List Conversation Files
    * @description File chưa xóa của hội thoại (để đính kèm lại); quyền như đọc hội thoại.
    */
@@ -16228,6 +16418,61 @@ export interface operations {
       };
       /** @description Conflict */
       409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Search Workspace
+   * @description Spec 140 D4 (north-star NV-1, CV-16): tin nhắn và tệp khớp mọi từ của `q` (không dấu, không phân biệt hoa
+   * thường) trong hội thoại riêng của người xem và phòng họ là thành viên, mới nhất trước. Tin "xem riêng" của người khác
+   * và tin/tệp dựa trên nguồn người xem không đọc được không có trong kết quả.
+   */
+  search_workspace: {
+    parameters: {
+      query: {
+        q: string;
+        limit?: number | null;
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["SearchResults"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };

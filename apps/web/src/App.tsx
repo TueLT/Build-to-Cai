@@ -23,6 +23,7 @@ import {
   getTask,
   createConversation,
   deleteConversation,
+  renameConversation,
   getAgentConfiguration,
   listNotifications,
   getUnreadNotificationCount,
@@ -32,6 +33,8 @@ import {
   openRoom,
   shareMessage,
   type ConversationView as ConversationResource,
+  type FileSearchHit,
+  type MessageSearchHit,
   type RoomView,
 } from './api/client';
 import { roomConversation } from './components/workspace/RoomParts';
@@ -63,6 +66,13 @@ import type { TicketDraft } from './components/workspace/TicketsView';
 import { AdminAssistantContext, type AdminAssistant } from './components/workspace/adminAssistant';
 import { AccountContext, type Account } from './components/settings/accountContext';
 import { BrowserNotifier } from './components/workspace/BrowserNotifier';
+import { CommandPalette } from './components/workspace/CommandPalette';
+import { ShortcutsDialog } from './components/workspace/ShortcutsDialog';
+import { usePaletteItems } from './components/workspace/paletteItems';
+import { useSettingsSections } from './components/settings/sections';
+import { useGlobalHotkeys, type GoTarget } from './lib/hotkeys';
+import { focusMessageWhenReady } from './lib/messageFocus';
+import { setThemePreference, useResolvedTheme } from './lib/theme';
 import { changeLanguage } from './i18n';
 import { AdminOverviewPage, AdminTemplatePage, AdminView, AgentThreadView, MembersView, PageFallback, SettingsView, TicketsView }
   from './lazyPages';
@@ -780,6 +790,71 @@ function WorkspaceApp({
     conversationsResource.reload();
   }, [devUser, activeConversationId, currentPage, startNewConversation, chat.openConversation,
     conversationsResource.reload]);
+  // Spec 140 D18: đổi tên hội thoại riêng; lỗi ném lại cho Sidebar (toast theo mã), luôn đọc lại danh sách.
+  const renameConversationItem = useCallback(async (item: ConversationResource, title: string | null) => {
+    try {
+      await renameConversation(item.conversation_id, title, item.version, { devUser });
+    } finally {
+      conversationsResource.reload();
+    }
+  }, [devUser, conversationsResource.reload]);
+
+  // --- Bảng lệnh và phím tắt (Spec 140 §3; north-star NV-1..NV-3, CV-16) ---
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const openPalette = useCallback(() => { setShortcutsOpen(false); setIsMobileSidebarOpen(false); setPaletteOpen(true); }, []);
+  const closePalette = useCallback(() => setPaletteOpen(false), []);
+  const showShortcuts = useCallback(() => { setPaletteOpen(false); setShortcutsOpen(true); }, []);
+  const settingsSections = useSettingsSections(devUser).visible;
+  const resolvedTheme = useResolvedTheme();
+  const goToPath = useCallback((path: string) => {
+    setIsInspectorOpen(false);
+    setIsMobileSidebarOpen(false);
+    navigate(path);
+  }, [navigate]);
+  const toggleLanguage = useCallback(() => {
+    const next = i18n.language.startsWith('en') ? 'vi' : 'en';
+    void changeLanguage(next);
+    if (approvalMode.loaded && approvalMode.locale !== next) void approvalMode.setLocale(next);
+  }, [i18n, approvalMode]);
+  const toggleTheme = useCallback(() => setThemePreference(resolvedTheme === 'dark' ? 'light' : 'dark'), [resolvedTheme]);
+  const openMemberFromPalette = useCallback((memberId: string) => {
+    changePage('members');
+    handleSelectMember(memberId);
+  }, [changePage, handleSelectMember]);
+  const openTaskFromPalette = useCallback((task: TaskView) => {
+    changePage('tasks');
+    handleSelectTask(task);
+  }, [changePage, handleSelectTask]);
+  const openRoomFromPalette = useCallback((room: RoomView) => { void openRoomConversation(room); }, [openRoomConversation]);
+  const newConversationFromAnywhere = useCallback(() => { if (!canViewAdmin) startNewConversation(); },
+    [canViewAdmin, startNewConversation]);
+  const palette = usePaletteItems({
+    canViewAdmin, canUseTickets, settingsSections, conversations: conversationItems, rooms: canViewAdmin ? NO_ROOMS : rooms,
+    agents: directory.agents, members: directory.members, tasks, theme: resolvedTheme, go: goToPath,
+    openConversation, openRoom: openRoomFromPalette, startConversation: startAgentConversation,
+    newConversation: newConversationFromAnywhere, openMember: openMemberFromPalette, openTask: openTaskFromPalette,
+    showShortcuts, toggleLanguage, toggleTheme, signOut: onLogout,
+  });
+  const openMessageHit = useCallback((hit: MessageSearchHit) => {
+    goToConversation(hit.conversation.conversation_id);
+    focusMessageWhenReady(hit.message_id);
+  }, [goToConversation]);
+  const openFileHit = useCallback((hit: FileSearchHit) => goToConversation(hit.conversation.conversation_id),
+    [goToConversation]);
+  const GO_PATHS: Record<GoTarget, string> = { h: WORKSPACE_PATH, t: '/tasks', m: '/members', s: '/settings' };
+  useGlobalHotkeys({
+    onPalette: () => (paletteOpen ? closePalette() : openPalette()),
+    onShortcuts: showShortcuts,
+    onFocusComposer: () => {
+      // Ô nhập đang hiện của trang (hội thoại, Trang chính); trang không có ô nhập thì mở tìm kiếm.
+      const composer = [...document.querySelectorAll<HTMLTextAreaElement>('textarea[data-composer]:not([disabled])')]
+        .find((element) => element.offsetParent !== null);
+      if (composer) composer.focus(); else openPalette();
+    },
+    onNewConversation: newConversationFromAnywhere,
+    onGo: (target) => goToPath(GO_PATHS[target]),
+  });
   // Trợ lý quản trị (Spec 065): agent bind `template_update` mà viewer chạy được; chỉ người có quyền Quản trị dùng nút "Hỏi trợ lý".
   const assistantAgent = canViewAdmin ? directory.agents.find((agent) => agent.administers_template && agent.can_execute !== false) : undefined;
   const adminAssistant = useMemo<AdminAssistant | null>(() => (assistantAgent ? {
@@ -849,6 +924,9 @@ function WorkspaceApp({
                 <CalendarChainNotice devUser={devUser} googleEmail={googleEmail} />
                 {/* Spec 140 §5: thông báo hệ thống khi người dùng không ở trên tab (kênh trình duyệt bật và đã cho phép). */}
                 <BrowserNotifier devUser={devUser} onOpen={handleOpenNotificationTarget} />
+                <CommandPalette open={paletteOpen} onClose={closePalette} devUser={devUser} items={palette.items}
+                  suggested={palette.suggested} onOpenMessage={openMessageHit} onOpenFile={openFileHit} />
+                <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
                 {stream.status === 'denied' && <div role="alert" className="fixed bottom-12 left-4 z-50 p-2 rounded border bg-[var(--background)] text-xs">{t('common.streamDenied')} <button type="button" className="underline" onClick={stream.retry}>{t('common.retry')}</button></div>}
                 <Sidebar
                   onToggleSidebar={toggleSidebar}
@@ -868,6 +946,8 @@ function WorkspaceApp({
                   onNewConversation={startNewConversation}
                   onSelectConversation={openConversation}
                   onDeleteConversation={removeConversation}
+                  onRenameConversation={renameConversationItem}
+                  onOpenSearch={openPalette}
                   isMobileOpen={isMobileSidebarOpen}
                   onCloseMobile={closeMobileSidebar}
                   showAdmin={canViewAdmin}
@@ -1094,7 +1174,7 @@ function WorkspaceApp({
                           vùng cuộn riêng trong các trang đó tự gắn mép. */}
                       <ScrollEdges scrollRef={mainRef} topHeight="var(--chrome-top)" bottomHeight="32px" />
                       {/* Sau <main> để Tab đi nội dung trước; viên nang nổi nên thứ tự DOM không ảnh hưởng vị trí. */}
-                      <ShellChrome onToggleSidebar={toggleSidebar} {...bellProps} />
+                      <ShellChrome onToggleSidebar={toggleSidebar} onOpenSearch={openPalette} {...bellProps} />
                     </div>
 
                     {wantInspectorOpen && (

@@ -53,6 +53,7 @@ from task_services.files import FileServices, too_large
 from task_services.agent_threads import AgentThreadServices
 from task_services.memory import MemoryServices
 from task_services.rooms import RoomServices
+from task_services.search import SearchServices
 
 from api.schemas.commands import (
     CancelRequestCommand,
@@ -61,6 +62,7 @@ from api.schemas.commands import (
     DecisionCommand,
     PauseRequestCommand,
     PostMessageCommand,
+    RenameConversationCommand,
     SetTypingCommand,
     ResumeRequestCommand,
     RunGuidanceCommand,
@@ -111,6 +113,7 @@ from api.schemas.views import (
     MessageShareReceipt,
     RoomPage,
     RoomView,
+    SearchResults,
     NotificationPage,
     NotificationReadAllResult,
     NotificationUnreadCount,
@@ -272,6 +275,36 @@ def delete_conversation(
     `conversation_busy`. Gọi lại sau khi đã xóa vẫn 204. Audit `conversation.deleted`."""
     services.delete_conversation(caller, conversation_id=conversation_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.patch(
+    "/conversations/{conversation_id}",
+    response_model=ConversationView,
+    responses=_MUTATION_ERRORS,
+    tags=["conversations"],
+)
+def rename_conversation(
+    conversation_id: OpaqueId, body: RenameConversationCommand, idempotency_key: IdempotencyKey, caller: Caller,
+    services: Services,
+) -> ConversationView:
+    """Spec 140 D18: đặt tên hội thoại riêng (chỉ người tạo); `title = null` hoặc chỉ khoảng trắng → quay về tên tự động.
+    Phòng → 409 `conversation_not_renamable`; lệch `expected_version` → 409 `version_conflict`. Gọi lại cùng tên không
+    ghi thêm. Audit `conversation.renamed`."""
+    row = services.rename_conversation(caller, conversation_id=conversation_id, title=body.title,
+                                       expected_version=body.expected_version)
+    return mappers.conversation_view(row)
+
+
+@router.get("/search", response_model=SearchResults, responses=_READ_ERRORS, tags=["conversations"])
+def search_workspace(
+    caller: Caller, services: Services,
+    q: Annotated[str, Query(min_length=1, max_length=200)],
+    limit: Annotated[int | None, Query(ge=1, le=50)] = None,
+) -> SearchResults:
+    """Spec 140 D4 (north-star NV-1, CV-16): tin nhắn và tệp khớp mọi từ của `q` (không dấu, không phân biệt hoa
+    thường) trong hội thoại riêng của người xem và phòng họ là thành viên, mới nhất trước. Tin "xem riêng" của người khác
+    và tin/tệp dựa trên nguồn người xem không đọc được không có trong kết quả."""
+    return mappers.search_results(SearchServices(services).search(caller, q, limit=limit))
 
 
 @router.get(

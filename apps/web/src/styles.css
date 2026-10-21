@@ -597,6 +597,9 @@ a:focus-visible,
 .msg-row.msg-flash { animation: msg-flash 1.6s ease-out; }
 @keyframes msg-flash { from { background: var(--amber-soft); } to { background: transparent; } }
 @media (prefers-reduced-motion: reduce) { .msg-row.msg-flash { animation: none; background: var(--amber-soft); } }
+/* Spec 140 D4: mở tin từ kết quả tìm → cuộn tới và nháy nền như trên (lib/messageFocus.ts). */
+.message-focus { animation: msg-flash 1.6s ease-out; border-radius: 8px; }
+@media (prefers-reduced-motion: reduce) { .message-focus { animation: none; background: var(--amber-soft); } }
 /* Chấm nhấp nháy chỉ khi agent đang làm (không dùng vòng xoay); chờ người dùng biểu tượng đồng hồ tĩnh. */
 .working-dot {
   display: inline-block;
@@ -803,7 +806,7 @@ button.entity-chip:hover, button.mention.entity-agent:hover { text-decoration: u
 /* Cao đúng khung nhìn: flex cột không có chiều cao xác định thì flex-1 của <main> giãn theo nội dung (lấn h-[100dvh]),
    <main> không còn là vùng cuộn và trang bị cắt dưới overflow-hidden. */
 .main-column { position: relative; flex: 1; min-width: 0; height: 100dvh; display: flex; flex-direction: column; }
-.chrome-left { position: absolute; top: 8px; left: var(--chrome-inset-x); z-index: 20; }
+.chrome-left { position: absolute; top: 8px; left: var(--chrome-inset-x); z-index: 20; display: flex; gap: 8px; }
 /* Neo theo khung nhìn để chuông luôn ở ngoài cùng bên phải, kể cả khi mở Inspector. */
 .chrome-right { position: fixed; top: 8px; right: var(--chrome-inset-x); z-index: 20; }
 
@@ -972,16 +975,21 @@ button.entity-chip:hover, button.mention.entity-agent:hover { text-decoration: u
 
   /* Sidebar chuyển thành drawer trượt từ trái thay vì chiếm cứng 232px của viewport hẹp —
      đây là nguyên nhân gốc khiến header (+ 2 nút hành động) bị đẩy ra ngoài màn hình. */
+  /* Đóng thì `visibility: hidden` sau khi trượt xong (Spec 140 E4): không còn nút ẩn ngoài màn trong cây a11y và thứ
+     tự Tab của điện thoại. */
   .sidebar {
     position: fixed;
     inset: 8px auto 8px 8px;
     transform: translateX(calc(-100% - 32px));
-    transition: transform var(--transition-panel), box-shadow var(--transition-panel);
+    visibility: hidden;
+    transition: transform var(--transition-panel), box-shadow var(--transition-panel), visibility 0s linear 240ms;
     z-index: 50;
   }
   /* Bóng chỉ có khi drawer mở: lúc đóng sidebar nằm sát mép trái, blur 36px của bóng lọt vào màn thành dải xám. */
   .sidebar.sidebar-mobile-open {
     transform: translateX(0);
+    visibility: visible;
+    transition: transform var(--transition-panel), box-shadow var(--transition-panel), visibility 0s;
     box-shadow: var(--shadow);
   }
 }

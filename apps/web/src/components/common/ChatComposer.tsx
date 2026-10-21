@@ -131,6 +131,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             {...inputProps}
             ref={setRefs}
             id={id}
+            // Spec 140 D5: phím `/` focus ô nhập đang hiện (lib/hotkeys.ts).
+            data-composer=""
             rows={1}
             value={value}
             onChange={(event) => onChange(event.target.value)}

@@ -1125,3 +1125,22 @@ def test_0075_user_locale_and_notification_preferences(engine, alembic_config):
         command.upgrade(alembic_config, "head")
     with engine.connect() as conn:
         assert columns(conn) == {"locale", "notification_preferences"}
+
+
+def test_0076_conversation_title(engine, alembic_config):
+    """0076 (Spec 140 D18) thêm `conversations.title` (NULL = tên tự động, 1..80 ký tự); hạ cấp bỏ cột."""
+
+    def columns(conn) -> set[str]:
+        return set(conn.execute(text("SELECT column_name FROM information_schema.columns WHERE table_name ="
+                                     " 'conversations' AND column_name = 'title'")).scalars().all())
+
+    with engine.connect() as conn:
+        assert columns(conn) == {"title"}
+    command.downgrade(alembic_config, "0075")
+    try:
+        with engine.connect() as conn:
+            assert columns(conn) == set()
+    finally:
+        command.upgrade(alembic_config, "head")
+    with engine.connect() as conn:
+        assert columns(conn) == {"title"}

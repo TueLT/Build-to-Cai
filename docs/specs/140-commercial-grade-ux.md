@@ -50,7 +50,7 @@ hộp việc cần duyệt, trợ giúp và góp ý, và các check tự động
 | D1 | Agent tự giới thiệu và gợi ý việc đầu tiên ngay trong hội thoại trống, không dùng tour nhiều bước | dots: "Hi, I'm your dot…", gợi ý cách giúp từ ngữ cảnh. Tour dạng tooltip bị bỏ qua nhiều (NN/g "Onboarding tutorials vs contextual help"); gợi ý ngay chỗ làm việc có hiệu quả hơn |
 | D2 | Gợi ý lấy từ Template (`starters` của agent, tùy chọn) rồi tới skill đã bind (tên + mô tả), cuối cùng là mô tả agent; không gọi model để sinh gợi ý | Platform-first: Template quyết định nội dung, core không chứa chữ của kịch bản; không tốn token, không trễ |
 | D3 | Danh sách "Bắt đầu" (checklist) trên Trang chính, tính từ dữ liệu thật (đã kết nối tài khoản, đã giao việc, đã có kết quả, đã chọn chế độ duyệt), ẩn được, tự ẩn khi xong | Mẫu checklist của Linear, Slack, Notion; Grok Bot: "Create a Bot, describe the job, and grant access as it asks" |
-| D4 | Bảng lệnh Ctrl/⌘ K: đi tới trang, hội thoại, agent, thành viên, việc; thao tác (hội thoại mới, đổi ngôn ngữ/giao diện, trợ giúp, góp ý, đăng xuất). Tìm trên dữ liệu đã tải, khớp không dấu | Chuẩn của Linear, Slack, GitHub, Vercel; tiếng Việt cần khớp không dấu ("tong quan" khớp "Tổng quan") |
+| D4 | Bảng lệnh Ctrl/⌘ K: đi tới trang, hội thoại, agent, thành viên, việc; thao tác (hội thoại mới, đổi ngôn ngữ/giao diện, trợ giúp, góp ý, đăng xuất). Trang, hội thoại, agent, thành viên, việc tìm trên dữ liệu đã tải; tin nhắn và tệp tìm ở server (`GET /search`, sửa 21/10 theo north-star NV-1, CV-16 "search covers messages"). Khớp không dấu, mọi từ phải có mặt | Chuẩn của Linear, Slack, GitHub, Vercel; tiếng Việt cần khớp không dấu ("tong quan" khớp "Tổng quan"); Grok Bot tìm cả tin nhắn |
 | D5 | Phím tắt: Ctrl/⌘ K bảng lệnh, `?` danh sách phím tắt, `/` focus ô nhập, `g` rồi `h`/`t`/`m`/`s`/`i` đi tới Trang chính/Công việc/Thành viên/Cài đặt/Cần xử lý, `n` hội thoại mới. Phím một chữ chỉ chạy khi không gõ trong ô nhập | Kiểu "g then x" của GitHub, Linear, Gmail; WCAG 2.1.4 (phím một ký tự phải tắt được hoặc chỉ chạy khi focus đúng chỗ) |
 | D6 | Cài đặt thành trung tâm tài khoản với registry các mục (§4), chia "Cá nhân" và "Tổ chức"; mục nào API chưa có (hoặc 403/404) thì không hiện | Bước 3, 4, 7 thêm mục bằng một dòng registry; không có đường code giả trong build production |
 | D7 | Ngôn ngữ và giao diện sáng/tối chuyển sang mục "Tùy chọn"; ngôn ngữ lưu cả ở server (`locale` trong preference) để email và thông báo gửi đúng ngôn ngữ | Người mới tìm ngôn ngữ ở tài khoản, không ở "Giao diện chat"; email của bước 7 cần ngôn ngữ người nhận |
@@ -64,7 +64,7 @@ hộp việc cần duyệt, trợ giúp và góp ý, và các check tự động
 | D15 | Accessibility: axe-core trong Playwright trên trang hành trình, 0 lỗi serious/critical là cổng merge; sửa lỗi hiện có (2.5.3 Label in Name, tương phản) | E4, WCAG 2.1 AA |
 | D16 | Tốc độ: đo LCP, CLS, INP bằng `web-vitals` trên build production (vite preview) với CPU chậm 4× trong Playwright; ngân sách JS ban đầu ≤ 300 KB gzip, mỗi chunk tải muộn ≤ 120 KB gzip, test fail khi vượt | E5; ngưỡng "good" của web.dev (LCP ≤ 2,5 s, INP ≤ 200 ms, CLS ≤ 0,1) |
 | D17 | i18n: test fail khi thiếu key ở vi hoặc en, khi chuỗi en còn chữ tiếng Việt, khi `t(key, 'mặc định')` có fallback tiếng Việt, và khi JSX có chữ tiếng Việt viết cứng | Bắt lỗi trước người dùng; review chữ tiếng Việt theo `docs/ux/i18n-glossary.md` |
-| D18 | Đổi tên hội thoại (PATCH title) và tìm hội thoại qua bảng lệnh | Audit G15; Claude/ChatGPT đều có |
+| D18 | Đổi tên hội thoại (PATCH title, migration 0076 `conversations.title`; để trống = tên tự động) tại chỗ ở thanh bên, và tìm hội thoại theo tên lẫn nội dung tin nhắn qua bảng lệnh | Audit G15; Claude/ChatGPT đều có |
 | D19 | Bản đồ north-star (H1, 21/10) giao thêm cho bước 8: ON-2, ON-3 (lần đầu vào Trang chính có thẻ "Gặp đội của bạn": các agent của space, mỗi agent một nút bắt đầu; ẩn được; không tour tooltip), AG-4 (ẩn agent khỏi sidebar theo người, lưu server), AC-3 (trạng thái ở sidebar: cần bạn, chưa đọc, đang chạy), CV-2 (dán ảnh/tệp vào ô nhập = đính kèm), CV-12 (mọi tệp agent tạo có thẻ xem trước và tải về), MO-2 (web cài được: manifest + service worker tối thiểu, nút "Cài cAI" trong Trợ giúp), NV-3 (trên điện thoại mở bảng lệnh bằng nút tìm ở thanh trên, lọc theo loại), ST-3 (múi giờ của người dùng trong Tùy chọn, lưu server, dùng cho ngày giờ trong app và routine), ER-2 (chép thông tin phiên bản trong Trợ giúp), ER-3 (link trang trạng thái khi đã cấu hình) | `/mnt/project-files/research/north-star/north-star-map.md` §1, §4; mỗi dòng "this round" cần một browser test gắn tag `@ns:<ID>` |
 | D20 | Lỗi API hiện câu cho người dùng (không dùng từ hệ thống) và nút "Sao chép mã yêu cầu" (correlation_id); `onDismiss` thì đóng được. Trang 404 thay cho chuyển thầm; trang "chưa có quyền" cho Quản trị/Tổng quan/Template/Tickets khi probe quyền trả không | ER-1 (Grok Bot "Copy request ID"), G3–G6, G24 |
 
@@ -101,7 +101,18 @@ hộp việc cần duyệt, trợ giúp và góp ý, và các check tự động
 - Component `CommandPalette` (dialog, `role="dialog"` + combobox + listbox theo mẫu ARIA APG), mở bằng Ctrl/⌘ K, nút tìm ở
   sidebar và mục trong menu Trợ giúp. Nhóm kết quả: Đi tới, Hội thoại, Agent, Thành viên, Công việc, Thao tác. Khớp
   không dấu, không phân biệt hoa thường, ưu tiên khớp đầu từ. Mũi tên chọn, Enter mở, Esc đóng và trả focus.
-- Dữ liệu: danh sách đã tải (danh bạ, hội thoại, task trang đầu); không thêm API tìm kiếm ở vòng này.
+- Dữ liệu: danh sách đã tải (danh bạ, hội thoại, phòng, task trang đầu, mục Cài đặt hiện được). Tin nhắn và tệp:
+  `GET /api/v1/search?q=&limit=` (gõ ≥ 2 ký tự, chờ 250 ms) → `{messages:[{message_id, author_ref, created_at, snippet,
+  conversation:{conversation_id, kind, room_id, title, target_agent_id}}], files:[{file_id, name, mime_type, created_at,
+  conversation}]}`. Server khớp bằng `cai_search_text(lower(...))` (unaccent, migration 0036), mọi từ (AND), mới nhất
+  trước; chỉ hội thoại riêng của người xem và phòng họ là thành viên; tin "xem riêng" của người khác và tin/tệp dựa trên
+  nguồn họ không đọc được bị bỏ khỏi kết quả (cùng luật với đọc lịch sử, có audit). Chưa có index chữ: truy vấn quét tin
+  của các hội thoại đó theo index sẵn có; index trigram (pg_trgm) là bước kế khi lượng tin lớn.
+- Mở tin từ kết quả: mở hội thoại, cuộn tới tin và nháy nền (`lib/messageFocus.ts`). Mở tệp: mở hội thoại chứa tệp.
+- Lọc theo loại bằng hàng chip (Tất cả, Cuộc trò chuyện, Tin nhắn, Tệp, Agent, Thành viên, Công việc, Trang, Lệnh); trên
+  điện thoại bảng lệnh chiếm cả màn hình và mở bằng nút tìm ở thanh trên (NV-3).
+- `/` focus ô nhập đang hiện; trang không có ô nhập thì mở bảng lệnh. Ngăn kéo thanh bên trên điện thoại khi đóng là
+  `visibility: hidden` (không còn nút ẩn ngoài màn trong thứ tự Tab).
 - `ShortcutsDialog` liệt kê phím tắt theo hệ điều hành (⌘ trên macOS, Ctrl nơi khác).
 - Hook `useHotkeys` chung: bỏ qua khi đang gõ (`input`, `textarea`, `contenteditable`), khi đang mở dialog, và khi có
   phím bổ trợ không khớp.
@@ -272,3 +283,9 @@ Cập nhật theo từng PR.
   khoản, số trên chuông, nút run/ID ở Quản trị), avatar mờ đủ tương phản, bảng cuộn ngang dùng được bằng bàn phím. Cổng
   axe trong e2e (`tests/e2e/a11y.spec.ts`, wcag2a/aa/21a/21aa): 0 lỗi serious/critical trên trang đăng nhập, trang của
   người dùng (vi, en, điện thoại) và trang quản trị. Ảnh: `/mnt/project-files/reviews/step-8/pr3-errors/`.
+- PR 4 (D4, D5, D18; NV-1, NV-2, NV-3, CV-16): bảng tìm kiếm và lệnh (Ctrl/⌘ K, nút "Tìm kiếm" ở thanh bên, nút tìm ở
+  thanh trên điện thoại), lọc theo loại, `GET /search` cho tin nhắn và tệp, danh sách phím tắt (`?`), `/`, `n`, `g` rồi
+  `h`/`t`/`m`/`s` (`g i` đi tới "Cần xử lý" đến cùng `/inbox` ở PR 7), đổi tên hội thoại tại chỗ (`PATCH
+  /conversations/{id}`, migration 0076, audit `conversation.renamed`). Browser test `tests/e2e/ux-navigation.spec.ts`
+  (`@ns:NV-1`, `@ns:NV-2`, `@ns:NV-3`, `@ns:CV-16`); cổng axe thêm bảng lệnh và danh sách phím tắt. Ảnh:
+  `/mnt/project-files/reviews/step-8/pr4-navigation/`.

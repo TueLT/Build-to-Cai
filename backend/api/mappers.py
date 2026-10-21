@@ -12,11 +12,15 @@ from api.schemas.views import (
     ConversationFileView,
     ConversationView,
     EffectView,
+    FileSearchHit,
     HumanTaskResultView,
     Message,
+    MessageSearchHit,
     NotificationView,
     RequestView,
     RunView,
+    SearchConversationRef,
+    SearchResults,
     TaskView,
 )
 from persistence.message_kinds import published_message_kind
@@ -149,19 +153,41 @@ def conversation_title(text: str | None) -> str | None:
 
 
 def conversation_view(row: dict[str, Any]) -> ConversationView:
-    """`first_message_text` chỉ có khi đọc qua `list_conversations`; hội thoại vừa tạo chưa có tin nhắn."""
+    """`first_message_text` chỉ có khi đọc qua `list_conversations`; hội thoại vừa tạo chưa có tin nhắn. Tên người dùng
+    đặt (`title`, Spec 140 D18) thắng tên tự động."""
     return ConversationView(
         conversation_id=row["conversation_id"],
         target_agent_id=row["target_agent_id"],
         created_at=row["created_at"],
         version=row["version"],
-        title=conversation_title(row.get("first_message_text")),
+        title=row.get("title") or conversation_title(row.get("first_message_text")),
         thread_count=row.get("thread_count") or 0,
         paused_at=row.get("paused_at"),
         kind=row.get("kind") or "direct",
         room_id=row.get("room_id"),
         waiting_reason=row.get("waiting_reason"),
         waiting_since=row.get("waiting_since"),
+    )
+
+
+def _search_conversation(meta: dict[str, Any]) -> SearchConversationRef:
+    return SearchConversationRef(
+        conversation_id=meta["conversation_id"], kind=meta["kind"], room_id=meta.get("room_id"),
+        title=(meta.get("title") or conversation_title(meta.get("first_message_text")) or None),
+        target_agent_id=meta.get("target_agent_id"),
+    )
+
+
+def search_results(result: dict[str, Any]) -> SearchResults:
+    """`SearchServices.search` → contract; tên hội thoại như danh sách (tên đặt, tên tự động, tên phòng)."""
+    return SearchResults(
+        messages=[MessageSearchHit(message_id=hit["message_id"], author_ref=hit["author_ref"],
+                                   created_at=hit["created_at"], snippet=hit["snippet"],
+                                   conversation=_search_conversation(hit["conversation"]))
+                  for hit in result["messages"]],
+        files=[FileSearchHit(file_id=hit["file_id"], name=hit["name"], mime_type=hit["mime_type"],
+                             created_at=hit["created_at"], conversation=_search_conversation(hit["conversation"]))
+               for hit in result["files"]],
     )
 
 
