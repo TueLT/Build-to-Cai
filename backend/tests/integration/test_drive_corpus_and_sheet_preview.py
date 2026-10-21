@@ -44,7 +44,7 @@ from test_effect_routing import (  # noqa: F401  (fixture `api`)
     DESK_HEAD, KB_RESEARCHER, ORG_B, PEOPLE, REPO, api, approve, seed_template, start_chat, worker_for,
 )
 from test_routine_followup_runner import FakeEmbedder  # pytest thêm integration directory vào import path
-from tests.mcp_support import link_fake_account, load_google_server
+from tests.mcp_support import link_fake_account
 
 ADMIN_B = "user-b-admin"
 CORPUS = "tai-lieu-xe"
@@ -53,7 +53,6 @@ XE_FOLDER = "fake-folder-gsm-tinh-trang-xe"
 DOC = "fake-doc-gsm-quy-dinh-khai-thac"
 SHEET = "fake-sheet-gsm-ke-hoach"
 EFFECT, WRITE_TOOL, READ_TOOL = "sua_ke_hoach", "ke_hoach_ghi_o", "tai_lieu_doc"
-backend_module = load_google_server().sys.modules["google_backend"]
 
 CORPUS_YAML = f"""
   - corpus_id: {CORPUS}
@@ -149,8 +148,7 @@ def flow(request, api, engine, database_url, monkeypatch, tmp_path, google_fake_
     client, headers = api
     fake = google_fake_server.workspace
     fake.data.reset()
-    fake.fake_client.granted_scopes = (*backend_module.SCOPES, *backend_module.WRITE_SCOPES)
-    fake.accounts.disconnect(ORG_B)
+    fake.manager.disconnect(ORG_B)
     monkeypatch.setenv(FOLDER_ENV, XE_FOLDER)
     template = drive_template(tmp_path, **getattr(request, "param", {}))
     with engine.connect() as conn:
@@ -168,7 +166,7 @@ def flow(request, api, engine, database_url, monkeypatch, tmp_path, google_fake_
         conn.execute(update(turn_requests).where(turn_requests.c.created_seq > before,
                                                  turn_requests.c.status == "failed").values(status="cancelled"))
     fake.data.reset()
-    fake.accounts.disconnect(ORG_B)
+    fake.manager.disconnect(ORG_B)
     seed_template(engine, "_sample_b", ORG_B)
 
 
@@ -269,7 +267,7 @@ def test_indexed_drive_corpus_ingests_once_and_is_retrieved_not_preloaded(flow, 
     loaded = refresh_corpus(engine, template, corpus, actor="test", loader=WorkspaceDriveLoader(), embedder=FakeEmbedder)
     assert loaded["ok"] and loaded["index"]["chunks"] >= 2, loaded
     # Lệnh ingest một lần đọc snapshot đã nạp: ngắt kết nối Google vẫn ingest được, cùng generation (tài liệu tĩnh).
-    fake.accounts.disconnect(ORG_B)
+    fake.manager.disconnect(ORG_B)
     again = ingest_corpus(engine, org_id=ORG_B, corpus_id=CORPUS, embedder=FakeEmbedder())
     assert again["index_generation"] == loaded["index"]["index_generation"]
     assert again["chunks"] == loaded["index"]["chunks"]

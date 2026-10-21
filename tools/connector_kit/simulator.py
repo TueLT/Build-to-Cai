@@ -138,8 +138,11 @@ class SimulatedApi:
 
     # --- OAuth giả ---
 
-    def identity_list(self, product: str) -> list[tuple[str, str]]:
-        return [(identity.identity_id, identity.label) for identity in self.identities.values()]
+    def identity_list(self, product: str, login_hint: str | None = None) -> list[tuple[str, str]]:
+        """Danh tính cho màn đồng ý giả; danh tính khớp `login_hint` (nhãn) đứng đầu."""
+        listed = [(identity.identity_id, identity.label) for identity in self.identities.values()]
+        hinted = (login_hint or "").lower()
+        return sorted(listed, key=lambda item: item[1].lower() != hinted) if hinted else listed
 
     def issue_code(self, product: str, identity_id: str, scopes: tuple[str, ...]) -> str:
         code = f"simcode-{secrets.token_hex(8)}"
@@ -212,8 +215,8 @@ class SimConsent:
     def __init__(self, api: SimulatedApi) -> None:
         self.api = api
 
-    def identities(self, product: str) -> list[tuple[str, str]]:
-        return self.api.identity_list(product)
+    def identities(self, product: str, login_hint: str | None = None) -> list[tuple[str, str]]:
+        return self.api.identity_list(product, login_hint)
 
     def issue_code(self, product: str, identity_id: str, scopes: tuple[str, ...]) -> str:
         return self.api.issue_code(product, identity_id, scopes)

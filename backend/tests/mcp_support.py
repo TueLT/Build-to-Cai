@@ -2,7 +2,7 @@
 
 MCP server Google (Spec 018) bắt buộc bearer token chia sẻ: test đặt `CAI_GOOGLE_MCP_SHARED_TOKEN` một giá trị tổng hợp
 (conftest) và mục `google-workspace` của danh mục khai `auth_ref` tới biến đó + `org_oauth: true` (`GOOGLE_ENTRY`).
-`link_fake_account` đi hết luồng OAuth giả qua HTTP (start → callback với state một lần) cho một org.
+`link_fake_account` đi hết luồng OAuth giả qua HTTP (start → callback với state một lần) cho một org hoặc một người.
 """
 
 import importlib.util
@@ -58,11 +58,13 @@ def load_google_server():
     return module
 
 
-def link_fake_account(server, org_id: str, *, subject: str | None = None,
-                      hint: str = "google-workspace") -> httpx2.Response:
-    """Luồng OAuth giả của server Google chế độ fake cho `(org_id, subject)` (Spec 032): start (bearer) → callback.
+def link_fake_account(server, org_id: str, *, subject: str | None = None, hint: str = "google-workspace",
+                      email: str | None = None, write: bool = True) -> httpx2.Response:
+    """Luồng OAuth giả của server Google chế độ fake cho `(org_id, subject)` (Spec 032, Spec 131): start (bearer) →
+    callback với state một lần và code của màn đồng ý giả.
 
-    subject None = tài khoản của org; subject không None = tài khoản cá nhân của user đó."""
+    subject None = tài khoản của org; subject không None = tài khoản cá nhân của user đó. `email` = danh tính Google giả
+    (mặc định tài khoản demo); `write=False` = người dùng bỏ chọn quyền ghi trên màn đồng ý."""
     headers = {"Authorization": f"Bearer {server.token}", "X-Cai-Org-Id": org_id}
     body: dict[str, str] = {"return_hint": hint}
     if subject is not None:
@@ -70,7 +72,8 @@ def link_fake_account(server, org_id: str, *, subject: str | None = None,
     started = httpx2.post(f"{server.origin}/admin/oauth/start", json=body, headers=headers)
     assert started.status_code == 200, started.text
     state = urllib.parse.parse_qs(urllib.parse.urlsplit(started.json()["authorization_url"]).query)["state"][0]
-    return httpx2.get(f"{server.origin}/oauth/callback", params={"state": state, "code": "fake-code-test"})
+    code = server.workspace.code_for(email, write=write)
+    return httpx2.get(f"{server.origin}/oauth/callback", params={"state": state, "code": code})
 
 
 __all__ = ["DIRECTORY_FILE_ENV", "GOOGLE_ENTRY", "SERVICEDESK_ENTRY", "GOOGLE_TOKEN_ENV", "directory_yaml", "link_fake_account",

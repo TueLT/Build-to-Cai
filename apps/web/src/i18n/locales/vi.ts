@@ -3308,6 +3308,8 @@ export const vi = {
       attendee_not_in_org: 'Có người được mời không thuộc org hoặc chưa liên kết tài khoản Google. Chỉ mời được thành viên đã liên kết email Google.',
       not_organizer: 'Bạn không phải người tổ chức sự kiện này nên không dời hay hủy được.',
       user_account_not_connected: 'Bạn cần kết nối Google Calendar của mình ở Cài đặt › Kết nối.',
+      account_not_connected: 'Bạn cần kết nối Google Calendar của mình ở Cài đặt › Kết nối.',
+      account_reauth_required: 'Kết nối Google Calendar của bạn đã hết hạn: kết nối lại ở Cài đặt › Kết nối.',
       connectLink: 'Mở Cài đặt › Kết nối',
     },
   },

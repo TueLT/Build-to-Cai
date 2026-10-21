@@ -1,8 +1,9 @@
 """Phía nền tảng của chuẩn connector (Spec 130 §9): client quản trị v2 (nhiều tài khoản, sức khỏe, tài sản, xóa dữ
 liệu org) trên server dựng bằng `tools/connector_kit` (connector đồ chơi "Sổ ghi chú"), tương thích ngược với server
-cũ (Google, giao thức Spec 018/032), cờ `internal` của danh mục và độ chịu drift của schema.
+cũ (giao thức Spec 018/032; server Google lên kit ở Spec 131), cờ `internal` của danh mục và độ chịu drift của schema.
 """
 
+import json
 import uuid
 
 import httpx2
@@ -142,9 +143,61 @@ def test_forget_org_reports_unreachable_server(notes, monkeypatch):
     assert result.error_code == "unavailable" and result.removed == 0
 
 
-def test_legacy_server_lists_one_account_and_forgets_by_old_protocol(google_fake_server, monkeypatch, tmp_path):
-    """Server Google cũ (chưa theo Spec 130): không có `/admin/accounts` và `/admin/oauth/forget-org`."""
+class LegacyServer:
+    """Server cũ (giao thức Spec 018/032, chưa theo Spec 130) trong bộ nhớ: không có `/admin/accounts` và
+    `/admin/oauth/forget-org` (404 không có mã), một tài khoản mỗi (org, người)."""
+
+    def __init__(self) -> None:
+        self.accounts: dict[tuple[str, str | None], str] = {}
+
+    def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        org = request.headers.get("x-cai-org-id")
+        body = json.loads(request.content or b"{}") if request.method == "POST" else {}
+        subject = request.url.params.get("subject") or body.get("subject")
+        path = request.url.path
+        if path == "/admin/oauth/status":
+            email = self.accounts.get((org, subject))
+            return httpx2.Response(200, json={"mode": "fake", "status": "connected" if email else "not_connected",
+                                              "email": email, "write_access": bool(email)})
+        if path == "/admin/oauth/subjects":
+            return httpx2.Response(200, json={"mode": "fake", "subjects": [
+                {"subject": who, "status": "connected", "email": email, "write_access": True}
+                for (owner, who), email in sorted(self.accounts.items(), key=str) if owner == org and who]})
+        if path == "/admin/oauth/disconnect":
+            had = self.accounts.pop((org, subject), None) is not None
+            return httpx2.Response(200, json={"mode": "fake", "status": "not_connected", "email": None,
+                                              "had_account": had, "revoked": had})
+        return httpx2.Response(404, text="Not Found")
+
+
+def test_legacy_server_lists_one_account_and_forgets_by_old_protocol(monkeypatch, tmp_path):
+    """Server cũ: danh sách tài khoản dựng từ trạng thái giao thức cũ; xóa dữ liệu org ngắt từng tài khoản."""
     org = f"org-legacy-{uuid.uuid4().hex[:8]}"
+    monkeypatch.setenv(GOOGLE_TOKEN_ENV, "legacy-token")
+    use_directory(monkeypatch, tmp_path, {"google-workspace": "http://127.0.0.1:8799/mcp",
+                                          "google-personal": "http://127.0.0.1:8799/mcp"},
+                  **{"google-personal": {"auth_ref": f"env:{GOOGLE_TOKEN_ENV}", "user_oauth": True}})
+    directory = load_directory()
+    entry = directory.get("google-workspace")
+    legacy = LegacyServer()
+    transport = httpx2.MockTransport(legacy)
+    assert list_accounts(entry, org, transport=transport) == []
+    legacy.accounts[(org, None)] = "admin@example.test"
+    legacy.accounts[(org, "user-legacy")] = "user@example.test"
+    (account,) = list_accounts(entry, org, transport=transport)
+    assert account.legacy and account.account_id is None and account.default and account.health == "ok"
+    assert account.label == "admin@example.test"
+    (personal,) = list_accounts(directory.get("google-personal"), org, subject="user-legacy", transport=transport)
+    assert personal.legacy
+
+    (result,) = forget_org(org, directory, transport=transport)
+    assert (result.removed, result.revoked, result.error_code) == (2, 2, None)
+    assert legacy.accounts == {}
+
+
+def test_google_server_speaks_v2_accounts_and_forget_org(google_fake_server, monkeypatch, tmp_path):
+    """Spec 131: server Google dựng trên connector kit (không còn đường tương thích cũ)."""
+    org = f"org-google-v2-{uuid.uuid4().hex[:8]}"
     use_directory(monkeypatch, tmp_path, {"google-workspace": google_fake_server.url,
                                           "google-personal": google_fake_server.url},
                   **{"google-personal": {"auth_ref": f"env:{GOOGLE_TOKEN_ENV}", "user_oauth": True}})
@@ -152,17 +205,16 @@ def test_legacy_server_lists_one_account_and_forgets_by_old_protocol(google_fake
     entry = directory.get("google-workspace")
     assert list_accounts(entry, org) == []
     link_fake_account(google_fake_server, org)
-    link_fake_account(google_fake_server, org, subject="user-legacy", hint="google-personal")
+    link_fake_account(google_fake_server, org, subject="user-v2", hint="google-personal")
     (account,) = list_accounts(entry, org)
-    assert account.legacy and account.account_id is None and account.default and account.health == "ok"
-    assert account.label and "@" in account.label
-    (personal,) = list_accounts(directory.get("google-personal"), org, subject="user-legacy")
-    assert personal.legacy
-
+    assert not account.legacy and account.account_id and account.default and account.health == "ok"
+    assert account.label and "@" in account.label and account.write_access is True
+    (personal,) = list_accounts(directory.get("google-personal"), org, subject="user-v2")
+    assert not personal.legacy
     (result,) = forget_org(org, directory)
     assert (result.removed, result.error_code) == (2, None)
     assert list_accounts(entry, org) == []
-    assert list_accounts(directory.get("google-personal"), org, subject="user-legacy") == []
+    assert list_accounts(directory.get("google-personal"), org, subject="user-v2") == []
 
 
 def test_admin_protocol_without_bearer_is_refused(notes):

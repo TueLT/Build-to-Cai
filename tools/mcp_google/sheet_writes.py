@@ -468,6 +468,8 @@ def preview_args(tool: str, text: str) -> dict[str, Any]:
     spec = PREVIEW_ARGS.get(tool)
     if spec is None:
         raise BackendError("preview_not_supported", f"không có bản xem trước cho tool '{tool}'")
+    # Mọi tool ghi nhận thêm `account` (tài khoản đã kết nối, Spec 131); planner bỏ qua.
+    spec = {**spec, "account": (str, False)}
     try:
         args = json.loads(text)
     except ValueError:

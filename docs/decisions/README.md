@@ -19,6 +19,7 @@
 | [020](020-postgres-row-level-security.md) | Cách ly tenant bằng PostgreSQL row-level security trên database dùng chung: policy mọi bảng có org, biến transaction, vai trò app không sở hữu bảng | Phê duyệt thường trực 21/10/2026 | Accepted |
 | [022](022-provider-layer-responses-items.md) | Lớp provider tự viết: item OpenAI Responses là định dạng nội bộ, adapter Anthropic và Chat Completions, dự phòng theo lượt, circuit breaker trong process | Phê duyệt thường trực của owner 21/10/2026 | Accepted |
 | [024](024-connector-standard.md) | Chuẩn connector: kit dùng chung `tools/connector_kit`, nhiều tài khoản mỗi connector, token trong Secrets Manager, state OAuth tự mang, không gửi lại lệnh ghi đã gửi (`outcome_unknown` → `unconfirmed`), test bằng simulator + cassette | Ủy quyền thường trực của owner 21/10/2026 | Accepted — văn bản chờ review PR |
+| [025](025-google-drive-scope.md) | Scope Google Drive: `drive.file` + Google Picker mặc định, `drive.readonly` (restricted, CASA hằng năm) chỉ sau cờ `CAI_GOOGLE_DRIVE_SCOPE=full` | Ủy quyền thường trực của owner 21/10/2026 | Accepted — văn bản chờ review PR |
 
 Dùng [template](template.md) cho quyết định đáng kể về framework, boundary, persistence hoặc contract. Không tạo ADR cho mọi chỉnh sửa nhỏ.
 

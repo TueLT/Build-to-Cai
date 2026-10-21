@@ -28,12 +28,11 @@ from tests.template_fixtures import FIXTURE_TEMPLATES
 from test_effect_routing import (  # noqa: F401  (fixture `api`)
     DESK_HEAD, KB_RESEARCHER, ORG_B, PEOPLE, REPO, api, approve, seed_template, start_chat, worker_for,
 )
-from tests.mcp_support import GOOGLE_TOKEN_ENV, link_fake_account, load_google_server
+from tests.mcp_support import GOOGLE_TOKEN_ENV, link_fake_account
 
 EFFECT, TOOL, SHEET = "log_ticket_action", "sheet_log_append", "fake-sheet-nhat-ky-xu-ly"
 ROW = [["TCK-1002", "dong_ticket", "Đã đóng sau khi duyệt (tổng hợp)"]]
 ADMIN_B = "user-b-admin"
-backend_module = load_google_server().sys.modules["google_backend"]
 
 # Ví dụ khai báo tool ghi Google trong Template (thêm vào `_sample_b` cho test; không đổi file của `_sample_b`).
 GOOGLE_WRITE_TOOL = """
@@ -96,7 +95,6 @@ def flow(api, engine, database_url, monkeypatch, tmp_path, google_fake_server):
     client, headers = api
     fake = google_fake_server.workspace
     fake.data.reset()
-    fake.fake_client.granted_scopes = (*backend_module.SCOPES, *backend_module.WRITE_SCOPES)
     assert link_fake_account(google_fake_server, ORG_B).status_code == 303
     template = google_write_template(tmp_path)
     with engine.connect() as conn:
@@ -112,8 +110,7 @@ def flow(api, engine, database_url, monkeypatch, tmp_path, google_fake_server):
         conn.execute(update(turn_requests).where(turn_requests.c.created_seq > before,
                                                  turn_requests.c.status == "failed").values(status="cancelled"))
     fake.data.reset()
-    fake.fake_client.granted_scopes = (*backend_module.SCOPES, *backend_module.WRITE_SCOPES)
-    fake.accounts.disconnect(ORG_B)
+    fake.manager.disconnect(ORG_B)
     seed_template(engine, "_sample_b", ORG_B)
 
 
@@ -180,8 +177,7 @@ def test_read_only_connection_fails_effect_without_writing(flow, engine, google_
     """Org kết nối trước Spec 023 (chỉ scope đọc): effect thất bại có cấu trúc, agent được báo, trang Kết nối nhắc kết
     nối lại để ghi; tool đọc vẫn chạy."""
     client, headers, worker, fake = flow
-    fake.fake_client.granted_scopes = backend_module.SCOPES
-    assert link_fake_account(google_fake_server, ORG_B).status_code == 303
+    assert link_fake_account(google_fake_server, ORG_B, write=False).status_code == 303
     listing = client.get("/api/v1/connectors", headers=headers(ADMIN_B)).json()
     google = next(item for item in listing["items"] if item["connector_id"] == "google-workspace")
     assert google["allow_write"] is True and google["enabled"] is True

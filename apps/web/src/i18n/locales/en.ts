@@ -3290,6 +3290,8 @@ export const en: Translations = {
       attendee_not_in_org: 'An invitee is outside the org or has no linked Google account. Only members with a linked Google email can be invited.',
       not_organizer: 'You are not the organizer of this event, so it cannot be rescheduled or cancelled.',
       user_account_not_connected: 'Connect your Google Calendar in Settings › Connections first.',
+      account_not_connected: 'Connect your Google Calendar in Settings › Connections first.',
+      account_reauth_required: 'Your Google Calendar connection expired: reconnect it in Settings › Connections.',
       connectLink: 'Open Settings › Connections',
     },
   },

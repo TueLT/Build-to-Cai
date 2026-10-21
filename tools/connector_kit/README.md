@@ -62,8 +62,13 @@ Chạy: `check_runtime(fake=...)`, `check_bind_host(host)`, rồi `uvicorn.run(c
 - Chế độ fake: simulator kế thừa `simulator.SimulatedApi`, truyền `fake=SimConsent(api)` và `ProviderClient(api)`. Không
   bao giờ bật ở production (`check_runtime`).
 - Test hợp đồng: `cassette.CassetteTransport` với response của tài liệu nhà cung cấp; round 2 ghi lại bằng
-  `RecordingTransport` trên tài khoản test.
-- Smoke sống: `smoke.SmokePlan` với một bước đọc và một bước ghi an toàn trên tài sản test.
+  `RecordingTransport` trên tài khoản test (secret thành `<redacted>`, khi phát lại chỉ đòi khóa có mặt). Ví dụ đầy đủ:
+  `tools/mcp_google/cassettes/workspace.json` + `backend/tests/unit/test_mcp_google_contract.py`.
+- Smoke sống: `smoke.SmokePlan` với một bước đọc và một bước ghi an toàn trên tài sản test, khai `PLANS` trong
+  `smoke.py` của server và thêm thư mục server vào `SERVERS` của `tools/connectors_smoke.py`
+  (`npm run connectors:smoke -- --connector <id>`).
+- Nhà cung cấp trả 401 cho access token: gọi `AccountManager.forget_access(key)` để lần sau làm mới (refresh token bị
+  thu hồi thì tài khoản thành `reauth_required`).
 
 ## Biến môi trường
 

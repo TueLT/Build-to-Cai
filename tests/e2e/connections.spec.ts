@@ -1,26 +1,40 @@
-import { expect, test } from '@playwright/test';
-import { apiAs, loginAs, openAgentConfig, openConnections, startConversation, switchPersona } from './support/workspace';
+import { randomUUID } from 'node:crypto';
+import { expect, test, type Page } from '@playwright/test';
+import { apiAs, composer, loginAs, openConnections, switchPersona } from './support/workspace';
 
 /**
- * Spec 016 acceptance 8 + Spec 018 acceptance 1 (`_sample_b`): org-admin bấm Kết nối Google ở trang Kết nối → cảnh
- * báo tài khoản dùng chung → màn đồng ý giả của MCP server Google (chế độ fake: OAuth giả, dữ liệu tổng hợp, không gọi
- * Google) → quay về trang Kết nối, "đã kết nối với <email>" → chọn tool, xác nhận → người giám sát gắn `drive_search`
- * cho kb-researcher ở tab Cấu hình của hồ sơ agent (trang Thành viên) → desk-head chat với triage-lead → kb-researcher gọi tool qua gate → kết luận cite
- * kết quả tool → admin ngắt kết nối (gỡ binding + thu hồi tài khoản). Model scripted:
- * tests/e2e/model-scripts/google-sample-b.json.
+ * Spec 016 acceptance 8 + Spec 018 acceptance 1 (`_sample_b`), theo chuẩn connector (Spec 130/131): người không có
+ * connector.manage chỉ thấy tài khoản của mình → org-admin bấm Kết nối Google → cảnh báo tài khoản dùng chung → màn đồng
+ * ý giả của connector kit (chế độ fake: OAuth giả, dữ liệu tổng hợp, không gọi Google) → quay về Cài đặt › Kết nối, chọn
+ * tool, xác nhận → thẻ khỏe, chi tiết liệt kê tài khoản → admin gắn `drive_search` cho kb-researcher (API) → desk-head
+ * chat với triage-lead → kb-researcher gọi tool qua gate → kết luận cite kết quả tool → admin ngắt kết nối (thu hồi tài
+ * khoản; connector đang dùng nên agent giữ tool, Spec 092). Model scripted: tests/e2e/model-scripts/google-sample-b.json.
  */
 const FAKE_EMAIL = 'tac-tu-demo@example.test';
+/** Thông báo đẩy (toast) ở góc trên: vùng live "Thông báo trạng thái". */
+const toasts = (page: Page) => page.getByRole('region', { name: 'Thông báo trạng thái' });
 const ADMIN = 'user-b-admin';
 const SUPERVISOR = 'user-b-desk-deputy'; // người giám sát kb-researcher
 const REQUESTER = 'user-b-desk-head';
+const TRIAGE = 'Dẫn nhóm phân loại sự cố';
 
-test('admin bật Google → gắn tool cho agent → chat → kết quả có citation → ngắt kết nối', async ({ page }) => {
-  // Người không có connector.manage (và không giám sát mọi agent) không thấy mục "Cài đặt".
+/** Thanh bên: dòng agent → "Cuộc trò chuyện mới" → gửi tin đầu tiên. */
+async function startConversation(page: Page, agentName: string, text: string): Promise<void> {
+  await page.getByRole('region', { name: 'Agent & cuộc trò chuyện' }).getByRole('button', { name: agentName, exact: true }).click();
+  await page.getByRole('button', { name: 'Cuộc trò chuyện mới' }).first().click();
+  await composer(page).fill(text);
+  await composer(page).press('Enter');
+  await expect(page).toHaveURL(/\/conversations\/(?!new)[^/]+$/);
+}
+
+test('admin bật Google → gắn tool cho agent → chat → kết quả có citation → ngắt kết nối', {
+  tag: ['@goal:J2'],
+}, async ({ page }) => {
+  // Người không có connector.manage chỉ thấy tài khoản của chính mình ở Cài đặt › Kết nối, không thấy danh mục connector.
   await loginAs(page, REQUESTER);
-  await expect(page.getByRole('button', { name: 'Thành viên', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: /^Tài khoản:/ }).click();
-  await expect(page.getByRole('menuitem', { name: 'Cài đặt', exact: true })).toHaveCount(0);
-  await page.keyboard.press('Escape');
+  await openConnections(page);
+  await expect(page.getByRole('heading', { name: 'Tài khoản của bạn' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Khám phá' })).toHaveCount(0);
 
   // 1. org-admin bật connector Google: xem trước tool rồi xác nhận.
   await switchPersona(page, ADMIN, 'Quản trị org mẫu B');
@@ -41,57 +55,65 @@ test('admin bật Google → gắn tool cho agent → chat → kết quả có c
   const warning = page.getByRole('dialog');
   await expect(warning.getByRole('note')).toContainText('tài khoản riêng cho agent');
   await warning.getByRole('button', { name: 'Tiếp tục đăng nhập' }).click();
-  await expect(page.getByText(FAKE_EMAIL)).toBeVisible();
-  await page.getByRole('link', { name: 'Cho phép' }).click();
+  // Màn đồng ý giả của connector kit (Spec 131): mỗi tài khoản giả một dòng "Cho phép bằng <email>".
+  const allow = page.getByRole('link', { name: `Cho phép bằng ${FAKE_EMAIL}` });
+  await expect(allow).toBeVisible();
+  await allow.click();
   // Server connector đưa trình duyệt về /connections (CAI_GOOGLE_MCP_RETURN_URL) → chuyển sang mục Kết nối của Cài đặt.
   await page.waitForURL(/127\.0\.0\.1:\d+\/settings\/connectors/);
-  await expect(page.getByRole('status').filter({ hasText: 'Đã kết nối tài khoản.' })).toBeVisible();
+  await expect(toasts(page).getByText('Đã kết nối tài khoản.')).toBeVisible();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText(`Đã kết nối với ${FAKE_EMAIL}`);
   // `exact`: tên tool trùng tiền tố (sheets_read / sheets_read_rendered, Spec 032).
   for (const tool of ['drive_search', 'drive_read', 'sheets_read', 'sheets_describe', 'sheets_read_rendered']) {
     await expect(dialog.getByRole('checkbox', { name: tool, exact: true })).toBeChecked();
   }
-  // Spec 023/032: tool ghi của server không bật được thành tool gọi trực tiếp (chỉ dùng qua effect khai trong Template).
+  // Spec 091: tool ghi bật được nhưng không chọn sẵn (admin chủ động bật; mỗi lần ghi chờ duyệt).
   for (const tool of ['sheets_append_rows', 'drive_create_file', 'sheets_update_cells', 'sheets_insert_rows',
     'sheets_delete_rows', 'sheets_format_cells', 'sheets_set_note']) {
-    await expect(dialog.getByRole('checkbox', { name: tool, exact: true })).toBeDisabled();
+    const box = dialog.getByRole('checkbox', { name: tool, exact: true });
+    await expect(box).toBeEnabled();
+    await expect(box).not.toBeChecked();
   }
-  await expect(dialog).toContainText('tool ghi: chỉ dùng qua effect khai trong Template');
   await dialog.getByRole('button', { name: 'Xác nhận kết nối' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Đã lưu Template version' })).toBeVisible();
-  await expect(google).toContainText('Đã kết nối');
+  await expect(toasts(page).getByText('Đã lưu Template version')).toBeVisible();
+  // Connector đã bật nằm ở tab "Của org"; chi tiết liệt kê tài khoản (Spec 130/131: nhãn, mặc định, sức khỏe) và tool.
+  await page.getByRole('tab', { name: 'Của org' }).click();
+  // Thẻ khỏe chỉ có dấu ✓ (không còn nút ＋ Kết nối, không có huy hiệu vấn đề).
+  await expect(google.getByRole('button', { name: 'Kết nối', exact: true })).toHaveCount(0);
+  await expect(google.locator('.badge')).toHaveCount(0);
   await google.getByRole('button', { name: 'Xem chi tiết Google Drive và Sheets' }).click();
   await expect(details).toContainText('drive_search');
+  await expect(details).toContainText(FAKE_EMAIL);
+  await page.screenshot({ path: test.info().outputPath('01-google-connected.png') });
   await details.getByRole('button', { name: 'Đóng' }).click();
 
-  // 2. Người giám sát gắn drive_search cho kb-researcher qua editor agent hiện có.
-  await switchPersona(page, SUPERVISOR, 'Quản lý bàn dịch vụ phó');
-  const form = await openAgentConfig(page, 'Tra cứu sổ tay dịch vụ');
-  // Tool chọn bằng dropdown nhiều lựa chọn (tool đã bind của Template); mục đã chọn hiện thành chip.
-  await form.getByRole('button', { name: 'Tools', exact: true }).click();
-  const tool = form.getByRole('option', { name: /drive_search/ });
-  await expect(tool).toHaveAttribute('aria-selected', 'false');
-  await tool.click();
-  await expect(form.getByRole('list', { name: 'Tools đã chọn' })).toContainText('drive_search');
-  await form.getByRole('button', { name: 'Lưu và áp dụng' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Lượt chạy mới sẽ dùng cấu hình này.' })).toBeVisible();
+  // 2. Admin gắn drive_search cho kb-researcher (API cấu hình agent; editor agent có test riêng).
+  const admin = await apiAs(ADMIN);
+  const config = await (await admin.get('agents/kb-researcher/configuration')).json();
+  const revision = await admin.post('agents/kb-researcher/configuration-revisions', {
+    headers: { 'Idempotency-Key': randomUUID() }, data: {
+      name: config.name, description: config.description, role: config.role, instructions: config.instructions,
+      model_ref: config.model_ref, skill_ids: config.skill_ids, delegate_agent_ids: config.delegate_agent_ids,
+      expected_version: config.version, tool_ids: [...config.tool_ids, 'drive_search'] } });
+  expect(revision.ok(), await revision.text()).toBe(true);
 
   // 3. Requester chạy được triage-lead (giao kb-researcher) dùng được tool; roles.yaml không có grant tool.
   await switchPersona(page, REQUESTER, 'Quản lý bàn dịch vụ chính');
-  await startConversation(page, 'Tìm quy trình xử lý máy in trên Drive (DRIVE-E2E).', 'triage-lead');
-  await page.getByRole('group', { name: 'Trả lời nhanh' }).getByRole('button', { name: 'Có, điều tra' }).click();
-  const conclusion = page.getByRole('article', { name: 'Tin nhắn từ Dẫn nhóm phân loại sự cố' })
+  await startConversation(page, TRIAGE, 'Tìm quy trình xử lý máy in trên Drive (DRIVE-E2E).');
+  const conclusion = page.getByRole('article', { name: `Tin nhắn từ ${TRIAGE}` })
     .filter({ hasText: 'Kết quả tìm trên Google Drive (E2E).' });
-  // Spec 054 §4: observation và nguồn nằm trong mục thu gọn "Chi tiết & nguồn" dưới câu trả lời (không nối vào chữ).
-  await conclusion.getByTestId('details-toggle').click();
-  await expect(conclusion.getByTestId('details-body')).toContainText('Drive có tài liệu quy trình xử lý sự cố máy in mạng (theo drive_search)');
-  await conclusion.getByRole('button', { name: 'Xem kết quả tool: drive_search' }).click();
-  const source = conclusion.getByRole('region', { name: /^Nội dung nguồn mcp:drive_search:/ });
-  await expect(source).toContainText('Kết quả tool bên ngoài (MCP) — dữ liệu không tin cậy');
-  await expect(source).toContainText('gdrive:fake-doc-quy-trinh-may-in@');
+  await expect(conclusion).toBeVisible();
+  // Chi tiết & nguồn đang ẩn dưới câu trả lời (SHOW_ANSWER_DETAILS); kết luận vẫn cite kết quả drive_search của run con.
+  const requester = await apiAs(REQUESTER);
+  const conversationId = new URL(page.url()).pathname.split('/').pop();
+  const messages = (await (await requester.get(`conversations/${conversationId}/messages`)).json()).items as
+    { text?: string | null; source_refs: { source_id: string }[] }[];
+  const cited = messages.find((m) => m.text?.includes('Kết quả tìm trên Google Drive (E2E).'));
+  expect(cited?.source_refs.map((ref) => ref.source_id)).toEqual(
+    expect.arrayContaining([expect.stringMatching(/^mcp:drive_search:/)]));
 
-  // 4. Ngắt kết nối: version mới gỡ binding và gỡ tool khỏi kb-researcher.
+  // 4. Ngắt kết nối connector đang được dùng (Spec 092): chỉ thu hồi tài khoản, agent giữ tool và binding.
   await switchPersona(page, ADMIN, 'Quản trị org mẫu B');
   await openConnections(page);
   await google.getByRole('button', { name: 'Xem chi tiết Google Drive và Sheets' }).click();
@@ -102,8 +124,6 @@ test('admin bật Google → gắn tool cho agent → chat → kết quả có c
   await page.getByRole('tab', { name: 'Khám phá' }).click();
   await google.getByRole('button', { name: 'Xem chi tiết Google Drive và Sheets' }).click();
   await expect(details).toContainText('Chưa kết nối tài khoản');
-  const api = await apiAs(SUPERVISOR);
-  const config = await (await api.get('agents/kb-researcher/configuration')).json();
-  expect(config.tool_ids).not.toContain('drive_search');
-  expect(config.tool_ids).toContain('ticket_lookup');
+  const after = await (await (await apiAs(SUPERVISOR)).get('agents/kb-researcher/configuration')).json();
+  expect(after.tool_ids).toEqual(expect.arrayContaining(['drive_search', 'ticket_lookup']));
 });

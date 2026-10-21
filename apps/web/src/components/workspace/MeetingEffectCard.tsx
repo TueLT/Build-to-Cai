@@ -5,7 +5,9 @@
  * `google_email` của member), có tạo link Google Meet không, và với dời/hủy: những gì thay đổi.
  *
  * Chỉ trình bày lại đúng đối số đã bind digest (`payload.fields`), không dựng thêm nội dung. Lỗi riêng của luồng họp
- * (`attendee_not_in_org`, `not_organizer`, `user_account_not_connected`) có thông báo dễ hiểu ở `CalendarErrorNotice`.
+ * (`attendee_not_in_org`, `not_organizer`, chưa kết nối / cần kết nối lại tài khoản Google của mình) có thông báo dễ hiểu ở
+ * `CalendarErrorNotice`. Server Google trên connector kit (Spec 131) báo `account_not_connected` /
+ * `account_reauth_required`; `user_account_not_connected` là mã của server cũ.
  */
 import { useTranslation } from 'react-i18next';
 import type { ApprovalView, MemberView } from '../../api/client';
@@ -200,13 +202,19 @@ export function MeetingEffectCard({ action, args }: { action: CalendarAction; ar
   );
 }
 
-const CALENDAR_ERRORS = ['attendee_not_in_org', 'not_organizer', 'user_account_not_connected'] as const;
+const CALENDAR_ERRORS = [
+  'attendee_not_in_org', 'not_organizer', 'user_account_not_connected', 'account_not_connected', 'account_reauth_required',
+] as const;
 type CalendarErrorCode = typeof CALENDAR_ERRORS[number];
+const CONNECT_CODES: ReadonlySet<CalendarErrorCode> = new Set([
+  'user_account_not_connected', 'account_not_connected', 'account_reauth_required',
+]);
 
-/** Mã lỗi của luồng họp trong `code` của ApiError hoặc trong lý do/kết quả của effect (chuỗi tự do). */
+/** Mã lỗi của luồng họp trong `code` của ApiError hoặc trong lý do/kết quả của effect (chuỗi tự do); khớp nguyên mã
+ * (`account_not_connected` không khớp `connector_account_not_connected`). */
 export function calendarErrorCode(...values: (string | null | undefined)[]): CalendarErrorCode | null {
   for (const value of values) {
-    const found = CALENDAR_ERRORS.find((code) => value?.includes(code));
+    const found = value ? CALENDAR_ERRORS.find((code) => new RegExp(`(^|[^a-z_])${code}($|[^a-z_])`).test(value)) : undefined;
     if (found) return found;
   }
   return null;
@@ -219,7 +227,7 @@ export function CalendarErrorNotice({ code }: { code: CalendarErrorCode }) {
     <p role="alert" data-testid="calendar-error"
       className="rounded-lg border border-[var(--red)]/30 bg-[var(--red-soft)] px-3 py-2 text-xs text-[var(--foreground)]">
       {t(`meeting.errors.${code}`)}
-      {code === 'user_account_not_connected' && (
+      {CONNECT_CODES.has(code) && (
         <> <a href="/settings/connectors" className="font-medium link">
           {t('meeting.errors.connectLink')}
         </a></>

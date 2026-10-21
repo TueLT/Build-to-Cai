@@ -2,7 +2,7 @@
 
 Chế độ fake qua MCP thật: user tự link tài khoản (luồng OAuth giả với `subject`), tool họ `personal_*` dùng token
 theo `(org, subject)` của header `X-Cai-Subject-Id` mà cAI gửi; thiếu subject → `subject_missing`, chưa link →
-`user_account_not_connected`, không bao giờ fallback sang org token. Calendar: 5 tool per family (đọc trực tiếp,
+`account_not_connected` (mã chung của connector kit, Spec 131), không bao giờ fallback sang org token. Calendar: 5 tool per family (đọc trực tiếp,
 ghi W/X cho effect), dữ liệu per-account từ `fixtures/calendar.json`.
 """
 
@@ -52,7 +52,7 @@ def test_personal_tool_without_subject_fails_closed(google_fake_server):
 
 def test_personal_tool_with_unlinked_subject_does_not_fall_back(google_fake_server):
     error, body = call("personal_drive_search", {"query": "báo cáo", "max_results": 3}, subject=USER_NONE)
-    assert error and body["error"]["code"] == "user_account_not_connected"
+    assert error and body["error"]["code"] == "account_not_connected" and "bạn" in body["error"]["message"]
 
 
 def test_org_tool_ignores_subject_header(google_fake_server):
