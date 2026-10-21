@@ -1,9 +1,10 @@
 """View và command cấu hình agent/routine tuần 1 (Spec 007 §3).
 
-Routine hiện hỗ trợ daily HH:MM (và daily cron tương đương); timezone IANA.
+Routine: bốn dạng lịch (Spec 165 §1: hằng ngày nhiều giờ, theo giờ, hằng tháng, một lần), timezone IANA.
 """
 
 import re
+from datetime import date
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -17,6 +18,12 @@ from api.schemas.common import (
     Revision,
     UtcDatetime,
     Version,
+)
+from domain.routine_schedule import (
+    MAX_EVERY_HOURS,
+    Schedule,
+    ScheduleError,
+    normalize_times,
 )
 from template.model import MascotColor
 
@@ -313,6 +320,17 @@ class ConfigurationApplyReceipt(ContractModel):
 Weekday = Annotated[int, Field(ge=1, le=7)]
 
 
+# Spec 165: field lịch được gửi null trong PATCH (xóa giá trị); field khác null = lỗi.
+NULLABLE_ROUTINE_FIELDS = frozenset({"weekdays", "every_hours", "until_time", "month_day", "run_on", "ends_on"})
+SCHEDULE_FIELDS = ("frequency", "schedule", "timezone", "weekdays", "every_hours", "until_time", "month_day", "run_on",
+                   "ends_on")
+
+
+def schedule_fields(data: dict) -> dict:
+    """Phần lịch của một routine/command (tên tham số của `Schedule.build`)."""
+    return {name: data.get(name) for name in SCHEDULE_FIELDS}
+
+
 def normalize_weekdays(value: list[int] | None) -> list[int] | None:
     """Ngày trong tuần: bỏ trùng, sắp tăng; rỗng hoặc đủ 7 ngày = mọi ngày (None)."""
     if value is None:
@@ -321,15 +339,38 @@ def normalize_weekdays(value: list[int] | None) -> list[int] | None:
     return None if not days or len(days) == 7 else days
 
 
+RoutineFrequency = Literal["daily", "hourly", "monthly", "once"]
+# Spec 165 §2: `paused` = tắt; `completed` = Đã xong (việc một lần đã tới giờ, hoặc qua `ends_on`).
+RoutineState = Literal["active", "paused", "completed"]
+ClockTime = Annotated[str, Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]
+
+
+class RoutineWebhookView(ContractModel):
+    """Spec 165 §3: webhook đang bật; khóa không bao giờ trả lại, chỉ 4 ký tự cuối để nhận diện."""
+
+    key_hint: str
+    created_at: UtcDatetime
+
+
 class RoutineView(ContractModel):
     routine_id: OpaqueId
     creator_ref: OpaqueId
     agent_id: OpaqueId
     task_content: str
+    # Spec 165 §1: giờ HH:MM; lịch hằng ngày có thể nhiều giờ ("08:00,17:00").
     schedule: str
     timezone: str
     # Spec 063 §3: null = mọi ngày.
     weekdays: list[Weekday] | None = None
+    frequency: RoutineFrequency = "daily"
+    every_hours: int | None = None
+    until_time: ClockTime | None = None
+    month_day: int | None = None
+    run_on: date | None = None
+    ends_on: date | None = None
+    state: RoutineState = "active"
+    completed_at: UtcDatetime | None = None
+    webhook: RoutineWebhookView | None = None
     enabled: bool
     version: Version
     last_occurrence_at: UtcDatetime | None = None
@@ -345,13 +386,11 @@ class RoutinePage(ContractModel):
 
 
 def normalize_schedule(value: str) -> str:
-    value = value.strip()
-    if re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", value):
-        return value
-    cron = re.fullmatch(r"(\d{1,2}) (\d{1,2}) \* \* \*", value)
-    if cron and int(cron[1]) < 60 and int(cron[2]) < 24:
-        return f"{int(cron[2]):02d}:{int(cron[1]):02d}"
-    raise ValueError("Chỉ hỗ trợ lịch daily HH:MM hoặc minute hour * * *")
+    """Spec 165 §1: một hoặc nhiều giờ HH:MM (hoặc cron `minute hour * * *`), tăng dần, không trùng."""
+    try:
+        return normalize_times(value)
+    except ScheduleError as exc:
+        raise ValueError(str(exc)) from None
 
 
 class RoutineFields(CommandModel):
@@ -385,11 +424,27 @@ class CreateRoutineCommand(RoutineFields):
     timezone: str = Field(min_length=1)
     # Spec 063 §3 (C4): ngày chạy trong tuần (1 = thứ Hai … 7 = Chủ nhật); bỏ trống/null = mọi ngày.
     weekdays: list[Weekday] | None = None
+    # Spec 165 §1: dạng lịch và field riêng của từng dạng (field không thuộc dạng lịch phải null).
+    frequency: RoutineFrequency = "daily"
+    every_hours: int | None = Field(default=None, ge=1, le=MAX_EVERY_HOURS)
+    until_time: ClockTime | None = None
+    month_day: int | None = Field(default=None, ge=1, le=31)
+    run_on: date | None = None
+    ends_on: date | None = None
     enabled: bool
+
+    @model_validator(mode="after")
+    def _schedule_is_consistent(self) -> "CreateRoutineCommand":
+        try:
+            Schedule.build(**schedule_fields(self.model_dump()))
+        except ScheduleError as exc:
+            raise ValueError(str(exc)) from None
+        return self
 
 
 class UpdateRoutineCommand(RoutineFields):
-    """PATCH: chỉ field gửi lên được đổi; expected_version bắt buộc."""
+    """PATCH: chỉ field gửi lên được đổi; expected_version bắt buộc. Đổi `frequency` thì field của dạng lịch cũ không gửi
+    kèm được xóa; lịch sau khi gộp được kiểm ở server (422 `invalid_schedule`)."""
 
     expected_version: Version
     agent_id: OpaqueId | None = None
@@ -398,6 +453,13 @@ class UpdateRoutineCommand(RoutineFields):
     timezone: str | None = Field(default=None, min_length=1)
     # Spec 063 §3: gửi `[]` hoặc đủ 7 ngày = mọi ngày.
     weekdays: list[Weekday] | None = None
+    frequency: RoutineFrequency | None = None
+    # Spec 165: null = xóa giá trị (vd bỏ ngày kết thúc).
+    every_hours: int | None = Field(default=None, ge=1, le=MAX_EVERY_HOURS)
+    until_time: ClockTime | None = None
+    month_day: int | None = Field(default=None, ge=1, le=31)
+    run_on: date | None = None
+    ends_on: date | None = None
     enabled: bool | None = None
 
     @model_validator(mode="after")
@@ -405,7 +467,7 @@ class UpdateRoutineCommand(RoutineFields):
         changed = self.model_fields_set - {"expected_version"}
         if not changed:
             raise ValueError("PATCH cần ít nhất một field thay đổi")
-        if any(getattr(self, name) is None for name in changed - {"weekdays"}):
+        if any(getattr(self, name) is None for name in changed - NULLABLE_ROUTINE_FIELDS):
             raise ValueError("PATCH không nhận null; bỏ field nếu không đổi")
         return self
 
@@ -419,6 +481,25 @@ class RoutineTriggerReceipt(ContractModel):
     run_id: OpaqueId | None = None
     correlation_id: OpaqueId
     conversation_id: OpaqueId | None = None
+
+
+class RoutineWebhookSecret(ContractModel):
+    """Spec 165 §3: trả **một lần** khi tạo hoặc đổi khóa; server chỉ lưu SHA-256 và 4 ký tự cuối."""
+
+    routine_id: OpaqueId
+    # Đường dẫn tương đối của API (web ghép origin của trang); gọi bằng POST với header bên dưới.
+    path: str
+    key: str
+    key_hint: str
+    header: str
+    created_at: UtcDatetime
+
+
+class RoutineWebhookFireReceipt(ContractModel):
+    """Spec 165 §3: 202 = lần chạy đã vào hàng đợi (chưa chạy xong). Không trả id nội bộ của hội thoại hay request."""
+
+    trigger_id: OpaqueId
+    status: Literal["queued"] = "queued"
 
 
 ReasoningSummaryMode = Literal["off", "auto", "detailed"]

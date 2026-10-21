@@ -8112,6 +8112,67 @@
             "title": "Enabled",
             "type": "boolean"
           },
+          "ends_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends On"
+          },
+          "every_hours": {
+            "anyOf": [
+              {
+                "maximum": 12.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Every Hours"
+          },
+          "frequency": {
+            "default": "daily",
+            "enum": [
+              "daily",
+              "hourly",
+              "monthly",
+              "once"
+            ],
+            "title": "Frequency",
+            "type": "string"
+          },
+          "month_day": {
+            "anyOf": [
+              {
+                "maximum": 31.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Month Day"
+          },
+          "run_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run On"
+          },
           "schedule": {
             "minLength": 1,
             "title": "Schedule",
@@ -8126,6 +8187,18 @@
             "minLength": 1,
             "title": "Timezone",
             "type": "string"
+          },
+          "until_time": {
+            "anyOf": [
+              {
+                "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Until Time"
           },
           "weekdays": {
             "anyOf": [
@@ -14281,6 +14354,18 @@
             "title": "Agent Id",
             "type": "string"
           },
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
           "conversation_id": {
             "anyOf": [
               {
@@ -14301,6 +14386,40 @@
           "enabled": {
             "title": "Enabled",
             "type": "boolean"
+          },
+          "ends_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends On"
+          },
+          "every_hours": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Every Hours"
+          },
+          "frequency": {
+            "default": "daily",
+            "enum": [
+              "daily",
+              "hourly",
+              "monthly",
+              "once"
+            ],
+            "title": "Frequency",
+            "type": "string"
           },
           "last_occurrence_at": {
             "anyOf": [
@@ -14337,6 +14456,17 @@
             ],
             "title": "Last Run Id"
           },
+          "month_day": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Month Day"
+          },
           "next_scheduled_at": {
             "anyOf": [
               {
@@ -14354,8 +14484,30 @@
             "title": "Routine Id",
             "type": "string"
           },
+          "run_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run On"
+          },
           "schedule": {
             "title": "Schedule",
+            "type": "string"
+          },
+          "state": {
+            "default": "active",
+            "enum": [
+              "active",
+              "paused",
+              "completed"
+            ],
+            "title": "State",
             "type": "string"
           },
           "task_content": {
@@ -14366,10 +14518,32 @@
             "title": "Timezone",
             "type": "string"
           },
+          "until_time": {
+            "anyOf": [
+              {
+                "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Until Time"
+          },
           "version": {
             "minimum": 0.0,
             "title": "Version",
             "type": "integer"
+          },
+          "webhook": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoutineWebhookView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "weekdays": {
             "anyOf": [
@@ -14399,6 +14573,91 @@
           "version"
         ],
         "title": "RoutineView",
+        "type": "object"
+      },
+      "RoutineWebhookFireReceipt": {
+        "additionalProperties": false,
+        "description": "Spec 165 §3: 202 = lần chạy đã vào hàng đợi (chưa chạy xong). Không trả id nội bộ của hội thoại hay request.",
+        "properties": {
+          "status": {
+            "const": "queued",
+            "default": "queued",
+            "title": "Status",
+            "type": "string"
+          },
+          "trigger_id": {
+            "minLength": 1,
+            "title": "Trigger Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trigger_id"
+        ],
+        "title": "RoutineWebhookFireReceipt",
+        "type": "object"
+      },
+      "RoutineWebhookSecret": {
+        "additionalProperties": false,
+        "description": "Spec 165 §3: trả **một lần** khi tạo hoặc đổi khóa; server chỉ lưu SHA-256 và 4 ký tự cuối.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "header": {
+            "title": "Header",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "key_hint": {
+            "title": "Key Hint",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "routine_id": {
+            "minLength": 1,
+            "title": "Routine Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "routine_id",
+          "path",
+          "key",
+          "key_hint",
+          "header",
+          "created_at"
+        ],
+        "title": "RoutineWebhookSecret",
+        "type": "object"
+      },
+      "RoutineWebhookView": {
+        "additionalProperties": false,
+        "description": "Spec 165 §3: webhook đang bật; khóa không bao giờ trả lại, chỉ 4 ký tự cuối để nhận diện.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "key_hint": {
+            "title": "Key Hint",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key_hint",
+          "created_at"
+        ],
+        "title": "RoutineWebhookView",
         "type": "object"
       },
       "RunActivityItemView": {
@@ -20216,7 +20475,7 @@
       },
       "UpdateRoutineCommand": {
         "additionalProperties": false,
-        "description": "PATCH: chỉ field gửi lên được đổi; expected_version bắt buộc.",
+        "description": "PATCH: chỉ field gửi lên được đổi; expected_version bắt buộc. Đổi `frequency` thì field của dạng lịch cũ không gửi\nkèm được xóa; lịch sau khi gộp được kiểm ở server (422 `invalid_schedule`).",
         "properties": {
           "agent_id": {
             "anyOf": [
@@ -20241,10 +20500,77 @@
             ],
             "title": "Enabled"
           },
+          "ends_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends On"
+          },
+          "every_hours": {
+            "anyOf": [
+              {
+                "maximum": 12.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Every Hours"
+          },
           "expected_version": {
             "minimum": 0.0,
             "title": "Expected Version",
             "type": "integer"
+          },
+          "frequency": {
+            "anyOf": [
+              {
+                "enum": [
+                  "daily",
+                  "hourly",
+                  "monthly",
+                  "once"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frequency"
+          },
+          "month_day": {
+            "anyOf": [
+              {
+                "maximum": 31.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Month Day"
+          },
+          "run_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run On"
           },
           "schedule": {
             "anyOf": [
@@ -20281,6 +20607,18 @@
               }
             ],
             "title": "Timezone"
+          },
+          "until_time": {
+            "anyOf": [
+              {
+                "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Until Time"
           },
           "weekdays": {
             "anyOf": [
@@ -34202,6 +34540,80 @@
         ]
       }
     },
+    "/api/v1/hooks/routines/{routine_id}": {
+      "post": {
+        "operationId": "fire_routine_webhook_api_v1_hooks_routines__routine_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "routine_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Routine Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutineWebhookFireReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Body không phải JSON"
+          },
+          "401": {
+            "description": "Khóa sai hoặc webhook tắt"
+          },
+          "409": {
+            "description": "Routine không chạy được"
+          },
+          "413": {
+            "description": "Body quá 16 KB"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "Quá 30 lần mỗi giờ"
+          }
+        },
+        "summary": "Fire Routine Webhook",
+        "tags": [
+          "hooks"
+        ]
+      }
+    },
     "/api/v1/me/artifacts": {
       "post": {
         "description": "Lưu artifact từ file `artifact_render` (version 1); `add_to_layout` ghim lên đầu bố cục trong cùng transaction.\nFile không đọc được → 404; không phải `.artifact.html` của agent → 422 `not_an_artifact_file`; HTML vi phạm → 422\n`artifact_html_invalid`. Audit `artifact.created`.",
@@ -38394,6 +38806,224 @@
           }
         },
         "summary": "Trigger Routine",
+        "tags": [
+          "routines"
+        ]
+      }
+    },
+    "/api/v1/routines/{routine_id}/webhook": {
+      "delete": {
+        "description": "Spec 165 §3: tắt webhook (xóa khóa); lặp lại không đổi gì.",
+        "operationId": "delete_routine_webhook",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "routine_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Routine Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutineView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Delete Routine Webhook",
+        "tags": [
+          "routines"
+        ]
+      },
+      "post": {
+        "description": "Spec 165 §3: bật webhook hoặc đổi khóa. Khóa chỉ có trong response này (không lưu thô), nên không nhận\nIdempotency-Key: gọi lại là đổi khóa lần nữa.",
+        "operationId": "create_routine_webhook",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "routine_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Routine Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutineWebhookSecret"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Create Routine Webhook",
         "tags": [
           "routines"
         ]

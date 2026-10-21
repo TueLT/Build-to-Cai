@@ -87,6 +87,7 @@ from api.schemas.configuration import (
     CreateRoutineCommand,
     RoutinePage,
     RoutineTriggerReceipt,
+    RoutineWebhookSecret,
     RoutineView,
     UpdateRoutineCommand,
     AgentCreationOptions, AgentLifecycleReceipt, CreateAgentCommand, SetAgentStatusCommand,
@@ -1360,6 +1361,30 @@ def update_routine(
 )
 def trigger_routine(routine_id: OpaqueId, idempotency_key: IdempotencyKey, caller: Caller, services: Services) -> RoutineTriggerReceipt:
     return RoutineServices(services).trigger(caller, routine_id, idempotency_key)
+
+
+@router.post(
+    "/routines/{routine_id}/webhook",
+    response_model=RoutineWebhookSecret,
+    status_code=status.HTTP_201_CREATED,
+    responses=_MUTATION_ERRORS,
+    tags=["routines"],
+)
+def create_routine_webhook(routine_id: OpaqueId, caller: Caller, services: Services) -> RoutineWebhookSecret:
+    """Spec 165 §3: bật webhook hoặc đổi khóa. Khóa chỉ có trong response này (không lưu thô), nên không nhận
+    Idempotency-Key: gọi lại là đổi khóa lần nữa."""
+    return RoutineServices(services).create_webhook(caller, routine_id)
+
+
+@router.delete(
+    "/routines/{routine_id}/webhook",
+    response_model=RoutineView,
+    responses=_MUTATION_ERRORS,
+    tags=["routines"],
+)
+def delete_routine_webhook(routine_id: OpaqueId, caller: Caller, services: Services) -> RoutineView:
+    """Spec 165 §3: tắt webhook (xóa khóa); lặp lại không đổi gì."""
+    return RoutineServices(services).delete_webhook(caller, routine_id)
 
 
 async def _denied_handler(request: Request, exc: Exception) -> JSONResponse:

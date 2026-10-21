@@ -7,7 +7,7 @@ model/network thật.
 
 import json
 import uuid
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -85,8 +85,14 @@ def test_seed_syncs_agent_principals_and_routines(engine):
     # Creator là người giám sát của agent đích (quyết định 24/09), không phải scheduler.
     assert (routine["creator_id"], routine["agent_id"], routine["schedule"], routine["timezone"]) == (
         MANAGER, ORCH, "07:30", "Asia/Ho_Chi_Minh")
-    assert routine["enabled"] and routine["next_scheduled_at"] is not None and routine["conversation_id"]
+    # Spec 165 (RT-6): routine từ Template bắt đầu tắt; người dùng xem rồi bật.
+    assert not routine["enabled"] and routine["next_scheduled_at"] is None and routine["conversation_id"]
     assert all(statuses[agent] == "active" for agent in (ORCH, ANALYST, READER))
+
+    with engine.begin() as conn:
+        routine = conn.execute(update(routines).where(routines.c.routine_id == ROUTINE).values(
+            enabled=True, next_scheduled_at=datetime.now(UTC) + timedelta(hours=1), version=routine["version"] + 1,
+        ).returning(routines)).mappings().one()
 
     # Version mới bỏ policy-reader và trigger: agent bị disable, routine tắt (không xóa).
     content = base.model_dump(mode="json")
@@ -104,7 +110,9 @@ def test_seed_syncs_agent_principals_and_routines(engine):
     with engine.connect() as conn:
         assert conn.execute(select(principals.c.status).where(principals.c.org_id == ORG, principals.c.principal_id == READER)).scalar_one() == "active"
         restored = conn.execute(select(routines).where(routines.c.routine_id == ROUTINE)).mappings().one()
-    assert restored["enabled"] and restored["creator_id"] == MANAGER and restored["conversation_id"] == routine["conversation_id"]
+    # Trigger trở lại: routine giữ nguyên, nhưng đồng bộ không tự bật lại (RT-6).
+    assert not restored["enabled"] and restored["creator_id"] == MANAGER
+    assert restored["conversation_id"] == routine["conversation_id"]
 
 
 def test_policy_and_registry_come_only_from_template(engine):
@@ -195,7 +203,8 @@ def test_config_editor_creates_template_version_for_supervisor_only(sample, engi
     assert client.get(f"/api/v1/agents/{ORCH}/configuration", headers=headers(DIRECTOR)).status_code == 200
     assert client.get(f"/api/v1/agents/{ANALYST}/configuration", headers=headers(DIRECTOR)).status_code == 403
     view = client.get(f"/api/v1/agents/{ANALYST}/configuration", headers=headers()).json()
-    assert view["tool_catalog"] == ["metrics_query", "memory", "template_request_change", "plan_update"]
+    assert view["tool_catalog"] == ["metrics_query", "memory", "template_request_change", "plan_update",
+                                  "routine_list", "routine_create", "routine_update", "routine_delete"]
     assert view["skill_catalog"] == ["stock-review"]
     assert (view["role"], view["tool_ids"]) == ("Specialist số liệu tồn kho", ["metrics_query"])
 
