@@ -10,9 +10,9 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 from integrations.google_signin import (
-    SigninError, authorization_url, code_challenge, pkce_verifier, sha256_hex,
+    GOOGLE_ENDPOINTS, SigninError, authorization_url, code_challenge, oidc_endpoints, pkce_verifier, sha256_hex,
 )
-from runtime_config import ConfigurationError, google_signin_settings
+from runtime_config import ConfigurationError, google_signin_fake_url, google_signin_settings
 from task_services.auth import calendar_return, login_redirect, mask_email, safe_next, session_token_hash
 from tests.signin_support import CLIENT_ID, SIGNIN_ENV, FakeGoogle
 
@@ -62,6 +62,27 @@ def test_invalid_values_refuse_startup(settings, monkeypatch):
         google_signin_settings()
     monkeypatch.setenv("CAI_GOOGLE_SIGNIN_REDIRECT_URI", "https://cai.example.test/api/v1/auth/google/callback")
     assert google_signin_settings().redirect_uri.startswith("https://")
+
+
+def test_fake_google_only_for_e2e_on_loopback(settings, monkeypatch):
+    """E2E (J1): `CAI_GOOGLE_SIGNIN_FAKE_URL` trỏ ba endpoint OIDC sang Google giả; ngoài `CAI_ENV=test` hay ngoài
+    loopback → từ chối khởi động, không deployment thật nào tin khóa ký ngoài Google."""
+    monkeypatch.delenv("CAI_GOOGLE_SIGNIN_FAKE_URL", raising=False)
+    assert google_signin_fake_url() is None and oidc_endpoints() == GOOGLE_ENDPOINTS
+    monkeypatch.setenv("CAI_GOOGLE_SIGNIN_FAKE_URL", "http://127.0.0.1:8767/")
+    endpoints = oidc_endpoints()
+    assert (endpoints.authorization, endpoints.token, endpoints.jwks) == (
+        "http://127.0.0.1:8767/o/oauth2/v2/auth", "http://127.0.0.1:8767/token", "http://127.0.0.1:8767/oauth2/v3/certs")
+    assert authorization_url(settings, state="s", nonce="n").startswith("http://127.0.0.1:8767/o/oauth2/v2/auth?")
+    for value in ("https://accounts.example.test", "http://10.0.0.5:8767", "http://127.0.0.1:8767/x?y=1"):
+        monkeypatch.setenv("CAI_GOOGLE_SIGNIN_FAKE_URL", value)
+        with pytest.raises(ConfigurationError, match="CAI_GOOGLE_SIGNIN_FAKE_URL"):
+            google_signin_fake_url()
+    monkeypatch.setenv("CAI_GOOGLE_SIGNIN_FAKE_URL", "http://127.0.0.1:8767")
+    for env in ("local", "demo", "production"):
+        monkeypatch.setenv("CAI_ENV", env)
+        with pytest.raises(ConfigurationError, match="CAI_ENV=test"):
+            google_signin_fake_url()
 
 
 def test_authorization_url_uses_pkce_s256_and_only_basic_scopes(settings):
