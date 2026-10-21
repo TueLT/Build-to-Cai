@@ -114,7 +114,11 @@ def _definition_texts(definition: TemplateDefinition) -> dict[str, str | None]:
 
 @dataclass
 class TemplatePlan:
-    bundle: Bundle
+    """Kế hoạch lưu một định nghĩa Template vào org gốc. `digest`: thứ người dùng gửi lại khi áp (digest file gói, hoặc
+    digest định nghĩa khi thêm từ thư viện, Spec 162); `kind`: `template` | `space`."""
+
+    digest: str
+    kind: str
     template_id: str
     source_template_id: str | None
     definition: TemplateDefinition | None
@@ -124,6 +128,7 @@ class TemplatePlan:
     files: list[dict[str, Any]] = field(default_factory=list)
     summary: dict[str, Any] | None = None
     space: dict[str, Any] | None = None
+    name_hint: str | None = None
 
     @property
     def needs_connector_manage(self) -> bool:
@@ -132,11 +137,10 @@ class TemplatePlan:
 
     def view(self) -> dict[str, Any]:
         content = self.definition.content if self.definition is not None else {}
-        meta = self.bundle.manifest.get("template") if isinstance(self.bundle.manifest.get("template"), dict) else {}
         return {
-            "bundle_digest": self.bundle.digest, "kind": self.bundle.kind or KIND_TEMPLATE,
+            "bundle_digest": self.digest, "kind": self.kind,
             "template_id": self.template_id, "source_template_id": self.source_template_id,
-            "name": content.get("name") or meta.get("name") or self.template_id,
+            "name": content.get("name") or self.name_hint or self.template_id,
             "description": content.get("description") or "",
             "mode": self.mode, "current_version": self.current_version,
             "next_version": (self.current_version or 0) + 1 if self.mode in ("new", "new_version") else None,
@@ -282,22 +286,34 @@ class BundleServices:
             raise ApiError(422, "invalid_template_id", "Id Template chỉ gồm chữ thường, số, gạch nối, gạch dưới.")
         meta = bundle.manifest.get("template") if isinstance(bundle.manifest.get("template"), dict) else {}
         source = meta.get("template_id") if isinstance(meta.get("template_id"), str) else None
+        name = meta.get("name") if isinstance(meta.get("name"), str) else None
+        kind = bundle.kind or KIND_TEMPLATE
         try:
             definition = load_bundle_definition(bundle, template_id=as_template_id)
         except BundleError as exc:
             raise _bundle_error(exc) from exc
         except TemplateError as exc:
-            return TemplatePlan(bundle, as_template_id or source or "", source, None, "invalid", list(exc.issues))
+            return TemplatePlan(bundle.digest, kind, as_template_id or source or "", source, None, "invalid",
+                                list(exc.issues), name_hint=name)
+        return self.plan_definition(org, definition, digest=bundle.digest, kind=kind, source_template_id=source,
+                                    name_hint=name, space_bundle=bundle if bundle.kind == KIND_SPACE else None)
+
+    def plan_definition(self, org: str, definition: TemplateDefinition, *, digest: str, kind: str = KIND_TEMPLATE,
+                        source_template_id: str | None = None, name_hint: str | None = None,
+                        space_bundle: Bundle | None = None) -> TemplatePlan:
+        """So định nghĩa đã đọc + validate với các định nghĩa org gốc giữ: mới, version mới (kèm diff), không đổi, hoặc
+        đúng Template org đang chạy (`in_use`); id agent trùng id người của org → `invalid`."""
         template_id = definition.template_id
         template = _probe(definition.content, org)
-        plan = TemplatePlan(bundle, template_id, source, definition, "new", summary=_summary(template, definition))
+        plan = TemplatePlan(digest, kind, template_id, source_template_id, definition, "new",
+                            summary=_summary(template, definition), name_hint=name_hint)
         with self.engine.connect() as conn:
             row = self._root(conn, org)
             latest = latest_definition(conn, org, template_id)
             users = set(conn.execute(select(principals.c.principal_id).where(
                 principals.c.org_id == org, principals.c.kind == "user")).scalars())
-            if bundle.kind == KIND_SPACE:
-                plan.space = self._space_prefill(conn, org, bundle)
+            if space_bundle is not None:
+                plan.space = self._space_prefill(conn, org, space_bundle)
         plan.issues += [Issue(f"agents/{agent.member_id}.yaml", "member_id",
                               f"agent_id_taken: id '{agent.member_id}' đã là người của org; đổi id agent trong gói")
                         for agent in template.agents if agent.member_id in users]
@@ -367,6 +383,16 @@ class BundleServices:
         if replay is not None:
             return replay
         plan = self._plan_template(org, bundle, as_template_id)
+        note = _note(options.get("note"), f"Nhập từ gói {plan.source_template_id or plan.template_id}")
+        return self.apply_plan(context, caller, plan, expected_version=options.get("expected_version"),
+                               idempotency_key=idempotency_key, digest=digest, operation="template.import",
+                               note=note, source=f"bundle:{bundle.digest[:16]}", audit_event="template.imported")
+
+    def apply_plan(self, context, caller: str, plan: TemplatePlan, *, expected_version: int | None,
+                   idempotency_key: str, digest: str, operation: str, note: str, source: str,
+                   audit_event: str) -> dict[str, Any]:
+        """Lưu định nghĩa của `plan` thành version mới của org gốc (đã kiểm `role.manage`); kiểm lại trong transaction."""
+        org = context.org_id
         if plan.mode == "in_use":
             raise ApiError(409, "template_in_use", f"Org đang chạy Template '{plan.template_id}'; nhập thành bản sao với id "
                                                    "khác, hoặc sửa Template ở màn Template.")
@@ -379,26 +405,25 @@ class BundleServices:
             self.services.authorize(context, Action.CONNECTOR_MANAGE, ResourceType.CONNECTOR, org, payload_digest=digest)
         definition = plan.definition
         template = _probe(definition.content, org).with_skill_blobs(dict(definition.blobs))
-        note = _note(options.get("note"), f"Nhập từ gói {plan.source_template_id or plan.template_id}")
         with self.engine.begin() as conn:
             lock_org(conn, org)
-            replay = writes.find_replay(conn, org, caller, "template.import", idempotency_key, digest)
+            replay = writes.find_replay(conn, org, caller, operation, idempotency_key, digest)
             if replay is not None:
                 return replay
             row = self._root(conn, org)
             if row["template_id"] == plan.template_id:
                 raise ApiError(409, "template_in_use", "Org vừa chuyển sang dùng Template này; xem trước lại.")
             latest = latest_definition(conn, org, plan.template_id)
-            if (latest.version if latest is not None else None) != options.get("expected_version"):
+            if (latest.version if latest is not None else None) != expected_version:
                 raise Conflict("Template đã có version mới từ lúc xem trước; xem trước lại.")
             store_template_blobs(template)
             version, definition_digest, _ = append_definition(conn, org, template, definition.content,
-                                                              created_by=caller, note=note)
+                                                              created_by=caller, note=note, source=source)
             response = {"template_id": plan.template_id, "name": definition.content.get("name") or plan.template_id,
                         "version": version, "created": latest is None, "digest": definition_digest,
                         "space": plan.space}
-            writes.remember(conn, org, caller, "template.import", idempotency_key, digest, response)
-            writes.audit(conn, org, caller, "template.imported", "template", plan.template_id, version, digest)
+            writes.remember(conn, org, caller, operation, idempotency_key, digest, response)
+            writes.audit(conn, org, caller, audit_event, "template", plan.template_id, version, digest)
         return response
 
     # --- Nhập skill ---

@@ -150,7 +150,8 @@ def pinned_definition(conn: Connection, org_id: str) -> tuple[dict, dict[str, st
 
 
 def record_definition(conn: Connection, template: Template, content: dict, *, created_by: str, note: str | None,
-                       definition: TemplateDefinition | None, slot_values: dict[str, str] | None) -> None:
+                       definition: TemplateDefinition | None, slot_values: dict[str, str] | None,
+                       source: str | None = None) -> None:
     """Ghi định nghĩa mà bản dựng `content` dựng từ và cho org ghim nó (Spec 087 §2, §5); caller đã `lock_org`.
 
     `definition` (seed): định nghĩa đọc từ thư mục, giá trị slot là `slot_values`. Không có (đường sửa): bản dựng chuyển
@@ -178,7 +179,7 @@ def record_definition(conn: Connection, template: Template, content: dict, *, cr
         body = definition_from_rendered(content, slots=parse_slots((pinned or {}).get("slots")), slot_values=values)
     if content_digest(render_content(body, org_id, values)) != content_digest(content):
         raise TemplateError([Issue("template.yaml", "", "bản dựng không khớp định nghĩa và giá trị slot của org")])
-    version, _, _ = append_definition(conn, org_id, template, body, created_by=created_by, note=note)
+    version, _, _ = append_definition(conn, org_id, template, body, created_by=created_by, note=note, source=source)
     pin = (org_id, template.template_id, version, values)
     if pin != (org["template_owner_org_id"], org["template_id"], org["template_version"], dict(org["slot_values"] or {})):
         conn.execute(update(orgs).where(orgs.c.org_id == org_id).values(
@@ -196,9 +197,10 @@ def latest_definition(conn: Connection, owner_org_id: str, template_id: str, ver
 
 
 def append_definition(conn: Connection, owner_org_id: str, template: Template, body: dict, *, created_by: str,
-                      note: str | None) -> tuple[int, str, bool]:
+                      note: str | None, source: str | None = None) -> tuple[int, str, bool]:
     """Version định nghĩa mới của `template.template_id` (org sở hữu `owner_org_id`); cùng digest version mới nhất thì dùng
-    lại version đó. Byte skill/artifact phải đã ở kho blob của org sở hữu. Trả (version, digest, có tạo mới)."""
+    lại version đó. Byte skill/artifact phải đã ở kho blob của org sở hữu. Trả (version, digest, có tạo mới).
+    `source`: nguồn của version (Spec 162, `template_defs.source`)."""
     digest = definition_digest(body)
     latest = latest_definition(conn, owner_org_id, template.template_id)
     if latest is not None and latest.digest == digest:
@@ -206,7 +208,7 @@ def append_definition(conn: Connection, owner_org_id: str, template: Template, b
     version = (latest.version if latest is not None else 0) + 1
     conn.execute(insert(template_defs).values(
         owner_org_id=owner_org_id, template_id=template.template_id, version=version, content=body, digest=digest,
-        created_by=created_by, note=note))
+        created_by=created_by, note=note, source=source))
     blob_digests = sorted(template.blob_digests())
     if blob_digests:
         conn.execute(insert(template_def_blobs), [
@@ -239,14 +241,15 @@ def copy_owner_blobs(template: Template, owner_org_id: str, store: BlobStore | N
 
 def _insert_version(conn: Connection, template: Template, *, created_by: str, note: str | None = None,
                     definition: TemplateDefinition | None = None,
-                    slot_values: dict[str, str] | None = None, record: bool = True) -> tuple[int, str]:
+                    slot_values: dict[str, str] | None = None, record: bool = True,
+                    source: str | None = None) -> tuple[int, str]:
     """`record=False`: bản dựng của org con (Spec 087 §6) — org con không ghi định nghĩa, caller đã ghim `orgs`."""
     org_id = template.org_id
     content = template_content(template)
     digest = content_digest(content)
     if record:
         record_definition(conn, template, content, created_by=created_by, note=note, definition=definition,
-                           slot_values=slot_values)
+                           slot_values=slot_values, source=source)
     blob_digests = store_template_blobs(template)
     version = (conn.execute(
         select(func.max(template_versions.c.version)).where(template_versions.c.org_id == org_id)
@@ -283,10 +286,12 @@ class TemplateStore:
         definition: TemplateDefinition | None = None,
         slot_values: dict[str, str] | None = None,
         in_transaction: Callable[[Connection], None] | None = None,
+        source: str | None = None,
     ) -> SeedResult:
         """`template` là bản dựng cho org (Spec 087 §4). `definition` + `slot_values`: định nghĩa đọc từ thư mục và giá
         trị slot đã dựng ra `template` (CLI); không có thì định nghĩa suy từ bản dựng (không slot). `in_transaction`: ghi
-        thêm trong cùng transaction sau khi đủ principal (Spec 098: liên kết Google của admin tự đăng ký)."""
+        thêm trong cùng transaction sau khi đủ principal (Spec 098: liên kết Google của admin tự đăng ký). `source`:
+        nguồn của định nghĩa (Spec 162, `template_defs.source`; tự đăng ký từ mục danh mục)."""
         org_id = template.org_id
         with self._engine.begin() as conn:
             lock_org(conn, org_id)
@@ -299,7 +304,7 @@ class TemplateStore:
                     "Dùng --force-new-version nếu chủ động tạo version mới."
                 )
             version, digest = _insert_version(conn, template, created_by=created_by, definition=definition,
-                                              slot_values=slot_values)
+                                              slot_values=slot_values, source=source)
             for profile in profiles:
                 self._ensure_principal(conn, org_id, profile)
             self._write_profiles(conn, org_id, version, profiles)

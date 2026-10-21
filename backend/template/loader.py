@@ -70,6 +70,8 @@ AGENTS_DIR = "agents"
 SKILLS_DIR = "skills"
 # Spec 048: quy ước chung của team (Markdown thường, không front matter) → `Template.shared_instructions`.
 SHARED_INSTRUCTIONS_FILE = "AGENTS.md"
+# Spec 162: metadata của danh mục Template (thư viện) cạnh file Template; không thuộc nội dung định nghĩa, loader bỏ qua.
+CATALOG_FILE = "library.yaml"
 FRONT_MATTER = "---"
 DATA_DIRS = ("fixtures", "eval")
 # Đề xuất: file fixture/eval lưu kèm version trong DB nên giới hạn kích thước từng file.
@@ -376,7 +378,8 @@ def _read_shared_instructions(directory: Path) -> tuple[str, list[Issue]]:
 
 
 def _check_layout(directory: Path) -> list[Issue]:
-    known = {TEMPLATE_FILE, AGENTS_DIR, SKILLS_DIR, ARTIFACTS_DIR, SHARED_INSTRUCTIONS_FILE, *SECTION_FILES, *DATA_DIRS}
+    known = {TEMPLATE_FILE, AGENTS_DIR, SKILLS_DIR, ARTIFACTS_DIR, SHARED_INSTRUCTIONS_FILE, CATALOG_FILE, *SECTION_FILES,
+             *DATA_DIRS}
     issues = [
         Issue(entry.name, "", _LEGACY_ENTRIES.get(entry.name, "không thuộc layout Template"))
         for entry in sorted(directory.iterdir())
@@ -472,7 +475,7 @@ def load_template_dir(
 
 def load_definition_dir(
     directory: Path, *, models_file: Path | None = None, full_context_max: int | None = None,
-    discover: bool = True,
+    discover: bool = True, check: bool = True,
 ) -> TemplateDefinition:
     """Đọc + validate một thư mục định nghĩa Template; lỗi → TemplateError liệt kê đủ file/trường.
 
@@ -481,6 +484,9 @@ def load_definition_dir(
 
     `discover`: kết nối MCP server của binding `mcp` để lấy manifest (seed/validate cần server truy
     cập được). Tắt chỉ để kiểm hình dạng file; Template có binding `mcp` khi đó không qua validate.
+
+    `check=False` (Spec 162, trang thư viện): chỉ đọc và parse file (lỗi hình dạng vẫn là TemplateError), không discover,
+    không validate; nội dung chưa có manifest và tier suy ra nên chỉ dùng để hiển thị, không để lưu.
     """
     directory = Path(directory)
     if not directory.is_dir():
@@ -567,6 +573,9 @@ def load_definition_dir(
     template = Template(format_version=FORMAT_VERSION, org_id=PROBE_ORG, template_id=meta.template_id, name=meta.name,
                         description=meta.description, **sections, agents=tuple(agents), skills=tuple(skills),
                         files=files, shared_instructions=shared_instructions, artifacts=tuple(artifacts))
+    if not check:
+        template = template.with_skill_blobs(skill_blobs | artifact_blobs)
+        return TemplateDefinition(definition_from_probe(template_content(template), slots), skill_blobs | artifact_blobs)
     if discover and any(tool.connector == "mcp" for tool in template.tools):
         from template.discovery import discover_tool_manifests
 
