@@ -13,7 +13,8 @@ import {
  * - Không có cookie hợp lệ (401) → về `/login?error=signup_expired`; tự đăng ký tắt (404) → `google_not_linked` như cũ.
  * - Form chỉ tạo tổ chức MỚI (tên tổ chức, tên của bạn); người gửi là quản trị viên. Thành công: server đặt cookie phiên,
  *   trình duyệt đi tới `next` (màn đồng ý kết nối Google như lần đăng nhập đầu, hoặc Tổng quan).
- * - Hết suất trong ngày (biết qua `GET` hoặc 429 lúc gửi): form khóa, báo thử lại ngày mai.
+ * - Hết suất trong ngày (biết qua `GET` hoặc 429 lúc gửi): form khóa, báo thử lại ngày mai; 429 `signup_rate_limited`
+ *   (mạng này đã tạo đủ org hôm nay, Spec 112 §7) báo đúng lý do đó.
  * - Chọn Template khởi đầu (Spec 162 §3) khi danh mục có từ hai mục `signup` trở lên; mục đầu là mặc định. Một mục thì
  *   không hiện lựa chọn (vẫn gửi mục đó). Mục vừa bị gỡ khỏi danh mục (422 `template_not_available`) → tải lại
  *   danh sách và báo chọn lại.
@@ -37,6 +38,8 @@ export const SignupView: React.FC = () => {
   const [displayName, setDisplayName] = useState('');
   const [template, setTemplate] = useState<string | null>(null);
   const [full, setFull] = useState(false);
+  // Spec 112 §7: hết suất của mạng (IP rút gọn) này, không phải của cả cAI.
+  const [fullNetwork, setFullNetwork] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -86,6 +89,10 @@ export const SignupView: React.FC = () => {
       if (failure.status === 401) setExit('signup_expired');
       else if (failure.status === 404) setExit('google_not_linked');
       else if (failure.code === 'signup_limit_reached') setFull(true);
+      else if (failure.code === 'signup_rate_limited') {
+        setFull(true);
+        setFullNetwork(true);
+      }
       else if (failure.code === 'google_email_taken') setError(t('auth.signup.taken'));
       else if (failure.code === 'template_not_available') {
         setError(t('auth.signup.templateUnavailable'));
@@ -112,7 +119,7 @@ export const SignupView: React.FC = () => {
           {full && (
             <p role="status" data-testid="signup-full"
               className="mb-4 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--muted)] p-2.5 text-[length:var(--text-sm)] text-[var(--foreground)]">
-              {t('auth.signup.full')}
+              {t(fullNetwork ? 'auth.signup.fullNetwork' : 'auth.signup.full')}
             </p>
           )}
 

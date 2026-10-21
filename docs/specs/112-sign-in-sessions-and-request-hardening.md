@@ -162,23 +162,31 @@ Hai cơ chế, theo loại điểm cần chặn:
 - **Bền, dùng chung mọi instance (Postgres):** bảng `rate_limit_windows(bucket, window_start, hits)`, khóa chính
   `(bucket, window_start)`, đếm theo cửa sổ cố định bằng một câu `INSERT … ON CONFLICT DO UPDATE SET hits = hits + 1
   RETURNING hits`. `bucket` là HMAC-SHA256 (khóa `CAI_SESSION_SECRET`) của `"<tên giới hạn>:<khóa>"`, không lưu IP thô.
-  Không có cột org nên không thuộc RLS; chỉ đọc/ghi trong `system_scope` (đã khai trong danh sách system scope). Dòng cũ
-  hơn 2 ngày bị xóa khi ghi (xác suất 1/100 mỗi lần ghi), không cần job riêng.
+  Không có cột org nên không thuộc RLS (khai trong `RLS_EXEMPT_TABLES`, không cần `system_scope`): route công khai
+  chưa có phạm vi tenant vẫn đếm được. Dòng cũ hơn 2 ngày bị xóa khi ghi (xác suất 1/100 mỗi lần ghi), không cần job riêng.
   - Bắt đầu đăng nhập Google (`GET /auth/google/start`): 30 lần / 10 phút mỗi IP rút gọn
-    (`CAI_SIGNIN_START_PER_10_MIN`). Quá → chuyển về `/login?error=rate_limited` (đây là điều hướng, không phải API).
-  - Tạo org (`POST /auth/signup/orgs`): 3 org / ngày mỗi IP rút gọn (`CAI_SIGNUP_PER_IP_PER_DAY`), ngoài trần 20 org /
-    ngày của cả deployment. Quá → 429 `signup_rate_limited`.
+    (`CAI_SIGNIN_START_PER_10_MIN`). Quá → chuyển về `/login?error=rate_limited` (đây là điều hướng, không phải API) và log
+    `security.signin_rate_limited`. Lần bị chặn rollback cùng transaction nên không đếm thêm.
+  - Tạo org (`POST /auth/signup/orgs`): 3 org / ngày (giờ Việt Nam) mỗi IP rút gọn (`CAI_SIGNUP_PER_IP_PER_DAY`), ngoài
+    trần 20 org / ngày của cả deployment. Chỉ lần tạo thành công được đếm (đếm sau khi seed xong, dưới khóa advisory sẵn có
+    của tự đăng ký). Quá → 429 `signup_rate_limited` + audit deny; `GET /auth/signup` trả `available: false`.
 - **Theo tenant, đếm trực tiếp từ dữ liệu (B7):** gửi việc mới (tạo request trong `TurnQueue.enqueue`, gồm tin nhắn của
   người và routine) bị chặn khi tenant (org gốc + các space) đã tạo `CAI_ORG_REQUESTS_PER_HOUR` request trong 60 phút
   gần nhất (mặc định 600, 0 = tắt). Đếm trên `turn_requests` (có sẵn, đúng tuyệt đối, không thêm bảng), dưới khóa
   advisory của tenant để hai request đồng thời không cùng lọt. Quá → 429 `org_request_limit_reached` kèm `Retry-After`
-  (giây tới khi request cũ nhất trong cửa sổ ra khỏi cửa sổ). Ô chat hiện thông báo vi/en rõ ràng.
+  (giây tới khi đủ request cũ ra khỏi cửa sổ). Ô chat hiện thông báo vi/en rõ ràng, kèm thời gian chờ. Mọi đường tạo
+  request khóa tenant trước khi khóa conversation (không khóa chéo); gửi lại cùng Idempotency-Key vẫn trả kết quả cũ; tin
+  nhắc nhiều agent cần đủ suất cho cả tin. Routine đến hạn khi tenant hết suất: occurrence `skipped`, audit
+  `routine.skipped` (`reason_code=org_request_limit_reached`), không chạy bù (như routine nhắm agent bị tắt); bấm tay → 429.
+  Lượt mở từ kết quả task (Spec 085) không bị chặn (người nhận đã làm xong việc, chặn sẽ mất kết quả) nhưng vẫn được đếm.
 - **Trong process, theo người:** mutation của một principal: 120 lần / phút mỗi instance API
   (`CAI_WRITES_PER_MINUTE`, 0 = tắt). Chặn script lỗi hoặc người lạm dụng mà không tốn một lần ghi DB mỗi request.
   Quá → 429 `rate_limited` kèm `Retry-After`. Mức này không đúng tuyệt đối khi có nhiều instance (mỗi instance đếm riêng),
   chấp nhận được vì mục tiêu là chặn bùng nổ, không phải tính tiền.
 
-Mọi 429 có `retryable: true` và `Retry-After`. FE đã có xử lý chung cho lỗi có `retryable`; thêm nhãn i18n cho ba mã mới.
+Mọi 429 có `retryable: true` và `Retry-After`. FE đọc `Retry-After` vào `ApiError.retryAfter` và nói thời gian chờ trong
+nhãn i18n của ba mã mới. Test integration tắt bốn giới hạn mặc định (dữ liệu dùng chung suốt phiên test); test của §7 bật
+lại từng cái; E2E chạy với mặc định.
 
 ### §8 Ghi nhận đăng nhập
 

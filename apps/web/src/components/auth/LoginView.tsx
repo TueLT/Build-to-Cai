@@ -211,7 +211,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
           <div role="alert" data-testid="signin-error" className="login-signin-error">
             <MorphIcon icon={CircleAlert} size={17} aria-hidden="true" />
             <p>{signInError === 'google_not_linked' ? t('auth.googleNotLinked')
-              : signInError === 'signup_expired' ? t('auth.signupExpired') : t('auth.googleFailed')}</p>
+              : signInError === 'signup_expired' ? t('auth.signupExpired')
+              : signInError === 'rate_limited' ? t('auth.signinRateLimited') : t('auth.googleFailed')}</p>
           </div>
         )}
 

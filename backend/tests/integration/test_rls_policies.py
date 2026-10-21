@@ -29,6 +29,7 @@ RLS_EXEMPT_TABLES = {
     "google_signin_states": "State/nonce một lần của luồng đăng nhập Google, trước khi có danh tính (chỉ lưu hash).",
     "model_rate_buckets": "Token bucket TPM dùng chung của deployment theo khóa API, không chứa dữ liệu org.",
     "model_rate_waiters": "Hàng chờ của bộ giới hạn TPM dùng chung (holder, số token), không chứa dữ liệu org.",
+    "rate_limit_windows": "Bộ đếm giới hạn tần suất trước khi có danh tính (Spec 112 §7): bucket là HMAC, không chứa dữ liệu org.",
 }
 # Bảng checkpoint của LangGraph (tạo ngoài Alembic) không có cột org: chỉ worker đọc theo thread id của run; không route
 # API nào đọc. Ghi nhận ở Spec 110 §4.

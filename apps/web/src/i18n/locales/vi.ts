@@ -341,6 +341,12 @@ export const vi = {
     csrf_rejected: 'Yêu cầu bị chặn vì không đến từ trang cAI. Hãy tải lại trang rồi thử lại.',
     session_not_found: 'Phiên đăng nhập này đã hết hiệu lực hoặc đã được đăng xuất.',
     no_current_session: 'Bạn không đăng nhập bằng Google nên không có phiên nào để giữ lại.',
+    // Spec 112 §7: giới hạn tần suất; {{wait}} là thời gian chờ theo header Retry-After ("45 giây", "12 phút").
+    rate_limited: 'Bạn đang thao tác quá nhanh. Thử lại sau {{wait}}.',
+    rate_limitedSoon: 'Bạn đang thao tác quá nhanh. Đợi một chút rồi thử lại.',
+    org_request_limit_reached: 'Tổ chức của bạn đã giao đủ số việc cho phép trong một giờ. Thử lại sau {{wait}}.',
+    org_request_limit_reachedSoon: 'Tổ chức của bạn đã giao đủ số việc cho phép trong một giờ. Thử lại sau ít phút.',
+    signup_rate_limited: 'Mạng bạn đang dùng đã tạo đủ tổ chức mới hôm nay. Vui lòng thử lại vào ngày mai.',
     network: 'Không kết nối được tới cAI. Kiểm tra mạng rồi thử lại.',
     unauthenticatedGoogle: 'Phiên đăng nhập Google đã hết hạn hoặc bị thu hồi. Hãy đăng xuất rồi đăng nhập lại.',
     unauthenticatedDev: 'Phiên của người dùng mẫu không còn hợp lệ. Hãy đăng nhập lại.',
@@ -3435,6 +3441,8 @@ export const vi = {
     googleNotLinked: 'Tài khoản Google này chưa được cấp quyền vào cAI. Nhờ quản trị viên thêm email của bạn ở trang Thành viên.',
     googleFailed: 'Đăng nhập bằng Google chưa thành công. Hãy thử lại.',
     signupExpired: 'Phiên tạo tổ chức đã hết hạn. Đăng nhập bằng Google lại để tiếp tục.',
+    // Spec 112 §7: quá nhiều lần bắt đầu đăng nhập từ một mạng trong 10 phút.
+    signinRateLimited: 'Có quá nhiều lần đăng nhập từ mạng này. Đợi khoảng 10 phút rồi thử lại.',
     noMethod: 'Môi trường này chưa bật cách đăng nhập nào. Liên hệ quản trị viên.',
     // Spec 098: tài khoản Google chưa thuộc tổ chức nào tự tạo tổ chức mới.
     signup: {
@@ -3448,7 +3456,8 @@ export const vi = {
       displayNameRequired: 'Vui lòng nhập tên của bạn',
       submit: 'Tạo tổ chức',
       submitting: 'Đang tạo tổ chức…',
-      full: 'Hôm nay cAI đã nhận đủ tổ chức mới. Vui lòng thử lại vào ngày mai.',
+      full: 'Hôm nay chưa tạo thêm tổ chức mới được. Vui lòng thử lại vào ngày mai.',
+      fullNetwork: 'Mạng bạn đang dùng đã tạo đủ tổ chức mới hôm nay. Vui lòng thử lại vào ngày mai.',
       taken: 'Tài khoản Google này đã thuộc một tổ chức. Đăng nhập lại để vào tổ chức đó.',
       otherAccount: 'Dùng tài khoản Google khác',
       template: 'Bắt đầu với',

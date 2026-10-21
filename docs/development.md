@@ -66,6 +66,11 @@ Tự đăng ký trên web (Spec 098): khi đăng nhập Google đã cấu hình,
 `CAI_SIGNUP_DAILY_LIMIT` org tự đăng ký mỗi ngày (mặc định 20, giờ Việt Nam, cả deployment; `0` tắt); org tạo bằng
 `org:create` không tính. Người dùng cuối vẫn do admin thêm.
 
+Giới hạn tần suất (Spec 112 §7, `0` tắt từng giới hạn): `CAI_SIGNIN_START_PER_10_MIN` (30 lần bắt đầu đăng nhập Google mỗi
+10 phút mỗi IP rút gọn), `CAI_SIGNUP_PER_IP_PER_DAY` (3 org tự đăng ký mỗi ngày mỗi IP rút gọn), `CAI_ORG_REQUESTS_PER_HOUR`
+(600 request mới mỗi tenant trong 60 phút), `CAI_WRITES_PER_MINUTE` (120 mutation mỗi phút mỗi người, mỗi instance). Test
+integration tắt cả bốn mặc định (`tests/integration/conftest.py`); `test_rate_limits.py` bật lại từng cái. E2E giữ mặc định.
+
 Trang Trợ giúp `/help` (Spec 140 §7): `CAI_STATUS_PAGE_URL` (trang trạng thái hệ thống) và `CAI_HELP_CENTER_URL` (trung tâm
 trợ giúp ngoài) là tùy chọn, không đặt thì link ẩn; URL tuyệt đối, ngoài local/test phải https. Phiên bản web hiện ở trang
 này lấy từ `CAI_BUILD_SHA` lúc build (không có thì `git rev-parse`).

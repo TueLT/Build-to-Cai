@@ -12,6 +12,9 @@ Thứ tự (`verified_user_id`):
 Mọi bước authorize/approval/audit phía sau không đổi: danh tính chỉ là principal id đã xác minh. `request.state.auth_method`
 (`google` | `dev`) cho `GET /auth/me`.
 
+Mutation (POST/PUT/PATCH/DELETE) của danh tính đã xác minh đi qua giới hạn trong process `CAI_WRITES_PER_MINUTE` (Spec 112
+§7): quá → 429 `rate_limited` kèm `Retry-After`, trước khi chạm handler.
+
 Phạm vi DB của request (Spec 110): sau khi xác minh, request vào cây tenant của một org mà danh tính là thành viên active
 — org chọn bằng `X-CAI-Org` nếu người đó là thành viên, không thì org của phiên Google hoặc org mặc định của người mẫu.
 Header chỉ chọn trong các org của chính người đó (một người có thể thuộc nhiều org gốc, Spec 087 §7); org khác vẫn bị từ
@@ -19,13 +22,15 @@ chối có audit ở bước resolve viewer như trước.
 """
 
 import os
+import threading
 from typing import Annotated
 
 from fastapi import Header, Request
 
-from api.errors import ApiError, unauthorized
+from api.errors import ApiError, rate_limited, unauthorized
+from api.request_guard import UNSAFE_METHODS, WriteLimiter
 from persistence.tenancy import bind_request_org, bind_request_resolver, system_scope
-from runtime_config import DEMO_FEATURE_ENVIRONMENTS, ENVIRONMENT_ENV, deployment_environment
+from runtime_config import DEMO_FEATURE_ENVIRONMENTS, ENVIRONMENT_ENV, deployment_environment, writes_per_minute
 
 DEV_IDENTITY_ENV = "CAI_DEV_IDENTITY"
 DEV_USER_HEADER = "X-Dev-User"
@@ -104,6 +109,7 @@ def verified_user_id(
     """Danh tính 'đã xác minh' của request: phiên Google trước, rồi header người mẫu khi dev identity bật."""
     principal = _session_principal(request)
     if principal is not None:
+        _limit_writes(request, principal)
         return principal
     if not dev_identity_enabled():
         raise unauthorized("Chưa đăng nhập.")
@@ -111,4 +117,24 @@ def verified_user_id(
         raise ApiError(401, "unauthenticated", f"Chưa đăng nhập (thiếu phiên hoặc header {DEV_USER_HEADER}).")
     request.state.auth_method = "dev"
     _bind_member_org(request, x_dev_user)
+    _limit_writes(request, x_dev_user)
     return x_dev_user
+
+
+_limiter_lock = threading.Lock()
+
+
+def _limit_writes(request: Request, principal: str) -> None:
+    if request.method not in UNSAFE_METHODS:
+        return
+    per_minute = writes_per_minute()
+    if not per_minute:
+        return
+    state = request.app.state
+    with _limiter_lock:
+        limiter = getattr(state, "write_limiter", None)
+        if limiter is None:
+            limiter = state.write_limiter = WriteLimiter()
+    wait = limiter.take(principal, per_minute)
+    if wait is not None:
+        raise rate_limited("rate_limited", wait)

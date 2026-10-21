@@ -37,8 +37,9 @@ from observability.logs import configure_logging, json_logging_enabled
 from observability.otel import instrument_app, setup_tracing
 from runtime_config import (
     allowed_origins, answer_streaming_enabled, apply_tracing_policy, data_dir, deployment_environment,
-    google_signin_fake_url, google_signin_settings, meeting_settings, provider_retry_settings, session_idle_seconds,
-    signup_daily_limit, support_links, trusted_proxy_hops,
+    google_signin_fake_url, google_signin_settings, meeting_settings, org_requests_per_hour, provider_retry_settings,
+    session_idle_seconds, signin_start_limit, signup_daily_limit, signup_per_ip_limit, support_links, trusted_proxy_hops,
+    writes_per_minute,
 )
 
 
@@ -104,10 +105,14 @@ def create_app() -> FastAPI:
     signup_daily_limit()
     # Spec 140 §7: link trang trạng thái và trung tâm trợ giúp.
     support_links()
-    # Spec 112: hạn phiên khi không dùng, proxy tin cậy, origin tin cậy.
+    # Spec 112: hạn phiên khi không dùng, proxy tin cậy, origin tin cậy, giới hạn tần suất.
     session_idle_seconds()
     trusted_proxy_hops()
     allowed_origins()
+    signin_start_limit()
+    signup_per_ip_limit()
+    org_requests_per_hour()
+    writes_per_minute()
     # Spec 064: gốc kho file (`CAI_DATA_DIR`) sai thì từ chối khởi động.
     data_dir()
     # Spec 103: log JSON (trace_id, che secret) khi CAI_LOG_FORMAT=json; span OpenTelemetry khi CAI_OTEL_ENABLED=true.

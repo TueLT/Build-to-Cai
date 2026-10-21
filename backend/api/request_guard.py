@@ -1,4 +1,5 @@
-"""Lớp chặn ở cửa API (Spec 112 §5–§6): CSRF bằng Fetch Metadata + Origin, header bảo mật mặc định cho mọi response.
+"""Lớp chặn ở cửa API (Spec 112 §5–§7): CSRF bằng Fetch Metadata + Origin, header bảo mật mặc định cho mọi response,
+giới hạn mutation theo người trong process (`WriteLimiter`).
 
 Middleware thuần ASGI (như `OrgContextMiddleware`) để chạy trước định tuyến và xác thực, không đệm stream SSE.
 
@@ -11,10 +12,18 @@ CSRF, với method đổi trạng thái (POST, PUT, PATCH, DELETE):
    hai → qua (client không phải trình duyệt).
 
 Lớp thứ hai vẫn là `Idempotency-Key` + JSON (buộc preflight; API không bật CORS) và cookie `SameSite=Lax`.
+
+Giới hạn mutation (§7): token bucket theo principal, `CAI_WRITES_PER_MINUTE` lần mỗi phút (dồn tối đa bằng mức đó), mỗi
+instance API đếm riêng; gọi từ `verified_user_id` sau khi biết danh tính. Không chính xác khi nhiều instance — mục tiêu là
+chặn bùng nổ của script lỗi, không phải tính tiền.
 """
 
 import json
 import logging
+import math
+import threading
+import time
+from collections.abc import Callable
 from uuid import uuid4
 
 from runtime_config import allowed_origins, deployment_environment
@@ -33,6 +42,32 @@ _DEFAULT_HEADERS: tuple[tuple[bytes, bytes], ...] = (
     (b"cross-origin-resource-policy", b"same-origin"),
 )
 _HSTS = (b"strict-transport-security", b"max-age=31536000")
+
+
+class WriteLimiter:
+    """Token bucket theo khóa (principal), an toàn giữa các thread của một process."""
+
+    MAX_KEYS = 10000
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._buckets: dict[str, tuple[float, float]] = {}
+
+    def take(self, key: str, per_minute: int) -> int | None:
+        """Dùng một lượt: None khi còn lượt, không thì số giây (làm tròn lên) tới khi có lượt."""
+        now, rate = self._clock(), per_minute / 60
+        with self._lock:
+            tokens, at = self._buckets.get(key, (float(per_minute), now))
+            tokens = min(float(per_minute), tokens + (now - at) * rate)
+            if tokens < 1:
+                self._buckets[key] = (tokens, now)
+                return max(1, math.ceil((1 - tokens) / rate))
+            self._buckets[key] = (tokens - 1, now)
+            if len(self._buckets) > self.MAX_KEYS:
+                # Bucket đã đầy lại thì như chưa từng có: bỏ để bộ nhớ không lớn theo số người.
+                self._buckets = {k: (t, a) for k, (t, a) in self._buckets.items() if t + (now - a) * rate < per_minute}
+        return None
 
 
 def _first(value: bytes | None) -> str | None:

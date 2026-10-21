@@ -7,6 +7,8 @@
 - Số việc `#n` (Spec 062 §4): request tạo từ tin người dùng (không phải hỏi tiếp việc của agent con) nhận
   `task_number` tăng dần theo conversation, gán trong transaction đã khóa conversation.
 - Intake idempotent theo (org, requester, operation, Idempotency-Key); cùng key khác digest là conflict.
+- Giới hạn theo tenant (Spec 112 §7, B7): tin tạo request bị `RateLimited` khi tenant đã tạo đủ
+  `CAI_ORG_REQUESTS_PER_HOUR` request trong 60 phút; khóa tenant lấy trước khóa conversation (`persistence.rate_limits`).
 - Hủy chỉ áp dụng request `queued` và serialize với claim qua row lock.
 - Lease/attempt (B3/B5, migration 0017): mỗi lượt xử lý (claim hoặc resume) giữ lease trên request
   gốc và worker gia hạn khi đang chạy. Lease NULL nghĩa là không worker nào giữ (request queued,
@@ -30,9 +32,10 @@ from sqlalchemy import Connection, Engine, func, insert, select, text, update
 from sqlalchemy.exc import IntegrityError
 
 from persistence.outbox import append_event
+from persistence.rate_limits import lock_org_requests, reserve_org_requests
 from persistence.user_preferences import effective_approval_mode
 from persistence.schema import conversations, idempotency_keys, messages, turn_requests
-from runtime_config import max_active_requests_per_requester
+from runtime_config import max_active_requests_per_requester, org_requests_per_hour
 
 ENQUEUE_OPERATION = "conversation.message.post"
 CREATE_CONVERSATION_OPERATION = "conversation.create"
@@ -174,6 +177,9 @@ class TurnQueue:
         agents = list(target_agent_ids) if target_agent_ids is not None else (
             [target_agent_id] if target_agent_id else [])
         with self._engine.begin() as conn:
+            if agents and org_requests_per_hour():
+                # Spec 112 §7 (B7): khóa tenant trước conversation, cùng thứ tự với routine.
+                lock_org_requests(conn, org_id)
             # Khóa conversation trước khi kiểm key để hai request trùng key đồng thời không cùng lọt qua. Hội thoại đã xóa
             # (migration 0066) coi như không tồn tại: tin gửi cùng lúc với lệnh xóa không vào hàng chờ.
             locked = conn.execute(
@@ -186,6 +192,8 @@ class TurnQueue:
             replay = self._replay(conn, org_id, requester_id, idempotency_key, payload_digest)
             if replay is not None:
                 return replay
+            # Gửi lại cùng key vẫn trả kết quả cũ dù tenant đã chạm giới hạn; tin mới thì kiểm (`RateLimited`).
+            reserve_org_requests(conn, org_id, len(agents))
             message_seq = self._next(conn, messages.c.sequence, messages.c.conversation_id, conversation_id)
             enqueue_seq = self._next(
                 conn, turn_requests.c.enqueue_sequence, turn_requests.c.conversation_id, conversation_id

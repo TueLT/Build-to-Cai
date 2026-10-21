@@ -21,6 +21,7 @@ from governance.auth.actions import Action, ResourceType
 from governance.auth.repository import PolicyNotFound
 from persistence.audit import append_audit
 from persistence.outbox import append_event
+from persistence.rate_limits import RateLimited, reserve_org_requests
 from persistence.schema import (
     conversations, idempotency_keys, messages, routine_occurrences, routines, turn_requests, runs,
 )
@@ -226,7 +227,9 @@ class RoutineServices:
             return result
 
     def _enqueue(self, conn, row, occurrence_id, scheduled_at):
-        """Occurrence + message + request + outbox cùng transaction; worker dùng queue sẵn có."""
+        """Occurrence + message + request + outbox cùng transaction; worker dùng queue sẵn có. Tenant đã chạm giới hạn
+        request mỗi giờ (Spec 112 §7) → `RateLimited` trước khi ghi gì; khóa tenant lấy trước khóa conversation."""
+        reserve_org_requests(conn, row["org_id"], 1)
         conversation_id = row["conversation_id"]
         if conversation_id is None:  # Routine lịch sử chưa có conversation; lazy migration.
             conversation_id = f"conv_{uuid4().hex}"
@@ -346,8 +349,15 @@ class RoutineServices:
                         # Org không còn Template hiện hành cũng fail closed như deny.
                         occurrence_status = "failed"
                     else:
-                        receipts.append(self._enqueue(conn, row, occurrence_id, due))
-                        occurrence_status = "submitted"
+                        try:
+                            receipts.append(self._enqueue(conn, row, occurrence_id, due))
+                            occurrence_status = "submitted"
+                        except RateLimited as limited:
+                            # Spec 112 §7: không chạy bù khi tenant hết suất request của giờ này.
+                            append_audit(conn, org_id=row["org_id"], actor_id=row["creator_id"],
+                                         event="routine.skipped", resource_type="routine",
+                                         resource_id=row["routine_id"], decision="deny", agent_id=row["agent_id"],
+                                         reason_code=limited.code)
                 if occurrence_status != "submitted":
                     conn.execute(pg_insert(routine_occurrences).values(occurrence_id=occurrence_id,
                         org_id=row["org_id"], routine_id=row["routine_id"], scheduled_at=due,

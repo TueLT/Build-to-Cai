@@ -337,6 +337,12 @@ export const en: Translations = {
     csrf_rejected: 'This request was blocked because it did not come from the cAI page. Reload the page and try again.',
     session_not_found: 'This sign-in session has already expired or been signed out.',
     no_current_session: 'You are not signed in with Google, so there is no session to keep.',
+    // Spec 112 §7: rate limits; {{wait}} is the wait from the Retry-After header ("45 seconds", "12 minutes").
+    rate_limited: 'You are doing that too quickly. Try again in {{wait}}.',
+    rate_limitedSoon: 'You are doing that too quickly. Wait a moment and try again.',
+    org_request_limit_reached: 'Your organization has assigned as much work as it can in one hour. Try again in {{wait}}.',
+    org_request_limit_reachedSoon: 'Your organization has assigned as much work as it can in one hour. Try again in a few minutes.',
+    signup_rate_limited: 'Your network has already created the maximum number of new organizations today. Please try again tomorrow.',
     network: 'Cannot reach cAI. Check your connection and try again.',
     unauthenticatedGoogle: 'Your Google sign-in has expired or was revoked. Sign out and sign in again.',
     unauthenticatedDev: 'The sample person session is no longer valid. Sign in again.',
@@ -3415,6 +3421,8 @@ export const en: Translations = {
     orSample: 'or use a sample account',
     googleNotLinked: 'This Google account has no access to cAI yet. Ask an administrator to add your email on the Members page.',
     googleFailed: 'Google sign-in did not complete. Please try again.',
+    // Spec 112 §7: too many sign-in starts from one network in 10 minutes.
+    signinRateLimited: 'Too many sign-in attempts from this network. Wait about 10 minutes and try again.',
     signupExpired: 'The organization sign-up session has expired. Sign in with Google again to continue.',
     noMethod: 'No sign-in method is enabled in this environment. Contact an administrator.',
     // Spec 098: a Google account that belongs to no organization creates a new one.
@@ -3429,7 +3437,8 @@ export const en: Translations = {
       displayNameRequired: 'Please enter your name',
       submit: 'Create organization',
       submitting: 'Creating organization…',
-      full: 'cAI has taken all the new organizations it can for today. Please try again tomorrow.',
+      full: 'No more new organizations can be created today. Please try again tomorrow.',
+      fullNetwork: 'Your network has already created the maximum number of new organizations today. Please try again tomorrow.',
       taken: 'This Google account already belongs to an organization. Sign in again to open it.',
       otherAccount: 'Use another Google account',
       template: 'Start with',
