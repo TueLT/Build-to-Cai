@@ -62,6 +62,7 @@ test('agent giao việc cho người → người gửi kết quả → run tớ
 
   // Người nhận effect (ops-lead) có task mới.
   await switchPersona(page, 'user-b-ops-lead', 'Trưởng nhóm vận hành');
-  await page.getByRole('navigation', { name: 'Điều hướng chính' }).getByRole('button', { name: 'Công việc', exact: true }).click();
+  // Nút kèm số việc đang chờ mình ("Công việc 1") khi số đếm đã tải.
+  await page.getByRole('navigation', { name: 'Điều hướng chính' }).getByRole('button', { name: /^Công việc( \d+)?$/ }).click();
   await expect(page.getByRole('row', { name: /Khắc phục máy in mạng \(E2E\)/ })).toBeVisible();
 });

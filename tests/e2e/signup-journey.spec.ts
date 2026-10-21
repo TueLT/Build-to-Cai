@@ -6,7 +6,8 @@ import { expect, test, type Page } from '@playwright/test';
  *
  * Google là Google giả của E2E (tools/e2e/fake_google_signin.py): API chạy đúng luồng OIDC thật (PKCE S256, state, nonce,
  * ID token RS256 xác minh theo JWKS), chỉ ba endpoint trỏ về loopback (`CAI_GOOGLE_SIGNIN_FAKE_URL`, chỉ CAI_ENV=test).
- * Bước "chọn Template" lúc đăng ký thuộc thư viện Template của bước 7 (spec 162): khi có, thêm vào test này.
+ * Bước "chọn Template" (Spec 162): màn tạo tổ chức liệt kê các Template `signup: true` của thư viện (E2E thêm `content_team`
+ * từ danh mục test); người dùng chọn Template khởi đầu. Payload của lựa chọn khác kiểm ở library.spec.ts (`@ns:ON-6`).
  */
 
 // Email riêng mỗi lần chạy: test không phụ thuộc dữ liệu của lần chạy trước (CAI_E2E_REUSE_SERVER giữ DB).
@@ -25,7 +26,7 @@ async function signInWithGoogle(page: Page, email: string, name: string): Promis
   await page.getByRole('button', { name: 'Tiếp tục' }).click();
 }
 
-test('J1: đăng nhập bằng Google, tạo tổ chức, vào workspace; lần sau vào thẳng tổ chức @goal:J1', async ({ page }) => {
+test('J1: đăng nhập bằng Google, chọn Template, tạo tổ chức, vào workspace; lần sau vào thẳng tổ chức @goal:J1', async ({ page }) => {
   await signInWithGoogle(page, EMAIL, NAME);
 
   // Tài khoản Google chưa thuộc tổ chức nào → màn tạo tổ chức, tên lấy từ Google.
@@ -36,6 +37,11 @@ test('J1: đăng nhập bằng Google, tạo tổ chức, vào workspace; lần 
   // Thiếu tên tổ chức: báo lỗi tại chỗ, không gửi.
   await form.getByRole('button', { name: 'Tạo tổ chức' }).click();
   await expect(form.getByRole('alert')).toHaveText('Vui lòng nhập tên tổ chức');
+  // Chọn Template trong thư viện: Template khởi đầu chọn sẵn, có Template khác để chọn.
+  const templates = form.getByRole('radiogroup', { name: 'Bắt đầu với' });
+  await expect(templates.getByRole('radio', { name: /Đội nội dung/ })).not.toBeChecked();
+  await templates.getByRole('radio', { name: /Khởi đầu với trợ lý quản trị/ }).check();
+  await expect(templates.getByRole('radio', { name: /Khởi đầu với trợ lý quản trị/ })).toBeChecked();
   await form.getByLabel('Tên tổ chức').fill(ORG_NAME);
   await form.getByRole('button', { name: 'Tạo tổ chức' }).click();
 
