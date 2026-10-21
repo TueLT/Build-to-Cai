@@ -86,7 +86,7 @@ describe('useConversation — file đính kèm', () => {
     const stub = stubApi();
     const hook = renderHook(() => useConversation('user-files-owner', vi.fn(), { revision: 0, fallback: false }, 'file-lead'));
     act(() => hook.result.current.attachFiles([
-      new File(['%PDF'], 'bao-cao.pdf'),
+      new File(['PK'], 'trinh-chieu.pptx'),
       new File(['x'], 'ton-kho.csv', { type: 'text/csv' }),
     ]));
     const [rejected] = hook.result.current.attachments;

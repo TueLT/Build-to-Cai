@@ -932,7 +932,7 @@ Người xem run thấy từng bước khi run đang chạy (bước model, giao
 
 | Route | Quyền | Ghi chú |
 | --- | --- | --- |
-| `POST /conversations/{id}/files` (multipart, phần `file`) | Thành viên + `conversation.read` **trước khi đọc body**; rồi `conversation.write` bind digest (tên + sha256) | 201 `ConversationFileView`. 415 `file_type_not_allowed`; 422 `file_content_mismatch`/`file_empty`/`file_missing`/`invalid_multipart`; 413 `file_too_large` (theo `Content-Length`, rồi theo byte đã đọc); 411 `length_required`. Idempotent theo Idempotency-Key (cùng key, khác file → 409). Audit `file.uploaded` |
+| `POST /conversations/{id}/files` (multipart, phần `file`) | Thành viên + `conversation.read` **trước khi đọc body**; rồi `conversation.write` bind digest (tên + sha256) | 201 `ConversationFileView` (PDF/DOCX có `text_meta`, Spec 169). 415 `file_type_not_allowed`; 422 `file_content_mismatch`/`file_empty`/`file_missing`/`invalid_multipart`/`file_encrypted`/`file_unreadable`; 503 `document_text_busy`; 413 `file_too_large` (theo `Content-Length`, rồi theo byte đã đọc); 411 `length_required`. Idempotent theo Idempotency-Key (cùng key, khác file → 409). Audit `file.uploaded` |
 | `GET /conversations/{id}/files` | Như đọc hội thoại | File chưa xóa, mới nhất trước (không có dòng preview) |
 | `GET /files/{file_id}/content` | Như đọc hội thoại chứa file | `Content-Disposition: attachment` (`?disposition=inline` chỉ có tác dụng với ảnh), `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`, CSP `sandbox`. File đã xóa → 410 `file_deleted` |
 | `DELETE /files/{file_id}` | Người tải lên (còn đọc được hội thoại) hoặc quản trị org (`admin.view` trên org) | Xóa mềm; gọi lại trả trạng thái hiện tại. Audit `file.deleted` |
@@ -941,6 +941,26 @@ Người xem run thấy từng bước khi run đang chạy (bước model, giao
 - `attachment_refs` của `POST /conversations/{id}/messages` và `POST /runs/{id}/replies`: bỏ trùng, ≤ `CAI_UPLOAD_MAX_FILES_PER_MESSAGE` (422 `too_many_attachments`), mỗi file phải thuộc **chính** hội thoại đó và chưa xóa (422 `attachment_invalid`; không phân biệt "không có" với "của hội thoại khác"). Kiểm sau quyền gửi tin/reply. Digest idempotency của tin nhắn/reply chỉ thêm `attachment_refs` khi có file, nên digest cũ không đổi.
 - `Message.attachments`: metadata file đính kèm (tên, mime, loại, kích thước, `deleted`) cho web; tin bị ẩn vì mất quyền nguồn thì rỗng.
 - Audit: `resource_type = file`, `resource_id = file_id`, `payload_digest = sha256:<hex>`, `reason_code` = loại file; tên/kích thước nằm ở dòng `conversation_files` cùng `file_id` (bảng audit không chứa nội dung hay tên).
+
+### Tài liệu PDF/DOCX (Spec 169, migration 0080)
+
+- Nhận `.pdf` và `.docx` (loại `text`, mime gốc). Kiểm nhanh trong process API (`domain/documents.looks_like`: `%PDF-`
+  trong 1024 byte đầu; DOCX là zip có `word/document.xml`, trần giải nén như XLSX), rồi rút chữ trong **process con**
+  (`task_services/document_text.py` → `python -m task_services.document_text_worker`): trần bộ nhớ 512 MB, trần CPU và
+  thời gian `CAI_DOCUMENT_TEXT_TIMEOUT_SECONDS`, env tối thiểu (không secret), tối đa `CAI_DOCUMENT_TEXT_CONCURRENCY`
+  process cùng lúc mỗi process API (hết chỗ → 503 `document_text_busy`).
+- PDF (pypdf): chữ từng trang, mỗi trang mở đầu `--- Trang N ---`, tối đa 1000 trang; mật khẩu mở → 422
+  `file_encrypted`; chỉ đặt quyền thì đọc được; bản scan → chữ rỗng (`text_meta.chars = 0`). DOCX (đọc thẳng XML):
+  tiêu đề theo tên style gốc → `#`, mục danh sách → `- `, bảng → `| ô | ô |`; bỏ header/footer, chú thích, phần đã xóa.
+  Chữ chuẩn NFC, tối đa 1.000.000 ký tự (`truncated`).
+- Lưu: file gốc là blob như cũ; chữ là blob riêng `conversation_files.text_sha256` (+ `text_meta` = format, pages, chars,
+  truncated). `blob_references()` có cột này nên GC giữ blob chữ. Tải về luôn là file gốc.
+- Đọc: `ConversationFileContent.read_text` (chữ đã rút, hoặc decode UTF-8 với file văn bản; tài liệu không có chữ → rỗng).
+  `files_read` (đính kèm và file hội thoại, kể cả bản chép `rf_` trong `/work`), source viewer và mô tả cho model
+  (`describe_for_model`: số trang, số ký tự hoặc "không có lớp chữ") dùng phần chữ này; ghi chú cho model nói hình,
+  biểu đồ, bố cục không có trong chữ. File agent lưu (`files_save`) dạng PDF/DOCX vẫn là `file` (không rút chữ).
+- Web: nhận `.pdf`, `.docx`; chip hiện "Đang đọc chữ…" sau khi gửi xong byte, rồi "N trang"; bản scan và tài liệu bị cắt
+  có cảnh báo; panel file hiện số trang.
 
 ### Nguồn `file:<file_id>` và quyền
 
@@ -972,12 +992,14 @@ Người xem run thấy từng bước khi run đang chạy (bước model, giao
 | `CAI_UPLOAD_MAX_BYTES` | 20000000 | Trần byte một file (Project Lead chọn 20 MB); trần cứng 50000000 |
 | `CAI_UPLOAD_MAX_FILES_PER_MESSAGE` | 5 | File đính kèm tối đa mỗi tin nhắn/reply; tối đa 20. Đề xuất, chưa chốt |
 | `CAI_UPLOAD_TABLE_PREVIEW_ROWS` | 5 | Dòng đầu của bảng vào context khi agent không có sandbox; tối đa 20. Đề xuất, chưa chốt |
+| `CAI_DOCUMENT_TEXT_TIMEOUT_SECONDS` | 30 | Spec 169: thời gian và CPU tối đa rút chữ một PDF/DOCX; tối đa 120 |
+| `CAI_DOCUMENT_TEXT_CONCURRENCY` | 2 | Spec 169: process rút chữ cùng lúc mỗi process API (mỗi process tối đa 512 MB); tối đa 32 |
 
 Giá trị sai → route trả 503 `dependency_unavailable` (API) / worker dừng khởi động.
 
 ### Test
 
-`tests/unit/test_file_upload.py` (loại, giả đuôi, nội dung hỏng, XLSX zip/DOCTYPE, metadata bảng, tên file, cấu hình, nguồn `file:`, validator `files_read`/`attachment`, Context Builder: metadata/preview/sandbox/ảnh/nguồn cite được, `files_read` theo đoạn, ảnh vào request, model không nhận ảnh, scripted), `tests/integration/test_file_upload_flow.py` (PostgreSQL + HTTP + runner, client OpenAI giả: quyền tải lên/liệt kê/tải về/xóa + audit + 410; `attachment_refs` khác hội thoại/đã xóa/quá số; điều phối → `files_read` + ảnh → giao agent sandbox (CSV trong container) và agent không tool (preview), con chỉ thấy file được truyền, file hội thoại khác không lọt; source viewer; dùng lại file ở tin sau; reply kèm file tới run đang chờ), route coverage. Web: `FileAttachments.test.tsx`, `useConversationAttachments.test.ts`, `ConversationView.test.tsx`. E2E `tests/e2e/file-upload.spec.ts` (script `model-scripts/file-upload.json`). Template test `templates/_sample_files` (`org-sample-files`; người tổng hợp `user-files-owner`, `user-files-other`, `user-files-admin`); seed tay cần `CAI_SANDBOX_BACKEND=openai_code_interpreter`.
+`tests/unit/test_file_upload.py` (loại, giả đuôi, nội dung hỏng, XLSX zip/DOCTYPE, metadata bảng, tên file, cấu hình, nguồn `file:`, validator `files_read`/`attachment`, Context Builder: metadata/preview/sandbox/ảnh/nguồn cite được, `files_read` theo đoạn, ảnh vào request, model không nhận ảnh, scripted), `tests/integration/test_file_upload_flow.py` (PostgreSQL + HTTP + runner, client OpenAI giả: quyền tải lên/liệt kê/tải về/xóa + audit + 410; `attachment_refs` khác hội thoại/đã xóa/quá số; điều phối → `files_read` + ảnh → giao agent sandbox (CSV trong container) và agent không tool (preview), con chỉ thấy file được truyền, file hội thoại khác không lọt; source viewer; dùng lại file ở tin sau; reply kèm file tới run đang chờ), route coverage. Web: `FileAttachments.test.tsx`, `useConversationAttachments.test.ts`, `ConversationView.test.tsx`. E2E `tests/e2e/file-upload.spec.ts` (script `model-scripts/file-upload.json`). Spec 169: `tests/unit/test_documents.py`, `tests/integration/test_document_upload.py`, E2E `tests/e2e/documents.spec.ts` (`@ns:CV-3`, script `model-scripts/documents.json`), tài liệu mẫu `backend/tests/fixtures/documents/`. Template test `templates/_sample_files` (`org-sample-files`; người tổng hợp `user-files-owner`, `user-files-other`, `user-files-admin`); seed tay cần `CAI_SANDBOX_BACKEND=openai_code_interpreter`.
 
 ### Giới hạn
 

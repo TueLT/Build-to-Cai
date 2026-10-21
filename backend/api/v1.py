@@ -504,11 +504,12 @@ def resume_request(
 
 # Phần dư cho boundary/header của multipart khi so `Content-Length` với trần byte của file.
 MULTIPART_OVERHEAD_BYTES = 64 * 1024
-_UPLOAD_ERRORS: dict[int | str, dict[str, Any]] = {**_MUTATION_ERRORS, 411: _ERROR, 413: _ERROR, 415: _ERROR, 422: _ERROR}
+_UPLOAD_ERRORS: dict[int | str, dict[str, Any]] = {**_MUTATION_ERRORS, 411: _ERROR, 413: _ERROR, 415: _ERROR, 422: _ERROR,
+                                                  503: _ERROR}
 _UPLOAD_BODY = {"requestBody": {"required": True, "content": {"multipart/form-data": {"schema": {
     "type": "object", "required": ["file"],
     "properties": {"file": {"type": "string", "format": "binary",
-                            "description": "CSV, XLSX, TXT, MD, JSON, PNG hoặc JPG; tối đa CAI_UPLOAD_MAX_BYTES."}},
+                            "description": "CSV, XLSX, TXT, MD, JSON, PNG, JPG, PDF hoặc DOCX; tối đa CAI_UPLOAD_MAX_BYTES."}},
 }}}}}
 
 
@@ -539,7 +540,9 @@ async def upload_conversation_file(
     """Tải một file lên hội thoại (multipart, phần `file`). Quyền như gửi tin nhắn: kiểm thành viên + `conversation.read`
     **trước khi đọc body**, rồi `conversation.write` bind tên + sha256. Loại kiểm theo đuôi và nội dung thật (415
     `file_type_not_allowed`, 422 `file_content_mismatch`/`file_empty`), 413 `file_too_large`, 411 khi thiếu
-    `Content-Length`. Idempotent theo Idempotency-Key. Audit `file.uploaded` (không nội dung)."""
+    `Content-Length`. PDF/DOCX (Spec 169): chữ được rút ngay (`text_meta`); 422 `file_encrypted` khi PDF có mật khẩu
+    mở, 422 `file_unreadable` khi quá nặng/quá lâu, 503 `document_text_busy` khi đang rút quá nhiều tài liệu cùng lúc.
+    Idempotent theo Idempotency-Key. Audit `file.uploaded` (không nội dung)."""
     files = FileServices(services)
     ticket = await run_in_threadpool(files.check_upload, caller, conversation_id)
     length = request.headers.get("content-length", "")

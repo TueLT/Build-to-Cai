@@ -91,8 +91,10 @@ def test_accepts_allowed_types_by_content(name, content, kind, mime):
 
 
 @pytest.mark.parametrize(("name", "content", "code"), [
-    ("bao-cao.pdf", b"%PDF-1.7", "file_type_not_allowed"),
-    ("tai-lieu.docx", b"PK\x03\x04", "file_type_not_allowed"),
+    ("bao-cao.pdf", b"khong phai pdf", "file_content_mismatch"),  # Spec 169: PDF nhận theo nội dung thật
+    ("tai-lieu.docx", b"PK\x03\x04", "file_content_mismatch"),
+    ("bang.docx", xlsx([["a"]]), "file_content_mismatch"),           # zip nhưng không phải văn bản Word
+    ("trinh-chieu.pptx", b"PK\x03\x04", "file_type_not_allowed"),
     ("khong-duoi", b"abc", "file_type_not_allowed"),
     ("anh.png", b"GIF89a....", "file_content_mismatch"),        # giả đuôi: nội dung không phải PNG
     ("anh.jpg", PNG, "file_content_mismatch"),                  # PNG đổi đuôi thành .jpg
@@ -227,7 +229,8 @@ TEXT = "Dòng đầu của ghi chú tổng hợp. " * 20
 
 def row(file_id, name, kind, mime, content, meta=None):
     return {"file_id": file_id, "conversation_id": "conv-1", "name": name, "kind": kind, "mime_type": mime,
-            "size_bytes": len(content), "sha256": f"sha-{file_id[-4:]}", "table_meta": meta, "_content": content}
+            "size_bytes": len(content), "sha256": f"sha-{file_id[-4:]}", "table_meta": meta, "text_meta": None,
+            "_content": content}
 
 
 ROWS = [
@@ -246,6 +249,10 @@ class MemoryAttachments:
 
     def content(self, file_id):
         return next(item["_content"] for item in self.rows if item["file_id"] == file_id)
+
+    def text(self, file_id):
+        item = next(item for item in self.rows if item["file_id"] == file_id)
+        return item.get("_text", item["_content"].decode("utf-8-sig", errors="replace"))
 
 
 @pytest.fixture

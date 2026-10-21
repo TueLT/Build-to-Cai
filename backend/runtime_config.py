@@ -490,6 +490,27 @@ def upload_table_preview_rows() -> int:
     return _bounded_int(UPLOAD_PREVIEW_ROWS_ENV, DEFAULT_UPLOAD_PREVIEW_ROWS, UPLOAD_PREVIEW_ROWS_CEILING)
 
 
+# --- Chữ của tài liệu PDF/DOCX tải lên (Spec 169) ---
+
+DOCUMENT_TEXT_TIMEOUT_ENV = "CAI_DOCUMENT_TEXT_TIMEOUT_SECONDS"
+DOCUMENT_TEXT_CONCURRENCY_ENV = "CAI_DOCUMENT_TEXT_CONCURRENCY"
+DEFAULT_DOCUMENT_TEXT_TIMEOUT = 30
+DOCUMENT_TEXT_TIMEOUT_CEILING = 120
+DEFAULT_DOCUMENT_TEXT_CONCURRENCY = 2
+DOCUMENT_TEXT_CONCURRENCY_CEILING = 32
+
+
+def document_text_timeout_seconds() -> int:
+    """`CAI_DOCUMENT_TEXT_TIMEOUT_SECONDS` (mặc định 30, tối đa 120): thời gian tối đa rút chữ một PDF/DOCX (process con)."""
+    return _bounded_int(DOCUMENT_TEXT_TIMEOUT_ENV, DEFAULT_DOCUMENT_TEXT_TIMEOUT, DOCUMENT_TEXT_TIMEOUT_CEILING)
+
+
+def document_text_concurrency() -> int:
+    """`CAI_DOCUMENT_TEXT_CONCURRENCY` (mặc định 2, tối đa 32): số process rút chữ chạy cùng lúc trong một process API."""
+    return _bounded_int(DOCUMENT_TEXT_CONCURRENCY_ENV, DEFAULT_DOCUMENT_TEXT_CONCURRENCY,
+                        DOCUMENT_TEXT_CONCURRENCY_CEILING)
+
+
 def reasoning_summary_max_chars() -> int:
     """`CAI_REASONING_SUMMARY_MAX_CHARS` (mặc định 8000, tối đa 50000): độ dài tối đa của tóm tắt lưu theo bước."""
     value = positive_number(REASONING_SUMMARY_MAX_CHARS_ENV, integer=True,
