@@ -23,6 +23,7 @@ import argparse
 import asyncio
 import base64
 import contextlib
+import fcntl
 import hashlib
 import hmac
 import io
@@ -46,6 +47,7 @@ from websockets.exceptions import ConnectionClosed
 from computer import sandbox as sb
 from computer.egress import EgressProxy
 from computer.netpolicy import NetworkRules, PolicyError
+from computer.xkeys import KeyBinder
 
 log = logging.getLogger("computer.sessiond")
 
@@ -439,6 +441,7 @@ class XScreen:
         self.env = {**os.environ, "DISPLAY": display, "XAUTHORITY": xauthority}
         self.viewport = viewport
         self._lock = asyncio.Lock()
+        self._keys = KeyBinder(display, xauthority)
 
     async def _run(self, *args: str, timeout: float = 30, stdout: bool = False) -> bytes:
         proc = await asyncio.create_subprocess_exec(*args, env=self.env, stdin=asyncio.subprocess.DEVNULL,
@@ -554,6 +557,8 @@ class XScreen:
         raise RpcError("bad_input", f"member không hỗ trợ: {member}")
 
     async def _type(self, text: str, *, delay: str = "8") -> None:
+        if await asyncio.to_thread(self._keys.prepare, text):
+            await asyncio.sleep(0.05)  # ứng dụng nhận MappingNotify trước phím đầu tiên
         for kind, chunk in _type_segments(text):
             if kind == "key":
                 await self._run("xdotool", "key", "--clearmodifiers", chunk)
@@ -658,6 +663,7 @@ class Sessiond:
         self.chromium: asyncio.subprocess.Process | None = None
         self._display_procs: list[asyncio.subprocess.Process] = []
         self._display: str | None = None
+        self._display_lock: int | None = None
         self._stop = asyncio.Event()
         self._client_keys = itertools.count(1)
         self._frame_clients: set[ServerConnection] = set()
@@ -708,6 +714,9 @@ class Sessiond:
             self._frame_task.cancel()
         for proc in reversed(self._display_procs):
             await _terminate(proc)
+        if self._display_lock is not None:
+            os.close(self._display_lock)  # nhả số display sau khi Xvfb đã dừng
+            self._display_lock = None
         await self.proxy.close()
         self._stop.set()
 
@@ -741,24 +750,23 @@ class Sessiond:
 
     async def _start_display(self) -> None:
         os.makedirs("/tmp/.X11-unix", mode=0o1777, exist_ok=True)
-        number = next(n for n in range(90, 400)
-                      if not os.path.exists(f"/tmp/.X11-unix/X{n}") and not os.path.exists(f"/tmp/.X{n}-lock"))
+        number = self._reserve_display()
         display = f":{number}"
         xauth = os.path.join(self.home, ".Xauthority")
-        cookie = secrets.token_hex(16)
-        proc = await asyncio.create_subprocess_exec("xauth", "-f", xauth, "add", display, ".", cookie,
-                                                    stdout=asyncio.subprocess.DEVNULL,
-                                                    stderr=asyncio.subprocess.DEVNULL)
-        await proc.wait()
+        await self._xauth(xauth, display, secrets.token_hex(16))
         width, height = self.config.viewport
+        # Không MIT-SHM: ứng dụng trong sandbox có namespace IPC riêng nên không chia được bộ nhớ với Xvfb (GTK
+        # chết với BadAccess khi thử); tắt hẳn để mọi client vẽ qua socket.
         xvfb = await asyncio.create_subprocess_exec(
             "Xvfb", display, "-screen", "0", f"{width}x{height}x24", "-nolisten", "tcp", "-nolisten", "local",
-            "-auth", xauth, "-noreset", stdin=asyncio.subprocess.DEVNULL,
+            "-extension", "MIT-SHM", "-auth", xauth, "-noreset", stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
         self._display_procs.append(xvfb)
         for _ in range(100):
             if os.path.exists(f"/tmp/.X11-unix/X{number}"):
                 break
+            if xvfb.returncode is not None:
+                raise RuntimeError(f"Xvfb thoát ({xvfb.returncode})")
             await asyncio.sleep(0.05)
         else:
             raise RuntimeError("Xvfb không khởi động")
@@ -772,6 +780,33 @@ class Sessiond:
             stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
         self._display_procs.append(openbox)
         await asyncio.sleep(0.3)
+
+    def _reserve_display(self) -> int:
+        """Giữ một số display bằng `flock` suốt đời process: nhiều phiên khởi động cùng lúc không chọn trùng (Xvfb tự
+        xoá socket cũ khi bind, nên hai Xvfb cùng số sẽ cướp socket của nhau). Process chết thì khoá tự nhả."""
+        for number in range(90, 400):
+            if os.path.exists(f"/tmp/.X11-unix/X{number}") or os.path.exists(f"/tmp/.X{number}-lock"):
+                continue
+            fd = os.open(f"/tmp/.cai-display-{number}.lock", os.O_RDWR | os.O_CREAT, 0o600)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                os.close(fd)
+                continue
+            if os.path.exists(f"/tmp/.X11-unix/X{number}"):  # phiên khác vừa nhả khoá mà Xvfb của nó còn sống
+                os.close(fd)
+                continue
+            self._display_lock = fd
+            return number
+        raise RuntimeError("hết số display trống")
+
+    @staticmethod
+    async def _xauth(path: str, display: str, cookie: str) -> None:
+        proc = await asyncio.create_subprocess_exec("xauth", "-f", path, "add", display, ".", cookie,
+                                                    stdout=asyncio.subprocess.DEVNULL,
+                                                    stderr=asyncio.subprocess.DEVNULL)
+        if await proc.wait() != 0:
+            raise RuntimeError("xauth không ghi được cookie")
 
     def _write_openbox_config(self) -> None:
         directory = os.path.join(self.home, ".config", "openbox")

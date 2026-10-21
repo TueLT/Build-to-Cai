@@ -9,6 +9,7 @@ lời gọi chạy lại với `approval` (do graph đưa vào, model không đ�
 """
 
 import base64
+import contextlib
 import hashlib
 import json
 import logging
@@ -18,12 +19,13 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
-from computer.browser import BrowserDriver, BrowserError, Inspection
+from computer.browser import BrowserDriver, BrowserError, Inspection, SubmitGate
 from computer.cdp import CDPConnection, CDPError
 from computer.classify import (
     BLOCKED,
     CONSEQUENTIAL,
     HANDOFF,
+    INTERACT,
     Classification,
     classify_browser,
     classify_desktop_app,
@@ -156,6 +158,9 @@ class _Connection:
             return self.rpc.call("state", timeout=10)
         except SessiondError:
             return {}
+
+    def submit_gate(self) -> SubmitGate:
+        return SubmitGate(self.cdp)
 
     def page_browser(self) -> BrowserDriver | None:
         """Driver CDP của trang đang hiện (desktop: trình duyệt trong desktop)."""
@@ -293,8 +298,12 @@ class ComputerExecutor:
                 except LookupError:
                     return _error("bad_input", f"Không có file {name} trong hội thoại (hoặc file quá lớn).")
                 upload.append({"name": file_name, "mime": mime, "content": content})
+        # Chốt gửi form (Spec 172 §2): hành động `interact` chưa duyệt mà làm trang gửi form → huỷ request, xin duyệt.
+        gated = approval is None and classification.level == INTERACT
+        gate = conn.submit_gate() if gated else None
         try:
-            result = self._execute(call, conn, upload)
+            with gate if gate is not None else contextlib.nullcontext():
+                result = self._execute(call, conn, upload)
         except BrowserError as exc:
             shot = conn.screenshot()
             if approval is not None:
@@ -302,6 +311,13 @@ class ComputerExecutor:
             else:
                 self._record(lease, call, safe_args, detail, "failed", exc.code, page_url, page_title, shot, started)
             return _error(exc.code, exc.message, classification=detail)
+
+        if gate is not None and gate.blocked:
+            first = gate.blocked[0]
+            host = url_host(first["url"]) or ""
+            submit = Classification(CONSEQUENTIAL, "submit_detected", f"trang gửi dữ liệu ({first['method']}) tới {host}",
+                                    classification.target_name)
+            return self._ask(call, lease, conn, inspection, submit, safe_args, page_url, page_title, started)
 
         # Sau hành động: trang (kể cả popup/redirect) phải vẫn được phép (AgentCore không có proxy theo org).
         after_url = result.url or page_url
@@ -534,7 +550,7 @@ class ComputerExecutor:
         return self.sessions.record_action(
             lease, run_id=call.run_id, call_id=call.call_id, member=call.member, args=args,
             classification=classification.get("level", "interact") if isinstance(classification, dict) else "interact",
-            reason=classification.get("detail") if isinstance(classification, dict) else None, decision=decision,
+            reason=classification.get("reason") if isinstance(classification, dict) else None, decision=decision,
             outcome=outcome, url=url, title=title, screenshot=shot, duration_ms=int((self._clock() - started) * 1000))
 
     def _decide(self, action_id: str, decision: str, outcome: str | None, shot: bytes | None, *, url: str | None = None,

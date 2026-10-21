@@ -88,8 +88,10 @@ Theo ADR 032: mỗi phiên là một `sessiond`; driver nói CDP.
   sandbox ngoài (bubblewrap/Fargate).
 - Màn hình: `CAI_COMPUTER_VIEWPORT` mặc định `1280x800` cho cả hai loại (dưới giới hạn ảnh của cả hai provider; một
   ảnh ~1.334 visual token với Anthropic).
-- Desktop: Xvfb `:N -nolisten tcp`, openbox với menu chỉ có "Trình duyệt" và "Soạn thảo văn bản" (l3afpad), không
-  terminal; xdotool cho chuột/phím, ảnh chụp từ X root. Font Noto (tiếng Việt).
+- Desktop: Xvfb `:N -nolisten tcp -extension MIT-SHM` (ứng dụng trong sandbox có namespace IPC riêng nên không dùng
+  được bộ nhớ chung với X; số `N` giữ bằng `flock` để nhiều phiên khởi động cùng lúc không trùng display), openbox với
+  menu chỉ có "Trình duyệt" và "Soạn thảo văn bản" (l3afpad), không terminal; xdotool cho chuột/phím, ảnh chụp từ X
+  root. Font Noto (tiếng Việt).
 - AgentCore: `viewPort` 1280×800, `sessionTimeoutSeconds` = `CAI_COMPUTER_MAX_SECONDS`, `profileConfiguration` của
   khóa phiên, `proxyConfiguration` trỏ proxy egress của cAI (`CAI_COMPUTER_EGRESS_PROXY`, chạy trong VPC). Không dùng
   endpoint Live View của AgentCore (ADR 032).
@@ -167,7 +169,9 @@ Dạng chuẩn là tool `{type: "computer"}` của Responses; member theo `compu
 Thêm ba function của cAI: `computer_handoff (reason, kind)`, `computer_export_file (path)` — chép file trong
 `~/Documents` của desktop vào file hội thoại, `computer_import_file (file)` — chép file hội thoại vào `~/Documents`.
 
-- Toạ độ là pixel của ảnh chụp 1280×800 (không scale). `type` nhận Unicode (xdotool `type`), tiếng Việt đúng.
+- Toạ độ là pixel của ảnh chụp 1280×800 (không scale). `type` nhận Unicode (xdotool `type`), tiếng Việt đúng: trước
+  khi gõ, `sessiond` gán sẵn và giữ keysym của mọi chữ ngoài ASCII vào keycode trống/phím đa phương tiện (`computer.xkeys`,
+  mỗi keycode một cặp thường/hoa) vì cách xdotool gán tạm rồi trả keycode làm ứng dụng bận mất chữ có dấu.
 - Kết quả mỗi lô kết thúc bằng một ảnh chụp (OpenAI bắt buộc; Anthropic khuyến nghị).
 
 ## 7. Ảnh trong kết quả và ngữ cảnh

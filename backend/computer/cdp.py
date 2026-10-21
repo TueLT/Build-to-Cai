@@ -180,6 +180,16 @@ class CDPConnection:
             raise waiter.error
         return waiter.result or {}
 
+    def send(self, method: str, params: dict | None = None, *, session_id: str | None = None) -> None:
+        """Gửi không chờ phản hồi — dùng được trong listener (chạy trên thread đọc, `call` ở đó sẽ treo)."""
+        message: dict[str, Any] = {"id": next(self._ids), "method": method, "params": params or {}}
+        if session_id:
+            message["sessionId"] = session_id
+        try:
+            self._ws.send(json.dumps(message, separators=(",", ":")))
+        except ConnectionClosed:
+            pass
+
     def wait_for(self, method: str, *, session_id: str | None = None, timeout: float = DEFAULT_TIMEOUT,
                  predicate: Callable[[dict], bool] | None = None) -> dict | None:
         """Chờ một sự kiện (đăng ký trước khi gây ra nó bằng `expect`)."""

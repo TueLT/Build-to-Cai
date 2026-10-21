@@ -221,6 +221,55 @@ class ActionResult:
     error_code: str | None = None
 
 
+class SubmitGate:
+    """Chốt gửi form (Spec 172 §2): trong lúc một hành động chưa được duyệt chạy, request tài liệu (khung chính, iframe,
+    popup) không phải GET/HEAD bị huỷ bằng `Aborted` — trang giữ nguyên, không hiện trang lỗi.
+
+    Dựa trên request thật của Chromium (`Fetch` ở mức trình duyệt, mọi tab) nên bắt cả những ca quy tắc DOM bỏ sót: nút
+    giả bằng `div`, `form.submit()` của script, Enter trong ô. Request fetch/XHR không qua chốt (trang dùng chúng liên
+    tục); nút gửi kiểu đó do quy tắc động từ bắt. Không bật được chốt thì hành động không chạy (đóng an toàn).
+    """
+
+    def __init__(self, conn: CDPConnection) -> None:
+        self._conn = conn
+        self._token: int | None = None
+        self.blocked: list[dict[str, str]] = []
+
+    def __enter__(self) -> "SubmitGate":
+        self._token = self._conn.on("Fetch.requestPaused", self._paused)
+        try:
+            self._conn.call("Fetch.enable", {"patterns": [{"resourceType": "Document", "requestStage": "Request"}]},
+                            timeout=10)
+        except CDPError as exc:
+            self._conn.off(self._token)
+            self._token = None
+            raise BrowserError("computer_session_lost", f"Không bật được chốt gửi form: {exc}") from None
+        return self
+
+    def __exit__(self, *exc) -> None:
+        if self._token is None:
+            return
+        try:
+            self._conn.call("Fetch.disable", timeout=10)  # trước khi bỏ listener: request đang dừng được thả ra
+        except CDPError:
+            pass
+        self._conn.off(self._token)
+        self._token = None
+
+    def _paused(self, message: dict) -> None:
+        params = message.get("params") or {}
+        request = params.get("request") or {}
+        method = str(request.get("method") or "GET").upper()
+        request_id = params.get("requestId")
+        session_id = message.get("sessionId")
+        if method in ("GET", "HEAD"):
+            self._conn.send("Fetch.continueRequest", {"requestId": request_id}, session_id=session_id)
+            return
+        self.blocked.append({"method": method, "url": str(request.get("url") or "")[:500]})
+        self._conn.send("Fetch.failRequest", {"requestId": request_id, "errorReason": "Aborted"},
+                        session_id=session_id)
+
+
 def _norm(text: str) -> str:
     folded = unicodedata.normalize("NFKD", text.lower())
     return "".join(ch for ch in folded if not unicodedata.combining(ch)).replace("đ", "d")

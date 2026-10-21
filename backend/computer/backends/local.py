@@ -89,12 +89,15 @@ class LocalBackend(ComputerBackend):
             json.dump(config, handle)
         env = {key: os.environ[key] for key in _ENV_PASSTHROUGH if key in os.environ}
         env["HOME"] = directory
+        log_fd = os.open(os.path.join(directory, "sessiond.log"), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         try:
             proc = subprocess.Popen([sys.executable, "-m", "computer.sessiond", "--config-file", config_path],
                                     cwd=BACKEND_DIR, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                    stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
+                                    stderr=log_fd, start_new_session=True, close_fds=True)
         except OSError as exc:
             raise BackendUnavailable(f"không chạy được sessiond: {type(exc).__name__}") from None
+        finally:
+            os.close(log_fd)
         port = self._wait_ready(proc, ready, directory)
         handle = Handle(session_id=request.session_id, backend=self.name, kind=request.kind, external_id=str(proc.pid),
                         endpoint=f"http://127.0.0.1:{port}", token=token)
@@ -105,6 +108,7 @@ class LocalBackend(ComputerBackend):
                     params["profile"] = base64.b64encode(request.profile_archive).decode()
                 client.call("start", params, timeout=START_TIMEOUT)
         except SessiondError as exc:
+            log.error("computer: sessiond không khởi động được (%s): %s", exc.code, _log_tail(directory))
             self.stop(handle)
             raise BackendUnavailable(f"máy tính không khởi động được: {exc.code}") from None
         return handle
@@ -120,7 +124,7 @@ class LocalBackend(ComputerBackend):
             time.sleep(0.05)
         with contextlib.suppress(ProcessLookupError):
             proc.kill()
-        log.error("computer: sessiond không sẵn sàng (xem %s/sessiond.log)", directory)
+        log.error("computer: sessiond không sẵn sàng: %s", _log_tail(directory))
         raise BackendUnavailable("máy tính không khởi động được")
 
     def alive(self, handle: Handle) -> bool:
@@ -190,3 +194,13 @@ def _is_sessiond(pid: int) -> bool:
     except OSError:
         return False
     return b"computer.sessiond" in cmdline
+
+
+def _log_tail(directory: str, limit: int = 2000) -> str:
+    try:
+        with open(os.path.join(directory, "sessiond.log"), "rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            handle.seek(max(0, handle.tell() - limit))
+            return handle.read().decode("utf-8", "replace")
+    except OSError:
+        return "(không có log)"

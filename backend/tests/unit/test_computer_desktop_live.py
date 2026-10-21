@@ -78,7 +78,8 @@ def test_clicks_on_the_desktop_browser_are_classified_from_the_page(computer_env
             assert classify_browser("left_click", {}, field.page).level == INTERACT
             driver.run("left_click", {"coordinate": [origin[0] + tx, origin[1] + ty]})
             driver.run("type", {"text": "Nguyễn Văn Á"})
-            typed = conn.call("Runtime.evaluate", {"expression": "document.querySelector('input[name=name]').value",
-                                                   "returnByValue": True}, session_id=sid)["result"]["value"]
-            assert typed == "Nguyễn Văn Á"
+            # X server vẽ và giao phím bất đồng bộ với Chromium: đợi ô nhận đủ chữ (máy bận thì chậm hơn).
+            _wait(lambda: conn.call("Runtime.evaluate", {"expression": "document.querySelector('input[name=name]').value",
+                                                         "returnByValue": True},
+                                    session_id=sid)["result"]["value"] == "Nguyễn Văn Á")
     assert not fixture_site.posts()

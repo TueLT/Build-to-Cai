@@ -171,14 +171,13 @@ class NetworkRules:
         for pattern in self.policy.ask:
             if matches(name, pattern):
                 return HostDecision("ask", "org_ask", pattern)
-        if loopback:
-            return HostDecision("allow", "loopback_test")  # site fixture của test: danh sách chặn/hỏi vẫn áp
         if self.policy.mode == "allowlist":
             for pattern in self.policy.allow:
                 if matches(name, pattern):
                     return HostDecision("allow", "org_allow", pattern)
             return HostDecision("deny", "not_in_allowlist")
-        return HostDecision("allow", "allow_all")
+        # Site fixture của test (`*.localhost`) đi như domain thường: chặn, hỏi và allowlist đều áp.
+        return HostDecision("allow", "loopback_test" if loopback else "allow_all")
 
     def address_allowed(self, address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
         if is_public_address(address):

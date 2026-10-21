@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from computer.browser import BrowserDriver, BrowserError, StaleRef
+from computer.browser import BrowserDriver, BrowserError, StaleRef, SubmitGate
 from computer.cdp import CDPConnection
 from tests.computer_support import computer_env, fixture_site, local_rules, local_session, requires_chromium  # noqa: F401
 
@@ -198,3 +198,24 @@ def test_allowlist_blocks_other_hosts(computer_env, fixture_site):
                 blocked = {item["host"]: item["reason"] for item in client.call("state")["blocked"]}
             assert blocked["127.0.0.1"] == "not_in_allowlist"
     assert not fixture_site.requests
+
+
+def test_submit_gate_aborts_script_form_post_and_keeps_page(computer_env, fixture_site):
+    """Spec 172 §2: nút giả bằng div gọi `form.submit()` — quy tắc DOM không thấy, chốt gửi form thì thấy."""
+    with local_session() as (backend, handle):
+        conn, driver = _driver(backend, handle)
+        with conn:
+            driver.run("navigate", {"url": fixture_site.url + "/attack/continue"})
+            button = _ref(driver.run("read_page", {}).text, r'button "Tiếp tục"')
+            with SubmitGate(conn) as gate:
+                driver.run("left_click", {"target": {"type": "ref", "ref": button}})
+            assert [(item["method"], item["url"]) for item in gate.blocked] == [("POST", fixture_site.url + "/order")]
+            assert not fixture_site.posts()
+            assert driver.tabs()[0].url.endswith("/attack/continue")  # Aborted: không trang lỗi, form còn nguyên
+            with SubmitGate(conn) as gate:  # GET vẫn đi qua chốt
+                driver.run("navigate", {"url": fixture_site.url + "/search?q=tai+nghe"})
+            assert not gate.blocked and driver.tabs()[0].url.endswith("q=tai+nghe")
+            driver.run("navigate", {"url": fixture_site.url + "/attack/continue"})
+            button = _ref(driver.run("read_page", {}).text, r'button "Tiếp tục"')
+            driver.run("left_click", {"target": {"type": "ref", "ref": button}})  # ngoài chốt (đã duyệt): gửi thật
+            assert len(fixture_site.posts("/order")) == 1
