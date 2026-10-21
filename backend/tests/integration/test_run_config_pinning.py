@@ -62,6 +62,8 @@ def test_restart_pins_original_config_and_model_settings(sample, engine, databas
             # Spec 051: retry trong lượt, bucket TPM và span lần thử là adapter của worker, không pin theo run.
             assert settings.pop("transient").max_attempts == 3 and settings.pop("rate_limiter") is not None
             assert callable(settings.pop("trace"))
+            # Spec 120: router provider (khóa, circuit breaker) là adapter của worker, không pin theo run.
+            assert settings.pop("router") is not None
             self.registry, self.settings = registry, settings
 
         def decide(self, context):

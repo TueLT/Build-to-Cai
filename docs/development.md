@@ -202,6 +202,12 @@ Build gồm TypeScript type check. Đổi contract API thì chạy `uv run --dir
 
 Cổng đổi được qua env khi cần chạy E2E song song với môi trường dev đang giữ cổng mặc định (mặc định giữ nguyên): `CAI_E2E_API_PORT` (8000), `CAI_E2E_WEB_PORT` (5173), `CAI_E2E_MCP_PORT` (8765), `CAI_E2E_GOOGLE_PORT` (8766); DB qua `CAI_E2E_DATABASE_URL` (tên phải kết thúc bằng `_e2e`). `tests/e2e/support/workspace.ts` gọi API trực tiếp theo cùng `CAI_E2E_API_PORT`. Ví dụ khi các cổng mặc định đang bận (PowerShell): `$env:CAI_E2E_API_PORT='8100'; $env:CAI_E2E_WEB_PORT='5273'; $env:CAI_E2E_MCP_PORT='8865'; $env:CAI_E2E_GOOGLE_PORT='8866'; npm run test:e2e`.
 
+`npm run test:e2e:failover` (Spec 120 §6, `playwright.failover.config.ts`, test trong `tests/e2e-failover/`): cùng backend
+nhưng worker dùng model thật trỏ provider giả trên loopback (`tools/e2e/fake_providers.py`, cổng `CAI_E2E_PROVIDER_PORT`,
+mặc định **8767**): OpenAI từ chối khóa (`CAI_E2E_FAKE_OPENAI=down`: trả 503), Anthropic trả lời, nên mọi lượt chạy trên
+model dự phòng. Chromium cài sẵn khác phiên bản Playwright (container cloud): đặt
+`PLAYWRIGHT_CHROMIUM_EXECUTABLE=/opt/pw-browsers/chromium`.
+
 Yêu cầu: PostgreSQL compose local đang chạy (`npm run db:up`), cổng 8000/5173/8765/8766 (hoặc cổng đã đổi) trống (dừng cả `mcp:fixture`/`mcp:google` nếu đang chạy) (dừng các terminal `dev:api`/`dev:worker`/`dev:web` trước), Chromium của Playwright (`npx playwright install chromium`). Không cần `.env` hay `OPENAI_API_KEY`.
 
 | Biến (do `start-backend.mjs` đặt) | Giá trị E2E |

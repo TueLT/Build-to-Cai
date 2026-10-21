@@ -173,6 +173,7 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 | `CAI_ENV` | (bắt buộc: `local`/`test`/`demo`/`production`) | API và worker từ chối khởi động khi thiếu/sai; production đặt tường minh trong compose. `demo`: deployment dùng thử có demo login + config editor, **bắt buộc nằm sau access gate** (Cloudflare Access / basic auth) |
 | `CAI_DEV_IDENTITY` | — | Nhận diện tạm `X-Dev-User` (demo login), chỉ khi `CAI_ENV` là `local`/`test`/`demo`; `production` từ chối khởi động |
 | `OPENAI_API_KEY` | (bắt buộc cho worker/ingest) | Model và embedding; không cần khi `CAI_MODEL_PROVIDER=scripted` |
+| `ANTHROPIC_API_KEY` | trống = tắt Anthropic | Bật provider Anthropic trên worker (Spec 120): model `anthropic` chạy được và là dự phòng của model OpenAI theo `fallbacks` trong `configs/models.json`; trống thì chuỗi dự phòng bỏ qua model Claude. Endpoint tương thích OpenAI lấy khóa từ biến `api_key_env` của endpoint |
 | `CAI_MODEL_PROVIDER` | `openai` | `scripted` = model giả lập tất định cho E2E (Spec 011 §5), **chỉ khi `CAI_ENV=test`**; môi trường khác thì worker từ chối khởi động. Không có embedding: corpus `indexed` báo lỗi |
 | `CAI_MODEL_SCRIPT` | — | Bắt buộc khi `scripted`: file JSON hoặc thư mục các file JSON kịch bản (E2E dùng `tests/e2e/model-scripts`); thiếu/sai thì worker từ chối khởi động |
 | `CAI_ORG_ID` | trống = mọi org | Giới hạn worker/scheduler vào một org |

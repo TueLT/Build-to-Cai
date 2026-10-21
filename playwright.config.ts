@@ -19,7 +19,9 @@ export default defineConfig({
   expect: { timeout: 20_000 },
   reporter: 'list',
   use: { baseURL: `http://127.0.0.1:${webPort}`, trace: 'retain-on-failure' },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], channel: process.env.PLAYWRIGHT_CHANNEL } }],
+  // PLAYWRIGHT_CHROMIUM_EXECUTABLE: Chromium cài sẵn khác phiên bản Playwright (container cloud: /opt/pw-browsers/chromium).
+  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], channel: process.env.PLAYWRIGHT_CHANNEL,
+    launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined } } }],
   webServer: [
     {
       // Dựng DB E2E + migrate + seed, rồi chạy API và worker (tools/e2e/start-backend.mjs).

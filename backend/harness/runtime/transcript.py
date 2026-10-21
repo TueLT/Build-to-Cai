@@ -395,7 +395,13 @@ def finish_with_response(transcript: dict[str, Any], response: Any, *, fallback:
     """Nối output của response thật. Mọi output item có id và transcript còn dùng tham chiếu → mỗi item một
     `item_reference` theo đúng thứ tự (reasoning, code interpreter, message, function_call đều được trả lại provider,
     nội dung không lưu cục bộ); item dựng lại tương ứng (`fallback`: function_call theo `call_id`, message assistant)
-    giữ ở `alt` để dùng khi provider từ chối tham chiếu. Ngược lại nối `fallback`."""
+    giữ ở `alt` để dùng khi provider từ chối tham chiếu. Ngược lại nối `fallback`.
+
+    Spec 120: response của adapter provider khác (Anthropic, Chat Completions) mang `cai_replay` — block gốc của
+    provider (thinking có chữ ký, text, tool_use) dạng item; nối nguyên văn để lượt sau gửi lại đúng như provider trả."""
+    replay = _get(response, "cai_replay")
+    if isinstance(replay, list) and replay:
+        return finish_turn(transcript, [dict(item) for item in replay], calls)
     items = list(_get(response, "output") or [])
     ids = [_get(item, "id") for item in items]
     if not (transcript.get("refs", True) and items and all(isinstance(value, str) and value for value in ids)):

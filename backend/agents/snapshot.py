@@ -147,7 +147,7 @@ class RuntimeSnapshot(BaseModel):
         shared = getattr(registry, "shared_instructions", None)
         if shared:
             extra["shared_instructions"] = shared
-        return cls(**extra, graph_version=GRAPH_VERSION, task_context="fresh", context_contract_version=1, agents=agents, models={agent.model_ref: registry.model_binding(agent.model_ref) for agent in agents},
+        return cls(**extra, graph_version=GRAPH_VERSION, task_context="fresh", context_contract_version=1, agents=agents, models=_pinned_models(registry, agents),
                    max_output_tokens=max_output_tokens, model_timeout_seconds=model_timeout_seconds)
 
 
@@ -200,3 +200,17 @@ class SnapshotAgentRegistry:
         """(skill_id, file) `scripts/`/`assets/` của các skill bind cho agent — mount vào sandbox (`/work/skills/…`)."""
         return [(key, item) for key in self.get(agent_id).skill_ids
                 for item in (self._snapshot.skill_files.get(key) or PinnedSkillFolder()).files]
+
+
+def _pinned_models(registry: AgentRegistry, agents: tuple[AgentConfig, ...]) -> dict[str, ModelBinding]:
+    """Model của mọi agent cùng model dự phòng của chúng (Spec 120 §6): run giữ đúng chuỗi dự phòng lúc tạo."""
+    models: dict[str, ModelBinding] = {}
+    for agent in agents:
+        binding = registry.model_binding(agent.model_ref)
+        models[agent.model_ref] = binding
+        for ref in binding.fallbacks:
+            try:
+                models.setdefault(ref, registry.model_binding(ref))
+            except UnknownModelRef:
+                continue
+    return models

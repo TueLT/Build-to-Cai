@@ -18,7 +18,7 @@ import os
 import signal
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import timedelta
@@ -44,7 +44,7 @@ from runtime_config import (
 
 from agents.effective import effective_registry
 from agents.catalog import effective_tools
-from agents.registry import AgentRegistry, UnknownModelRef
+from agents.registry import AgentRegistry, UnknownModelRef, fallback_chain
 from agents.snapshot import GRAPH_VERSION, RuntimeSnapshot, SnapshotAgentRegistry
 from persistence.run_configs import (
     GraphVersionRetired, MissingRunConfiguration, PgPinnedRunStore, PgTreeBudget, load_snapshot,
@@ -69,7 +69,8 @@ from harness.runtime.member_context import MemberContextModel
 from harness.runtime.memory_context import MemoryContextModel
 from harness.runtime.openai_model import OpenAIModelPort
 from harness.runtime.planning import PLAN_TOOL_ID, PlanPolicy
-from harness.runtime.provider_errors import TransientPolicy, model_client
+from harness.runtime.provider_errors import TransientPolicy, anthropic_client, compatible_client, model_client
+from harness.runtime.providers import ProviderRouter
 from harness.runtime.rate_limit import RateLimiter
 from harness.runtime.sandbox.config import SandboxSettings, sandbox_settings
 from harness.runtime.sandbox.docker_backend import DockerExecBackend
@@ -517,26 +518,39 @@ def retrieval_pipeline(config: RetrievalSettings, client, tracer: AnyTracer,
                              trace=tracer.record_step)
 
 
+def _catalog_client(settings: "RunnerSettings", provider_client: Any, router: ProviderRouter | None, model_ref: str,
+                    tracer: AnyTracer):
+    """(client, binding) cho lời gọi phụ theo mục catalog `model_ref` (Spec 120 §6): có router thì client đi qua chuỗi
+    [model chính, *dự phòng] (`FailoverClient`), không thì client OpenAI của worker (đã bọc tracing)."""
+    registry = AgentRegistry(Path(settings.config_dir) / "models.json")
+    binding = registry.model_binding(model_ref)
+    if router is None:
+        return tracer.wrap_openai(provider_client), binding
+    return router.failover_client([item for _, item in fallback_chain(registry, model_ref)]), binding
+
+
 def approval_classifier(settings: "RunnerSettings", provider_client: Any, tracer: AnyTracer = NOOP_TRACER,
-                        rate_limiter: RateLimiter | None = None, transient: TransientPolicy | None = None):
+                        rate_limiter: RateLimiter | None = None, transient: TransientPolicy | None = None,
+                        router: ProviderRouter | None = None):
     """Bộ duyệt tự động (Spec 054 §7, ADR 014): mục `model-approval-classifier` của catalog `models.json`, cùng client
-    OpenAI và bucket TPM của model port (đã bọc tracing). Model scripted (không có client) hoặc catalog thiếu mục → None:
-    effect ở chế độ Tự động về requester như không có kết luận."""
+    và bucket TPM của model port (đã bọc tracing; có router thì qua chuỗi dự phòng của mục). Model scripted (không có
+    client) hoặc catalog thiếu mục → None: effect ở chế độ Tự động về requester như không có kết luận."""
     if provider_client is None:
         return None
     try:
-        binding = AgentRegistry(Path(settings.config_dir) / "models.json").model_binding(APPROVAL_CLASSIFIER_MODEL_REF)
+        client, binding = _catalog_client(settings, provider_client, router, APPROVAL_CLASSIFIER_MODEL_REF, tracer)
     except UnknownModelRef:
         logger.warning("models.json thiếu %s; bộ duyệt tự động tắt (effect về requester)", APPROVAL_CLASSIFIER_MODEL_REF)
         return None
-    return OpenAIApprovalClassifier(tracer.wrap_openai(provider_client), binding,
+    return OpenAIApprovalClassifier(client, binding,
                                     max_output_tokens=settings.max_output_tokens,
                                     request_timeout_seconds=settings.model_timeout_seconds, limiter=rate_limiter,
                                     policy=transient)
 
 
 def history_summarizer(settings: "RunnerSettings", provider_client: Any, transient: TransientPolicy,
-                       tracer: AnyTracer = NOOP_TRACER, rate_limiter: RateLimiter | None = None):
+                       tracer: AnyTracer = NOOP_TRACER, rate_limiter: RateLimiter | None = None,
+                       router: ProviderRouter | None = None):
     """Bộ tóm tắt hội thoại (Spec 055 §7): mục `model-history-summarizer` của catalog `models.json`, cùng client OpenAI
     `max_retries=0` của model port (retry trong lượt theo Spec 051). Model scripted (không client) hoặc catalog thiếu mục →
     (None, None): tóm tắt lỗi → history đầy đủ tới trần thật của model. Trả kèm trần input của model tóm tắt (chia lần
@@ -545,11 +559,11 @@ def history_summarizer(settings: "RunnerSettings", provider_client: Any, transie
     if provider_client is None:
         return None, None
     try:
-        binding = AgentRegistry(Path(settings.config_dir) / "models.json").model_binding(HISTORY_SUMMARIZER_MODEL_REF)
+        client, binding = _catalog_client(settings, provider_client, router, HISTORY_SUMMARIZER_MODEL_REF, tracer)
     except UnknownModelRef:
         logger.warning("models.json thiếu %s; không tóm tắt hội thoại được", HISTORY_SUMMARIZER_MODEL_REF)
         return None, None
-    summarizer = OpenAIHistorySummarizer(tracer.wrap_openai(provider_client), binding,
+    summarizer = OpenAIHistorySummarizer(client, binding,
                                          max_output_tokens=settings.max_output_tokens,
                                          request_timeout_seconds=settings.model_timeout_seconds, policy=transient,
                                          limiter=rate_limiter)
@@ -880,6 +894,20 @@ def agent_run_limits(config, steps: int, tokens: int) -> tuple[int, int]:
     return (min(steps, budget.max_model_steps or steps), min(tokens, budget.max_tokens or tokens))
 
 
+def provider_router(settings: RunnerSettings, provider_client: Any, tracer: AnyTracer = NOOP_TRACER,
+                    env: Mapping[str, str] | None = None) -> ProviderRouter | None:
+    """Router provider của worker (Spec 120): OpenAI (bắt buộc với model thật: embedding và sandbox hosted dùng OpenAI),
+    Anthropic khi có `ANTHROPIC_API_KEY`, endpoint tương thích theo khối `endpoints` của catalog (khóa theo
+    `api_key_env`). Model scripted (không có client) → None."""
+    if provider_client is None:
+        return None
+    env = os.environ if env is None else env
+    anthropic_key = env.get("ANTHROPIC_API_KEY")
+    endpoints = AgentRegistry(Path(settings.config_dir) / "models.json").endpoints()
+    return ProviderRouter(openai=provider_client, anthropic=anthropic_client(anthropic_key) if anthropic_key else None,
+                          endpoints=endpoints, env=env, compatible_factory=compatible_client, wrap=tracer.wrap_openai)
+
+
 def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTracer = NOOP_TRACER) -> Worker:
     """`tracer` (Spec 038): bọc graph, client model, port tool và tool ghi của effect; mặc định tắt (không đổi gì)."""
     # Policy sinh từ Template version hiện hành; org chưa có Template fail closed (Spec 009 §9).
@@ -900,6 +928,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
     # Spec 051: model port, sandbox, rerank, bộ duyệt và bộ tóm tắt dùng client `max_retries=0` (tự thử lại, mọi lần thử
     # hiện trong trace) có event hook ghi header rate limit; embedding giữ client thường.
     provider_client = model_client(_required("OPENAI_API_KEY"), factory=OpenAI) if client is not None else None
+    router = provider_router(settings, provider_client, tracer)
     retry = settings.provider_retry or provider_retry_settings()
     transient = TransientPolicy(max_attempts=retry.max_attempts, max_wait_seconds=retry.max_wait_seconds)
     provider_backoff = ProviderBackoff(schedule=retry.backoff_schedule)
@@ -919,11 +948,12 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
     effect_catalog = PgEffectCatalog(engine, tool_permits=tool_effect_permits(engine, guard))
     approvals = PgApprovalStore(engine)
     previewer = tool_effect_previewer(engine, guard)
-    classifier = approval_classifier(settings, provider_client, tracer, rate_limiter, transient)
+    classifier = approval_classifier(settings, provider_client, tracer, rate_limiter, transient, router=router)
     compaction = None
     if settings.history_compaction:
         from harness.coordination.history_compactor import HistoryCompactor
-        summarizer, summarizer_input = history_summarizer(settings, provider_client, transient, tracer, rate_limiter)
+        summarizer, summarizer_input = history_summarizer(settings, provider_client, transient, tracer, rate_limiter,
+                                                          router=router)
         compaction = HistoryCompactor(engine, summarizer=summarizer,
                                       window_of=model_window_resolver(engine, Path(settings.config_dir)),
                                       backoff_schedule=retry.backoff_schedule, lease_seconds=settings.lease_seconds,
@@ -1010,7 +1040,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
             # Tóm tắt suy nghĩ (Spec 025) chỉ truyền khi bật, như sandbox.
             model = OpenAIModelPort(tracer.wrap_openai(provider_client), registry,
                 max_output_tokens=snapshot.max_output_tokens, request_timeout_seconds=snapshot.model_timeout_seconds,
-                transient=transient, rate_limiter=rate_limiter, trace=tracer.record_step,
+                transient=transient, rate_limiter=rate_limiter, trace=tracer.record_step, router=router,
                 **({"sandbox": sandbox} if sandbox is not None else {}),
                 **({"sandbox_exec": True} if sandbox_exec_port is not None else {}),
                 **({"reasoning_summary": reasoning_mode} if reasoning_mode != "off" else {}),

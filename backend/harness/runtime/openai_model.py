@@ -14,10 +14,12 @@ from collections.abc import Callable
 from datetime import date
 from typing import Any, Literal, Protocol
 
+from dataclasses import dataclass
+
 from openai import BadRequestError, NotFoundError, OpenAI
 from pydantic import BaseModel, ConfigDict, Field
 
-from agents.registry import AgentRegistry
+from agents.registry import AgentRegistry, ModelBinding, fallback_chain
 from agents.catalog import effective_tools
 from harness.runtime.types import (
     MODEL_OUTPUT_INVALID,
@@ -52,9 +54,10 @@ from harness.runtime.transcript import (
 from harness.runtime.budget import report_usage
 from harness.runtime.planning import approval_mode_rule, plan_approval_text
 from harness.runtime.provider_errors import (
-    PauseRequested, ProviderSignal, ProviderUnavailable, TraceStep, TransientPolicy, TurnInterrupted,
-    classify, current_turn, run_attempts, trace_step,
+    PauseRequested, ProviderError, ProviderSignal, ProviderUnavailable, ProviderUnusable, TraceStep, TransientPolicy,
+    TurnInterrupted, classify, current_turn, run_attempts, trace_step,
 )
+from harness.runtime.providers import ModelRefused, ProviderRouter, enforces_tool_choice
 from harness.runtime.rate_limit import RateLimiter, limited_call, measured_usage, request_tokens
 from harness.runtime.sandbox import SANDBOX_TOOL_ID, publish_results
 from harness.runtime.sandbox.runtime import SandboxRuntime, SandboxTurn
@@ -449,6 +452,34 @@ PHASE_GUIDE = {
 TURN_REF_PREFIX = "sandbox:turn-"
 
 
+@dataclass(frozen=True)
+class _Route:
+    """Một model trong chuỗi của lượt (Spec 120 §6): binding, client (facade theo provider), khóa mạch và tên model
+    ghi trong transcript (`model` của OpenAI giữ nguyên để transcript cũ còn tương thích; provider khác thêm tiền tố).
+    `fallback`: còn model sau nó trong chuỗi — lỗi khóa/model không dùng được chuyển sang model kế tiếp."""
+
+    binding: ModelBinding
+    client: Any
+    key: str | None
+    fallback: bool = False
+
+    @property
+    def model(self) -> str:
+        return self.binding.model
+
+    @property
+    def provider(self) -> str:
+        return getattr(self.binding, "provider", "openai")
+
+    @property
+    def route_key(self) -> str:
+        return getattr(self.binding, "route_key", None) or f"{self.provider}/{self.model}"
+
+    @property
+    def transcript_model(self) -> str:
+        return self.binding.model if self.provider == "openai" else self.route_key
+
+
 class OpenAIModelPort:
     """ModelPort dùng Responses API với structured output.
 
@@ -475,11 +506,17 @@ class OpenAIModelPort:
     `failure/provider_backoff` (graph cho run chờ provider, chạy tiếp cùng run); cờ tạm dừng giữa hai lần thử →
     `failure/pause_requested`. Lỗi xác định giữ như cũ (`model_call_failed`/`sandbox_unavailable`), message có HTTP
     status và mã lỗi provider.
+
+    Nhiều provider (Spec 120): có `router` thì client lấy theo provider của binding (OpenAI Responses, Anthropic
+    Messages, endpoint tương thích qua adapter cùng dạng Responses) và lượt chạy trên chuỗi [model chính, *dự phòng]:
+    hết retry trong lượt, khóa/model không dùng được hoặc mạch mở → model kế tiếp (transcript dựng lại theo model mới);
+    run đã chuyển thì ở lại model đó (theo `model` của transcript). Chỉ model OpenAI chạy được protocol `decision` và
+    sandbox hosted. Không có `router`: một client cho mọi binding như trước.
     """
 
     def __init__(
         self,
-        client: OpenAI,
+        client: OpenAI | None,
         registry: AgentRegistry,
         *,
         max_output_tokens: int,
@@ -493,11 +530,13 @@ class OpenAIModelPort:
         transient: TransientPolicy | None = None,
         rate_limiter: RateLimiter | None = None,
         trace: TraceStep | None = None,
+        router: ProviderRouter | None = None,
     ) -> None:
         if protocol not in ("decision", "native"):
             raise ValueError(f"protocol model không hợp lệ: {protocol}")
         self._protocol = protocol
         self._client = client
+        self._router = router
         self._registry = registry
         # Budget/timeout chưa có giá trị chuẩn (T08) nên là tham số bắt buộc.
         self._max_output_tokens = max_output_tokens
@@ -520,14 +559,14 @@ class OpenAIModelPort:
         self._limiter = rate_limiter
         self._trace = trace
 
-    def _call(self, request: dict[str, Any], sink: AnswerSink | None,
+    def _call(self, client: Any, request: dict[str, Any], sink: AnswerSink | None,
               reasoning: ReasoningCapture | None = None) -> Any:
         """Gọi provider; tham số `reasoning` bị từ chối thì bỏ đúng phần bị từ chối (effort — AB-19, hoặc tóm tắt —
         Spec 025), nhớ theo model, gọi lại (tối đa hai lần). Breakpoint cache tường minh bị từ chối (Spec 046 §7): bỏ
         khỏi input, nhớ theo model, gọi lại."""
         for _ in range(4):
             try:
-                return self._invoke(request, sink, reasoning)
+                return self._invoke(client, request, sink, reasoning)
             except Exception as exc:
                 if _breakpoint_rejected(exc) and request["model"] not in self._no_breakpoints:
                     self._no_breakpoints.add(request["model"])
@@ -551,15 +590,16 @@ class OpenAIModelPort:
                     request["reasoning"] = params
                 else:
                     request.pop("reasoning")
-        return self._invoke(request, sink, reasoning)
+        return self._invoke(client, request, sink, reasoning)
 
-    def _invoke(self, request: dict[str, Any], sink: AnswerSink | None, reasoning: ReasoningCapture | None) -> Any:
+    def _invoke(self, client: Any, request: dict[str, Any], sink: AnswerSink | None,
+                reasoning: ReasoningCapture | None) -> Any:
         summary = "summary" in (request.get("reasoning") or {})
         if sink is None and (reasoning is None or not summary):
             if "text_format" not in request:  # protocol native: function calling, không structured output
-                return self._client.responses.create(**request)
-            return self._client.responses.parse(**request)
-        return self._stream(request, sink, reasoning if summary else None)
+                return client.responses.create(**request)
+            return client.responses.parse(**request)
+        return self._stream(client, request, sink, reasoning if summary else None)
 
     def decide(self, context: ModelContext) -> Outcome:
         """Một lượt model; tín hiệu của vòng thử (Spec 051) thành outcome cho graph, mất lease raise lại nguyên."""
@@ -569,6 +609,8 @@ class OpenAIModelPort:
             logger.warning("run %s agent %s: provider lỗi tạm thời, hết retry trong lượt (%s)", context.run_id,
                            context.agent_id, exc.error.describe())
             return FailureOutcome(code=PROVIDER_BACKOFF, message=exc.error.describe())
+        except ProviderUnusable as exc:  # không xảy ra: model cuối của chuỗi không đổi lỗi gốc thành tín hiệu
+            return FailureOutcome(code="model_call_failed", message=exc.error.describe())
         except PauseRequested:
             return FailureOutcome(code=PAUSE_REQUESTED, message="pause requested between provider attempts")
         except TurnInterrupted as exc:
@@ -576,7 +618,6 @@ class OpenAIModelPort:
 
     def _decide(self, context: ModelContext) -> Outcome:
         config = self._registry.get(context.agent_id)
-        binding = self._registry.model_binding(config.model_ref)
         turn: SandboxTurn | None = None
         final_only = context.phase == "finalize"
         native = self._protocol == "native"
@@ -612,8 +653,71 @@ class OpenAIModelPort:
                     + nativep.native_sandbox_block(turn, SANDBOX_TOOL_ID in bound, exec_mode=self._sandbox_exec))
         else:
             step = self._step_instructions(context, turn)
+        routes = self._routes(context, config.model_ref, turn)
+        if isinstance(routes, FailureOutcome):
+            return routes
+        for index, route in enumerate(routes):
+            last = index == len(routes) - 1
+            # Mạch mở: bỏ qua model khi còn model khác (model cuối vẫn gọi, Spec 051 lo chờ ngoài lượt).
+            if not last and route.key is not None and not self._router.breaker.allow(route.key):
+                continue
+            try:
+                return self._decide_on(context, config, route, turn, catalog, step)
+            except (ProviderUnavailable, ProviderUnusable) as exc:
+                if last:
+                    raise
+                logger.warning("run %s agent %s: model %s không gọi được (%s); chuyển sang model dự phòng",
+                               context.run_id, context.agent_id, route.route_key, exc.error.describe())
+                trace_step(self._trace, "model.failover", {"from": route.route_key,
+                                                           "error": exc.error.describe()},
+                           {"to": routes[index + 1].route_key})
+            finally:
+                if route.key is not None:  # lượt thử nửa mở kết thúc mà không gọi provider: trả quyền thử
+                    self._router.breaker.release(route.key)
+        raise AssertionError("chuỗi model rỗng")  # pragma: no cover - `_routes` luôn trả ít nhất một model
+
+    def _routes(self, context: ModelContext, model_ref: str, turn: SandboxTurn | None) -> list[_Route] | FailureOutcome:
+        """Chuỗi model của lượt (Spec 120 §6): model chính rồi dự phòng, chỉ model worker gọi được và đủ năng lực cho
+        lượt (protocol `decision` và sandbox hosted cần OpenAI Responses). Run đã chuyển sang một model dự phòng (theo
+        `model` của transcript) thì bắt đầu từ model đó."""
+        if self._router is None:
+            return [_Route(binding=self._registry.model_binding(model_ref), client=self._client, key=None)]
+        router = self._router
+        chain = [binding for _, binding in fallback_chain(self._registry, model_ref)]
+        openai_only = self._protocol == "decision" or turn is not None
+        usable = [binding for binding in chain if router.available(binding)
+                  and (binding.provider == "openai" or not openai_only)]
+        if not usable:
+            primary = chain[0]
+            reason = ("model chưa cấu hình provider trên worker" if not router.available(primary)
+                      else "lượt cần OpenAI Responses (protocol decision hoặc sandbox hosted)")
+            logger.warning("run %s agent %s: không có model chạy được lượt (%s: %s)", context.run_id,
+                           context.agent_id, primary.route_key, reason)
+            return FailureOutcome(code="model_unavailable", message=f"{primary.route_key}: {reason}")
+        previous = (context.transcript or {}).get("model")
+        routes = [_Route(binding=binding, client=router.client(binding), key=router.circuit_key(binding),
+                         fallback=index < len(usable) - 1) for index, binding in enumerate(usable)]
+        sticky = next((index for index, route in enumerate(routes) if index and route.transcript_model == previous),
+                      None)
+        if sticky is not None:
+            ordered = [routes[sticky], *(route for index, route in enumerate(routes) if index != sticky)]
+            routes = [_Route(binding=route.binding, client=route.client, key=route.key,
+                             fallback=index < len(ordered) - 1) for index, route in enumerate(ordered)]
+        return routes
+
+    def _decide_on(self, context: ModelContext, config: Any, route: _Route, turn: SandboxTurn | None, catalog: Any,
+                   step: str) -> Outcome:
+        """Một lượt trên một model của chuỗi."""
+        binding = route.binding
+        final_only = context.phase == "finalize"
+        choice: dict[str, Any] | None = None
+        if catalog is not None:
+            choice = catalog.tool_choice(context, turn.tools if turn is not None else [])
+            if not enforces_tool_choice(route.provider, choice.get("tool_choice")):
+                # Spec 120 §4: provider không ép được tool của lượt → ràng buộc nằm trong chỉ dẫn bước (parser vẫn kiểm).
+                step = step + _tool_choice_note(choice.get("tool_choice"), catalog.allowed(context))
         # Spec 046: input = input lượt trước của run (transcript trong context) + phần mới; chỉ nối thêm.
-        transcript = begin_turn(context, protocol=self._protocol, model=binding.model, step=step)
+        transcript = begin_turn(context, protocol=self._protocol, model=route.transcript_model, step=step)
         try:
             model_input = self._input(transcript, binding.model not in self._no_breakpoints)
         except Exception as exc:  # không đọc được ảnh đính kèm: không gọi model thiếu input người dùng đã gửi
@@ -626,10 +730,10 @@ class OpenAIModelPort:
             max_output_tokens=self._max_output_tokens,
             timeout=self._timeout,
         )
-        if catalog is not None:
+        if choice is not None:
             # Danh mục function ổn định trong run (`tools`), bước giới hạn bằng `tool_choice`; code interpreter gắn mọi
             # lượt của agent bind `sandbox_run` (không chỉ khi có file) để danh sách tool không đổi giữa chừng.
-            request.update(**catalog.tool_choice(context, turn.tools if turn is not None else []))
+            request.update(**choice)
             if turn is not None:
                 request.update(**turn.options)
         else:
@@ -643,7 +747,7 @@ class OpenAIModelPort:
         effort = getattr(config, "reasoning_effort", None) or getattr(binding, "reasoning_effort", None)
         if effort and binding.model not in self._no_effort:
             request["reasoning"] = {"effort": effort}
-        executed = self._execute(context, binding.model, request, turn, transcript)
+        executed = self._execute(context, route, request, turn, transcript)
         if isinstance(executed, FailureOutcome):
             return executed
         response, turn_refs, transcript = executed
@@ -700,11 +804,12 @@ class OpenAIModelPort:
 
         return input_items(transcript, image, breakpoints=breakpoints)
 
-    def _execute(self, context: ModelContext, model: str, request: dict[str, Any], turn: SandboxTurn | None,
+    def _execute(self, context: ModelContext, route: _Route, request: dict[str, Any], turn: SandboxTurn | None,
                  transcript: dict[str, Any]) -> tuple[Any, dict[str, str], dict[str, Any]] | FailureOutcome:
         """Gọi provider (stream khi có sink), tạo lại container một lần khi hết hạn, ghi usage, tóm tắt suy nghĩ và lần
         chạy sandbox. Provider không tham chiếu được output đã lưu (Spec 046, `store: false`) → bỏ tham chiếu, gọi lại.
         Trả (response, quy đổi `sandbox:turn-<n>`, transcript đã dùng) hoặc failure."""
+        model = route.model
         sink = current_answer_sink()
         reasoning = current_reasoning_sink()
         if reasoning is not None and self._reasoning_summary and model not in self._no_reasoning:
@@ -714,7 +819,7 @@ class OpenAIModelPort:
         measured = transcript.get("usage")
         try:
             try:
-                response = self._provider_call(model, request, sink, reasoning, measured)
+                response = self._provider_call(route, request, sink, reasoning, measured)
             except ProviderSignal:
                 raise
             except Exception as exc:
@@ -725,9 +830,13 @@ class OpenAIModelPort:
                 transcript = drop_references(transcript)
                 request["input"] = self._input(transcript, model not in self._no_breakpoints)
                 measured = None  # input đã đổi (bỏ tham chiếu): ước lượng theo ký tự
-                response = self._provider_call(model, request, sink, reasoning)
+                response = self._provider_call(route, request, sink, reasoning)
         except ProviderSignal:
             raise
+        except ModelRefused as exc:  # Spec 120: từ chối (sau fallback phía provider) là kết quả của lượt, không thử lại
+            logger.warning("run %s agent %s: model %s từ chối (%s)", context.run_id, context.agent_id,
+                           route.route_key, exc.category or "không rõ loại")
+            return FailureOutcome(code="model_refused", message=f"{route.route_key}: {exc.category or 'refusal'}")
         except Exception as exc:  # lỗi provider không được làm sập run
             try:
                 recovered = turn is not None and turn.recover(exc)
@@ -742,7 +851,7 @@ class OpenAIModelPort:
                 request["tools"] = [*(item for item in request["tools"] if item.get("type") != "code_interpreter"),
                                     *turn.tools]
             try:
-                response = self._provider_call(model, request, sink, reasoning, measured)
+                response = self._provider_call(route, request, sink, reasoning, measured)
             except ProviderSignal:
                 raise
             except Exception as retry_exc:
@@ -766,20 +875,45 @@ class OpenAIModelPort:
                          for index, result in enumerate(results, start=1)}
         return response, turn_refs, transcript
 
-    def _provider_call(self, model: str, request: dict[str, Any], sink: AnswerSink | None,
+    def _provider_call(self, route: _Route, request: dict[str, Any], sink: AnswerSink | None,
                        reasoning: ReasoningCapture | None, measured: dict[str, Any] | None = None) -> Any:
         """Lời gọi provider với retry trong lượt (Spec 051 §2) và bucket TPM (§5): mỗi lần thử đặt chỗ `ước lượng token
         vào + max_output_tokens`, trả phần dư theo usage thật (lời gọi lỗi giữ phần đã đặt) và hiệu chỉnh theo header
         `x-ratelimit-*`. Ước lượng token vào từ usage thật của lời gọi trước cùng transcript (`measured`, R-05), không có
-        thì theo ký tự. Lần thử lỗi giữa stream báo sink bỏ phần đã phát trước khi gửi lại (Spec 021)."""
+        thì theo ký tự. Lần thử lỗi giữa stream báo sink bỏ phần đã phát trước khi gửi lại (Spec 021).
+
+        Spec 120 §6: mỗi lần thử ghi vào mạch của model (lỗi tạm thời, khóa/model không dùng được, thành công); còn
+        model dự phòng thì lỗi khóa/model không dùng được và mạch đã mở (do run khác) chuyển model ngay thay vì thử
+        lại."""
         turn = current_turn()
         estimate = request_tokens(request, measured)
         streaming = {"sink": sink}
+        breaker = self._router.breaker if self._router is not None and route.key is not None else None
 
-        def attempt(_: int) -> Any:
-            return limited_call(self._limiter, model, estimate,
-                                lambda: self._call(request, streaming["sink"], reasoning),
-                                policy=self._transient, turn=turn, trace=self._trace)
+        def attempt(number: int) -> Any:
+            if breaker is not None and route.fallback and number > 1 and breaker.state(route.key) == "open":
+                raise ProviderUnavailable(ProviderError(transient=True, kind="CircuitOpen"))
+            try:
+                response = limited_call(self._limiter, route.model, estimate,
+                                        lambda: self._call(route.client, request, streaming["sink"], reasoning),
+                                        policy=self._transient, turn=turn, trace=self._trace)
+            except ProviderSignal:
+                raise
+            except Exception as exc:
+                if breaker is not None:
+                    error = classify(exc)
+                    if error.transient:
+                        breaker.failure(route.key)
+                    elif error.unusable and not _reference_rejected(exc):
+                        breaker.failure(route.key, unusable=True)
+                        if route.fallback:
+                            raise ProviderUnusable(error) from exc
+                    else:
+                        breaker.release(route.key)
+                raise
+            if breaker is not None:
+                breaker.success(route.key)
+            return response
 
         def before_retry(_error) -> None:
             current = streaming["sink"]
@@ -805,7 +939,7 @@ class OpenAIModelPort:
         return (f"Bước hiện tại: {context.phase}. {guide}"
                 + _sandbox_block(turn, SANDBOX_TOOL_ID in effective_tools(config), exec_mode=self._sandbox_exec))
 
-    def _stream(self, request: dict[str, Any], sink: AnswerSink | None,
+    def _stream(self, client: Any, request: dict[str, Any], sink: AnswerSink | None,
                 reasoning: ReasoningCapture | None = None) -> Any:
         """Spec 021: cùng request/schema `_Decision` qua Responses streaming; chữ `summary` của outcome
         final đi ra sink theo từng delta. Spec 025: delta tóm tắt suy nghĩ đi ra `reasoning` (capture tự bắt lỗi).
@@ -823,7 +957,7 @@ class OpenAIModelPort:
         plan_steps = 0
         if native:
             extractor.kind = FINAL_KIND  # đối số final_answer: object có `summary` ở cấp 1
-        with self._client.responses.stream(**request) as stream:
+        with client.responses.stream(**request) as stream:
             for event in stream:
                 kind = getattr(event, "type", None)
                 if native and kind == "response.output_item.added":
@@ -1019,6 +1153,14 @@ class OpenAIModelPort:
             )
         except Exception:  # observability không được chặn execution
             pass
+
+
+def _tool_choice_note(choice: Any, allowed: list[str]) -> str:
+    """Ràng buộc `tool_choice` viết vào chỉ dẫn bước cho provider không ép được (Spec 120 §4)."""
+    if choice == "required":
+        return " Lượt này bắt buộc gọi ít nhất một function."
+    names = ", ".join(allowed) or "không có"
+    return f" Lượt này bắt buộc gọi function, và chỉ được gọi các function: {names}."
 
 
 _REFERENCE_HINTS = ("item_reference", "item with id", "not found", "following item", "store")
