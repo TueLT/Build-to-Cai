@@ -1447,7 +1447,7 @@
             "type": "array"
           },
           "cost_usd": {
-            "description": "Chi phí do LangSmith tính theo bảng giá model",
+            "description": "Chi phí theo bảng giá model (LangSmith cho `llm-metrics`, sổ usage của cAI cho `cost-metrics`)",
             "items": {
               "type": "number"
             },
@@ -20443,6 +20443,473 @@
         "title": "UpdateUserPreferencesCommand",
         "type": "object"
       },
+      "UsageDayView": {
+        "additionalProperties": false,
+        "properties": {
+          "byok_usd": {
+            "minimum": 0.0,
+            "title": "Byok Usd",
+            "type": "number"
+          },
+          "date": {
+            "description": "Ngày UTC, YYYY-MM-DD",
+            "maxLength": 10,
+            "title": "Date",
+            "type": "string"
+          },
+          "platform_usd": {
+            "minimum": 0.0,
+            "title": "Platform Usd",
+            "type": "number"
+          }
+        },
+        "required": [
+          "date",
+          "platform_usd",
+          "byok_usd"
+        ],
+        "title": "UsageDayView",
+        "type": "object"
+      },
+      "UsageModelRowView": {
+        "additionalProperties": false,
+        "properties": {
+          "billing": {
+            "enum": [
+              "platform",
+              "byok"
+            ],
+            "title": "Billing",
+            "type": "string"
+          },
+          "cache_write_tokens": {
+            "minimum": 0.0,
+            "title": "Cache Write Tokens",
+            "type": "integer"
+          },
+          "cached_input_tokens": {
+            "minimum": 0.0,
+            "title": "Cached Input Tokens",
+            "type": "integer"
+          },
+          "calls": {
+            "minimum": 0.0,
+            "title": "Calls",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "minimum": 0.0,
+            "title": "Cost Usd",
+            "type": "number"
+          },
+          "input_tokens": {
+            "minimum": 0.0,
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "model": {
+            "maxLength": 200,
+            "title": "Model",
+            "type": "string"
+          },
+          "output_tokens": {
+            "minimum": 0.0,
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "provider": {
+            "maxLength": 80,
+            "title": "Provider",
+            "type": "string"
+          },
+          "unpriced_calls": {
+            "minimum": 0.0,
+            "title": "Unpriced Calls",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calls",
+          "unpriced_calls",
+          "input_tokens",
+          "cached_input_tokens",
+          "cache_write_tokens",
+          "output_tokens",
+          "cost_usd",
+          "provider",
+          "model",
+          "billing"
+        ],
+        "title": "UsageModelRowView",
+        "type": "object"
+      },
+      "UsageOrgRowView": {
+        "additionalProperties": false,
+        "properties": {
+          "cache_write_tokens": {
+            "minimum": 0.0,
+            "title": "Cache Write Tokens",
+            "type": "integer"
+          },
+          "cached_input_tokens": {
+            "minimum": 0.0,
+            "title": "Cached Input Tokens",
+            "type": "integer"
+          },
+          "calls": {
+            "minimum": 0.0,
+            "title": "Calls",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "minimum": 0.0,
+            "title": "Cost Usd",
+            "type": "number"
+          },
+          "input_tokens": {
+            "minimum": 0.0,
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 200,
+            "title": "Name",
+            "type": "string"
+          },
+          "org_id": {
+            "maxLength": 200,
+            "title": "Org Id",
+            "type": "string"
+          },
+          "output_tokens": {
+            "minimum": 0.0,
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "unpriced_calls": {
+            "minimum": 0.0,
+            "title": "Unpriced Calls",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calls",
+          "unpriced_calls",
+          "input_tokens",
+          "cached_input_tokens",
+          "cache_write_tokens",
+          "output_tokens",
+          "cost_usd",
+          "org_id",
+          "name"
+        ],
+        "title": "UsageOrgRowView",
+        "type": "object"
+      },
+      "UsagePurposeRowView": {
+        "additionalProperties": false,
+        "properties": {
+          "cache_write_tokens": {
+            "minimum": 0.0,
+            "title": "Cache Write Tokens",
+            "type": "integer"
+          },
+          "cached_input_tokens": {
+            "minimum": 0.0,
+            "title": "Cached Input Tokens",
+            "type": "integer"
+          },
+          "calls": {
+            "minimum": 0.0,
+            "title": "Calls",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "minimum": 0.0,
+            "title": "Cost Usd",
+            "type": "number"
+          },
+          "input_tokens": {
+            "minimum": 0.0,
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "minimum": 0.0,
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "purpose": {
+            "enum": [
+              "agent",
+              "approval",
+              "summary",
+              "rerank",
+              "embedding",
+              "sandbox",
+              "other"
+            ],
+            "title": "Purpose",
+            "type": "string"
+          },
+          "unpriced_calls": {
+            "minimum": 0.0,
+            "title": "Unpriced Calls",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calls",
+          "unpriced_calls",
+          "input_tokens",
+          "cached_input_tokens",
+          "cache_write_tokens",
+          "output_tokens",
+          "cost_usd",
+          "purpose"
+        ],
+        "title": "UsagePurposeRowView",
+        "type": "object"
+      },
+      "UsageReportView": {
+        "additionalProperties": false,
+        "description": "Usage và chi phí model của một tháng dương lịch UTC (Spec 122 §5); cần `admin.view`. Org gốc thấy cả tenant (org\ngốc + space, `scope = tenant`), space chỉ thấy dòng của chính nó; hạn mức luôn là của org gốc và chỉ tính chi phí trả\nbằng khóa của nền tảng (`spent_usd`). `cap_usd` null = không giới hạn.",
+        "properties": {
+          "billing_org_id": {
+            "maxLength": 200,
+            "title": "Billing Org Id",
+            "type": "string"
+          },
+          "by_model": {
+            "items": {
+              "$ref": "#/components/schemas/UsageModelRowView"
+            },
+            "title": "By Model",
+            "type": "array"
+          },
+          "by_org": {
+            "items": {
+              "$ref": "#/components/schemas/UsageOrgRowView"
+            },
+            "title": "By Org",
+            "type": "array"
+          },
+          "by_purpose": {
+            "items": {
+              "$ref": "#/components/schemas/UsagePurposeRowView"
+            },
+            "title": "By Purpose",
+            "type": "array"
+          },
+          "byok_usd": {
+            "minimum": 0.0,
+            "title": "Byok Usd",
+            "type": "number"
+          },
+          "cap_usd": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cap Usd"
+          },
+          "current": {
+            "title": "Current",
+            "type": "boolean"
+          },
+          "daily": {
+            "items": {
+              "$ref": "#/components/schemas/UsageDayView"
+            },
+            "title": "Daily",
+            "type": "array"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "grace_usd": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grace Usd"
+          },
+          "month": {
+            "description": "YYYY-MM",
+            "maxLength": 7,
+            "title": "Month",
+            "type": "string"
+          },
+          "org_id": {
+            "maxLength": 200,
+            "title": "Org Id",
+            "type": "string"
+          },
+          "percent": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Percent"
+          },
+          "period_end": {
+            "format": "date-time",
+            "title": "Period End",
+            "type": "string"
+          },
+          "period_start": {
+            "format": "date-time",
+            "title": "Period Start",
+            "type": "string"
+          },
+          "prices_as_of": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prices As Of"
+          },
+          "scope": {
+            "enum": [
+              "tenant",
+              "space"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "spent_usd": {
+            "minimum": 0.0,
+            "title": "Spent Usd",
+            "type": "number"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "warning",
+              "reached",
+              "exhausted",
+              "unlimited"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "top_runs": {
+            "items": {
+              "$ref": "#/components/schemas/UsageRunRowView"
+            },
+            "title": "Top Runs",
+            "type": "array"
+          },
+          "total_usd": {
+            "description": "Tổng chi phí các dòng trong phạm vi xem (cả khóa riêng)",
+            "minimum": 0.0,
+            "title": "Total Usd",
+            "type": "number"
+          },
+          "warning_percent": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Warning Percent",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "org_id",
+          "billing_org_id",
+          "scope",
+          "month",
+          "period_start",
+          "period_end",
+          "generated_at",
+          "current",
+          "state",
+          "warning_percent",
+          "spent_usd",
+          "byok_usd",
+          "total_usd",
+          "by_model",
+          "by_purpose",
+          "by_org",
+          "daily",
+          "top_runs"
+        ],
+        "title": "UsageReportView",
+        "type": "object"
+      },
+      "UsageRunRowView": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_id": {
+            "maxLength": 200,
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "cost_usd": {
+            "description": "Chi phí cả cây run (run con cộng vào run gốc)",
+            "minimum": 0.0,
+            "title": "Cost Usd",
+            "type": "number"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "org_id": {
+            "maxLength": 200,
+            "title": "Org Id",
+            "type": "string"
+          },
+          "platform_usd": {
+            "minimum": 0.0,
+            "title": "Platform Usd",
+            "type": "number"
+          },
+          "run_id": {
+            "maxLength": 200,
+            "title": "Run Id",
+            "type": "string"
+          },
+          "status": {
+            "maxLength": 40,
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "org_id",
+          "agent_id",
+          "status",
+          "created_at",
+          "cost_usd",
+          "platform_usd"
+        ],
+        "title": "UsageRunRowView",
+        "type": "object"
+      },
       "UserPreferencesView": {
         "additionalProperties": false,
         "description": "Preference của chính viewer. `approval_mode` là lựa chọn của người dùng (chưa chọn = `auto`, version 0);\n`effective_approval_mode` là chế độ request mới sẽ pin — `plan_first` khi admin org tắt `auto`\n(`org_auto_mode_disabled`, chip hiện lý do).",
@@ -21378,7 +21845,7 @@
     },
     "/api/v1/admin/cost-metrics": {
       "get": {
-        "description": "Token và chi phí theo thời gian, đọc từ trace gốc LangSmith (nhanh, không tách theo model; `calls` là số trace).",
+        "description": "Token và chi phí theo thời gian từ sổ usage của cAI (Spec 122; mọi lời gọi provider, kể cả lời gọi phụ; `calls` là\nsố lời gọi model). Không tách theo model; theo model xem `/settings/usage`.",
         "operationId": "get_admin_cost_metrics",
         "parameters": [
           {
@@ -32312,6 +32779,16 @@
             },
             "description": "Unauthorized"
           },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
           "403": {
             "content": {
               "application/json": {
@@ -39671,6 +40148,113 @@
           }
         },
         "summary": "Save Provider Key",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/usage": {
+      "get": {
+        "description": "Usage và chi phí của tháng `month` (YYYY-MM, mặc định tháng hiện tại, UTC) theo model, mục đích, space, ngày và\nrun tốn nhất; trạng thái hạn mức tháng của tenant. Cần `admin.view`.",
+        "operationId": "get_usage_report",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Month"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageReportView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Get Usage Report",
         "tags": [
           "settings"
         ]

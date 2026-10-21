@@ -439,7 +439,7 @@ class AdminServices:
                 return
         except ConfigurationError:
             return
-        for kind, group_by in (("llm", "none"), ("cost", "none"), ("feedback", "none")):
+        for kind, group_by in (("llm", "none"), ("feedback", "none")):
             hit = LANGSMITH_METRICS_CACHE.get((org_id, kind, "7d", group_by))
             if not hit or time.monotonic() - hit[0] >= LANGSMITH_CACHE_SECONDS:
                 self._refresh_in_background(org_id, kind, "7d", group_by)
@@ -452,8 +452,21 @@ class AdminServices:
         return self._langsmith_metrics(verified_user_id, "llm", range_, group_by)
 
     def cost_metrics(self, verified_user_id: str, *, range_: str = "7d") -> dict[str, Any]:
-        """Token và chi phí từ trace gốc (nhanh hơn `llm_metrics`, không tách theo model)."""
-        return self._langsmith_metrics(verified_user_id, "cost", range_, "none")
+        """Token và chi phí theo thời gian từ sổ usage của cAI (Spec 122 §5, thay LangSmith làm nguồn chi phí): mọi lời
+        gọi provider có usage, kể cả lời gọi phụ, theo bảng giá `configs/prices.json`. Org gốc thấy cả tenant."""
+        from task_services.usage import UsageServices
+
+        context = self._admin(verified_user_id)
+        hours = RANGE_HOURS[range_]
+        bucket_hours = 1 if hours <= 24 else 6 if hours <= 168 else 12
+        count = hours // bucket_hours
+        with self._engine.connect() as conn:
+            now = conn.execute(select(func.now())).scalar_one()
+        since = now - timedelta(hours=hours)
+        series = UsageServices(self._services).cost_series(context, since, now, bucket_hours, count)
+        return {"state": "ok", "error_type": None, "truncated": False, "window_start": since, "generated_at": now,
+                "range": range_, "group_by": "none", "bucket_hours": bucket_hours,
+                "buckets": [since + timedelta(hours=bucket_hours * index) for index in range(count)], "series": series}
 
     def feedback_metrics(self, verified_user_id: str, *, range_: str = "7d") -> dict[str, Any]:
         return self._langsmith_metrics(verified_user_id, "feedback", range_, "none")

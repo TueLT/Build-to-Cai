@@ -177,6 +177,8 @@ const CODE_MESSAGES = new Set([
   'attendee_not_in_org', 'not_organizer', 'user_account_not_connected',
   // Spec 112: CSRF, phiên đăng nhập, giới hạn tần suất.
   'csrf_rejected', 'session_not_found', 'no_current_session', 'signup_rate_limited',
+  // Spec 122 §4: tổ chức đã dùng hết hạn mức tháng (402).
+  'usage_cap_reached',
 ]);
 /** Spec 112 §7: lỗi 429 nói rõ bao lâu nữa thử lại được (theo `Retry-After`). */
 const WAIT_MESSAGES = new Set(['rate_limited', 'org_request_limit_reached']);
@@ -918,6 +920,13 @@ export const saveProviderKey = (provider: ByokProvider, apiKey: string, options:
 export const removeProviderKey = (provider: ByokProvider, options: CallOptions) =>
   request<ProviderKeysView>(`/settings/provider-keys/${provider}`, { ...options, method: 'DELETE' });
 
+// --- Usage và chi phí model (Spec 122): admin.view; 403 = ẩn mục "Sử dụng" ---
+export type UsageReportView = Schemas['UsageReportView'];
+export type UsageState = UsageReportView['state'];
+/** Tháng `YYYY-MM` (UTC); không truyền = tháng hiện tại. */
+export const getUsageReport = (month: string | null, options: CallOptions) =>
+  request<UsageReportView>('/settings/usage', { ...options, query: { month: month ?? undefined } });
+
 // --- Tài khoản Google cá nhân của chính mình (Spec 032): self-service qua owner rule S2 ---
 export type MyConnectorsView = Schemas['MyConnectorsView'];
 export type MyConnectorView = Schemas['MyConnectorView'];
@@ -986,7 +995,7 @@ export const getAdminRunMetrics = (params: { range: '24h' | '7d' | '14d'; groupB
 export const getAdminLlmMetrics = (params: { range: '24h' | '7d' | '14d'; groupBy: 'none' | 'model' }, options: CallOptions) =>
   request<AdminLlmMetricsView>('/admin/llm-metrics', { ...options, query: { range: params.range, group_by: params.groupBy } });
 /** Điểm phản hồi của trace theo thời gian, đọc từ LangSmith. */
-/** Token và chi phí theo thời gian từ trace gốc LangSmith (nhanh hơn `getAdminLlmMetrics`, không tách theo model). */
+/** Token và chi phí theo thời gian từ sổ usage của cAI (Spec 122; không tách theo model). */
 export const getAdminCostMetrics = (params: { range: '24h' | '7d' | '14d' }, options: CallOptions) =>
   request<AdminLlmMetricsView>('/admin/cost-metrics', { ...options, query: { range: params.range } });
 export const getAdminFeedbackMetrics = (params: { range: '24h' | '7d' | '14d' }, options: CallOptions) =>

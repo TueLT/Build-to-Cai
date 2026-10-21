@@ -24,6 +24,16 @@ describe('AreaChart', () => {
     expect(table).not.toHaveClass('sr-only');
   });
 
+  it('nhiều điểm trên thẻ hẹp: chỉ vẽ nhãn trục x cách quãng, bảng số liệu vẫn đủ mọi điểm', () => {
+    const labels = Array.from({ length: 31 }, (_, index) => `${index + 1} thg 10`);
+    const { container } = render(<AreaChart ariaLabel="Chi phí" xLabels={labels}
+      series={[{ key: 'cost', label: 'Chi phí', color: 'var(--chart-1)', values: labels.map(() => 1) }]} />);
+    const drawn = [...container.querySelectorAll('svg text')].map((node) => node.textContent).filter((text) => text?.includes('thg'));
+    expect(drawn.length).toBeLessThan(10);
+    expect(drawn[0]).toBe('1 thg 10');
+    expect(within(screen.getByRole('table', { name: 'Chi phí' })).getAllByRole('row')).toHaveLength(32);
+  });
+
   it('màu chuỗi đều là biến theme (không có mã màu cố định không đổi theo chủ đề tối)', () => {
     expect(SERIES_COLORS.every((color) => color.startsWith('var(--'))).toBe(true);
   });

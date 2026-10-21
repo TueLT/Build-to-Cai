@@ -729,6 +729,10 @@ function WorkspaceApp({
       if (!notification.read_at) void handleMarkNotificationRead(notification.notification_id);
       if (CONVERSATION_KINDS.includes(notification.kind)) {
         goToConversation(notification.target_ref);
+      } else if (notification.kind.startsWith('org.usage.')) {
+        // Spec 122 §4: admin nhận cảnh báo hạn mức chi tiêu → mở Cài đặt › Sử dụng.
+        setIsInspectorOpen(false); setIsMobileSidebarOpen(false);
+        navigate('/settings/usage');
       } else if (notification.kind === 'template_change.requested') {
         // Spec 058 §12: admin có yêu cầu sửa Template chờ duyệt → mở tab duyệt.
         setIsInspectorOpen(false); setIsMobileSidebarOpen(false);

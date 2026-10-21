@@ -28,6 +28,7 @@ from harness.coordination.approval_classifier import (
     is_effect_proposal, limit_reason, review_route,
 )
 from harness.coordination.approval_mode import approval_mode_for_request
+from harness.runtime.metering import metering_scope
 from persistence.approvals import PgApprovalStore, PgProposalRecorder
 from persistence.audit import append_audit
 from persistence.effect import effect_statuses
@@ -152,12 +153,14 @@ class PgAutoApprover:
                            payload=proposal.get("payload") or {}, preview=tool_write_preview(preview))
         request_input = classifier_input(said, card)
         tracer = self._tracer
-        if tracer is None:
-            result = self._classifier.classify(request_input)
-        else:
-            with tracer.run_step(run.run_id, "approval.classifier", input_document(request_input)) as outputs:
+        # Spec 122 §1: usage của bộ duyệt tính cho run/agent đề xuất effect.
+        with metering_scope(org_id=run.org_id, run_id=run.run_id, agent_id=run.agent_id, purpose="approval"):
+            if tracer is None:
                 result = self._classifier.classify(request_input)
-                outputs.update(verdict=result.verdict, reason=result.reason, model=result.model)
+            else:
+                with tracer.run_step(run.run_id, "approval.classifier", input_document(request_input)) as outputs:
+                    result = self._classifier.classify(request_input)
+                    outputs.update(verdict=result.verdict, reason=result.reason, model=result.model)
         self._record_usage(run, result)
         record = {"verdict": result.verdict, "reason": result.reason, "model": result.model,
                   "action": action_label(card)}

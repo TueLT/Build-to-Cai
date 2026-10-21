@@ -33,8 +33,9 @@ from template.repository import current_pin, load_template
 EmbedderFactory = Callable[[], Any]
 
 
-def embedder_from_env() -> EmbedderFactory | None:
-    """Embedder cho corpus `indexed` (lazy, cùng cấu hình pin với ingest); không có `OPENAI_API_KEY` → None."""
+def embedder_from_env(engine=None) -> EmbedderFactory | None:
+    """Embedder cho corpus `indexed` (lazy, cùng cấu hình pin với ingest); không có `OPENAI_API_KEY` → None. Có `engine`
+    thì lời gọi embedding ghi vào sổ usage (Spec 122; org do `ingest_documents` đặt)."""
     if not os.environ.get("OPENAI_API_KEY", "").strip():
         return None
 
@@ -44,7 +45,15 @@ def embedder_from_env() -> EmbedderFactory | None:
         from knowledge.embedding import OpenAIEmbedder, load_embedding_config
         from task_services.agent_configuration import config_directory
 
-        return OpenAIEmbedder(OpenAI(api_key=os.environ["OPENAI_API_KEY"]), load_embedding_config(config_directory()))
+        client = OpenAI(api_key=os.environ["OPENAI_API_KEY"])
+        if engine is not None:
+            from harness.runtime.metering import MeteredClient
+            from harness.runtime.pricing import load_prices
+            from persistence.usage_ledger import UsageLedger
+
+            ledger = UsageLedger(engine, load_prices(str(config_directory())))
+            client = MeteredClient(client, ledger, provider="openai", purpose="embedding")
+        return OpenAIEmbedder(client, load_embedding_config(config_directory()))
 
     return factory
 
@@ -89,7 +98,7 @@ class CorpusServices:
         self.services = services
         self.engine = services.engine
         self._loader = loader or WorkspaceDriveLoader()
-        self._embedder = embedder if embedder is not None else embedder_from_env()
+        self._embedder = embedder if embedder is not None else embedder_from_env(services.engine)
 
     def _manage(self, caller: str, operation: str, corpus_id: str):
         context = self.services.viewer(caller)

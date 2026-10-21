@@ -159,6 +159,7 @@ class Worker:
         retry_backoff_seconds: tuple[float, ...] = DEFAULT_RETRY_BACKOFF_SECONDS,
         compaction: Any = None,
         on_request_finished: Callable[[str], Any] | None = None,
+        usage_gate: Any = None,
     ) -> None:
         if lease_seconds <= 0 or max_attempts < 1:
             raise ValueError("lease_seconds phải dương và max_attempts >= 1")
@@ -181,6 +182,8 @@ class Worker:
         self._compaction = compaction
         # Spec 031 §2 (Q12): dọn tài nguyên của cây run khi request xong (backend docker: container + run files area).
         self._on_request_finished = on_request_finished
+        # Spec 122 §4: hạn mức chi tiêu tháng (`task_services.usage.UsageGate`); None = không chặn.
+        self._usage_gate = usage_gate
 
     # --- Vòng lặp chính ---
 
@@ -1099,6 +1102,11 @@ class Worker:
             self._deny_routine_occurrence(claimed)
             return Processed(request_id=claimed.request_id, run_id=None, status="denied")
 
+        # Spec 122 §4: tenant đã dùng hết hạn mức tháng (khóa nền tảng) → request mới không chạy (request xếp trước khi
+        # chạm hạn mức, routine). Agent trên khóa riêng của org vẫn chạy.
+        if self._usage_gate is not None and self._usage_gate.blocked(claimed.org_id, [claimed.target_agent_id]):
+            from task_services.usage import USAGE_CAP_REACHED
+            return self._fail_request(claimed, USAGE_CAP_REACHED, "request.usage_cap_reached")
         # Spec 055 §7: đầu lượt — vượt ngưỡng cứng thì chờ tóm tắt hội thoại; quá trần input thật của model mà không tóm
         # được thì request lỗi `history_too_long` (không bao giờ cắt lượt cũ).
         from harness.coordination.history_compactor import HistoryTooLong
@@ -1177,31 +1185,37 @@ class Worker:
         return self._compaction.run_jobs() if self._compaction is not None else 0
 
     def _fail_history_too_long(self, claimed: ClaimedRequest) -> Processed:
-        """History quá trần input thật của model và không tóm tắt được: request `failed` (`history_too_long`), audit,
-        thông báo cho requester, giải phóng slot — như dead letter, không có run."""
+        """History quá trần input thật của model và không tóm tắt được: request `failed` (`history_too_long`)."""
         from task_services.history_compaction import HISTORY_TOO_LONG
+        processed = self._fail_request(claimed, HISTORY_TOO_LONG, "request.history_too_long")
+        if processed.status == "failed":
+            logger.error("request %s: history quá trần input của model, không tóm tắt được", claimed.request_id)
+        return processed
+
+    def _fail_request(self, claimed: ClaimedRequest, reason: str, message_key: str) -> Processed:
+        """Request không chạy được trước khi có run: `failed` với `reason`, audit, thông báo cho requester, giải phóng
+        slot — như dead letter, không có run."""
         with self._engine.begin() as conn:
             row = TurnQueue.lock_for_recovery(conn, claimed.request_id, token=claimed.fencing_token)
             if row is None:
                 return Processed(request_id=claimed.request_id, run_id=None, status="abandoned")
-            TurnQueue.fail_locked(conn, row.request_id, HISTORY_TOO_LONG)
+            TurnQueue.fail_locked(conn, row.request_id, reason)
             conn.execute(update(routine_occurrences).where(routine_occurrences.c.org_id == row.org_id,
                 routine_occurrences.c.request_id == row.request_id).values(status="failed"))
             append_audit(conn, org_id=row.org_id, actor_id=row.requester_id, event="worker.request_failed",
                          resource_type="request", resource_id=row.request_id, decision="failed",
-                         agent_id=row.target_agent_id, reason_code=HISTORY_TOO_LONG)
+                         agent_id=row.target_agent_id, reason_code=reason)
             notification_id = f"ntf:request-failed:{row.request_id}"
             sequence = next_notification_sequence(conn, row.org_id, row.requester_id)
             conn.execute(insert(notifications).values(
                 notification_id=notification_id, org_id=row.org_id, recipient_id=row.requester_id,
                 sequence=sequence, kind="request.failed", target_ref=row.conversation_id,
-                summary=platform_message("request.history_too_long")))
+                summary=platform_message(message_key)))
             append_event(conn, org_id=row.org_id, aggregate_type="notification", aggregate_id=notification_id,
                          event_type="notification.created",
                          payload={"notification_id": notification_id, "sequence": sequence},
                          audience={"user_ids": [row.requester_id]}, correlation_id=row.request_id)
-        logger.error("request %s: history quá trần input của model, không tóm tắt được", claimed.request_id)
-        return Processed(request_id=claimed.request_id, run_id=None, status="failed", reason=HISTORY_TOO_LONG)
+        return Processed(request_id=claimed.request_id, run_id=None, status="failed", reason=reason)
 
     def _agent_disabled(self, org_id: str, agent_id: str) -> bool:
         from template.repository import disabled_agent_ids

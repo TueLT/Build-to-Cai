@@ -367,6 +367,7 @@ class PlatformServices:
         self.approvals = approvals or PgApprovalStore(engine)
         self.identities = identities or PgIdentityStore(engine)
         self.replies = replies or RunReplyStore(engine)
+        self._usage_gate: Any = None
 
     @property
     def engine(self) -> Engine:
@@ -1223,6 +1224,8 @@ class PlatformServices:
         for agent_id in agents:
             self.authorize(context, Action.AGENT_EXECUTE, ResourceType.AGENT, agent_id)
             self.reject_disabled_agent(context.org_id, agent_id)
+        if agents:
+            self.usage_gate.check(context.org_id, agents)
         if follow_up_assignment_id:
             self._checked_follow_up(context, verified_user_id, conversation, follow_up_assignment_id, agents[0])
         # Spec 026: file đính kèm phải thuộc chính hội thoại này và chưa xóa (kiểm sau quyền).
@@ -1377,6 +1380,15 @@ class PlatformServices:
             return {conversation["created_by"]}
         with self._engine.connect() as conn:
             return set(room_member_ids(conn, org_id, conversation["room_id"]))
+
+    @property
+    def usage_gate(self):
+        """Cổng hạn mức chi tiêu tháng (Spec 122 §4): request mới khi tenant đã dùng hết hạn mức → 402
+        `usage_cap_reached`, kiểm sau quyền."""
+        if self._usage_gate is None:
+            from task_services.usage import UsageAlerts, UsageGate
+            self._usage_gate = UsageGate(self._engine, notify=UsageAlerts(self))
+        return self._usage_gate
 
     def reject_disabled_agent(self, org_id: str, agent_id: str) -> None:
         """Request mới tới agent bị tắt → 409 `agent_disabled` (Spec 014 §3); kiểm sau quyền."""

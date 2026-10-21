@@ -127,6 +127,8 @@ READ_ROUTES = [
     ("put", "/api/v1/settings/model"),
     # Khóa API riêng của org (Spec 121): đọc; PUT/DELETE trong MUTATIONS.
     ("get", "/api/v1/settings/provider-keys"),
+    # Chi phí và hạn mức tháng (Spec 122): chỉ đọc; hạn mức đổi bằng lệnh của owner nền tảng.
+    ("get", "/api/v1/settings/usage"),
     # Corpus nguồn Drive (Spec 032): trạng thái + làm mới (làm mới lặp lại an toàn, không cần Idempotency-Key).
     ("get", "/api/v1/corpora"),
     ("post", "/api/v1/corpora/{corpus_id}/refresh"),

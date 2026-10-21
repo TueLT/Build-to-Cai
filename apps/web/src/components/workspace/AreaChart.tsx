@@ -39,6 +39,7 @@ function segments(values: (number | null)[]): [number, number][][] {
 /**
  * Biểu đồ đường/vùng nhiều chuỗi kiểu Monitoring của LangSmith: lưới đứt nét hai chiều, trục y chia 4 vạch có nhãn và có tiêu
  * đề xoay dọc, trục x theo `xLabels` (cách đều). Trục y chỉ là bội của bước làm tròn lên so với giá trị lớn nhất (hoặc `yMax`).
+ * Nhãn trục x không chồng nhau: thẻ hẹp hoặc nhiều điểm thì chỉ vẽ mỗi `step` nhãn (bảng cho trình đọc màn hình vẫn đủ).
  */
 export function AreaChart({ series, xLabels, height = 260, ariaLabel, yLabel, yMax, formatY, fill = false }: {
   series: ChartSeries[]; xLabels: string[]; height?: number; ariaLabel: string; yLabel?: string; yMax?: number;
@@ -59,6 +60,9 @@ export function AreaChart({ series, xLabels, height = 260, ariaLabel, yLabel, yM
   const peak = maxOf(series.flatMap((item) => item.values.filter((value): value is number => value !== null)), 0);
   const max = yMax ?? niceMax(peak);
   const innerW = width - pad.left - pad.right;
+  // Ước lượng bề rộng nhãn (chữ 12px ≈ 7px/ký tự) cộng khoảng cách, đủ chỗ thì vẽ mọi nhãn.
+  const labelWidth = Math.max(0, ...xLabels.map((label) => label.length)) * 7 + 12;
+  const step = Math.max(1, Math.ceil((xLabels.length * labelWidth) / Math.max(innerW, 1)));
   const innerH = height - pad.top - pad.bottom;
   const x = (index: number) => pad.left + (index / (points - 1)) * innerW;
   const y = (value: number) => pad.top + innerH - (Math.min(value, max) / max) * innerH;
@@ -75,6 +79,7 @@ export function AreaChart({ series, xLabels, height = 260, ariaLabel, yLabel, yM
         </g>
       ))}
       {xLabels.map((label, index) => {
+        if (index % step !== 0) return null;
         const lx = pad.left + (index / Math.max(xLabels.length - 1, 1)) * innerW;
         return (
           <g key={`${label}-${index}`}>
