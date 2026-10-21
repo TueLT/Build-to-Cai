@@ -15,13 +15,13 @@ test('tải CSV lên, hỏi agent: agent thấy bảng, tin nhắn hiện file; 
   const input = page.getByLabel('Chọn file đính kèm');
   // Sai loại (chặn ở web) và giả đuôi (backend kiểm nội dung thật) đều báo lỗi trên chip.
   await input.setInputFiles([
-    { name: 'bao-cao.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7') },
+    { name: 'trinh-chieu.pptx', mimeType: 'application/vnd.ms-powerpoint', buffer: Buffer.from('PK') },
     { name: 'anh.png', mimeType: 'image/png', buffer: CSV },
   ]);
   const chips = page.getByTestId('attachment-chip');
-  await expect(chips.filter({ hasText: 'bao-cao.pdf' })).toContainText('chỉ nhận CSV, XLSX, TXT, MD, JSON, PNG, JPG');
+  await expect(chips.filter({ hasText: 'trinh-chieu.pptx' })).toContainText('chỉ nhận CSV, XLSX, TXT, MD, JSON, PNG, JPG, PDF, DOCX');
   await expect(chips.filter({ hasText: 'anh.png' })).toContainText('nội dung không đúng định dạng của đuôi file');
-  await page.getByRole('button', { name: 'Bỏ bao-cao.pdf' }).click();
+  await page.getByRole('button', { name: 'Bỏ trinh-chieu.pptx' }).click();
   await page.getByRole('button', { name: 'Bỏ anh.png' }).click();
 
   await input.setInputFiles({ name: 'ton-kho.csv', mimeType: 'text/csv', buffer: CSV });

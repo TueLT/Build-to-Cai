@@ -6820,6 +6820,16 @@
               }
             ]
           },
+          "text_meta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileTextMeta"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "uploader_ref": {
             "minLength": 1,
             "title": "Uploader Ref",
@@ -9208,6 +9218,48 @@
           "column_count"
         ],
         "title": "FileTableMeta",
+        "type": "object"
+      },
+      "FileTextMeta": {
+        "additionalProperties": false,
+        "description": "Chữ rút từ tài liệu PDF/DOCX lúc tải lên (Spec 169): agent đọc phần chữ này; `chars = 0` là tài liệu không có lớp\nchữ (bản scan), agent không đọc được nội dung.",
+        "properties": {
+          "chars": {
+            "minimum": 0.0,
+            "title": "Chars",
+            "type": "integer"
+          },
+          "format": {
+            "enum": [
+              "pdf",
+              "docx"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "pages": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "format",
+          "chars"
+        ],
+        "title": "FileTextMeta",
         "type": "object"
       },
       "GuidanceReceipt": {
@@ -30974,7 +31026,7 @@
         ]
       },
       "post": {
-        "description": "Tải một file lên hội thoại (multipart, phần `file`). Quyền như gửi tin nhắn: kiểm thành viên + `conversation.read`\n**trước khi đọc body**, rồi `conversation.write` bind tên + sha256. Loại kiểm theo đuôi và nội dung thật (415\n`file_type_not_allowed`, 422 `file_content_mismatch`/`file_empty`), 413 `file_too_large`, 411 khi thiếu\n`Content-Length`. Idempotent theo Idempotency-Key. Audit `file.uploaded` (không nội dung).",
+        "description": "Tải một file lên hội thoại (multipart, phần `file`). Quyền như gửi tin nhắn: kiểm thành viên + `conversation.read`\n**trước khi đọc body**, rồi `conversation.write` bind tên + sha256. Loại kiểm theo đuôi và nội dung thật (415\n`file_type_not_allowed`, 422 `file_content_mismatch`/`file_empty`), 413 `file_too_large`, 411 khi thiếu\n`Content-Length`. PDF/DOCX (Spec 169): chữ được rút ngay (`text_meta`); 422 `file_encrypted` khi PDF có mật khẩu\nmở, 422 `file_unreadable` khi quá nặng/quá lâu, 503 `document_text_busy` khi đang rút quá nhiều tài liệu cùng lúc.\nIdempotent theo Idempotency-Key. Audit `file.uploaded` (không nội dung).",
         "operationId": "upload_conversation_file",
         "parameters": [
           {
@@ -31020,7 +31072,7 @@
               "schema": {
                 "properties": {
                   "file": {
-                    "description": "CSV, XLSX, TXT, MD, JSON, PNG hoặc JPG; tối đa CAI_UPLOAD_MAX_BYTES.",
+                    "description": "CSV, XLSX, TXT, MD, JSON, PNG, JPG, PDF hoặc DOCX; tối đa CAI_UPLOAD_MAX_BYTES.",
                     "format": "binary",
                     "type": "string"
                   }
@@ -31134,6 +31186,16 @@
               }
             },
             "description": "Not Implemented"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           }
         },
         "summary": "Upload Conversation File",

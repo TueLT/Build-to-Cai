@@ -6,6 +6,8 @@
 - Nhánh: chưa tạo. Làm **sau Spec 024** (dùng `run_files`/sandbox) và **sau Spec 025** (cùng sửa khung chat trên web).
 - Quyết định nền: [Spec 024](024-agent-code-sandbox.md) (sandbox, file của run), [Spec 015](015-unified-agent-graph.md) (giao việc, `input_refs`), ADR 007 (config), quy tắc quyền run = requester ∩ agent ∩ task.
 - Bổ sung 08/10/2026 ([Spec 031 §1](031-self-hosted-sandbox-and-browser.md)): bảng `conversation_files` còn chứa file **agent chủ động lưu** (`origin = agent`, ghi agent, run và mọi nguồn đã dùng); agent bind `conversation_files` lấy được file hội thoại từ tin nhắn trước vào yêu cầu hiện tại. Ai dùng được file (Q20, 08/10/2026): hội thoại riêng → người tạo; phòng → thành viên phòng (kể cả run của thành viên dùng file tải lên); file agent tạo còn theo câu trả lời đã sinh ra nó — chưa chia sẻ với nhóm thì chỉ requester. Mục "File do agent tự tạo" ở Ngoài phạm vi dưới đây được thay bằng Spec 031 §1.
+- Bổ sung 21/10/2026 ([Spec 169](169-pdf-docx-attachments.md)): nhận thêm PDF và DOCX; chữ được rút lúc tải lên (process con
+  có trần), lưu thành blob riêng, agent đọc như file văn bản; tải về vẫn là file gốc.
 
 ## Mục tiêu
 
