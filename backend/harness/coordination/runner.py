@@ -77,11 +77,15 @@ from harness.runtime.sandbox.docker_backend import DockerExecBackend
 from harness.runtime.sandbox.exec_runtime import SandboxExecRuntime
 from harness.runtime.sandbox.openai_backend import OpenAICodeInterpreterBackend
 from harness.runtime.conversation_files import ConversationFilesContextModel, ConversationFilesTool
+from harness.runtime.computer_tool import ComputerToolPort
+from computer.executor import ComputerExecutor
+from computer.service import IMAGE_REF_PREFIX, ComputerSessions
+from computer.settings import computer_settings
 from harness.runtime.skills import SkillLoader
 from persistence.blobs import default_blob_store
 from harness.runtime.sandbox.exec_runtime import SandboxExecRuntime, SkillSandbox
 from harness.runtime.types import (
-    NOTIFY_TOOL_ID, PLATFORM_QUERY_TOOL_IDS, ROUTINE_LIST_TOOL_ID, ROUTINE_WRITE_TOOL_IDS, TEMPLATE_UPDATE_TOOL_ID,
+    COMPUTER_TOOL_IDS, NOTIFY_TOOL_ID, PLATFORM_QUERY_TOOL_IDS, ROUTINE_LIST_TOOL_ID, ROUTINE_WRITE_TOOL_IDS, TEMPLATE_UPDATE_TOOL_ID,
 )
 from task_services.agent_routines import NotifyToolPort, RoutineToolPort, routine_effect_caller
 from task_services.ticket_tools import TicketToolPort, template_update_effect_caller
@@ -555,7 +559,10 @@ def history_summarizer(settings: "RunnerSettings", provider_client: Any, transie
     `max_retries=0` của model port (retry trong lượt theo Spec 051). Model scripted (không client) hoặc catalog thiếu mục →
     (None, None): tóm tắt lỗi → history đầy đủ tới trần thật của model. Trả kèm trần input của model tóm tắt (chia lần
     gọi)."""
-    from harness.coordination.history_summarizer import HISTORY_SUMMARIZER_MODEL_REF, OpenAIHistorySummarizer
+    from harness.coordination.history_summarizer import (
+        HISTORY_SUMMARIZER_MODEL_REF,
+        OpenAIHistorySummarizer,
+    )
     if provider_client is None:
         return None, None
     try:
@@ -793,6 +800,13 @@ def file_reader(guard, attachments: PgRunAttachments) -> FileReader:
     return FileReader(attachments, permits=permits, max_chars=McpSettings.from_env().max_output_chars)
 
 
+def computer_tool_port(engine, guard, files: ConversationFilesTool) -> ComputerToolPort:
+    """Built-in `browser`/`computer` (Spec 170–172): phiên theo (org, agent, requester, loại), backend theo
+    `CAI_COMPUTER_*_BACKEND`; cấu hình sai thì worker không khởi động (fail fast)."""
+    sessions = ComputerSessions(engine, settings=computer_settings())
+    return ComputerToolPort(engine, guard, ComputerExecutor(sessions), files=files)
+
+
 def conversation_files_port(engine, services, guard, store: PgSandboxStore,
                             config: SandboxSettings) -> ConversationFilesTool:
     """Built-in `files_list`/`files_read`/`files_save` (Spec 031 §1, tách theo Spec 063; Project Lead 08/10/2026 Q9,
@@ -945,6 +959,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
     # Spec 031 §2: backend docker — `sandbox_run` chạy như tool call thường; backend hosted thì None.
     sandbox_exec_port = sandbox_exec_runtime(guard, sandbox_config, run_files, trace=tracer.record_step)
     conversation_files_tool = conversation_files_port(engine, services, guard, run_files, sandbox_config)
+    # Spec 170–172: máy tính của agent (trình duyệt/desktop theo requester); phiên mở khi agent bind tool gọi lần đầu.
+    computer_port = computer_tool_port(engine, guard, conversation_files_tool)
     effect_catalog = PgEffectCatalog(engine, tool_permits=tool_effect_permits(engine, guard))
     approvals = PgApprovalStore(engine)
     previewer = tool_effect_previewer(engine, guard)
@@ -1044,7 +1060,9 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
                 **({"sandbox": sandbox} if sandbox is not None else {}),
                 **({"sandbox_exec": True} if sandbox_exec_port is not None else {}),
                 **({"reasoning_summary": reasoning_mode} if reasoning_mode != "off" else {}),
-                attachment_content=attachments.content, **({"protocol": protocol} if protocol != "decision" else {}))
+                attachment_content=lambda file_id: computer_port.image(file_id) if file_id.startswith(
+                    IMAGE_REF_PREFIX) else attachments.content(file_id),
+                **({"protocol": protocol} if protocol != "decision" else {}))
         # Ranh giới của bước dựng context: audit của mọi kiểm quyền trong lượt ghi một transaction rồi mới gọi port.
         model = ContextBuildBoundary(model)
         # Spec 050: handle nguồn của hội thoại gán theo lô ngay trước port (context đã đủ, đã qua kiểm quyền).
@@ -1145,6 +1163,9 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
                 # Spec 063 §3 (C4, C5): routine của requester và thông báo chuông cho requester.
                 routines=traced(routine_tools, tool_id=ROUTINE_LIST_TOOL_ID) if ROUTINE_LIST_TOOL_ID in bound else None,
                 notify=notify_port if NOTIFY_TOOL_ID in bound else None,
+                computer=traced(computer_port, tool_id=lambda request: request.tool)
+                if COMPUTER_TOOL_IDS.intersection(bound) else None,
+                computer_tools=COMPUTER_TOOL_IDS.intersection(bound),
                 ticket_tools=traced(ticket_tools, tool_id=lambda request: request.tool)
                 if PLATFORM_QUERY_TOOL_IDS.intersection(bound) else None,
                 ticket_tool_ids=PLATFORM_QUERY_TOOL_IDS.intersection(bound),
@@ -1333,6 +1354,8 @@ def main() -> None:
     elif settings.model_provider == "openai" and sandbox_cfg is not None and sandbox_cfg.enabled:
         cleaner = sandbox_cleaner(engine, sandbox_cfg, OpenAI(api_key=_required("OPENAI_API_KEY")))
     blob_gc = BlobGarbageCollector(engine)
+    # Spec 170 §2: phiên máy tính rảnh/quá tuổi/kẹt kết thúc (lưu hồ sơ), lease của run đã dừng nhả, trace cũ được dọn.
+    computer_sessions = ComputerSessions(engine, settings=computer_settings())
     # Spec 093 §3: corpus Drive chưa nạp tự nạp ở thread nền (cùng loader/embedder với nút làm mới).
     corpus_autoload = CorpusAutoloadLoop(
         CorpusAutoloader(engine, embedder=embedder_from_env(), org_id=settings.org_id), autoload_interval_from_env())
@@ -1369,6 +1392,9 @@ def main() -> None:
                     removed = run_stage("sandbox cleanup", cleaner.run_once, 0)
                     if removed:
                         logger.info("dọn sandbox: đã xóa %s container/file trên provider", removed)
+                ended = run_stage("computer sweep", computer_sessions.sweep, 0)
+                if ended:
+                    logger.info("máy tính của agent: đã kết thúc %s phiên rảnh/quá tuổi", ended)
                 # Spec 064: blob mồ côi (không dòng nào trỏ tới, cũ hơn thời gian chờ) — cùng nhịp với dọn sandbox.
                 removed = run_stage("blob gc", blob_gc.run_once, 0)
                 if removed:

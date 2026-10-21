@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import Engine, and_, delete, func, insert, or_, select, text, update
+from sqlalchemy import Engine, and_, delete, exists, func, insert, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 
@@ -46,6 +46,7 @@ from persistence.schema import (
     computer_profiles,
     computer_saved_logins,
     computer_sessions,
+    runs,
 )
 
 logger = logging.getLogger("cai.computer")
@@ -613,18 +614,19 @@ class ComputerSessions:
                          .values(image_digest=digest))
         return f"{IMAGE_REF_PREFIX}{action_id}"
 
-    def image(self, org_id: str, ref: str) -> bytes | None:
-        """Byte ảnh của tham chiếu `cimg:<action_id>` trong org; None khi trace đã bị dọn hoặc không thuộc org."""
+    def image(self, ref: str, *, org_id: str | None = None) -> bytes | None:
+        """Byte ảnh của tham chiếu `cimg:<action_id>` (chỉ trong org khi truyền `org_id`); None khi trace đã bị dọn.
+        Tham chiếu chỉ nằm trong transcript của chính run đã tạo ra nó (checkpoint), không do model hay người đặt."""
         if not ref.startswith(IMAGE_REF_PREFIX):
             return None
         with self._engine.connect() as conn:
-            digest = conn.execute(select(computer_actions.c.image_digest).where(
-                computer_actions.c.org_id == org_id,
-                computer_actions.c.action_id == ref[len(IMAGE_REF_PREFIX):])).scalar()
-        if not digest:
+            row = conn.execute(select(computer_actions.c.org_id, computer_actions.c.image_digest).where(
+                computer_actions.c.action_id == ref[len(IMAGE_REF_PREFIX):],
+                *([computer_actions.c.org_id == org_id] if org_id else []))).first()
+        if row is None or not row.image_digest:
             return None
         try:
-            return self.blobs.get(org_id, digest)
+            return self.blobs.get(row.org_id, row.image_digest)
         except BlobNotFound:
             return None
 
@@ -688,6 +690,13 @@ class ComputerSessions:
                     computer_sessions.c.driver_lease_until <= func.now() - timedelta(seconds=STUCK_SECONDS)))
                 .values(status="ending", last_active_at=func.now(), driver_lease_until=func.now())
                 .returning(computer_sessions)).all()
+            # Run đã dừng (xong, lỗi, chờ người) không giữ lease: run khác của cùng người/agent dùng được ngay.
+            conn.execute(update(computer_sessions).where(
+                computer_sessions.c.status == "ready", computer_sessions.c.driver_lease_until > func.now(),
+                exists(select(runs.c.run_id).where(runs.c.org_id == computer_sessions.c.org_id,
+                                                   runs.c.run_id == computer_sessions.c.driver_run_id,
+                                                   runs.c.status != "running")))
+                .values(driver_lease_until=None))
         for row in rows:
             self._finish(row, reason="max_age" if row.aged else "idle", actor_id=None)
         for row in stuck:

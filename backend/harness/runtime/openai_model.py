@@ -525,7 +525,7 @@ class OpenAIModelPort:
         sandbox: SandboxRuntime | None = None,
         sandbox_exec: bool = False,
         reasoning_summary: Literal["auto", "detailed"] | None = None,
-        attachment_content: Callable[[str], bytes] | None = None,
+        attachment_content: Callable[[str], bytes | None] | None = None,
         protocol: ModelProtocol = "decision",
         transient: TransientPolicy | None = None,
         rate_limiter: RateLimiter | None = None,
@@ -798,8 +798,11 @@ class OpenAIModelPort:
         if self._attachment_content is None:
             return input_items(transcript, breakpoints=breakpoints)
 
-        def image(file_id: str, mime: str) -> str:
-            encoded = base64.b64encode(self._attachment_content(file_id)).decode("ascii")
+        def image(file_id: str, mime: str) -> str | None:
+            content = self._attachment_content(file_id)
+            if content is None:  # Spec 170 §7: ảnh máy tính đã bị dọn khỏi trace
+                return None
+            encoded = base64.b64encode(content).decode("ascii")
             return f"data:{mime};base64,{encoded}"
 
         return input_items(transcript, image, breakpoints=breakpoints)
@@ -1041,8 +1044,8 @@ class OpenAIModelPort:
             "Bước hiện tại và chỉ dẫn của bước nằm ở message developer cuối input.\n"
         )
         if self._protocol == "native":  # Spec 043: quy tắc theo function thay cho envelope outcome
-            from harness.runtime.native_protocol import native_rules
-            return head + native_rules(context) + PLATFORM_GUARDRAIL_CHECK
+            from harness.runtime.native_protocol import computer_rules, native_rules
+            return head + native_rules(context) + computer_rules(effective_tools(config)) + PLATFORM_GUARDRAIL_CHECK
         return head + (
             "Input là hội thoại của phần việc: các message đầu là phần ổn định — context (tài liệu nạp sẵn, danh mục), "
             "history (mỗi tin một message, cũ trước mới sau), rồi message của yêu cầu (objective, memory, file); mỗi "
