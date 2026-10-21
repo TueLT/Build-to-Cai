@@ -16,7 +16,7 @@ fail:
         op.execute("DROP TABLE widgets")
 
 Bảng không có cột org phải được khai trong `RLS_EXEMPT_TABLES` (kèm lý do) của test đó. Policy chỉ gọi các hàm SQL của
-migration 0077 (`cai_rls_is_system`, `cai_rls_tenant_orgs`), nên đổi cách tính tenant là đổi hàm, không sửa policy của
+migration 0078 (`cai_rls_is_system`, `cai_rls_tenant_orgs`), nên đổi cách tính tenant là đổi hàm, không sửa policy của
 từng bảng. Module này chỉ sinh SQL (không import schema), migration cũ gọi lại được mãi: không đổi nghĩa các hàm ở đây.
 """
 

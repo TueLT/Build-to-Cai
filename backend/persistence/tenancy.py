@@ -3,7 +3,7 @@
 Mỗi transaction trên engine của app đặt hai biến cục bộ của transaction (`set_config(..., true)`) từ phạm vi hiện hành:
 
 - `cai.org`: một org trong cây tenant đang làm việc. Policy của mọi bảng có `org_id` chỉ cho thấy và ghi dòng của org gốc
-  của org đó cùng các space (org con) của nó (`cai_rls_tenant_orgs()` trong migration 0077).
+  của org đó cùng các space (org con) của nó (`cai_rls_tenant_orgs()` trong migration 0078).
 - `cai.scope`: `system` khi khối code được phép đi qua mọi tenant (quét hàng đợi của worker, tra phiên đăng nhập trước khi
   biết org, tạo org mới). Mỗi chỗ dùng `system_scope` phải có trong `tests/rls_system_scopes.py` kèm lý do.
 
