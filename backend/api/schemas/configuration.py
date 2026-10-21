@@ -23,6 +23,14 @@ from template.model import MascotColor
 ModelUnavailableReason = Literal["provider_key_invalid", "provider_not_configured"]
 
 
+class SkillOption(ContractModel):
+    """Skill trong catalog của Template: hướng dẫn quy trình, không cấp quyền; không kèm thân skill."""
+
+    skill_id: OpaqueId
+    name: str
+    description: str
+
+
 class AgentSummary(ContractModel):
     agent_id: OpaqueId
     name: str
@@ -39,19 +47,15 @@ class AgentSummary(ContractModel):
     # Sửa đổi 13/10/2026: agent bind `template_update` (trợ lý quản trị, Spec 065) — dẫn xuất từ tool bind, không phải cờ trong
     # Template; web dùng để hiện nút "Hỏi trợ lý" trên màn Quản trị mà không cần biết tên agent của từng org.
     administers_template: bool = False
+    # Spec 140 §1 (ON-4, ON-8): việc gợi ý khai trong Template (`starters`) và skill agent đang bind (gợi ý dự phòng khi
+    # Template không khai). Web hiện trong hội thoại trống và thẻ "Gặp đội của bạn"; bấm thì chỉ điền ô nhập.
+    starters: list[str] = Field(default_factory=list)
+    skills: list[SkillOption] = Field(default_factory=list)
 
 
 class AgentPage(ContractModel):
     items: list[AgentSummary]
     next_cursor: Cursor | None = None
-
-
-class SkillOption(ContractModel):
-    """Skill trong catalog của Template: hướng dẫn quy trình, không cấp quyền; không kèm thân skill."""
-
-    skill_id: OpaqueId
-    name: str
-    description: str
 
 
 class ToolOptionView(ContractModel):

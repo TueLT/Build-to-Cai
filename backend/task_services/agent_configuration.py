@@ -157,13 +157,19 @@ class AgentConfigurationServices:
 
     def list(self, caller, *, cursor=None, limit=None):
         context = self._context(caller)
-        agents = self._registry(context.org_id).agents()
+        registry = self._registry(context.org_id)
+        agents = registry.agents()
         with self.engine.connect() as conn:
             colors = agent_mascot_colors(conn, context.org_id)
+        # Spec 140 §1: gợi ý bắt đầu từ Template (không gọi model); skill bind theo thứ tự khai của agent.
+        starters = {member.member_id: list(member.starters) for member in registry.template.agents}
+        skills = {skill["skill_id"]: skill for skill in registry.skill_catalog}
         rows = [dict(agent_id=a.agent_id, name=a.display_name, description=a.description, role=a.role,
             applied_revision=a.config_revision, pending_revision=None, disabled=a.disabled,
             mascot_color=colors.get(a.agent_id), can_execute=self._can_execute(context, a.agent_id),
-            administers_template="template_update" in effective_tools(a))
+            administers_template="template_update" in effective_tools(a),
+            starters=starters.get(a.agent_id, []),
+            skills=[skills[skill_id] for skill_id in a.skill_ids if skill_id in skills])
             for a in sorted(agents.values(), key=lambda a: a.agent_id)]
         return paginate_authorized(rows, limit=limit, kind=f"agents:{context.org_id}", cursor=cursor,
             key_of=lambda row: {"agent_id": row["agent_id"]})

@@ -15,6 +15,7 @@ import { InlineAlert } from '../../common/InlineAlert';
 import { NoAccessNotice } from '../../common/NoAccessNotice';
 import { toast } from '../../common/Toaster';
 import { MorphIcon } from '../../common/MorphIcon';
+import { GettingStarted } from '../GettingStarted';
 import { ScrollEdges } from '../../common/ScrollEdges';
 import { useMediaQuery } from '../ConversationParts';
 import { useRefDisplay, useHumanizeRefs } from '../identityDisplay';
@@ -114,13 +115,15 @@ interface IntelligentWorkspaceProps extends WorkspaceViewProps {
   /** Thư viện widget đang mở ở Inspector. */
   libraryOpen: boolean;
   onToggleLibrary: () => void;
+  /** Spec 140 §1: mở hội thoại trống với agent (thẻ "Bắt đầu"); không truyền thì không có thẻ. */
+  onStartWithAgent?: (agentId: string) => void;
 }
 
 export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (props) => {
   const {
     devUser, userName, tasks, notifications, onOpenNotificationTarget, conversations,
     onOpenConversation, onSelectTask, targetAgentId, onChangeTargetAgent, onAssignWork, sending,
-    selectedAgentId, onSelectAgent, libraryOpen, onToggleLibrary,
+    selectedAgentId, onSelectAgent, libraryOpen, onToggleLibrary, onStartWithAgent,
   } = props;
   const { t, i18n } = useTranslation();
   const refDisplay = useRefDisplay();
@@ -632,6 +635,9 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
         </header>
 
         {noAccess && <NoAccessNotice onReload={() => window.location.reload()} />}
+        {!noAccess && onStartWithAgent && (
+          <GettingStarted devUser={devUser} conversations={conversations} tasks={tasks} onStartWithAgent={onStartWithAgent} />
+        )}
         {workspace.error && !noAccess && (
           <div role="alert" className="flex items-center gap-2 rounded-lg bg-[var(--red-soft)] px-3 py-2 text-xs text-[var(--red)]">
             <span className="flex-1">{t('intelligentWs.loadFailed')} {workspaceErrorMessage(workspace.error)}</span>

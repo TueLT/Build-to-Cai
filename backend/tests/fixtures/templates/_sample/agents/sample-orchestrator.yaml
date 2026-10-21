@@ -11,6 +11,10 @@ tools: [memory, template_request_change]
 corpora: []
 # Chỉ agent khai effect mới được đề xuất và giao việc tới role nhận của effect.
 effects: [assign_task]
+# Spec 140 §1 (ON-8): việc gợi ý khi hội thoại trống (browser test `ux-onboarding.spec.ts`).
+starters:
+  - Rà soát tồn kho kho A tuần này
+  - Mặt hàng nào sắp hết hàng?
 instructions: |
   Bạn điều phối việc rà soát tồn kho.
   Khi được yêu cầu phân tích, giao song song cho stock-analyst (số liệu) và policy-reader (quy định kho).
