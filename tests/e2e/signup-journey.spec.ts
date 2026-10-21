@@ -46,10 +46,11 @@ test('J1: đăng nhập bằng Google, chọn Template, tạo tổ chức, vào 
   await form.getByRole('button', { name: 'Tạo tổ chức' }).click();
 
   // Template khởi đầu bật tài khoản Google cá nhân: như lần đăng nhập đầu, cAI mời kết nối Calendar cùng tài khoản
-  // (MCP server Google chế độ fake, cũng không gọi Google).
-  await expect(page.getByRole('heading', { name: 'Google (giả lập) — cho phép cAI truy cập' })).toBeVisible();
-  await expect(page.getByText(EMAIL, { exact: true })).toBeVisible();
-  await page.getByRole('link', { name: 'Cho phép', exact: true }).click();
+  // (màn đồng ý giả của connector kit, Spec 131: không gọi Google). `login_hint` đưa tài khoản vừa đăng nhập lên đầu.
+  await expect(page.getByRole('heading', { name: 'Google Workspace (giả lập) — cho phép cAI truy cập' })).toBeVisible();
+  const allow = page.getByRole('link', { name: /^Cho phép bằng / });
+  await expect(allow.first()).toHaveText(`Cho phép bằng ${EMAIL}`);
+  await allow.first().click();
 
   // Người tạo là quản trị viên của tổ chức mới, phiên là cookie (không phải người mẫu).
   await expect(page).toHaveURL(/\/overview/);
