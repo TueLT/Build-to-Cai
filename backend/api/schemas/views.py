@@ -876,6 +876,17 @@ class SandboxExecutionsView(ContractModel):
     items: list[SandboxExecutionView]
 
 
+class ConnectionNeededView(ContractModel):
+    """Spec 137: tài khoản connector mà lời gọi tool cần nhưng chưa kết nối / cần kết nối lại / thiếu quyền. Web hiện thẻ
+    "Kết nối" dưới câu trả lời của lượt: `account: user` = người yêu cầu tự kết nối tài khoản của mình; `account: org` =
+    admin kết nối tài khoản của tổ chức (người khác chỉ thấy câu nhờ admin)."""
+
+    connector_id: str
+    connector_name: str | None = None
+    account: Literal["org", "user"]
+    reason: Literal["not_connected", "reauth_required", "missing_scopes"]
+
+
 class RunActivityItemView(ContractModel):
     """Một bước trong dòng hoạt động của run (Spec 025): lượt model, lời gọi tool, lần chạy code, việc giao cho agent con.
 
@@ -884,7 +895,8 @@ class RunActivityItemView(ContractModel):
       `reasoning_requested` (bước có xin tóm tắt suy nghĩ) và `reasoning_summary`
       (tóm tắt suy nghĩ đã lưu khi bước xong; có thể không khớp hoàn toàn hành động; không phải nguồn).
     - `tool_call`: `tool_id`, `args_preview` (args rút gọn ~200 ký tự; không có kết quả tool), `quality_flag`/
-      `business_status` nếu payload tool có, `result_chars`. `status`: ok / warning (cờ chất lượng xấu, không có dữ
+      `business_status` nếu payload tool có, `result_chars`; `connection_needed` khi lời gọi thất bại vì tài khoản của
+      connector (Spec 137). `status`: ok / warning (cờ chất lượng xấu, không có dữ
       liệu) / error / denied (thiếu quyền, corpus bị từ chối) / waiting (chờ duyệt truy xuất) / running.
     - `sandbox_exec`: `call_id`, `code_line` (dòng code đầu); code + output đầy đủ ở `GET /runs/{id}/sandbox-executions`.
     - `delegation`: `child_run_id`, `target_agent_ref`, `objective_preview`.
@@ -911,6 +923,7 @@ class RunActivityItemView(ContractModel):
     quality_flag: str | None = None
     business_status: str | None = None
     result_chars: int | None = None
+    connection_needed: ConnectionNeededView | None = None
     call_id: OpaqueId | None = None
     code_line: str | None = None
     assignment_id: OpaqueId | None = None

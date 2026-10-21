@@ -1759,6 +1759,24 @@ export const en: Translations = {
       unlinkFailed: 'The account could not be revoked (connector server unreachable). Click Disconnect again once the server is back.',
     },
     // Spec 130 §9.2: several accounts per connector, status of each account (north star AP-2, AP-3, AP-10).
+    card: {
+      title: {
+        not_connected: 'Connect {{name}} to continue',
+        reauth_required: 'Your {{name}} connection has expired',
+        missing_scopes: '{{name}} needs more permissions to continue',
+      },
+      bodyUser: 'The agent uses your own {{name}} account for this; nobody else can use your account.',
+      bodyOrg: 'The agent uses the organization’s shared {{name}} account for this.',
+      askAdmin: 'An organization admin needs to connect {{name}} in Settings › Connections; then ask the agent to continue.',
+      connect: 'Connect',
+      reconnect: 'Reconnect',
+      grant: 'Grant permissions',
+      waiting: 'Waiting for you to sign in in the new window…',
+      connectedTitle: '{{name}} connected',
+      connectedBody: 'The agent uses {{label}} from your next message.',
+      continue: 'Continue',
+      continuePrompt: 'I connected {{name}}, please continue where you left off.',
+    },
     accounts: {
       listLabel: 'Connected accounts of {{name}}',
       unnamed: 'Unnamed account',

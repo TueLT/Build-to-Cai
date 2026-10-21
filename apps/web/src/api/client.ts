@@ -549,6 +549,8 @@ export function getRunSandboxExecutions(runId: string, options: CallOptions): Pr
 // --- Dòng hoạt động của run (Spec 025): bước model, tool (args rút gọn), sandbox, giao việc; theo quyền đọc run ---
 export type RunActivityView = Schemas['RunActivityView'];
 export type RunActivityItem = Schemas['RunActivityItemView'];
+/** Spec 137: tài khoản connector mà lời gọi tool cần (thẻ "Kết nối" dưới câu trả lời). */
+export type ConnectionNeeded = Schemas['ConnectionNeededView'];
 export function getRunActivity(runId: string, options: CallOptions): Promise<RunActivityView> {
   return request(`/runs/${encodeURIComponent(runId)}/activity`, options);
 }

@@ -96,7 +96,7 @@ const uv = (args) => ['uv', ['run', '--directory', 'backend', ...args]];
 const logDir = resolve(repoRoot, '.local', 'e2e');
 mkdirSync(logDir, { recursive: true });
 const logPath = resolve(logDir, 'backend.log');
-// Danh mục connector của E2E: cùng hai mục như local nhưng theo cổng E2E.
+// Danh mục connector của E2E: các mục như local nhưng theo cổng E2E.
 const directoryPath = resolve(logDir, 'mcp-directory.yaml');
 writeFileSync(directoryPath, [
   'connectors:',
@@ -122,14 +122,15 @@ writeFileSync(directoryPath, [
   '    max_output_chars: 30000',
   // Spec 039: phạm vi thư mục theo agent (connector_scopes) gửi trong header của server Google.
   '    resource_scope: {kind: folders, header: X-Cai-Allowed-Folders}',
-  // Template khởi đầu của org tự đăng ký (Spec 089/098) bind tool Drive cá nhân qua connector này.
+  // Spec 032: tài khoản Google riêng của từng người (cùng server fake); Spec 137: thẻ Kết nối trong hội thoại. Template
+  // khởi đầu của org tự đăng ký (Spec 089/098, hành trình J1) bind cả tool ghi Drive cá nhân nên mục này cho phép ghi.
   '  - connector_id: google-personal',
   '    name: Google Workspace cá nhân',
-  '    description: Cùng MCP server Google chế độ fake, tài khoản Google cá nhân của từng người (E2E, dữ liệu tổng hợp).',
+  '    description: Tài khoản Google riêng của người đang chat (E2E, server fake, dữ liệu tổng hợp).',
   `    url: ${googleOrigin}/mcp`,
+  '    risk_tier: RX',
   '    auth_ref: env:CAI_GOOGLE_MCP_SHARED_TOKEN',
   '    user_oauth: true',
-  '    risk_tier: RX',
   '    allow_write: true',
   '',
 ].join('\n'), 'utf8');
