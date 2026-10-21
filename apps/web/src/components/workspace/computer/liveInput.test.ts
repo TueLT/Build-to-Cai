@@ -4,6 +4,8 @@ import {
   toViewport,
 } from './liveInput';
 import { describeAction, hostOf, pageLabel, reasonLabel } from './computerLabels';
+import { mergeActions } from './ComputerTrace';
+import type { ComputerActionView } from '../../../api/client';
 
 const key = (init: Partial<{ key: string; code: string; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; metaKey: boolean;
   isComposing: boolean }>) => ({ key: '', code: '', ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...init });
@@ -85,5 +87,18 @@ describe('computer labels', () => {
     expect(hostOf('not a url')).toBe('not a url');
     expect(pageLabel('https://shop.example/a', '  Giỏ hàng ')).toBe('Giỏ hàng');
     expect(pageLabel('https://shop.example/a', '')).toBe('shop.example');
+  });
+});
+
+describe('computer trace', () => {
+  const row = (seq: number, decision: ComputerActionView['decision']) =>
+    ({ action_id: `ca_${seq}`, seq, decision }) as ComputerActionView;
+
+  it('replaces rows whose decision changed and keeps order by seq', () => {
+    const merged = mergeActions([row(1, 'allowed'), row(2, 'pending')], [row(2, 'approved'), row(3, 'allowed')]);
+    expect(merged.map((item) => [item.seq, item.decision])).toEqual([[1, 'allowed'], [2, 'approved'], [3, 'allowed']]);
+    const many = mergeActions([], Array.from({ length: 60 }, (_, index) => row(index + 1, 'allowed')));
+    expect(many).toHaveLength(50);
+    expect(many[0].seq).toBe(11);
   });
 });

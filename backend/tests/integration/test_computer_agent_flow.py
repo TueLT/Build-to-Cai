@@ -127,6 +127,7 @@ def test_agent_fills_site_and_submit_runs_once_after_approval(world, fixture_sit
     posts = fixture_site.posts("/contact")
     assert len(posts) == 1 and posts[0].form.get("name") == "Nguyễn Văn Á"
     assert sessions.action(computer["action_id"])["decision"] == "approved"
+    assert sessions.action(computer["action_id"])["args"]["ref_name"] == "Gửi"  # trace nói tên phần tử
     assert values.get("computer_approval") is None
 
     # Đọc trang là nguồn cite được; ảnh chụp đi vào transcript bằng tham chiếu, đổi thành ảnh thật lúc gửi model.

@@ -193,16 +193,28 @@ def test_live_view_streams_frames_and_only_the_controller_types(world):
         assert world.js(session_id, "document.querySelector('input[name=name]').value") == ""
         taken = world.client.post(f"{V1}/sessions/{session_id}/control", json={"action": "take"}, headers=who(MANAGER))
         assert taken.status_code == 200
-        receive_until(ws, is_state(controller="user"))
+        # Gõ ngay sau Tiếp quản, trước nhịp trạng thái kế: máy đọc lại trạng thái, không bỏ chữ.
         # Chữ đi bằng sự kiện `text` (gõ tiếng Việt như IME), phím điều khiển bằng sự kiện `key`.
         ws.send(json.dumps({"type": "text", "text": "Nguyễn Ann"}))
         ws.send(json.dumps({"type": "key", "action": "down", "key": "Backspace", "code": "Backspace"}))
         ws.send(json.dumps({"type": "key", "action": "up", "key": "Backspace", "code": "Backspace"}))
         ws.send("không phải json")  # bỏ qua, không đóng kết nối
+        receive_until(ws, is_state(controller="user"))
         deadline = time.monotonic() + 10
         while world.js(session_id, "document.querySelector('input[name=name]').value") != "Nguyễn An":
             assert time.monotonic() < deadline, world.js(session_id, "document.querySelector('input[name=name]').value")
             time.sleep(0.1)
+        # Tab chuyển đúng một ô (Họ tên → Email), như người nhấn Tab.
+        ws.send(json.dumps({"type": "key", "action": "down", "key": "Tab", "code": "Tab"}))
+        ws.send(json.dumps({"type": "key", "action": "up", "key": "Tab", "code": "Tab"}))
+        deadline = time.monotonic() + 10
+        while world.js(session_id, "document.activeElement.name") != "email":
+            assert time.monotonic() < deadline, world.js(session_id, "document.activeElement.name")
+            time.sleep(0.1)
+        # Người tự mở trang khác lúc tiếp quản: trạng thái live view theo trang đang hiện, không theo bước cuối của agent.
+        world.js(session_id, "setTimeout(() => { location.href = '/search?q=live' }, 0)")
+        receive_until(ws, lambda m: isinstance(m, dict) and m.get("type") == "state"
+                      and str(m.get("url", "")).endswith("/search?q=live") and m.get("title") == "Kết quả tìm kiếm")
         world.client.post(f"{V1}/sessions/{session_id}/control", json={"action": "return"}, headers=who(MANAGER))
         receive_until(ws, is_state(controller="agent"))
         world.client.post(f"{V1}/sessions/{session_id}/end", headers=who(MANAGER))

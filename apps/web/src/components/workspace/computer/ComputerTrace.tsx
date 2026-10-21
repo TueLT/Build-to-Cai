@@ -18,9 +18,17 @@ const DECISION_TONE: Record<ComputerActionView['decision'], string> = {
   allowed: '', approved: 'green', pending: 'decide', denied: 'red', refused: 'red', failed: 'red', blocked: 'red',
 };
 
+/** Gộp trang mới vào danh sách theo `action_id` (dòng đã có được thay: quyết định đổi từ chờ duyệt sang đã duyệt…). */
+export function mergeActions(current: ComputerActionView[], incoming: ComputerActionView[]): ComputerActionView[] {
+  const byId = new Map(current.map((item) => [item.action_id, item]));
+  for (const item of incoming) byId.set(item.action_id, item);
+  return [...byId.values()].sort((a, b) => a.seq - b.seq).slice(-KEEP);
+}
+
 /**
  * Hoạt động của phiên (Spec 172 §7, PC-6): mỗi bước của agent, của người (tiếp quản, đăng nhập riêng) và của nền tảng,
- * mới nhất trên cùng, có lý do khi bị chặn hoặc chờ duyệt và ảnh chụp sau bước. Đọc tiếp theo `seq` khi phiên còn sống.
+ * mới nhất trên cùng, có lý do khi bị chặn hoặc chờ duyệt và ảnh chụp sau bước. Đọc tiếp theo `seq` khi phiên còn sống;
+ * còn bước chờ duyệt thì đọc lại từ bước đó để thấy quyết định mới.
  */
 export function ComputerTrace({ sessionId, devUser, live, viewport }: {
   sessionId: string;
@@ -34,9 +42,12 @@ export function ComputerTrace({ sessionId, devUser, live, viewport }: {
   const [loaded, setLoaded] = useState(false);
   const [open, setOpen] = useState<ComputerActionView | null>(null);
   const lastSeq = useRef<number | undefined>(undefined);
+  const itemsRef = useRef<ComputerActionView[]>([]);
+  itemsRef.current = items;
 
   useEffect(() => {
     lastSeq.current = undefined;
+    itemsRef.current = [];
     setItems([]);
     setLoaded(false);
   }, [sessionId, devUser]);
@@ -47,12 +58,15 @@ export function ComputerTrace({ sessionId, devUser, live, viewport }: {
     const controller = new AbortController();
     const read = async () => {
       try {
-        const page = await listComputerActions(sessionId, { devUser, signal: controller.signal, afterSeq: lastSeq.current,
-          limit: 200 });
+        const waiting = itemsRef.current.find((item) => item.decision === 'pending');
+        const afterSeq = waiting ? waiting.seq - 1 : lastSeq.current;
+        const page = await listComputerActions(sessionId, { devUser, signal: controller.signal, afterSeq, limit: 200 });
         if (!active) return;
         if (page.items.length) {
-          lastSeq.current = page.items[page.items.length - 1].seq;
-          setItems((current) => [...current, ...page.items].slice(-KEEP));
+          lastSeq.current = Math.max(lastSeq.current ?? 0, page.items[page.items.length - 1].seq);
+          const merged = mergeActions(itemsRef.current, page.items);
+          itemsRef.current = merged;
+          setItems(merged);
         }
         setError(null);
         setLoaded(true);

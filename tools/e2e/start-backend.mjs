@@ -16,7 +16,10 @@
 //    `CAI_E2E_FAKE_OPENAI=down`: 503), Anthropic trả lời, nên mọi lượt chạy trên model dự phòng. Không gọi provider thật.
 //    API nhận base URL của provider giả để kiểm khóa riêng của org (Spec 121) và cùng khóa chủ mã hóa local ngẫu nhiên
 //    với worker; worker đọc lại khóa của org ở mỗi lượt (CAI_PROVIDER_KEY_CACHE_SECONDS=0).
-// 4. Một tiến trình con dừng thì dừng cả hai; Playwright kết thúc cây tiến trình này sau khi test xong.
+// 4. Máy tính của agent (Spec 170–172, J8): site fixture tổng hợp (tools/e2e/computer_site.py) trên loopback cổng 8779;
+//    kịch bản model `tests/e2e/model-scripts/computer.json` mở đúng địa chỉ này nên cổng cố định. Trình duyệt của agent
+//    chạy backend local (Chromium của Playwright); loopback và cổng của site chỉ mở cho E2E (CAI_ENV=test).
+// 5. Một tiến trình con dừng thì dừng cả hai; Playwright kết thúc cây tiến trình này sau khi test xong.
 //    Log API/worker ghi vào .local/e2e/backend.log (ngoài git); tiến trình con dừng bất thường thì in
 //    phần cuối log ra stderr.
 //
@@ -38,6 +41,7 @@ const mcpOrigin = `http://127.0.0.1:${mcpPort}`;
 const googlePort = process.env.CAI_E2E_GOOGLE_PORT ?? '8766';
 const googleOrigin = `http://127.0.0.1:${googlePort}`;
 const webPort = process.env.CAI_E2E_WEB_PORT ?? '5173';
+const computerSitePort = '8779';
 
 function envExample() {
   const values = {};
@@ -83,8 +87,12 @@ const env = {
   CAI_GOOGLE_MCP_AUTH: 'fake',
   CAI_GOOGLE_MCP_SHARED_TOKEN: `e2e-${randomBytes(16).toString('hex')}`,
   CAI_GOOGLE_MCP_RETURN_URL: `http://127.0.0.1:${webPort}/connections`,
-  // Spec 121: khóa chủ mã hóa phong bì cho khóa API riêng của org (local, mỗi lần chạy một khóa mới).
+  // Spec 121, Spec 170 §4: khóa chủ mã hóa phong bì (khóa API riêng của org, hồ sơ trình duyệt, mật khẩu đã lưu của
+  // máy tính agent); local, mỗi lần chạy một khóa mới.
   CAI_LOCAL_ENVELOPE_KEY: randomBytes(32).toString('base64'),
+  // Spec 170 §6: trình duyệt của agent vào được site fixture trên loopback (chỉ CAI_ENV=local/test).
+  CAI_COMPUTER_ALLOW_LOOPBACK: '1',
+  CAI_COMPUTER_ALLOWED_PORTS: `80,443,${computerSitePort}`,
   PYTHONUNBUFFERED: '1',
   PYTHONIOENCODING: 'utf-8',
 };
@@ -204,6 +212,7 @@ async function waitForPort(port, timeoutMs = 30_000, label = 'fixture MCP server
 
 start('mcp', ['python', '../tools/mcp_fixture/servicedesk_server.py', '--port', mcpPort]);
 start('google', ['python', '../tools/mcp_google/server.py', '--port', googlePort, '--fake']);
+start('site', ['python', '../tools/e2e/computer_site.py', '--port', computerSitePort]);
 const fakeProviders = process.env.CAI_E2E_FAKE_PROVIDERS === '1';
 const providerPort = process.env.CAI_E2E_PROVIDER_PORT ?? '8767';
 if (fakeProviders) {
@@ -213,6 +222,7 @@ if (fakeProviders) {
 try {
   await waitForPort(mcpPort);
   await waitForPort(googlePort, 30_000, 'MCP server Google (fake)');
+  await waitForPort(computerSitePort, 30_000, 'site fixture máy tính agent');
   if (fakeProviders) await waitForPort(providerPort, 30_000, 'provider giả');
 } catch (error) {
   console.error(`[e2e] ${error.message} (log: ${logPath})`);

@@ -88,6 +88,9 @@ def args_digest(member: str, args: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps({"m": member, "a": args}, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
+TARGET_NAME_LIMIT = 80
+
+
 def redact_args(member: str, args: dict[str, Any], *, sensitive: bool = False) -> dict[str, Any]:
     """Args vào trace: chữ gõ vào ô nhạy cảm thay `•••`; chữ thường tối đa 500 ký tự (Spec 172 §7)."""
     out: dict[str, Any] = {}
@@ -265,6 +268,8 @@ class ComputerExecutor:
         detail = classification.to_json()
         sensitive = classification.level == HANDOFF
         safe_args = redact_args(call.member, call.args, sensitive=sensitive)
+        if classification.target_name:
+            safe_args["ref_name"] = classification.target_name[:TARGET_NAME_LIMIT]  # trace nói "Bấm “Gửi”", không "ref_47"
 
         if classification.level == BLOCKED:
             shot = conn.screenshot()

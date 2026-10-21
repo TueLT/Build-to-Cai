@@ -364,7 +364,18 @@ class ComputerServices:
                                    actor_id=context.initiator_user_id, logins=logins)
 
 
+# Args của trace mà người xem thấy (Spec 172 §7): trang mở, tên phần tử, site cần đăng nhập, cách đăng nhập riêng. Chữ agent
+# gõ (`text`, `value`) không ra API; phím tắt (`key`) là tổ hợp phím, không phải nội dung.
+_VISIBLE_ARGS = ("url", "ref_name", "site", "how", "submitted")
+
+
 def _action_view(row: dict[str, Any]) -> dict[str, Any]:
-    return {key: row.get(key) for key in ("action_id", "session_id", "run_id", "agent_id", "member", "classification",
+    view = {key: row.get(key) for key in ("action_id", "session_id", "run_id", "agent_id", "member", "classification",
                                           "reason", "decision", "outcome", "url", "title", "has_screenshot", "actor",
                                           "started_at", "duration_ms", "seq")}
+    args = row.get("args") or {}
+    visible = {key: args[key] for key in _VISIBLE_ARGS if key in args}
+    if row.get("member") in ("key", "hold_key") and isinstance(args.get("text"), str):
+        visible["text"] = args["text"][:40]
+    view["args"] = visible
+    return view

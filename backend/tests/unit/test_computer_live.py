@@ -116,3 +116,16 @@ def test_live_ticket_needs_a_live_session(services):
     with pytest.raises(Exception) as other:
         computer.live_ticket("u-binh", SESSION)  # không phải chủ phiên → che như không có
     assert getattr(other.value, "status_code", 0) == 404
+
+
+def test_trace_rows_show_page_and_element_but_never_typed_text():
+    base = {"action_id": "ca_1", "session_id": SESSION, "run_id": None, "agent_id": "agent-web", "classification": "interact",
+            "reason": "input", "decision": "allowed", "outcome": "ok", "url": "https://shop.example/contact", "title": "Liên hệ",
+            "has_screenshot": True, "actor": "agent", "started_at": datetime.now(UTC), "duration_ms": 5, "seq": 1}
+    typed = computer_services._action_view({**base, "member": "type",
+                                            "args": {"text": "địa chỉ nhà riêng", "ref_name": "Địa chỉ", "target": {}}})
+    assert typed["args"] == {"ref_name": "Địa chỉ"}
+    opened = computer_services._action_view({**base, "member": "navigate", "args": {"url": "https://shop.example/"}})
+    assert opened["args"] == {"url": "https://shop.example/"}
+    keys = computer_services._action_view({**base, "member": "key", "args": {"text": "ctrl+a"}})
+    assert keys["args"] == {"text": "ctrl+a"}

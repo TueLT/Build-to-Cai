@@ -125,6 +125,9 @@ class Screen(Protocol):
 
     async def follow(self, target_id: str | None) -> None: ...
 
+    async def page(self) -> tuple[str, str] | None:
+        """(url, tiêu đề) của trang đang hiện, đọc thẳng từ máy; None khi không biết (desktop)."""
+
     async def send_input(self, event: dict[str, Any]) -> None: ...
 
     async def close(self) -> None: ...
@@ -174,6 +177,16 @@ class BrowserScreen:
                                                       "maxWidth": width, "maxHeight": height, "everyNthFrame": 1},
                              session_id=self._sid)
 
+    async def page(self) -> tuple[str, str] | None:
+        if self._target is None:
+            return None
+        try:
+            info = (await self._cdp.call("Target.getTargetInfo", {"targetId": self._target}, timeout=5)
+                    ).get("targetInfo") or {}
+        except CDPError:
+            return None
+        return str(info.get("url") or ""), str(info.get("title") or "")
+
     async def next_frame(self) -> bytes | None:
         while True:
             message = await self._cdp.events.get()
@@ -217,11 +230,11 @@ class BrowserScreen:
         params = {"type": "rawKeyDown" if event["action"] == "down" else "keyUp", "key": key, "code": code,
                   "windowsVirtualKeyCode": vk, "modifiers": modifiers}
         await self._cdp.call("Input.dispatchKeyEvent", params, session_id=sid)
-        if event["action"] == "down" and key in ("Enter", "Tab") and not modifiers & 0b0111:
-            # Phím có ký tự: Chromium cần sự kiện `char` để gửi form / chuyển ô như người gõ.
-            await self._cdp.call("Input.dispatchKeyEvent", {"type": "char", "text": "\r" if key == "Enter" else "\t",
-                                                            "key": key, "code": code, "modifiers": modifiers},
-                                 session_id=sid)
+        if event["action"] == "down" and key == "Enter" and not modifiers & 0b0111:
+            # Enter có ký tự: Chromium cần sự kiện `char` để gửi form như người gõ. Tab chuyển ô ngay ở `rawKeyDown`
+            # (thêm `char` "\t" là chuyển hai ô).
+            await self._cdp.call("Input.dispatchKeyEvent", {"type": "char", "text": "\r", "key": key, "code": code,
+                                                            "modifiers": modifiers}, session_id=sid)
 
     async def close(self) -> None:
         if self._sid is not None:
@@ -246,6 +259,9 @@ class DesktopScreen:
         return cls(ws)
 
     async def follow(self, target_id: str | None) -> None:
+        return None
+
+    async def page(self) -> tuple[str, str] | None:
         return None
 
     async def next_frame(self) -> bytes | None:
@@ -294,6 +310,11 @@ async def serve(websocket, screen: Screen, *, poll: Callable[[], Awaitable[dict[
                 return
             state = current
             view = {key: current.get(key) for key in ("status", "controller", "url", "title", "waiting_for_user")}
+            # Trang đang hiện đọc từ máy: người tiếp quản tự mở trang khác thì tiêu đề live view theo kịp (cột của phiên
+            # chỉ đổi khi agent làm một bước).
+            shown = await screen.page() if current.get("status") == "ready" else None
+            if shown and shown[0].startswith(("http://", "https://")):
+                view["url"], view["title"] = shown
             if view != sent:
                 await websocket.send_text(json.dumps({"type": "state", **view}))
                 sent = view
@@ -303,6 +324,7 @@ async def serve(websocket, screen: Screen, *, poll: Callable[[], Awaitable[dict[
             await asyncio.sleep(STATE_INTERVAL)
 
     async def inputs() -> None:
+        nonlocal state
         warned = False
         while True:
             message = await websocket.receive()
@@ -314,6 +336,9 @@ async def serve(websocket, screen: Screen, *, poll: Callable[[], Awaitable[dict[
             event = parse_input(raw, viewport)
             if event is None:
                 continue
+            if not may_control(state):
+                # Trạng thái đọc mỗi giây: người vừa bấm Tiếp quản rồi gõ ngay thì đọc lại một lần trước khi từ chối.
+                state = await poll() or state
             if not may_control(state):
                 if not warned:
                     await websocket.send_text(json.dumps({"type": "error", "code": "not_in_control"}))

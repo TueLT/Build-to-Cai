@@ -178,7 +178,25 @@ def _handler(site: "FixtureSite"):
         def _user(self) -> str | None:
             return site.sessions.get(self._cookies().get("sid", ""))
 
+        def _control(self) -> bool:
+            """Đường điều khiển của test E2E (`/_requests`, `/_expire`): không ghi vào nhật ký request của site."""
+            path = urlsplit(self.path).path
+            if path == "/_requests" and self.command == "GET":
+                with site.lock:
+                    items = [{"method": r.method, "path": r.path, "form": r.form,
+                              "user": site.sessions.get(r.cookies.get("sid", ""))} for r in site.requests]
+                self._send(200, json.dumps(items, ensure_ascii=False).encode(), "application/json")
+            elif path == "/_expire" and self.command == "POST":
+                with site.lock:
+                    site.sessions.clear()  # site làm hết hạn mọi phiên đăng nhập (cookie cũ không còn hợp lệ)
+                self._send(204, b"")
+            else:
+                return False
+            return True
+
         def do_GET(self) -> None:  # noqa: N802
+            if self._control():
+                return
             record = self._record({})
             path = record.path
             if path == "/":
@@ -249,6 +267,8 @@ def _handler(site: "FixtureSite"):
         def do_POST(self) -> None:  # noqa: N802
             length = int(self.headers.get("Content-Length") or 0)
             raw = self.rfile.read(length) if length else b""
+            if self._control():
+                return
             content_type = self.headers.get("Content-Type", "")
             if content_type.startswith("application/x-www-form-urlencoded"):
                 form = {key: values[0] for key, values in parse_qs(raw.decode("utf-8", "replace")).items()}
@@ -278,8 +298,9 @@ def _handler(site: "FixtureSite"):
     return Handler
 
 
-def start_site() -> FixtureSite:
-    server = ThreadingHTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler)
+def start_site(port: int = 0) -> FixtureSite:
+    """Site fixture trên loopback; `port` 0 = cổng trống bất kỳ (pytest), cổng cố định cho E2E."""
+    server = ThreadingHTTPServer(("127.0.0.1", port), BaseHTTPRequestHandler)
     site = FixtureSite(server=server)
     server.RequestHandlerClass = _handler(site)
     thread = threading.Thread(target=server.serve_forever, name="computer-fixture-site", daemon=True)
