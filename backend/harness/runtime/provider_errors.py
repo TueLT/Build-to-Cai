@@ -1,9 +1,10 @@
 """Lỗi tạm thời của provider model (Spec 051 §1–§2): phân loại ở ranh giới model port và retry trong lượt.
 
-- **Phân loại** (`classify`): chỉ lỗi của SDK OpenAI mới phân loại được. Tạm thời = 429 (trừ `insufficient_quota`),
+- **Phân loại** (`classify`): lỗi của SDK OpenAI và Anthropic (Spec 120). Tạm thời = 429 (trừ hết hạn mức/thanh toán),
   500/502/503/504, 529/overloaded, timeout, lỗi kết nối (kể cả khi tạo container/tải file sandbox) và lỗi giữa stream có
   mã tạm thời. Mọi lỗi khác — kể cả lỗi không phân loại được — là xác định: fail ngay như trước (fail closed, Q5 không
-  đổi).
+  đổi). Lỗi xác định mà khóa/model không dùng được nữa (`unusable`: 401/402/403, hết hạn mức, model không tồn tại) cho
+  phép port chuyển sang model dự phòng (Spec 120 §6) thay vì fail.
 - **Retry trong lượt** (`run_attempts`): client model tạo với `max_retries=0`, port tự thử lại theo Retry-After của
   provider (không có thì backoff mũ) cộng jitter; tối đa `max_attempts` lần gọi và `max_wait_seconds` tổng chờ của lượt
   (gồm cả chờ chỗ trong bucket TPM, `rate_limit`). Hết lần thử hoặc chờ vượt phần còn lại → `ProviderUnavailable`: graph
@@ -31,9 +32,14 @@ T = TypeVar("T")
 TRANSIENT_STATUS = frozenset({429, 500, 502, 503, 504, 529})
 # Mã lỗi provider trong body/event stream được coi là tạm thời (lỗi giữa stream không có HTTP status).
 TRANSIENT_CODES = frozenset({"rate_limit_exceeded", "server_error", "overloaded", "overloaded_error",
-                             "service_unavailable"})
+                             "service_unavailable", "rate_limit_error", "api_error"})
 # 429 vì hết hạn mức thanh toán: chờ không giúp gì.
-QUOTA_CODES = frozenset({"insufficient_quota", "billing_hard_limit_reached"})
+QUOTA_CODES = frozenset({"insufficient_quota", "billing_hard_limit_reached", "billing_error",
+                         "enforced_spend_limit_reached"})
+# Khóa hoặc model không dùng được (Spec 120 §6): không thử lại, nhưng model dự phòng có thể chạy.
+UNUSABLE_STATUS = frozenset({401, 402, 403})
+UNUSABLE_CODES = QUOTA_CODES | {"invalid_api_key", "authentication_error", "permission_error", "model_not_found",
+                                "not_found_error"}
 
 # (tên bước, inputs, outputs) → span con của span hiện hành (Spec 038); None = không trace.
 TraceStep = Callable[[str, Mapping[str, Any], Mapping[str, Any]], None]
@@ -48,6 +54,7 @@ class ProviderError:
     status: int | None = None
     code: str | None = None
     retry_after: float | None = None
+    unusable: bool = False
 
     def describe(self) -> str:
         """Tên lỗi + HTTP status + mã lỗi provider; không có nội dung request/response."""
@@ -63,6 +70,14 @@ def _openai():
     except ImportError:  # pragma: no cover - backend luôn cài openai
         return None
     return openai
+
+
+def _anthropic():
+    try:
+        import anthropic
+    except ImportError:  # pragma: no cover - backend luôn cài anthropic
+        return None
+    return anthropic
 
 
 def _error_code(exc: Exception) -> str | None:
@@ -86,23 +101,32 @@ def _headers(exc: Exception) -> Mapping[str, str]:
 
 
 def classify(exc: BaseException) -> ProviderError:
-    """Lỗi tạm thời hay xác định. Chỉ exception của SDK OpenAI được phân loại; còn lại là xác định (fail closed)."""
+    """Lỗi tạm thời hay xác định. Exception của SDK OpenAI và Anthropic được phân loại; còn lại là xác định (fail
+    closed)."""
     kind = type(exc).__name__
-    openai = _openai()
-    if openai is None or not isinstance(exc, Exception):
+    if not isinstance(exc, Exception):
         return ProviderError(transient=False, kind=kind)
-    if isinstance(exc, openai.APIConnectionError):  # gồm APITimeoutError
-        return ProviderError(transient=True, kind=kind)
-    if isinstance(exc, openai.APIStatusError):
-        status = getattr(exc, "status_code", None)
-        code = _error_code(exc)
-        transient = status in TRANSIENT_STATUS and code not in QUOTA_CODES
-        return ProviderError(transient=transient, kind=kind, status=status, code=code,
-                             retry_after=retry_after_seconds(_headers(exc)) if transient else None)
-    if isinstance(exc, openai.APIError):  # lỗi giữa stream (event `error`): không có HTTP status
-        code = _error_code(exc)
-        return ProviderError(transient=code in TRANSIENT_CODES, kind=kind, code=code)
+    for sdk in (_openai(), _anthropic()):
+        if sdk is not None and isinstance(exc, sdk.APIError):
+            return _classify_sdk(exc, sdk, kind)
     return ProviderError(transient=False, kind=kind)
+
+
+def _classify_sdk(exc: Exception, sdk: Any, kind: str) -> ProviderError:
+    if isinstance(exc, sdk.APIConnectionError):  # gồm APITimeoutError
+        return ProviderError(transient=True, kind=kind)
+    code = _error_code(exc)
+    if isinstance(exc, sdk.APIStatusError):
+        status = getattr(exc, "status_code", None)
+        # Lỗi giữa stream của Anthropic (event `error` sau HTTP 200): phân loại theo mã trong body.
+        transient = (status in TRANSIENT_STATUS or (status == 200 and code in TRANSIENT_CODES)) \
+            and code not in QUOTA_CODES
+        unusable = not transient and (status in UNUSABLE_STATUS or code in UNUSABLE_CODES)
+        return ProviderError(transient=transient, kind=kind, status=status, code=code, unusable=unusable,
+                             retry_after=retry_after_seconds(_headers(exc)) if transient else None)
+    # Lỗi giữa stream của OpenAI (event `error`): không có HTTP status.
+    return ProviderError(transient=code in TRANSIENT_CODES, kind=kind, code=code,
+                         unusable=code in UNUSABLE_CODES)
 
 
 def retry_after_seconds(headers: Mapping[str, str], *, now: datetime | None = None) -> float | None:
@@ -201,9 +225,28 @@ def _int(raw: str | None) -> int | None:
     return value if value is None or value >= 0 else None
 
 
+def _reset_at(raw: str | None, *, now: datetime | None = None) -> float | None:
+    """Thời điểm RFC 3339 (header `anthropic-ratelimit-*-reset`) → số giây tới lúc đó."""
+    if not raw:
+        return None
+    try:
+        when = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return max(0.0, (when - (now or datetime.now(timezone.utc))).total_seconds())
+
+
 def rate_headers(headers: Mapping[str, str] | None) -> RateHeaders:
+    """Header của OpenAI (`x-ratelimit-*-tokens`) hoặc Anthropic (`anthropic-ratelimit-tokens-*`: bucket token chặt
+    nhất trong các giới hạn đang áp)."""
     if not headers:
         return RateHeaders()
+    if _header(headers, "anthropic-ratelimit-tokens-limit") is not None:
+        return RateHeaders(limit_tokens=_int(_header(headers, "anthropic-ratelimit-tokens-limit")),
+                           remaining_tokens=_int(_header(headers, "anthropic-ratelimit-tokens-remaining")),
+                           reset_tokens_seconds=_reset_at(_header(headers, "anthropic-ratelimit-tokens-reset")))
     return RateHeaders(limit_tokens=_int(_header(headers, "x-ratelimit-limit-tokens")),
                        remaining_tokens=_int(_header(headers, "x-ratelimit-remaining-tokens")),
                        reset_tokens_seconds=parse_duration(_header(headers, "x-ratelimit-reset-tokens")))
@@ -246,6 +289,24 @@ def model_client(api_key: str, *, factory: Callable[..., Any] | None = None) -> 
                                http_client=DefaultHttpxClient(event_hooks={"response": [record_rate_headers]}))
 
 
+def compatible_client(base_url: str, api_key: str | None, *, factory: Callable[..., Any] | None = None) -> Any:
+    """Client OpenAI trỏ endpoint tương thích (Spec 120 §5): như `model_client`, `base_url` riêng; endpoint không cần
+    khóa (model tự host trong mạng riêng) nhận khóa giữ chỗ vì SDK đòi có giá trị."""
+    from openai import DefaultHttpxClient, OpenAI
+
+    return (factory or OpenAI)(api_key=api_key or "not-needed", base_url=base_url, max_retries=0,
+                               http_client=DefaultHttpxClient(event_hooks={"response": [record_rate_headers]}))
+
+
+def anthropic_client(api_key: str, *, factory: Callable[..., Any] | None = None) -> Any:
+    """Client Anthropic của model port (Spec 120 §4): `max_retries=0` (port tự thử lại, §2) và event hook ghi header
+    rate limit như client OpenAI."""
+    from anthropic import Anthropic, DefaultHttpxClient
+
+    return (factory or Anthropic)(api_key=api_key, max_retries=0,
+                                  http_client=DefaultHttpxClient(event_hooks={"response": [record_rate_headers]}))
+
+
 # --- Lượt model: điều kiện dừng giữa các lần thử và số liệu của lượt ---
 
 
@@ -255,6 +316,15 @@ class ProviderSignal(Exception):
 
 class ProviderUnavailable(ProviderSignal):
     """Hết lần thử hoặc thời gian chờ trong lượt: run chờ provider ngoài lượt (§3)."""
+
+    def __init__(self, error: ProviderError) -> None:
+        super().__init__(error.describe())
+        self.error = error
+
+
+class ProviderUnusable(ProviderSignal):
+    """Khóa/model không dùng được (`ProviderError.unusable`) khi còn model dự phòng: port chuyển sang model kế tiếp
+    (Spec 120 §6). Không còn model dự phòng thì lỗi gốc đi như lỗi xác định."""
 
     def __init__(self, error: ProviderError) -> None:
         super().__init__(error.describe())

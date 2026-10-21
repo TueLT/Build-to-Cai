@@ -765,16 +765,19 @@ class TracedOpenAI:
     def __init__(self, client: Any, tracer: Tracer) -> None:
         self._client = client
         self._tracer = tracer
-        self.responses = _TracedResponses(client.responses, tracer)
+        # Spec 120: facade của provider khác (Anthropic, Chat Completions) khai `provider`; client OpenAI thì không.
+        self.provider = getattr(client, "provider", "openai")
+        self.responses = _TracedResponses(client.responses, tracer, provider=self.provider)
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._client, name)
 
 
 class _TracedResponses:
-    def __init__(self, responses: Any, tracer: Tracer) -> None:
+    def __init__(self, responses: Any, tracer: Tracer, *, provider: str = "openai") -> None:
         self._responses = responses
         self._tracer = tracer
+        self._provider = provider
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._responses, name)
@@ -807,8 +810,8 @@ class _TracedResponses:
     def _open(self, request: Mapping[str, Any], *, streaming: bool = False) -> Span | None:
         model = request.get("model")
         inputs = self._tracer.safely("mô tả request model", lambda: _model_inputs(request), {})
-        return self._tracer.start_child("openai.responses", "llm", inputs=inputs, metadata={
-            "ls_provider": "openai", "ls_model_name": model, "ls_model_type": "chat",
+        return self._tracer.start_child(f"{self._provider}.responses", "llm", inputs=inputs, metadata={
+            "ls_provider": self._provider, "ls_model_name": model, "ls_model_type": "chat",
             "ls_max_tokens": request.get("max_output_tokens"), "streaming": streaming})
 
     def _finish(self, span: Span | None, response: Any) -> None:

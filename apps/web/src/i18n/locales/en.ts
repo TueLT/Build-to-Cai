@@ -224,6 +224,8 @@ export const en: Translations = {
       attempts_exhausted: 'Retry attempts exhausted',
       loop_budget_exceeded: 'Loop budget exceeded',
       model_call_failed: 'Model call failed',
+      model_refused: 'The model declined this request',
+      model_unavailable: 'The model is not configured on the server',
       model_output_invalid: 'Model returned invalid output',
       tool_error: 'Tool reported an error',
       repeated_tool_error: 'Tool failed repeatedly',
