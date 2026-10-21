@@ -4,7 +4,7 @@ import {
 } from './support/workspace';
 
 /**
- * Spec 011 §5 flow 2 (`_sample_b`): cổng "có điều tra không?" → triage-lead giao kỹ thuật viên →
+ * Spec 011 §5 flow 2 (`_sample_b`): triage-lead giao kỹ thuật viên →
  * kỹ thuật viên mở task, gửi kết quả → run tiếp tục tới effect → requester duyệt và thấy kết quả.
  * Model scripted: tests/e2e/model-scripts/sample-b.json.
  */
@@ -13,9 +13,7 @@ test('agent giao việc cho người → người gửi kết quả → run tớ
   await loginAs(page, 'user-b-desk-head');
   const conversationUrl = await startConversation(page, 'Máy in mạng tầng 3 mất kết nối lặp lại.', 'desk-orchestrator');
 
-  // Cổng điều tra: trả lời nhanh ngay trong ô chat.
-  const quickReplies = page.getByRole('group', { name: 'Trả lời nhanh' });
-  await quickReplies.getByRole('button', { name: 'Có, điều tra' }).click();
+  // Chế độ duyệt mặc định "Tự động" bỏ qua cổng "có điều tra không?" (Spec 054 §1, Q3): agent giao việc ngay.
 
   // triage-lead (agent) giao kỹ thuật viên khả dụng (người) — hiện trong khối hoạt động.
   const activity = page.getByRole('region', { name: 'Hoạt động của Điều phối bàn dịch vụ' });
@@ -53,16 +51,17 @@ test('agent giao việc cho người → người gửi kết quả → run tớ
   await switchPersona(page, 'user-b-desk-head', 'Quản lý bàn dịch vụ chính');
   await page.goto(conversationUrl);
   const dialog = await approveFromConversation(page);
-  await expect(dialog.getByTestId('approval-kind')).toHaveText('Effect của Template');
-  await expect(dialog).toContainText('request_follow_up');
+  await expect(dialog.getByTestId('approval-kind')).toHaveText('Việc có tác động');
+  // Effect `request_follow_up` hiện bằng nhãn đọc được ("Cần làm tiếp"), không lộ action id.
+  await expect(dialog).toContainText('Cần làm tiếp');
+  await expect(dialog).not.toContainText('request_follow_up');
   await expect(dialog).toContainText(`Kết quả hiện trường: done - ${summary}`);
   await expect(dialog.getByRole('region', { name: 'Ứng viên người nhận' })).toContainText('Trưởng nhóm vận hành');
+  // Review UX 04/10 (#12): yêu cầu duyệt hiện kết quả effect ("Đã chuyển việc", submitApproval); không còn tin lặp.
   await submitApproval(dialog);
-  // Review UX 04/10 (#12): phiếu duyệt đã hiện kết quả effect ("Đã chuyển việc", submitApproval); không còn tin lặp.
-  await expect(activity).toContainText(/Đã điều phối \d+ việc/);
 
   // Người nhận effect (ops-lead) có task mới.
   await switchPersona(page, 'user-b-ops-lead', 'Trưởng nhóm vận hành');
-  await page.getByRole('button', { name: /^Nhiệm vụ/ }).click();
+  await page.getByRole('navigation', { name: 'Điều hướng chính' }).getByRole('button', { name: 'Công việc', exact: true }).click();
   await expect(page.getByRole('row', { name: /Khắc phục máy in mạng \(E2E\)/ })).toBeVisible();
 });

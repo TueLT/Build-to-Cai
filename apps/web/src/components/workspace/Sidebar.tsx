@@ -317,8 +317,9 @@ const SidebarView: React.FC<SidebarProps> = ({
   };
 
   // Nút "Hội thoại mới" rồi danh sách hội thoại của một agent (mở từ dòng hoặc từ thẻ ghim).
+  // `data-agent-threads`: neo ổn định theo agent_id (tên hiển thị đổi theo Template) cho test trình duyệt.
   const renderThreads = (agent: AgentRow, agentConversations: ConversationView[]) => (
-    <div className="agent-threads">
+    <div className="agent-threads" data-agent-threads={agent.isAgent ? agent.id : undefined}>
       {/* "Hội thoại mới" ở đầu danh sách để mở ngay, không phải cuộn xuống cuối. */}
       {agent.isAgent && (
         <button type="button" className="btn ghost small" onClick={() => onNewConversation(agent.id)}>
@@ -572,6 +573,7 @@ const SidebarView: React.FC<SidebarProps> = ({
                         aria-expanded={rail ? undefined : open}
                         aria-label={row.name}
                         data-rail-tip={row.name}
+                        data-agent-id={row.id}
                         onClick={() => (rail ? openLatest(row) : setOpenPinnedId(open ? null : row.id))}
                         draggable={!rail}
                         onDragStart={(event) => {
@@ -667,6 +669,7 @@ const SidebarView: React.FC<SidebarProps> = ({
                   className="nav-item agent-toggle"
                   aria-expanded={rail ? undefined : isOpen}
                   data-rail-tip={agent.name}
+                  data-agent-id={agent.isAgent ? agent.id : undefined}
                   onClick={() => (rail ? openLatest(agent) : toggleAgent(agent.id))}
                   draggable={agent.isAgent && !pinBlocked && !rail}
                   onDragStart={(event) => {
