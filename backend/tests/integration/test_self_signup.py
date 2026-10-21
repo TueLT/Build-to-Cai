@@ -9,6 +9,7 @@ mỗi test đẩy org tự đăng ký của test trước về hôm qua để đ
 
 import time
 import uuid
+from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -16,7 +17,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, text
 
 from api.main import create_app
-from persistence.schema import audit_events, google_identities, orgs, principals, role_memberships, template_current
+from persistence.schema import (
+    audit_events, google_identities, orgs, principals, role_memberships, template_current, template_defs,
+)
 from task_services.auth import SESSION_COOKIE, SIGNUP_COOKIE, issue_signup_ticket
 from task_services.platform import PlatformServices
 from task_services.signup import SignupLimitReached, SignupServices
@@ -95,8 +98,12 @@ def test_unknown_google_account_creates_its_own_org(signup, engine):
     assert "Path=/api/v1/auth/signup" in header and "HttpOnly" in header and "Max-Age=1800" in header
     token = set_cookies[SIGNUP_COOKIE]
 
-    view = client.get(SIGNUP, headers=with_ticket(token))
-    assert view.json() == {"email": email, "display_name": "Nguyễn Văn Lập", "available": True}
+    view = client.get(SIGNUP, headers=with_ticket(token)).json()
+    templates = view.pop("templates")
+    assert view == {"email": email, "display_name": "Nguyễn Văn Lập", "available": True}
+    # Spec 162: Template chọn được khi đăng ký; danh mục của deployment chỉ có Template khởi đầu dùng được.
+    assert [item["entry_id"] for item in templates] == ["starter"]
+    assert templates[0]["title"]["en"] == "Start with an admin assistant" and templates[0]["agents"] == 1
 
     created = create(client, token, org_name="Trường Đông Đô Thử", display_name="Cô Lan")
     assert created.status_code == 201, created.text
@@ -210,3 +217,35 @@ def test_disabled_invalid_and_taken(signup, engine, monkeypatch, capsys):
     off = ticket(stranger_sub, stranger_email)
     assert client.get(SIGNUP, headers=with_ticket(off)).json()["code"] == "signup_disabled"
     assert create(client, off).status_code == 404
+
+
+def test_signup_can_start_from_another_catalog_template(signup, engine, monkeypatch):
+    """Spec 162 §3: mục danh mục `signup` khác Template khởi đầu; mục không `signup` hoặc không có → 422."""
+    from template import catalog
+
+    monkeypatch.setenv(catalog.CATALOG_DIRS_ENV, str(Path(__file__).resolve().parents[1] / "fixtures" / "catalog"))
+    catalog._cache.clear()
+    client, _, _ = signup
+    sub, email = unique("content")
+    token = ticket(sub, email)
+    templates = client.get(SIGNUP, headers=with_ticket(token)).json()["templates"]
+    assert [item["entry_id"] for item in templates] == ["starter", "content_team"]
+
+    for refused in ("green_sm_fleet", "khong-co"):
+        response = client.post(CREATE, json={"org_name": "Đội nội dung", "display_name": "Chị Mai", "template": refused},
+                               headers=with_ticket(token))
+        assert (response.status_code, response.json()["code"]) == (422, "template_not_available")
+
+    created = client.post(CREATE, json={"org_name": "Đội nội dung", "display_name": "Chị Mai",
+                                        "template": "content_team"}, headers=with_ticket(token))
+    assert created.status_code == 201, created.text
+    org_id = created.json()["org_id"]
+    with engine.connect() as conn:
+        org = conn.execute(select(orgs).where(orgs.c.org_id == org_id)).mappings().one()
+        source = conn.execute(select(template_defs.c.source).where(
+            template_defs.c.owner_org_id == org_id, template_defs.c.template_id == org["template_id"])).scalar_one()
+        members = set(conn.execute(select(principals.c.principal_id).where(principals.c.org_id == org_id)).scalars())
+    assert org["template_id"] == org_id.removeprefix("org-") and org["name"] == "Đội nội dung"
+    assert "content-editor" in members
+    assert source == catalog.get_entry("content_team").source
+

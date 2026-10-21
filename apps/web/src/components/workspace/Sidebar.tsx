@@ -19,7 +19,7 @@ import { SidebarRooms } from './RoomParts';
 import { toastApiError, toastWarning } from '../common/Toaster';
 import {
   LayoutGrid, CheckSquare, Users, ChevronDown, ChevronRight, Plus, MessageSquare, ShieldCheck,
-  Pin, PinOff, Pause, Ticket, LayoutDashboard, FileCog, Trash2, PanelLeftClose, PanelLeftOpen,
+  Pin, PinOff, Pause, Ticket, LayoutDashboard, FileCog, LibraryBig, Trash2, PanelLeftClose, PanelLeftOpen,
 } from 'lucide';
 import { usePausedSinceLabel } from './pausedSince';
 import { previewText } from './displayText';
@@ -248,10 +248,12 @@ const SidebarView: React.FC<SidebarProps> = ({
     });
   };
 
-  // Người có quyền Quản trị (`showAdmin`): thanh bên gọn — Tổng quan, Template (mục riêng, yêu cầu Project Lead 13/10/2026), Quản trị,
-  // Tickets (xử lý ticket, Spec 065); Cài đặt (Model, Kết nối) nằm ở menu tài khoản;
+  // Người có quyền Quản trị (`showAdmin`): thanh bên gọn — Tổng quan, Template (mục riêng, yêu cầu Project Lead 13/10/2026),
+  // Thư viện (Spec 162, chỉ ở org gốc: space không có thư viện), Quản trị, Tickets (xử lý ticket, Spec 065); Cài đặt (Model,
+  // Kết nối) nằm ở menu tài khoản;
   // khối hội thoại vẫn có nhưng chỉ gồm agent họ chạy được (trợ lý quản trị). Không có Trang chính, Công việc, Agent, Thành viên
   // và phòng chat.
+  const inSpace = Boolean(orgs?.find((org) => org.current)?.parent_org_id);
   const allNavItems: { id: NavPage; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: 'workspace', label: t('nav.workspace'), icon: <MorphIcon icon={LayoutGrid} size={16} /> },
     { id: 'tasks', label: t('nav.tasks'), icon: <MorphIcon icon={CheckSquare} size={16} />, badge: pendingTaskCount },
@@ -260,11 +262,12 @@ const SidebarView: React.FC<SidebarProps> = ({
     ...(showAdmin ? [
       { id: 'overview' as NavPage, label: t('nav.overview'), icon: <MorphIcon icon={LayoutDashboard} size={16} /> },
       { id: 'template' as NavPage, label: t('nav.template'), icon: <MorphIcon icon={FileCog} size={16} /> },
+      ...(inSpace ? [] : [{ id: 'library' as NavPage, label: t('nav.library'), icon: <MorphIcon icon={LibraryBig} size={16} /> }]),
       { id: 'admin' as NavPage, label: t('nav.admin'), icon: <MorphIcon icon={ShieldCheck} size={16} /> },
     ] : []),
     // Cài đặt: chỉ còn trong menu tài khoản ở chân sidebar (15/10/2026), không lặp ở đây.
   ];
-  const ADMIN_NAV: NavPage[] = ['overview', 'template', 'admin', 'tickets'];
+  const ADMIN_NAV: NavPage[] = ['overview', 'template', 'library', 'admin', 'tickets'];
   const navItems = showAdmin
     ? ADMIN_NAV.flatMap((id) => allNavItems.filter((item) => item.id === id))
     : allNavItems;

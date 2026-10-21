@@ -78,7 +78,11 @@ function DocumentsCell({ space }: { space: SpaceView }) {
  * org và role của họ trong space; nâng version, đổi người, tắt/bật space. Chỉ có cấu hình và số đếm: admin không là thành
  * viên của space nên không đọc được nội dung trong đó. Người quản lý space không thêm được vào space (Q2).
  */
-export function SpacesTab({ devUser }: { devUser: string }) {
+export function SpacesTab({ devUser, openFor }: {
+  devUser: string;
+  /** Mở sẵn form Mở space với Template + version này (nút "Mở space" ở thư viện, Spec 162), khi danh sách đã có nó. */
+  openFor?: { template_id: string; version: number };
+}) {
   const { t } = useTranslation();
   const data = useApiResource((signal) => getSpaces({ devUser, signal }), [devUser], undefined, `admin:spaces:${devUser}`);
   const [form, setForm] = useState<Form | null>(null);
@@ -86,7 +90,8 @@ export function SpacesTab({ devUser }: { devUser: string }) {
   // Nhập/xuất space (Spec 161): hộp thoại nhập, space đang xuất, và gói vừa nhập chờ danh sách Template có nó để mở form.
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState<SpaceView | null>(null);
-  const [pending, setPending] = useState<Prefill | null>(null);
+  const [pending, setPending] = useState<Prefill | null>(
+    () => (openFor ? { ...openFor, name: '', slot_values: {}, members: [] } : null));
   // Tab Role & quyền / Template vừa lưu version mới (vd vừa thêm `space.manage`, hoặc định nghĩa mới để nâng space): đọc lại.
   useTemplateVersionUpdates('spaces', () => data.reload());
   useEffect(() => {

@@ -74,6 +74,7 @@ templates/<ten-use-case>/
   rooms.yaml          tùy chọn — phòng chung của nhiều người + nhiều agent (Spec 055)
   skills/<id>/        tùy chọn — quy trình mẫu cho agent: SKILL.md + references/, scripts/, assets/ (Spec 063 §3)
   AGENTS.md           tùy chọn — quy ước chung của team, áp cho mọi agent (Spec 048)
+  library.yaml        tùy chọn — thẻ trong Thư viện Template (Spec 162, §11); không thuộc nội dung Template
   fixtures/           tùy chọn — dữ liệu tổng hợp (tài liệu, số liệu) cho Template mẫu/test
   eval/               tùy chọn — bộ câu hỏi đánh giá cho team AI
 ```
@@ -971,3 +972,40 @@ Lỗi có dạng `<file>: <trường>: <thông báo>`; validator báo **tất c�
 - Logic riêng của một kịch bản trong code core: không được phép.
 
 Tài liệu kỹ thuật chi tiết: [platform core](../implementation/platform-core.md), [Spec 009](../specs/009-platform-core.md), [ADR 010](../decisions/010-knowledge-retrieval-strategies.md), [Spec 012](../specs/012-mcp-m1.md), [Spec 015](../specs/015-unified-agent-graph.md), [Spec 019](../specs/019-moderated-debate.md), [Spec 024](../specs/024-agent-code-sandbox.md), [Spec 026](../specs/026-file-upload.md).
+
+---
+
+## 11. Đưa Template vào Thư viện (Spec 162)
+
+Thư mục `templates/<id>/` có `library.yaml` là một mục của **danh mục** deployment: admin org gốc thấy nó ở trang
+**Thư viện** (thanh bên), xem chi tiết (đội agent, điều agent biết, kỹ năng, việc tự chạy, ứng dụng, role, slot) và bấm
+**Thêm vào tổ chức** để chép thành Template của org (sửa thoải mái, không đổi bản gốc). Mục `signup: true` còn hiện ở bộ
+chọn "Bắt đầu với" lúc tự tạo tổ chức. Thư mục không có `library.yaml` (vd Template test) không vào danh mục.
+
+```yaml
+# templates/<id>/library.yaml — thẻ của Template, không thuộc nội dung Template
+title: {vi: Đội nội dung, en: Content team}          # bắt buộc, đủ hai ngôn ngữ
+summary:                                              # bắt buộc, một câu nói đội này làm gì cho ai
+  vi: Viết bài và lịch đăng cho cửa hàng nhỏ.
+  en: Writes posts and a posting plan for small shops.
+category: marketing      # general | marketing | sales | operations | support
+publisher: cAI           # mặc định cAI
+signup: false            # true: chọn được khi tự tạo tổ chức (cần role org-admin, không có slot bắt buộc)
+sample: false            # true: dữ liệu/kết nối của tổ chức demo, thẻ ghi "Mẫu"
+order: 100               # nhỏ đứng trước
+```
+
+Sửa `library.yaml` không làm "có bản mới"; sửa file khác của Template thì org đã thêm thấy **Có bản mới** và thêm được
+version mới (xem trước kèm khác biệt). `npm run template:validate` và `test_library_catalog` kiểm mọi mục danh mục.
+
+**Quy ước của Template trong danh mục (TP-4).** Template mới cho thư viện theo bốn điều sau:
+
+1. **Tự giới thiệu, gợi ý việc đầu tiên.** Agent đầu tiên (theo tên) có skill khởi động: lần đầu được nhắn thì nói ngắn
+   mình làm được gì cho tổ chức này và đề xuất một việc cụ thể để thử (Template khởi đầu: skill `setting-up-org`).
+2. **Sở thích chưa đặt thì hỏi khi bắt đầu.** Thông tin agent cần mà Template không biết trước (giọng văn, kênh, khung
+   giờ, thư mục làm việc) để trong slot hoặc hỏi ở lượt đầu rồi ghi lại; không đoán, không cài cứng giá trị của một tổ
+   chức cụ thể.
+3. **Trạng thái làm việc ở file, không ở trí nhớ.** Kế hoạch, danh sách việc, bản nháp lưu bằng `files_save` /
+   `plan_update` / tài liệu trên Drive để người và agent khác đọc được; memory chỉ giữ sở thích và bài học.
+4. **Việc tự chạy (routine) của Template tắt cho tới khi người bật.** Ghi rõ trong mô tả routine nó làm gì, lúc nào; cơ
+   chế bật/tắt theo Spec 165.

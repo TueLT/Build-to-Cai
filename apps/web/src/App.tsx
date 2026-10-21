@@ -64,8 +64,10 @@ import { AdminAssistantContext, type AdminAssistant } from './components/workspa
 import { AccountContext, type Account } from './components/settings/accountContext';
 import { BrowserNotifier } from './components/workspace/BrowserNotifier';
 import { changeLanguage } from './i18n';
-import { AdminOverviewPage, AdminTemplatePage, AdminView, AgentThreadView, MembersView, PageFallback, SettingsView, TicketsView }
-  from './lazyPages';
+import {
+  AdminOverviewPage, AdminTemplatePage, AdminView, AgentThreadView, LibraryCatalogDetail, LibraryTemplateDetail, LibraryView,
+  MembersView, PageFallback, SettingsView, TicketsView,
+} from './lazyPages';
 import { Inspector } from './components/workspace/Inspector';
 import { PanelResizeHandle, usePanelWidth } from './components/common/PanelResizeHandle';
 import { NewTaskModal } from './components/workspace/NewTaskModal';
@@ -82,8 +84,8 @@ const NO_CONVERSATIONS: ConversationResource[] = [];
 
 // Inspector hiển thị chi tiết member/task — không liên quan tới nội dung của các trang này.
 // Trang Thành viên có hồ sơ ngay trong trang (Danh bạ: danh sách + hồ sơ), không cần Inspector.
-const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['conversation', 'members', 'overview', 'admin', 'template', 'settings',
-  'tickets'];
+const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['conversation', 'members', 'overview', 'admin', 'template', 'library',
+  'settings', 'tickets'];
 
 /** Spec 065 §8: thông báo của yêu cầu sửa Template (Spec 058, UI đã tháo) ẩn theo cờ. */
 function withoutTemplateChanges(items: NotificationView[] | undefined): NotificationView[] {
@@ -116,6 +118,7 @@ function navPageFromPath(pathname: string): NavPage {
   if (pathname.startsWith('/overview')) return 'overview';
   if (pathname.startsWith('/admin')) return 'admin';
   if (pathname.startsWith('/template')) return 'template';
+  if (pathname.startsWith('/library')) return 'library';
   // Trang Kết nối nằm trong Cài đặt; `/connections` (URL quay về của OAuth connector) chuyển sang `/settings/connectors`.
   if (pathname.startsWith('/settings') || pathname.startsWith('/connections')) return 'settings';
   if (pathname.startsWith('/tickets')) return 'tickets';
@@ -124,20 +127,36 @@ function navPageFromPath(pathname: string): NavPage {
 
 /** Trang Quản trị; thông báo "có yêu cầu sửa Template" mở thẳng tab duyệt qua `state.adminTab`. "Sửa trong Template"
  * ở ma trận Policy theo actor mở trang Template ở agent đó (`state.focusAgent`). Link `cai:page/admin/<tab>` trong chữ
- * của agent (Spec 083) gửi kèm `nonce`: đang ở Quản trị vẫn chuyển sang tab đó (dựng lại view với tab mới). */
+ * của agent (Spec 083) gửi kèm `nonce`: đang ở Quản trị vẫn chuyển sang tab đó (dựng lại view với tab mới).
+ * "Mở space" ở thư viện (Spec 162) gửi `state.openSpace` để tab Spaces mở sẵn form với Template đó. */
 function AdminRoute({ devUser }: { devUser: string }) {
-  const state = useLocation().state as { adminTab?: string; nonce?: number } | null;
+  const state = useLocation().state as { adminTab?: string; openSpace?: { template_id: string; version: number }; nonce?: number } | null;
   const navigate = useNavigate();
-  return <AdminView key={state?.nonce ?? 0} devUser={devUser} initialTab={state?.adminTab}
+  return <AdminView key={state?.nonce ?? 0} devUser={devUser} initialTab={state?.adminTab} openSpace={state?.openSpace}
     onOpenTemplate={(agentId) => navigate('/template', { state: { focusAgent: agentId, nonce: Date.now() } })} />;
 }
 
-/** Trang Template của admin (mục ở thanh bên); `state.focusAgent` / `state.focusSkill` (chip skill, Spec 082) mở thẳng mục đó. */
+/** Trang Template của admin (mục ở thanh bên); `state.focusAgent` / `state.focusSkill` (chip skill, Spec 082) mở thẳng mục đó;
+ * `state.templateId` (thư viện, Spec 162) mở Template org giữ mà không chạy (null = Template org đang dùng). */
 function TemplateRoute({ devUser }: { devUser: string }) {
-  const state = useLocation().state as { focusAgent?: string; focusSkill?: string; nonce?: number } | null;
+  const state = useLocation().state as { focusAgent?: string; focusSkill?: string; templateId?: string | null; nonce?: number } | null;
   const focusId = state?.focusAgent ? `agent:${state.focusAgent}` : state?.focusSkill ? `skill:${state.focusSkill}` : null;
   const focus = useMemo(() => (focusId ? { id: focusId, nonce: state?.nonce ?? 0 } : null), [focusId, state?.nonce]);
-  return <AdminTemplatePage devUser={devUser} focus={focus} />;
+  const hasTemplate = state !== null && state.templateId !== undefined;
+  const open = useMemo(() => (hasTemplate ? { id: state?.templateId ?? null, nonce: state?.nonce ?? 0 } : null),
+    [hasTemplate, state?.templateId, state?.nonce]);
+  return <AdminTemplatePage devUser={devUser} focus={focus} openTemplate={open} />;
+}
+
+/** Thư viện Template (Spec 162): `/library`, `/library/catalog/:entryId`, `/library/templates/:templateId`. */
+function LibraryCatalogRoute({ devUser }: { devUser: string }) {
+  const { entryId = '' } = useParams();
+  return <LibraryCatalogDetail key={entryId} devUser={devUser} entryId={entryId} />;
+}
+
+function LibraryTemplateRoute({ devUser }: { devUser: string }) {
+  const { templateId = '' } = useParams();
+  return <LibraryTemplateDetail key={templateId} devUser={devUser} templateId={templateId} />;
 }
 
 /** Trang Tickets (Spec 065 §7): `/tickets/:number` mở thẳng ticket đó (deep link từ thông báo). */
@@ -166,7 +185,7 @@ const SIGNUP_PATH = '/signup';
 /** Trang chủ sau đăng nhập; `/` chỉ là điểm vào: chưa đăng nhập → /login, đã đăng nhập → đây. */
 const WORKSPACE_PATH = '/workspace';
 /** Đường dẫn người có quyền Quản trị được vào (`/template`, `/connections` tự chuyển hướng sang Quản trị, Cài đặt). */
-const ADMIN_ALLOWED_PATHS = ['/overview', '/admin', '/template', '/tickets', '/settings', '/connections', '/conversations'];
+const ADMIN_ALLOWED_PATHS = ['/overview', '/admin', '/template', '/library', '/tickets', '/settings', '/connections', '/conversations'];
 
 /** Đích sau đăng nhập từ `?next=`; chỉ nhận đường dẫn nội bộ (không "//", không quay lại /login). */
 function safeNextPath(search: string): string {
@@ -1073,6 +1092,9 @@ function WorkspaceApp({
                               {/* Tổng quan và Template của admin là mục riêng ở thanh bên (yêu cầu Project Lead 13/10/2026). */}
                               <Route path="/overview" element={adminAccess === 'no' ? <NoAccessPage /> : <AdminOverviewPage devUser={devUser} />} />
                               <Route path="/template" element={adminAccess === 'no' ? <NoAccessPage /> : <TemplateRoute devUser={devUser} />} />
+                              <Route path="/library" element={adminAccess === 'no' ? <NoAccessPage /> : <LibraryView devUser={devUser} />} />
+                              <Route path="/library/catalog/:entryId" element={adminAccess === 'no' ? <NoAccessPage /> : <LibraryCatalogRoute devUser={devUser} />} />
+                              <Route path="/library/templates/:templateId" element={adminAccess === 'no' ? <NoAccessPage /> : <LibraryTemplateRoute devUser={devUser} />} />
 
                               <Route path="/connections" element={<ConnectionsRedirect />} />
 

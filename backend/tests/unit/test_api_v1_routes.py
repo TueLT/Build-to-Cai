@@ -73,6 +73,11 @@ READ_ROUTES = [
     ("get", "/api/v1/admin/template-config/skills/export"),
     ("post", "/api/v1/admin/template-config/skills/import/preview"),
     ("get", "/api/v1/admin/spaces/{org_id}/export"),
+    # Thư viện Template (Spec 162): đọc cần role.manage; xem trước thêm không ghi gì nên không cần Idempotency-Key.
+    ("get", "/api/v1/admin/library"),
+    ("get", "/api/v1/admin/library/catalog/{entry_id}"),
+    ("get", "/api/v1/admin/library/templates/{template_id}"),
+    ("post", "/api/v1/admin/library/catalog/{entry_id}/preview"),
     # Spaces (Spec 087 §6): org con của org gốc, cần space.manage.
     ("get", "/api/v1/admin/spaces"),
     # Làm mới corpus của space (Spec 087 §6): lặp lại là làm mới lần nữa, không cần Idempotency-Key.
@@ -275,6 +280,9 @@ MUTATIONS = [
     # Nhập gói cai-bundle (Spec 160/161): multipart, áp bản đã xem trước.
     ("post", "/api/v1/admin/template-config/import", "/api/v1/admin/template-config/import", None),
     ("post", "/api/v1/admin/template-config/skills/import", "/api/v1/admin/template-config/skills/import", None),
+    # Thư viện Template (Spec 162): chép mục danh mục thành định nghĩa org sở hữu.
+    ("post", "/api/v1/admin/library/catalog/{entry_id}/add", "/api/v1/admin/library/catalog/starter/add",
+     {"expected_digest": "sha"}),
     # Yêu cầu sửa Template (Spec 058): gửi yêu cầu cho admin duyệt.
     ("post", "/api/v1/template-changes", "/api/v1/template-changes",
      {"operation": "role.update", "target": "reviewer", "body": {"title": "Role sửa", "expected_template_version": 1}}),
@@ -376,6 +384,11 @@ IMPLEMENTED = {
     ("post", "/api/v1/admin/template-config/skills/import/preview"),
     ("post", "/api/v1/admin/template-config/skills/import"),
     ("get", "/api/v1/admin/spaces/{org_id}/export"),
+    ("get", "/api/v1/admin/library"),
+    ("get", "/api/v1/admin/library/catalog/{entry_id}"),
+    ("get", "/api/v1/admin/library/templates/{template_id}"),
+    ("post", "/api/v1/admin/library/catalog/{entry_id}/preview"),
+    ("post", "/api/v1/admin/library/catalog/{entry_id}/add"),
     ("post", "/api/v1/admin/members"),
     ("put", "/api/v1/admin/members/{member_id}"),
     ("delete", "/api/v1/admin/members/{member_id}"),
