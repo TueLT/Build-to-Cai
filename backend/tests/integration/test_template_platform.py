@@ -443,7 +443,8 @@ def test_template_org_end_to_end_with_pinned_version_and_member_context(sample, 
 
         # Trigger từ triggers.yaml: routine do seed tạo, creator là người giám sát, chạy bằng quyền creator.
         page = client.get("/api/v1/routines", headers=headers()).json()["items"]
-        assert [r["routine_id"] for r in page] == [ROUTINE]
+        # Module khác cùng database worker có thể để lại routine đã tắt (trigger bị bỏ khỏi Template): chỉ xét routine bật.
+        assert [r["routine_id"] for r in page if r["enabled"]] == [ROUTINE]
         assert client.post(f"/api/v1/routines/{ROUTINE}/trigger", headers=headers(DIRECTOR)).status_code in {403, 404}
         triggered = client.post(f"/api/v1/routines/{ROUTINE}/trigger", headers=headers())
         assert triggered.status_code == 202, triggered.text

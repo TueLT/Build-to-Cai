@@ -107,10 +107,20 @@ def test_parallel_claims_never_exceed_cap(engine, org):
         thread.start()
     for thread in threads:
         thread.join()
-    with engine.connect() as conn:
-        active = conn.execute(select(func.count()).select_from(turn_requests).where(
-            turn_requests.c.org_id == org, turn_requests.c.status == "active")).scalar_one()
-    assert active == 2 and len([item for item in results if item is not None]) == 2
+
+    def active_count():
+        with engine.connect() as conn:
+            return conn.execute(select(func.count()).select_from(turn_requests).where(
+                turn_requests.c.org_id == org, turn_requests.c.status == "active")).scalar_one()
+
+    # An toàn: không bao giờ vượt trần. Trong vòng song song, worker gặp request đầu hàng đang bị worker khác khóa thì
+    # trả None (SKIP LOCKED) và claim ở lượt poll sau, nên số claim của vòng này có thể ít hơn trần tùy thời điểm.
+    claimed = [item for item in results if item is not None]
+    assert 1 <= active_count() <= 2 and len(claimed) == active_count()
+    # Lượt poll tiếp theo lấp đủ trần rồi dừng.
+    while queue.claim_next() is not None:
+        assert active_count() <= 2
+    assert active_count() == 2
     close_org(engine, org)
 
 
