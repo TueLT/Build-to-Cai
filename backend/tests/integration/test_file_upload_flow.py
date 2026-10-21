@@ -87,7 +87,8 @@ def test_upload_list_download_delete_with_permissions_and_audit(files_api, engin
     file_id = body["file_id"]
 
     # Loại sai, giả đuôi, quá lớn, rỗng: từ chối có mã rõ (acceptance 1).
-    assert upload(client, headers, conversation_id, "bao-cao.pdf", b"%PDF-1.7").json()["code"] == "file_type_not_allowed"
+    assert upload(client, headers, conversation_id, "trinh-chieu.pptx", b"PK\x03\x04").json()["code"] == \
+        "file_type_not_allowed"
     fake = upload(client, headers, conversation_id, "anh.png", CSV)
     assert (fake.status_code, fake.json()["code"]) == (422, "file_content_mismatch")
     monkeypatch.setenv("CAI_UPLOAD_MAX_BYTES", "20")

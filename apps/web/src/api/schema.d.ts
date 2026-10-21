@@ -684,7 +684,9 @@ export interface paths {
      * @description Tải một file lên hội thoại (multipart, phần `file`). Quyền như gửi tin nhắn: kiểm thành viên + `conversation.read`
      * **trước khi đọc body**, rồi `conversation.write` bind tên + sha256. Loại kiểm theo đuôi và nội dung thật (415
      * `file_type_not_allowed`, 422 `file_content_mismatch`/`file_empty`), 413 `file_too_large`, 411 khi thiếu
-     * `Content-Length`. Idempotent theo Idempotency-Key. Audit `file.uploaded` (không nội dung).
+     * `Content-Length`. PDF/DOCX (Spec 169): chữ được rút ngay (`text_meta`); 422 `file_encrypted` khi PDF có mật khẩu
+     * mở, 422 `file_unreadable` khi quá nặng/quá lâu, 503 `document_text_busy` khi đang rút quá nhiều tài liệu cùng lúc.
+     * Idempotent theo Idempotency-Key. Audit `file.uploaded` (không nội dung).
      */
     post: operations["upload_conversation_file"];
   };
@@ -3821,6 +3823,7 @@ export interface components {
       /** Source Run Id */
       source_run_id?: string | null;
       table_meta?: components["schemas"]["FileTableMeta"] | null;
+      text_meta?: components["schemas"]["FileTextMeta"] | null;
       /** Uploader Ref */
       uploader_ref: string;
     };
@@ -4695,6 +4698,27 @@ export interface components {
        * @default []
        */
       sheets?: components["schemas"]["FileSheetView"][];
+    };
+    /**
+     * FileTextMeta
+     * @description Chữ rút từ tài liệu PDF/DOCX lúc tải lên (Spec 169): agent đọc phần chữ này; `chars = 0` là tài liệu không có lớp
+     * chữ (bản scan), agent không đọc được nội dung.
+     */
+    FileTextMeta: {
+      /** Chars */
+      chars: number;
+      /**
+       * Format
+       * @enum {string}
+       */
+      format: "pdf" | "docx";
+      /** Pages */
+      pages?: number | null;
+      /**
+       * Truncated
+       * @default false
+       */
+      truncated?: boolean;
     };
     /**
      * GuidanceReceipt
@@ -14184,7 +14208,9 @@ export interface operations {
    * @description Tải một file lên hội thoại (multipart, phần `file`). Quyền như gửi tin nhắn: kiểm thành viên + `conversation.read`
    * **trước khi đọc body**, rồi `conversation.write` bind tên + sha256. Loại kiểm theo đuôi và nội dung thật (415
    * `file_type_not_allowed`, 422 `file_content_mismatch`/`file_empty`), 413 `file_too_large`, 411 khi thiếu
-   * `Content-Length`. Idempotent theo Idempotency-Key. Audit `file.uploaded` (không nội dung).
+   * `Content-Length`. PDF/DOCX (Spec 169): chữ được rút ngay (`text_meta`); 422 `file_encrypted` khi PDF có mật khẩu
+   * mở, 422 `file_unreadable` khi quá nặng/quá lâu, 503 `document_text_busy` khi đang rút quá nhiều tài liệu cùng lúc.
+   * Idempotent theo Idempotency-Key. Audit `file.uploaded` (không nội dung).
    */
   upload_conversation_file: {
     parameters: {
@@ -14201,7 +14227,7 @@ export interface operations {
         "multipart/form-data": {
           /**
            * Format: binary
-           * @description CSV, XLSX, TXT, MD, JSON, PNG hoặc JPG; tối đa CAI_UPLOAD_MAX_BYTES.
+           * @description CSV, XLSX, TXT, MD, JSON, PNG, JPG, PDF hoặc DOCX; tối đa CAI_UPLOAD_MAX_BYTES.
            */
           file: string;
         };
@@ -14264,6 +14290,12 @@ export interface operations {
       };
       /** @description Not Implemented */
       501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };

@@ -1,0 +1,26 @@
+{
+  "format_version": 1,
+  "rules": [
+    {
+      "agent": "sample-orchestrator",
+      "objective_contains": "DOC-E2E",
+      "when": ["attachments"],
+      "outcome": {
+        "outcome_kind": "final",
+        "summary": "DOC-E2E đã nhận {attachments}",
+        "report": {
+          "observations": [
+            {"statement": "Người dùng đã đính kèm brief và hướng dẫn thương hiệu", "claim_type": "observation",
+             "source_refs": "$attachment_source_ids"}
+          ],
+          "source_refs": "$attachment_source_ids"
+        }
+      }
+    },
+    {
+      "agent": "sample-orchestrator",
+      "objective_contains": "DOC-E2E",
+      "outcome": {"outcome_kind": "final", "summary": "DOC-E2E không thấy tài liệu đính kèm nào"}
+    }
+  ]
+}

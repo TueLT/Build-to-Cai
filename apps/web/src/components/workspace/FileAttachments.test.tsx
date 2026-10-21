@@ -30,7 +30,7 @@ describe('FileAttachments', () => {
     const onRemove = vi.fn();
     const items: ComposerAttachment[] = [
       { localId: 'a', name: 'ghi-chu.txt', size: 10, status: 'uploading', progress: 0.4 },
-      { localId: 'b', name: 'bao-cao.pdf', size: 10, status: 'error', progress: 0,
+      { localId: 'b', name: 'trinh-chieu.pptx', size: 10, status: 'error', progress: 0,
         error: new ApiError(415, { code: 'file_type_not_allowed', message: 'x' }) },
       { localId: 'c', name: 'lon.csv', size: 10, status: 'error', progress: 0,
         error: new ApiError(413, { code: 'file_too_large', message: 'x' }) },
@@ -39,10 +39,32 @@ describe('FileAttachments', () => {
     render(<ComposerAttachmentChips items={items} onRemove={onRemove} />);
     expect(screen.getByRole('progressbar', { name: 'Đang tải lên ghi-chu.txt' })).toHaveAttribute('aria-valuenow', '40');
     const alerts = screen.getAllByRole('alert').map((item) => item.textContent);
-    expect(alerts).toEqual(['bao-cao.pdf: chỉ nhận CSV, XLSX, TXT, MD, JSON, PNG, JPG.', 'lon.csv: file quá lớn.']);
+    expect(alerts).toEqual(['trinh-chieu.pptx: chỉ nhận CSV, XLSX, TXT, MD, JSON, PNG, JPG, PDF, DOCX.',
+      'lon.csv: file quá lớn.']);
     expect(screen.getByText('2.0 KB')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Bỏ anh.png' }));
     expect(onRemove).toHaveBeenCalledWith('d');
+  });
+
+  it('Spec 169: tài liệu PDF/DOCX — đang đọc chữ, số trang, bản scan không có chữ, PDF có mật khẩu', () => {
+    const items: ComposerAttachment[] = [
+      { localId: 'a', name: 'brief.pdf', size: 10, status: 'uploading', progress: 1 },
+      { localId: 'b', name: 'huong-dan.docx', size: 2048, status: 'ready', progress: 1, fileId: 'cf_2',
+        textMeta: { format: 'docx', pages: 4, chars: 900, truncated: false } },
+      { localId: 'c', name: 'scan.pdf', size: 2048, status: 'ready', progress: 1, fileId: 'cf_3',
+        textMeta: { format: 'pdf', pages: 1, chars: 0, truncated: false } },
+      { localId: 'd', name: 'dai.pdf', size: 2048, status: 'ready', progress: 1, fileId: 'cf_4',
+        textMeta: { format: 'pdf', pages: 900, chars: 1_000_000, truncated: true } },
+      { localId: 'e', name: 'khoa.pdf', size: 10, status: 'error', progress: 0,
+        error: new ApiError(422, { code: 'file_encrypted', message: 'x' }) },
+    ];
+    render(<ComposerAttachmentChips items={items} onRemove={vi.fn()} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Đang đọc chữ trong brief.pdf…');
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(screen.getByText('2.0 KB · 4 trang')).toBeInTheDocument();
+    expect(screen.getByText('Không có chữ đọc được (có thể là bản scan): agent không đọc được nội dung.')).toBeInTheDocument();
+    expect(screen.getByText('Tài liệu dài: agent chỉ đọc được phần đầu.')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('khoa.pdf: PDF có mật khẩu. Bỏ mật khẩu rồi tải lên lại.');
   });
 
   it('Spec 063 §3: thẻ tải xuống dưới câu trả lời cuối — tên · cỡ · Tải xuống, bấm tải đúng file', async () => {

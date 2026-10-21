@@ -3,7 +3,8 @@
 Quyền (mọi quyết định qua `PlatformServices.authorize`, có audit):
 
 - Tải lên: thành viên hội thoại (phòng: thành viên phòng) + `conversation.read` **trước khi đọc body** (`check_upload`),
-  rồi `conversation.write` bind digest (tên + sha256) sau khi kiểm nội dung (như gửi tin nhắn).
+  rồi `conversation.write` bind digest (tên + sha256) sau khi kiểm nội dung (như gửi tin nhắn). PDF/DOCX (Spec 169):
+  chữ được rút trong process con có trần (`task_services.document_text`) trước khi lưu.
 - Liệt kê, tải về: như đọc hội thoại (thành viên + `conversation.read`; phòng: thành viên phòng). File đã xóa → 410
   `file_deleted`; nội dung không còn trong kho blob (volume mất/xóa tay, Spec 064) → 410 `file_content_missing`. File
   agent lưu (`origin = agent`, Spec 031 §1, Q20): theo câu trả lời đã tạo ra nó — còn "Chỉ bạn thấy"
@@ -24,12 +25,14 @@ from governance.auth.actions import Action, ResourceType
 from persistence.blobs import BlobNotFound
 from persistence.conversation_files import PgConversationFiles, UploadIdempotencyConflict
 from runtime_config import upload_max_bytes, upload_max_files_per_message
+from task_services import document_text
 from task_services.platform import Conflict, Denied, NotFound
 
 UPLOAD_ACTION = "conversation.file.upload"
 
 # Mã lỗi → HTTP status (Spec 026 acceptance 1: từ chối có mã lỗi rõ).
-_STATUS = {"file_type_not_allowed": 415, "file_content_mismatch": 422, "file_empty": 422, "file_too_large": 413}
+_STATUS = {"file_type_not_allowed": 415, "file_content_mismatch": 422, "file_empty": 422, "file_too_large": 413,
+           "file_encrypted": 422, "file_unreadable": 422}
 
 
 def upload_error(rejected: UploadRejected) -> ApiError:
@@ -82,6 +85,7 @@ class FileServices:
             raise too_large(ticket.max_bytes)
         try:
             inspected: InspectedFile = inspect_upload(filename, content)
+            document = document_text.extract(inspected.extension, content) if inspected.document else None
         except UploadRejected as rejected:
             raise upload_error(rejected) from None
         sha256 = hashlib.sha256(content).hexdigest()
@@ -93,7 +97,9 @@ class FileServices:
         try:
             return self._files.create(org_id=ticket.org_id, conversation_id=ticket.conversation_id,
                                       uploader=ticket.user_id, inspected=inspected, content=content, sha256=sha256,
-                                      idempotency_key=idempotency_key, payload_digest=digest)
+                                      idempotency_key=idempotency_key, payload_digest=digest,
+                                      document_text=document.text if document else None,
+                                      text_meta=document.meta(inspected.extension) if document else None)
         except UploadIdempotencyConflict as exc:
             raise Conflict("idempotency_key đã dùng với file khác") from exc
 

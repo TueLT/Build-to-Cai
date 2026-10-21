@@ -1,7 +1,8 @@
 """Lưu trữ cho file tải lên hội thoại (Spec 026): metadata trong PostgreSQL, nội dung trong kho blob (Spec 064).
 
 - `ConversationFileContent`: nội dung file theo (org, `sha256`) trong kho blob (`persistence.blobs`); blob ghi **trước**
-  dòng metadata. Dòng cũ còn byte trong cột `conversation_files.content` (trước migration 0059, chưa chạy
+  dòng metadata. PDF/DOCX (Spec 169) có thêm blob chữ đã rút (`text_sha256`); `read_text` trả chữ đó, file văn bản
+  khác trả nội dung decode UTF-8. Dòng cũ còn byte trong cột `conversation_files.content` (trước migration 0059, chưa chạy
   `npm run storage:migrate-blobs`) vẫn đọc từ PostgreSQL. Ghi mới luôn để `content` NULL.
 - `PgConversationFiles`: tạo (idempotent theo Idempotency-Key, audit `file.uploaded`), đọc metadata/nội dung, xóa mềm
   (audit `file.deleted`), kiểm `attachment_refs` thuộc đúng hội thoại, và **file một run được thấy**
@@ -69,6 +70,17 @@ class ConversationFileContent:
             return bytes(row.content)
         return self.blobs.get(row.org_id, row.sha256)
 
+    def read_text(self, conn: Connection, *, file_id: str) -> str:
+        """Chữ để agent đọc: chữ rút từ PDF/DOCX (Spec 169) nếu có, không thì nội dung decode UTF-8."""
+        row = conn.execute(select(conversation_files.c.org_id, conversation_files.c.text_sha256,
+                                  conversation_files.c.text_meta).where(
+            conversation_files.c.file_id == file_id)).one_or_none()
+        if row is not None and row.text_sha256:
+            return self.blobs.get(row.org_id, row.text_sha256).decode("utf-8")
+        if row is not None and row.text_meta is not None:
+            return ""  # tài liệu không có lớp chữ: không decode byte PDF/DOCX thành "chữ"
+        return self.read(conn, file_id=file_id).decode("utf-8-sig", errors="replace")
+
     def ensure_blob(self, conn: Connection, *, file_id: str) -> tuple[str, str]:
         """Blob của file có trong kho (dòng cũ còn byte trong DB thì chép sang; đã có thì làm mới mtime cho GC) — trước
         khi một dòng khác (vd `run_files` đính kèm) trỏ tới cùng digest. Trả (org_id, sha256)."""
@@ -96,11 +108,14 @@ class PgConversationFiles:
     # --- Ghi ---
 
     def create(self, *, org_id: str, conversation_id: str, uploader: str, inspected: InspectedFile, content: bytes,
-               sha256: str, idempotency_key: str, payload_digest: str) -> dict[str, Any]:
+               sha256: str, idempotency_key: str, payload_digest: str, document_text: str | None = None,
+               text_meta: dict[str, Any] | None = None) -> dict[str, Any]:
         """Blob trước (Spec 064), rồi metadata + idempotency key + audit `file.uploaded` trong một transaction. Lần gọi
-        lặp cùng Idempotency-Key ghi lại cùng blob (cùng digest, không tốn chỗ)."""
+        lặp cùng Idempotency-Key ghi lại cùng blob (cùng digest, không tốn chỗ). `document_text` (Spec 169): chữ rút từ
+        PDF/DOCX, ghi thành blob riêng (rỗng → không ghi, `text_meta.chars = 0`)."""
         if self._content.write(org_id, content) != sha256:
             raise ValueError("sha256 không khớp nội dung file")
+        text_sha256 = self._content.write(org_id, document_text.encode("utf-8")) if document_text else None
         with self._engine.begin() as conn:
             conn.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
                          {"key": f"{org_id}:{uploader}:{UPLOAD_OPERATION}:{idempotency_key}"})
@@ -116,7 +131,7 @@ class PgConversationFiles:
             conn.execute(insert(conversation_files).values(
                 file_id=file_id, org_id=org_id, conversation_id=conversation_id, uploader_ref=uploader,
                 name=inspected.name, mime_type=inspected.mime_type, kind=inspected.kind, size_bytes=len(content),
-                sha256=sha256, table_meta=inspected.table_meta))
+                sha256=sha256, table_meta=inspected.table_meta, text_sha256=text_sha256, text_meta=text_meta))
             conn.execute(insert(idempotency_keys).values(
                 org_id=org_id, requester_id=uploader, operation=UPLOAD_OPERATION, idempotency_key=idempotency_key,
                 payload_digest=payload_digest, result_ref={"file_id": file_id, "conversation_id": conversation_id}))
@@ -159,6 +174,12 @@ class PgConversationFiles:
         with self._engine.connect() as conn:
             self._meta(conn, org_id, file_id)
             return self._content.read(conn, file_id=file_id)
+
+    def text(self, org_id: str, file_id: str) -> str:
+        """Chữ để đọc (Spec 169: chữ rút từ PDF/DOCX nếu có, không thì nội dung decode UTF-8)."""
+        with self._engine.connect() as conn:
+            self._meta(conn, org_id, file_id)
+            return self._content.read_text(conn, file_id=file_id)
 
     def list_files(self, org_id: str, conversation_id: str) -> list[dict[str, Any]]:
         """File chưa xóa của hội thoại, mới nhất trước."""
@@ -219,6 +240,10 @@ class PgRunAttachments:
     def content(self, file_id: str) -> bytes:
         with self._engine.connect() as conn:
             return self._content.read(conn, file_id=file_id)
+
+    def text(self, file_id: str) -> str:
+        with self._engine.connect() as conn:
+            return self._content.read_text(conn, file_id=file_id)
 
 
 def _refs(values) -> list[str]:
