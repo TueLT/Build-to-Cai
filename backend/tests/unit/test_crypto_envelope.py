@@ -48,8 +48,9 @@ def test_local_envelope_detects_tampering_and_a_different_master_key():
     with pytest.raises(CryptoError):
         envelope.open(Sealed(flipped, sealed.wrapped_key, sealed.key_id), org_id="org-a", purpose="p")
     with pytest.raises(CryptoError):
-        envelope.open(Sealed(sealed.ciphertext, sealed.wrapped_key[:-1] + b"\0", sealed.key_id), org_id="org-a",
-                      purpose="p")
+        # Lật một bit của byte cuối (tag GCM ngẫu nhiên): thay bằng b"\0" không đổi gì khi byte đó vốn là 0 (1/256 lượt).
+        tampered_key = sealed.wrapped_key[:-1] + bytes([sealed.wrapped_key[-1] ^ 1])
+        envelope.open(Sealed(sealed.ciphertext, tampered_key, sealed.key_id), org_id="org-a", purpose="p")
     with pytest.raises(CryptoError):
         local().open(sealed, org_id="org-a", purpose="p")
 
