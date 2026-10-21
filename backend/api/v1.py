@@ -53,9 +53,11 @@ from task_services.files import FileServices, too_large
 from task_services.agent_threads import AgentThreadServices
 from task_services.memory import MemoryServices
 from task_services.rooms import RoomServices
+from task_services.feedback import FeedbackServices
 from task_services.search import SearchServices
 
 from api.schemas.commands import (
+    SubmitFeedbackCommand,
     CancelRequestCommand,
     CancelTaskCommand,
     CreateConversationCommand,
@@ -92,6 +94,7 @@ from api.schemas.configuration import (
 )
 from api.schemas.views import (
     AcceptedRequest,
+    FeedbackReceipt,
     ConversationSummaryPage,
     AgentThreadPage,
     AgentThreadView,
@@ -1106,6 +1109,20 @@ def update_user_preferences(body: UpdateUserPreferencesCommand, idempotency_key:
         idempotency_key=idempotency_key, calendar_freebusy_shared=body.calendar_freebusy_shared, locale=body.locale,
         notification_preferences=None if body.notification_preferences is None
         else body.notification_preferences.model_dump()))
+
+
+# --- Góp ý trong app (Spec 140 §7) ---
+
+
+@router.post("/feedback", response_model=FeedbackReceipt, status_code=status.HTTP_201_CREATED,
+             responses={**_MUTATION_ERRORS, 429: _ERROR}, tags=["preferences"])
+def submit_feedback(body: SubmitFeedbackCommand, idempotency_key: IdempotencyKey, request: Request, caller: Caller,
+                    services: Services) -> FeedbackReceipt:
+    """Gửi góp ý cho admin (owner rule S2 `feedback.submit`): loại, nội dung, trang và phiên bản web; server ghi user agent
+    rút gọn. Tối đa 20 góp ý mỗi người mỗi ngày (429 `feedback_rate_limited`). Audit `feedback.submitted`."""
+    return FeedbackReceipt.model_validate(FeedbackServices(services).submit(
+        caller, category=body.category, message=body.message, page_path=body.page_path, app_version=body.app_version,
+        user_agent=request.headers.get("user-agent"), idempotency_key=idempotency_key))
 
 
 # --- Agent configuration (Spec 007) ---

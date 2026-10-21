@@ -172,3 +172,21 @@ def test_worker_retry_backoff_defaults_and_validation(monkeypatch):
             scoped.setenv("CAI_WORKER_RETRY_BACKOFF_SECONDS", raw)
             with pytest.raises(ConfigurationError, match="CAI_WORKER_RETRY_BACKOFF_SECONDS"):
                 RunnerSettings.from_env()
+
+
+def test_support_links_are_optional_absolute_and_https_outside_local(monkeypatch):
+    """Spec 140 §7: link trang trạng thái / trung tâm trợ giúp; bỏ trống = None, sai → từ chối khởi động."""
+    from runtime_config import support_links
+
+    monkeypatch.delenv("CAI_STATUS_PAGE_URL", raising=False)
+    monkeypatch.delenv("CAI_HELP_CENTER_URL", raising=False)
+    assert (support_links().status_page_url, support_links().help_center_url) == (None, None)
+    monkeypatch.setenv("CAI_STATUS_PAGE_URL", "https://status.example.com")
+    assert support_links().status_page_url == "https://status.example.com"
+    monkeypatch.setenv("CAI_HELP_CENTER_URL", "help.example.com")
+    with pytest.raises(ConfigurationError, match="CAI_HELP_CENTER_URL"):
+        support_links()
+    monkeypatch.setenv("CAI_HELP_CENTER_URL", "http://help.example.com")
+    monkeypatch.setenv("CAI_ENV", "production")
+    with pytest.raises(ConfigurationError, match="https"):
+        support_links()

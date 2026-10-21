@@ -75,6 +75,8 @@ jobs:
           push: true
           provenance: false
           sbom: false
+          # Spec 140 §7: phiên bản hiện ở Trợ giúp và gửi kèm góp ý.
+          build-args: CAI_BUILD_SHA=${{ github.sha }}
           tags: ${{ steps.ecr.outputs.registry }}/${{ env.PREFIX }}/web:${{ github.sha }}
           cache-from: type=gha,scope=web
           cache-to: type=gha,mode=max,scope=web

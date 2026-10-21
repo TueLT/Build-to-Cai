@@ -355,6 +355,13 @@ export function renameConversation(conversationId: string, title: string | null,
   });
 }
 
+export type FeedbackCategory = Schemas['SubmitFeedbackCommand']['category'];
+export type FeedbackReceipt = Schemas['FeedbackReceipt'];
+/** Spec 140 §7: gửi góp ý cho admin; 429 `feedback_rate_limited` khi quá 20 góp ý trong 24 giờ. */
+export function submitFeedback(body: Schemas['SubmitFeedbackCommand'], options: CallOptions): Promise<FeedbackReceipt> {
+  return request<FeedbackReceipt>('/feedback', { ...options, method: 'POST', body });
+}
+
 /** Spec 140 D4: tin nhắn và tệp khớp mọi từ của `q` (không dấu) trong hội thoại người xem đọc được, mới nhất trước. */
 export function searchWorkspace(q: string, options: CallOptions & { limit?: number }): Promise<SearchResults> {
   const { limit, ...rest } = options;
@@ -915,6 +922,8 @@ export type AdminApprovalPage = Schemas['AdminApprovalPage'];
 export type AdminConnectorsView = Schemas['AdminConnectorsView'];
 export type AdminAuditEventView = Schemas['AdminAuditEventView'];
 export type AdminAuditPage = Schemas['AdminAuditPage'];
+export type AdminFeedbackView = Schemas['AdminFeedbackView'];
+export type AdminFeedbackPage = Schemas['AdminFeedbackPage'];
 export type AdminTemplateVersionView = Schemas['AdminTemplateVersionView'];
 export type AdminTemplateVersionPage = Schemas['AdminTemplateVersionPage'];
 export type AdminTemplateDiffView = Schemas['AdminTemplateDiffView'];
@@ -954,6 +963,8 @@ export const listAdminRequests = (options: CallOptions & { query?: AdminQuery })
 export const listAdminApprovals = (options: CallOptions & { query?: AdminQuery }) => adminList<AdminApprovalPage>('approvals', options);
 export const getAdminConnectors = (options: CallOptions) => request<AdminConnectorsView>('/admin/connectors', options);
 export const listAdminAudit = (options: CallOptions & { query?: AdminQuery }) => adminList<AdminAuditPage>('audit', options);
+/** Spec 140 §7: góp ý trong app, mới nhất trước (admin org gốc thấy cả góp ý từ space). */
+export const listAdminFeedback = (options: CallOptions & { query?: AdminQuery }) => adminList<AdminFeedbackPage>('feedback', options);
 export const listAdminTemplateVersions = (options: CallOptions & { query?: AdminQuery }) =>
   adminList<AdminTemplateVersionPage>('template-versions', options);
 export const getAdminTemplateDiff = (fromVersion: number, toVersion: number, options: CallOptions) =>
@@ -1237,6 +1248,9 @@ export const setTicketStatus = (number: number, status: TicketStatus, options: C
 export interface AuthConfigView {
   google_enabled: boolean;
   dev_identity_enabled: boolean;
+  /** Spec 140 §7: link trang trạng thái / trung tâm trợ giúp ngoài của deployment (null = chưa cấu hình). */
+  status_page_url?: string | null;
+  help_center_url?: string | null;
 }
 /** `GET /auth/me`: principal của phiên hiện hành; `auth_method = google` khi đi bằng cookie `cai_session`. */
 export interface AuthMeView {

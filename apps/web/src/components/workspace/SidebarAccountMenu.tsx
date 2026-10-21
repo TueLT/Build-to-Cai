@@ -1,7 +1,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { Check, ChevronsUpDown, LogOut, Settings } from 'lucide';
+import { Check, ChevronsUpDown, CircleHelp, LogOut, MessageSquareHeart, Settings } from 'lucide';
 import { MorphIcon } from '../common/MorphIcon';
 import type { Persona } from '../../types/cai-workspace';
 import type { OrgMembership } from '../../api/client';
@@ -12,13 +12,17 @@ const MENU_ITEMS = '[role="menuitem"], [role="menuitemradio"]';
  * Chân sidebar: bấm thẻ tài khoản (thu gọn: avatar) mở menu nhỏ — tên, mã đăng nhập, Cài đặt, Đăng xuất — như Linear/Slack,
  * thay cho nút Đăng xuất đứng riêng (dễ bấm nhầm). Menu vẽ ra body (fixed) để không bị thanh 64px hay vùng cuộn cắt: bản đầy
  * đủ mở lên trên thẻ, bản thu gọn mở sang phải avatar. Esc hoặc bấm ra ngoài thì đóng; mũi tên lên/xuống chuyển mục.
- * Người ở nhiều org (Spec 087 §7: org gốc và space) chọn org đang làm việc ngay trong menu này.
+ * Người ở nhiều org (Spec 087 §7: org gốc và space) chọn org đang làm việc ngay trong menu này. Spec 140 §7: Trợ giúp và
+ * Gửi góp ý cũng ở đây (như menu tài khoản của ChatGPT), không thêm nút riêng ở chân sidebar.
  */
-export function SidebarAccountMenu({ persona, rail, onOpenSettings, onLogout, orgs = [], onSwitchOrg }: {
+export function SidebarAccountMenu({ persona, rail, onOpenSettings, onOpenHelp, onSendFeedback, onLogout, orgs = [], onSwitchOrg }: {
   persona: Persona;
   rail: boolean;
   /** Không truyền thì menu không có mục Cài đặt. */
   onOpenSettings?: () => void;
+  /** Spec 140 §7: trang Trợ giúp và hộp thoại góp ý; không truyền thì không có mục. */
+  onOpenHelp?: () => void;
+  onSendFeedback?: () => void;
   onLogout: () => void;
   /** Org của người dùng (org gốc trước); từ hai org trở lên thì menu có mục chọn org. */
   orgs?: OrgMembership[];
@@ -153,6 +157,19 @@ export function SidebarAccountMenu({ persona, rail, onOpenSettings, onLogout, or
               {t('nav.settings')}
             </button>
           )}
+          {onOpenHelp && (
+            <button type="button" role="menuitem" onClick={() => run(onOpenHelp)} className="account-menu-item">
+              <MorphIcon icon={CircleHelp} size={14} className="flex-none text-[var(--muted-foreground)]" />
+              {t('nav.help')}
+            </button>
+          )}
+          {onSendFeedback && (
+            <button type="button" role="menuitem" onClick={() => run(onSendFeedback)} className="account-menu-item">
+              <MorphIcon icon={MessageSquareHeart} size={14} className="flex-none text-[var(--muted-foreground)]" />
+              {t('nav.sendFeedback')}
+            </button>
+          )}
+          <div className="mx-1 my-1 border-t border-[var(--border)]" aria-hidden="true" />
           <button type="button" role="menuitem" onClick={() => run(onLogout)} className="account-menu-item">
             <MorphIcon icon={LogOut} size={14} className="flex-none text-[var(--muted-foreground)]" />
             {t('auth.logout', 'Đăng xuất')}

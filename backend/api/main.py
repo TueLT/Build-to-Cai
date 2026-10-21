@@ -35,7 +35,7 @@ from observability.logs import configure_logging, json_logging_enabled
 from observability.otel import instrument_app, setup_tracing
 from runtime_config import (
     answer_streaming_enabled, apply_tracing_policy, data_dir, deployment_environment, google_signin_settings,
-    meeting_settings, provider_retry_settings, signup_daily_limit,
+    meeting_settings, provider_retry_settings, signup_daily_limit, support_links,
 )
 
 
@@ -94,6 +94,8 @@ def create_app() -> FastAPI:
     meeting_settings()
     # Spec 098: giới hạn tự đăng ký org mỗi ngày.
     signup_daily_limit()
+    # Spec 140 §7: link trang trạng thái và trung tâm trợ giúp.
+    support_links()
     # Spec 064: gốc kho file (`CAI_DATA_DIR`) sai thì từ chối khởi động.
     data_dir()
     # Spec 103: log JSON (trace_id, che secret) khi CAI_LOG_FORMAT=json; span OpenTelemetry khi CAI_OTEL_ENABLED=true.

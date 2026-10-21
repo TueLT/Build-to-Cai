@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { signIn } from './support/ux';
+import { signIn, signOut } from './support/ux';
 
 /**
  * Spec 140 D15 (check E4): không có lỗi axe mức serious/critical (WCAG 2.1 A/AA) trên các trang hành trình, cho người dùng
@@ -19,9 +19,9 @@ async function seriousViolations(page: Page) {
 
 const MEMBER_PAGES = ['/workspace', '/conversations/new', '/tasks', '/members', '/settings/profile',
   '/settings/preferences', '/settings/notifications', '/settings/connectors', '/settings/approval', '/tickets',
-  '/khong-co-trang-nay'];
+  '/help#help-gettingStarted', '/khong-co-trang-nay'];
 const ADMIN_PAGES = ['/overview', '/admin', '/template', '/library', '/library/catalog/green_sm_fleet', '/tickets',
-  '/settings/model'];
+  '/settings/model', '/help'];
 
 test('trang đăng nhập', { tag: ['@goal:E4'] }, async ({ page }) => {
   await page.goto('/login');
@@ -49,6 +49,20 @@ test('bảng tìm kiếm và danh sách phím tắt', { tag: ['@goal:E4'] }, asy
   await page.keyboard.press('Shift+?');
   await expect(page.getByRole('dialog', { name: 'Phím tắt' })).toBeVisible();
   expect({ dialog: 'shortcuts', violations: await seriousViolations(page) }).toEqual({ dialog: 'shortcuts', violations: [] });
+});
+
+test('hộp thoại góp ý và tab Góp ý của quản trị', { tag: ['@goal:E4'] }, async ({ page }) => {
+  await signIn(page, 'user-sample-manager');
+  await page.goto('/help');
+  await page.getByRole('button', { name: /^Gửi góp ý/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Gửi góp ý' })).toBeVisible();
+  expect({ dialog: 'feedback', violations: await seriousViolations(page) }).toEqual({ dialog: 'feedback', violations: [] });
+  await page.keyboard.press('Escape');
+  await signOut(page);
+  await signIn(page, 'user-sample-admin');
+  await page.goto('/admin');
+  await page.getByRole('tab', { name: 'Góp ý' }).click();
+  expect({ tab: 'feedback', violations: await seriousViolations(page) }).toEqual({ tab: 'feedback', violations: [] });
 });
 
 test('trang của quản trị viên', { tag: ['@goal:E4'] }, async ({ page }) => {

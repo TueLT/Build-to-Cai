@@ -190,7 +190,8 @@
           "template.propose",
           "ticket.create",
           "ticket.manage",
-          "space.manage"
+          "space.manage",
+          "feedback.submit"
         ],
         "title": "Action",
         "type": "string"
@@ -1107,6 +1108,35 @@
         "title": "AdminFeedbackMetricsView",
         "type": "object"
       },
+      "AdminFeedbackPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AdminFeedbackView"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "AdminFeedbackPage",
+        "type": "object"
+      },
       "AdminFeedbackSeries": {
         "additionalProperties": false,
         "properties": {
@@ -1146,6 +1176,108 @@
           "avg"
         ],
         "title": "AdminFeedbackSeries",
+        "type": "object"
+      },
+      "AdminFeedbackView": {
+        "additionalProperties": false,
+        "description": "Một góp ý (Spec 140 §7): `space_id`/`space_name` khi gửi từ một space của org gốc.",
+        "properties": {
+          "app_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Version"
+          },
+          "author_id": {
+            "title": "Author Id",
+            "type": "string"
+          },
+          "author_name": {
+            "title": "Author Name",
+            "type": "string"
+          },
+          "category": {
+            "enum": [
+              "bug",
+              "idea",
+              "other"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "feedback_id": {
+            "minLength": 1,
+            "title": "Feedback Id",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "page_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Path"
+          },
+          "space_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Space Id"
+          },
+          "space_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Space Name"
+          },
+          "user_agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Agent"
+          }
+        },
+        "required": [
+          "feedback_id",
+          "category",
+          "message",
+          "author_id",
+          "author_name",
+          "created_at"
+        ],
+        "title": "AdminFeedbackView",
         "type": "object"
       },
       "AdminFieldChange": {
@@ -4640,6 +4772,28 @@
           "google_enabled": {
             "title": "Google Enabled",
             "type": "boolean"
+          },
+          "help_center_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Help Center Url"
+          },
+          "status_page_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Page Url"
           }
         },
         "required": [
@@ -9109,6 +9263,28 @@
           "retryable"
         ],
         "title": "ErrorBody",
+        "type": "object"
+      },
+      "FeedbackReceipt": {
+        "additionalProperties": false,
+        "description": "`POST /feedback` (Spec 140 §7): góp ý đã lưu.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "feedback_id": {
+            "minLength": 1,
+            "title": "Feedback Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "feedback_id",
+          "created_at"
+        ],
+        "title": "FeedbackReceipt",
         "type": "object"
       },
       "FileSearchHit": {
@@ -16463,6 +16639,57 @@
         "title": "StepApprovalView",
         "type": "object"
       },
+      "SubmitFeedbackCommand": {
+        "additionalProperties": false,
+        "description": "Spec 140 §7: góp ý gửi admin. Web gửi kèm đường dẫn trang (không query) và phiên bản web; server lấy user agent.",
+        "properties": {
+          "app_version": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Version"
+          },
+          "category": {
+            "enum": [
+              "bug",
+              "idea",
+              "other"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "page_path": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Path"
+          }
+        },
+        "required": [
+          "category",
+          "message"
+        ],
+        "title": "SubmitFeedbackCommand",
+        "type": "object"
+      },
       "SubmitTaskResultCommand": {
         "additionalProperties": false,
         "description": "Kết quả human task (Spec 009 §3 bước 4); chỉ assignee gửi, một lần mỗi task.",
@@ -20802,6 +21029,140 @@
           }
         },
         "summary": "Get Admin Cost Metrics",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/feedback": {
+      "get": {
+        "description": "Spec 140 §7: góp ý trong app, mới nhất trước. Admin org gốc thấy góp ý của org gốc và mọi space (kèm tên space);\nadmin của một space chỉ thấy góp ý của space đó.",
+        "operationId": "list_admin_feedback",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminFeedbackPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "List Admin Feedback",
         "tags": [
           "admin"
         ]
@@ -27850,7 +28211,7 @@
     },
     "/api/v1/auth/config": {
       "get": {
-        "description": "Công khai: đăng nhập Google có bật không (đủ biến môi trường), bộ chọn người mẫu có bật không.",
+        "description": "Công khai: đăng nhập Google có bật không (đủ biến môi trường), bộ chọn người mẫu có bật không, link trang trạng\nthái và trung tâm trợ giúp (Spec 140 §7) khi đã cấu hình.",
         "operationId": "get_auth_config",
         "responses": {
           "200": {
@@ -32374,6 +32735,136 @@
         "summary": "Refresh Corpus",
         "tags": [
           "corpora"
+        ]
+      }
+    },
+    "/api/v1/feedback": {
+      "post": {
+        "description": "Gửi góp ý cho admin (owner rule S2 `feedback.submit`): loại, nội dung, trang và phiên bản web; server ghi user agent\nrút gọn. Tối đa 20 góp ý mỗi người mỗi ngày (429 `feedback_rate_limited`). Audit `feedback.submitted`.",
+        "operationId": "submit_feedback",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitFeedbackCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Submit Feedback",
+        "tags": [
+          "preferences"
         ]
       }
     },

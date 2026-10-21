@@ -16,6 +16,7 @@ import {
   getRoleConnectorPolicy,
   listAdminApprovals,
   listAdminAudit,
+  listAdminFeedback,
   listAdminRequests,
   getAdminTraces,
   listAdminRuns,
@@ -54,10 +55,10 @@ import { PolicyMatrix } from './PolicyMatrix';
 import { draftCount, type PolicyDraft } from './policyMatrixModel';
 import { announceTemplateVersion, useTemplateVersionUpdates } from './templateVersionSync';
 
-type Tab = 'runs' | 'trace' | 'approvals' | 'connectors' | 'roles' | 'spaces' | 'changes' | 'audit';
+type Tab = 'runs' | 'trace' | 'approvals' | 'connectors' | 'roles' | 'spaces' | 'changes' | 'feedback' | 'audit';
 // Tổng quan và Template là mục riêng ở thanh bên (`/overview`, `/template`, yêu cầu Project Lead 13/10/2026); ở đây chỉ còn
 // các tab vận hành. Spec 065 §8: tab "Yêu cầu sửa Template" (Spec 058) đã tháo — thay bằng trang Tickets.
-const TABS: Tab[] = (['runs', 'trace', 'approvals', 'connectors', 'roles', 'spaces', 'changes', 'audit'] as Tab[])
+const TABS: Tab[] = (['runs', 'trace', 'approvals', 'connectors', 'roles', 'spaces', 'changes', 'feedback', 'audit'] as Tab[])
   .filter((tab) => TEMPLATE_CHANGE_REQUESTS_UI || tab !== 'changes');
 type Range = 'all' | 'h1' | 'h24' | 'd7';
 const RANGE_MS: Record<Exclude<Range, 'all'>, number> = { h1: 3_600_000, h24: 86_400_000, d7: 604_800_000 };
@@ -787,6 +788,44 @@ function ConnectorsTab({ devUser }: AdminViewProps) {
   );
 }
 
+// --- Góp ý (Spec 140 §7) ---
+
+const FEEDBACK_BADGE: Record<string, string> = { bug: 'badge red', idea: 'badge info', other: 'badge' };
+
+function FeedbackTab({ devUser }: AdminViewProps) {
+  const { t } = useTranslation();
+  const load = useCallback((cursor?: string, signal?: AbortSignal) => listAdminFeedback({ devUser, signal, query: { cursor } }),
+    [devUser]);
+  const feedback = usePagedList(load, [load], `admin:feedback:${devUser}`);
+  const showSpace = feedback.items.some((item) => item.space_name);
+  return (
+    <AdminCard quiet title={t('admin.tabs.feedback')} hint={t('admin.feedback.hint')}>
+      <ListState loading={feedback.loading} error={feedback.error} onRetry={feedback.reload} columns={showSpace ? 6 : 5} />
+      {!feedback.loading && !feedback.error && (
+        <Table bare label={t('admin.tabs.feedback')} empty={feedback.items.length === 0} headers={[
+          t('admin.feedback.columns.time'), t('admin.feedback.columns.category'), t('admin.feedback.columns.message'),
+          t('admin.feedback.columns.author'), ...(showSpace ? [t('admin.feedback.columns.space')] : []),
+          t('admin.feedback.columns.page')]}>
+          {feedback.items.map((item) => (
+            <Row key={item.feedback_id}>
+              <td className={`${TD_NOWRAP} align-top`}>{dateTimeOrDash(item.created_at)}</td>
+              <td className={`${TD} align-top`}><span className={FEEDBACK_BADGE[item.category] ?? 'badge'}>{t(`feedback.categories.${item.category}`)}</span></td>
+              <td className={`${TD} align-top min-w-[260px] max-w-[520px] whitespace-pre-wrap break-words`}>{item.message}</td>
+              <td className={`${TD} align-top`}>{item.author_name}</td>
+              {showSpace && <td className={`${TD} align-top`}>{item.space_name ?? '—'}</td>}
+              <td className={`${TD} align-top text-xs text-[var(--muted-foreground)]`}>
+                <span className="mono block">{item.page_path ?? '—'}</span>
+                {item.app_version ? <span className="mono block">{item.app_version}</span> : null}
+              </td>
+            </Row>
+          ))}
+        </Table>
+      )}
+      {!feedback.error && <div className="border-t border-[var(--border)] empty:hidden"><LoadMore hasMore={feedback.hasMore} loadingMore={feedback.loadingMore} onLoadMore={() => void feedback.loadMore()} /></div>}
+    </AdminCard>
+  );
+}
+
 // --- Audit ---
 
 function AuditTab({ devUser }: AdminViewProps) {
@@ -1299,6 +1338,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ devUser, initialTab, onOpe
       <TabPanel active={tab === 'roles'}><RolesTab devUser={devUser} onEditAgent={onOpenTemplate} /></TabPanel>
       <TabPanel active={tab === 'spaces'}><SpacesTab devUser={devUser} openFor={openSpace} /></TabPanel>
       {TEMPLATE_CHANGE_REQUESTS_UI && <TabPanel active={tab === 'changes'}><TemplateChangesTab devUser={devUser} /></TabPanel>}
+      <TabPanel active={tab === 'feedback'}><FeedbackTab devUser={devUser} /></TabPanel>
       <TabPanel active={tab === 'audit'}><AuditTab devUser={devUser} /></TabPanel>
     </section>
   );

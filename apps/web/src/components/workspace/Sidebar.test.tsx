@@ -526,6 +526,7 @@ describe('menu tài khoản ở chân sidebar', () => {
   function renderSidebar(extra: { showSettings?: boolean; orgs?: OrgMembership[]; onSwitchOrg?: (org: string) => void } = {}) {
     const onLogout = vi.fn();
     const onSelectPage = vi.fn();
+    const onSendFeedback = vi.fn();
     render(
       <MemoryRouter>
         <Sidebar
@@ -534,23 +535,24 @@ describe('menu tài khoản ở chân sidebar', () => {
           conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
           onNewConversation={vi.fn()} onSelectConversation={vi.fn()}
           isMobileOpen={false} onCloseMobile={vi.fn()} onToggleSidebar={vi.fn()} showSettings={extra.showSettings}
-          orgs={extra.orgs} onSwitchOrg={extra.onSwitchOrg}
+          orgs={extra.orgs} onSwitchOrg={extra.onSwitchOrg} onSendFeedback={onSendFeedback}
         />
       </MemoryRouter>
     );
-    return { onLogout, onSelectPage };
+    return { onLogout, onSelectPage, onSendFeedback };
   }
   const accountButton = () => screen.getByRole('button', { name: new RegExp(`^Tài khoản: ${DEV_PERSONAS[USER].full}`) });
 
-  it('không còn nút Đăng xuất đứng riêng; bấm tài khoản mở menu có Cài đặt và Đăng xuất', () => {
-    const { onLogout, onSelectPage } = renderSidebar({ showSettings: true });
+  it('không còn nút Đăng xuất đứng riêng; menu tài khoản có Cài đặt, Trợ giúp, Gửi góp ý (Spec 140 §7) và Đăng xuất', () => {
+    const { onLogout, onSelectPage, onSendFeedback } = renderSidebar({ showSettings: true });
     expect(screen.queryByRole('button', { name: 'Đăng xuất' })).toBeNull();
     expect(accountButton()).toHaveAttribute('aria-expanded', 'false');
 
     fireEvent.click(accountButton());
     const menu = screen.getByRole('menu');
     expect(accountButton()).toHaveAttribute('aria-expanded', 'true');
-    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Cài đặt', 'Đăng xuất']);
+    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(
+      ['Cài đặt', 'Trợ giúp', 'Gửi góp ý', 'Đăng xuất']);
     expect(within(menu).getAllByRole('menuitem')[0]).toHaveFocus();
 
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Cài đặt' }));
@@ -558,27 +560,40 @@ describe('menu tài khoản ở chân sidebar', () => {
     expect(screen.queryByRole('menu')).toBeNull();
 
     fireEvent.click(accountButton());
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Trợ giúp' }));
+    expect(onSelectPage).toHaveBeenCalledWith('help');
+    fireEvent.click(accountButton());
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Gửi góp ý' }));
+    expect(onSendFeedback).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('menu')).toBeNull();
+
+    fireEvent.click(accountButton());
     fireEvent.click(screen.getByRole('menuitem', { name: 'Đăng xuất' }));
     expect(onLogout).toHaveBeenCalledTimes(1);
   });
 
-  it('Esc đóng menu và trả focus về nút; mũi tên chuyển mục; không có quyền Cài đặt thì chỉ còn Đăng xuất', () => {
+  it('Esc đóng menu và trả focus về nút; mũi tên chuyển mục và quay vòng', () => {
     renderSidebar({ showSettings: true });
     fireEvent.click(accountButton());
     const items = within(screen.getByRole('menu')).getAllByRole('menuitem');
     fireEvent.keyDown(items[0], { key: 'ArrowDown' });
     expect(items[1]).toHaveFocus();
-    fireEvent.keyDown(items[1], { key: 'ArrowDown' });
+    fireEvent.keyDown(items[1], { key: 'End' });
+    expect(items[items.length - 1]).toHaveFocus();
+    fireEvent.keyDown(items[items.length - 1], { key: 'ArrowDown' });
     expect(items[0]).toHaveFocus();
+    fireEvent.keyDown(items[0], { key: 'ArrowUp' });
+    expect(items[items.length - 1]).toHaveFocus();
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('menu')).toBeNull();
     expect(accountButton()).toHaveFocus();
   });
 
-  it('không có quyền Cài đặt thì menu chỉ có Đăng xuất', () => {
+  it('không có quyền Cài đặt thì menu không có mục Cài đặt', () => {
     renderSidebar();
     fireEvent.click(accountButton());
-    expect(within(screen.getByRole('menu')).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Đăng xuất']);
+    expect(within(screen.getByRole('menu')).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(
+      ['Trợ giúp', 'Gửi góp ý', 'Đăng xuất']);
   });
 
   it('người ở nhiều org (Spec 087 §7): menu có nhóm chọn org, org đang chọn được đánh dấu; bấm org khác thì chuyển', () => {

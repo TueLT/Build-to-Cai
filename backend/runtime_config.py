@@ -637,6 +637,38 @@ def session_secret() -> str | None:
     return value if len(value) >= MIN_SESSION_SECRET_CHARS else None
 
 
+# --- Trợ giúp và trang trạng thái (Spec 140 §7, D13; north-star ER-3) ---
+
+STATUS_PAGE_URL_ENV = "CAI_STATUS_PAGE_URL"
+HELP_CENTER_URL_ENV = "CAI_HELP_CENTER_URL"
+
+
+@dataclass(frozen=True)
+class SupportLinks:
+    status_page_url: str | None
+    help_center_url: str | None
+
+
+def _public_url(name: str) -> str | None:
+    value = os.environ.get(name, "").strip()
+    if not value:
+        return None
+    parts = urlsplit(value)
+    if parts.scheme not in {"http", "https"} or not parts.netloc:
+        raise ConfigurationError(f"{name} phải là URL http(s) tuyệt đối")
+    if parts.scheme == "http" and deployment_environment() not in {"local", "test"}:
+        raise ConfigurationError(f"{name} phải là https ngoài CAI_ENV local/test")
+    return value
+
+
+def support_links() -> SupportLinks:
+    """Link công khai web hiện ở trang Trợ giúp: trang trạng thái (`CAI_STATUS_PAGE_URL`, dịch vụ ngoài owner chọn) và trung
+    tâm trợ giúp ngoài (`CAI_HELP_CENTER_URL`; bỏ trống = bài hướng dẫn trong app). Cấu hình lúc chạy, không lúc build,
+    vì bản web của AWS dùng chung cho staging và production. Đặt mà sai → từ chối khởi động (ADR 007)."""
+    return SupportLinks(status_page_url=_public_url(STATUS_PAGE_URL_ENV),
+                        help_center_url=_public_url(HELP_CENTER_URL_ENV))
+
+
 # --- Tự đăng ký org (Spec 098) ---
 
 SIGNUP_DAILY_LIMIT_ENV = "CAI_SIGNUP_DAILY_LIMIT"

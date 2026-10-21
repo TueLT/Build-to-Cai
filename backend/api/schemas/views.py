@@ -143,6 +143,13 @@ class FileSearchHit(ContractModel):
     conversation: SearchConversationRef
 
 
+class FeedbackReceipt(ContractModel):
+    """`POST /feedback` (Spec 140 §7): góp ý đã lưu."""
+
+    feedback_id: OpaqueId
+    created_at: UtcDatetime
+
+
 class SearchResults(ContractModel):
     """`GET /search?q=` (Spec 140 D4; north-star NV-1, CV-16): tin nhắn và tệp khớp mọi từ của câu tìm (không dấu, không
     phân biệt hoa thường) trong hội thoại người xem đọc được, mới nhất trước."""

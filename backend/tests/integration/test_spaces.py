@@ -21,7 +21,9 @@ from harness.coordination import runner
 from harness.runtime.template_update_effect import template_update_proposal
 from knowledge.chunking import Document
 from knowledge.drive_corpus import LoadedCorpus, WorkspaceDriveLoader
-from persistence.schema import audit_events, corpus_states, notifications, orgs, principals, routines, template_defs, tickets
+from persistence.schema import (
+    audit_events, corpus_states, feedback, notifications, orgs, principals, routines, template_defs, tickets,
+)
 from task_services.connectors import ConnectorServices
 from task_services.org_context import acting_in_org
 from task_services.platform import Conflict, PlatformServices
@@ -675,3 +677,23 @@ def test_root_switches_to_the_admin_template_and_spaces_file_upgrades(root, engi
     with engine.connect() as conn:
         assert conn.execute(select(orgs.c.template_version).where(orgs.c.org_id == space)).scalar_one() == 2
         assert load_template(conn, space, current_pin(conn, space).version).name == "Bản 2"
+
+
+def test_space_feedback_is_read_by_the_root_admin(two_spaces, engine):
+    """Spec 140 §7: góp ý gửi trong space lưu ở org gốc (như ticket §9); admin org gốc đọc cả hai space kèm tên space."""
+    client, org, (a, b) = two_spaces
+    for space, message in ((a, "Lớp A cần thêm mẫu báo cáo"), (b, "Lớp B: nút tải về chậm")):
+        sent = client.post("/api/v1/feedback", headers=h(TEACHER_A, space["org_id"]),
+                           json={"category": "idea", "message": message, "page_path": "/workspace"})
+        assert sent.status_code == 201, sent.text
+    with engine.connect() as conn:
+        stored = conn.execute(select(feedback.c.org_id, feedback.c.source_org_id).where(
+            feedback.c.org_id.in_([org, a["org_id"], b["org_id"]])).order_by(feedback.c.created_seq)).all()
+        audited = conn.execute(select(audit_events.c.org_id).where(
+            audit_events.c.org_id.in_([org, a["org_id"], b["org_id"]]), audit_events.c.event == "feedback.submitted")
+            ).scalars().all()
+    assert stored == [(org, a["org_id"]), (org, b["org_id"])]
+    assert sorted(audited) == sorted([org, a["org_id"], org, b["org_id"]])
+    listed = client.get("/api/v1/admin/feedback", headers=h(ADMIN, org)).json()["items"]
+    assert [(item["space_name"], item["author_name"], item["message"]) for item in listed] == [
+        ("Lớp B", "Giảng viên A", "Lớp B: nút tải về chậm"), ("Lớp Đại cương A", "Giảng viên A", "Lớp A cần thêm mẫu báo cáo")]
