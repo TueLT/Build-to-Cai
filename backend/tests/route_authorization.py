@@ -286,6 +286,17 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         403, f"{V1}/admin/template-config", {"expected_template_version": 1, "name": "Template sửa"}),
     ("DELETE", f"{V1}/admin/template-config/agents/{{agent_id}}"): Expectation(
         403, f"{V1}/admin/template-config/agents/{{agent_id}}", params={"expected_template_version": 1}),
+    # Spec 160/161 (ADR 030): xuất/nhập gói cần role.manage như màn Template; nhập kiểm quyền trước khi đọc body.
+    ("GET", f"{V1}/admin/template-config/export"): Expectation(403, f"{V1}/admin/template-config/export"),
+    ("POST", f"{V1}/admin/template-config/import/preview"): Expectation(
+        403, f"{V1}/admin/template-config/import/preview", {}),
+    ("POST", f"{V1}/admin/template-config/import"): Expectation(403, f"{V1}/admin/template-config/import", {}),
+    ("GET", f"{V1}/admin/template-config/skills/export"): Expectation(
+        403, f"{V1}/admin/template-config/skills/export", params={"skill_ids": "stock-review"}),
+    ("POST", f"{V1}/admin/template-config/skills/import/preview"): Expectation(
+        403, f"{V1}/admin/template-config/skills/import/preview", {}),
+    ("POST", f"{V1}/admin/template-config/skills/import"): Expectation(
+        403, f"{V1}/admin/template-config/skills/import", {}),
     ("POST", f"{V1}/admin/members"): Expectation(
         403, f"{V1}/admin/members",
         {"member_id": "user-moi", "display_name": "Người mới", "expected_template_version": 1}),
@@ -303,6 +314,7 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         403, f"{V1}/admin/spaces/org-sample-space/members", {"members": [], "expected_template_version": 1}),
     ("POST", f"{V1}/admin/spaces/{{org_id}}/corpora/refresh"): Expectation(
         403, f"{V1}/admin/spaces/org-sample-space/corpora/refresh"),
+    ("GET", f"{V1}/admin/spaces/{{org_id}}/export"): Expectation(403, f"{V1}/admin/spaces/org-sample-space/export"),
     # --- Yêu cầu sửa Template (Spec 058): gửi cần template.propose; danh sách cần admin.view hoặc template.propose ---
     ("GET", f"{V1}/template-changes"): Expectation(403, f"{V1}/template-changes"),
     ("POST", f"{V1}/template-changes"): Expectation(

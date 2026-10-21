@@ -67,6 +67,12 @@ READ_ROUTES = [
     ("get", "/api/v1/admin/template-config"),
     # Spec 063 §3: một file của thư mục skill (cùng quyền đọc cấu hình).
     ("get", "/api/v1/admin/template-config/skill-file"),
+    # Gói cai-bundle (ADR 030, Spec 160/161): xuất là đọc; xem trước nhập không ghi gì nên không cần Idempotency-Key.
+    ("get", "/api/v1/admin/template-config/export"),
+    ("post", "/api/v1/admin/template-config/import/preview"),
+    ("get", "/api/v1/admin/template-config/skills/export"),
+    ("post", "/api/v1/admin/template-config/skills/import/preview"),
+    ("get", "/api/v1/admin/spaces/{org_id}/export"),
     # Spaces (Spec 087 §6): org con của org gốc, cần space.manage.
     ("get", "/api/v1/admin/spaces"),
     # Làm mới corpus của space (Spec 087 §6): lặp lại là làm mới lần nữa, không cần Idempotency-Key.
@@ -259,6 +265,9 @@ MUTATIONS = [
     ("put", "/api/v1/admin/spaces/{org_id}/members", "/api/v1/admin/spaces/org-sample-lop-a/members",
      {"members": [], "expected_template_version": 1}),
     ("delete", "/api/v1/admin/template-config/agents/{agent_id}", "/api/v1/admin/template-config/agents/policy-reader?expected_template_version=1", None),
+    # Nhập gói cai-bundle (Spec 160/161): multipart, áp bản đã xem trước.
+    ("post", "/api/v1/admin/template-config/import", "/api/v1/admin/template-config/import", None),
+    ("post", "/api/v1/admin/template-config/skills/import", "/api/v1/admin/template-config/skills/import", None),
     # Yêu cầu sửa Template (Spec 058): gửi yêu cầu cho admin duyệt.
     ("post", "/api/v1/template-changes", "/api/v1/template-changes",
      {"operation": "role.update", "target": "reviewer", "body": {"title": "Role sửa", "expected_template_version": 1}}),
@@ -353,6 +362,13 @@ IMPLEMENTED = {
     ("get", "/api/v1/admin/template-config/skill-file"),
     ("put", "/api/v1/admin/template-config"),
     ("delete", "/api/v1/admin/template-config/agents/{agent_id}"),
+    ("get", "/api/v1/admin/template-config/export"),
+    ("post", "/api/v1/admin/template-config/import/preview"),
+    ("post", "/api/v1/admin/template-config/import"),
+    ("get", "/api/v1/admin/template-config/skills/export"),
+    ("post", "/api/v1/admin/template-config/skills/import/preview"),
+    ("post", "/api/v1/admin/template-config/skills/import"),
+    ("get", "/api/v1/admin/spaces/{org_id}/export"),
     ("post", "/api/v1/admin/members"),
     ("put", "/api/v1/admin/members/{member_id}"),
     ("delete", "/api/v1/admin/members/{member_id}"),

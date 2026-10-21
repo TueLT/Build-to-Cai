@@ -50,6 +50,11 @@ Hình dung như một sơ đồ tổ chức:
   `npm run template:export -- --org <org_id> <thu-muc-rong>`
   Seed đè từ thư mục cũ sẽ làm mất các thay đổi đã làm qua UI.
 - Mỗi lần seed tạo **một version mới, bất biến**. Run đang chạy giữ version cũ; run mới dùng version mới.
+- **Mang Template sang tổ chức khác không cần CLI (Spec 160, 161, ADR 030):** màn Template có nút **Xuất** (tải gói `.zip`
+  `cai-bundle`: thư mục `template/` đúng như `template:export`, không có người, credential hay giá trị slot) và **Nhập** (xem
+  trước tóm tắt + diff rồi mới ghi; nhập thành Template tổ chức sở hữu để mở space, không bao giờ ghi đè Template tổ chức
+  đang chạy — đổi id để nhập thành bản sao). Mỗi kỹ năng xuất/nhập riêng theo chuẩn Agent Skills (mục 4.6). Tab Spaces có
+  **Xuất** từng space (kèm giá trị slot và người khi chọn, không email) và **Nhập space** (form Mở space điền sẵn).
 - Template có tool MCP thì MCP server phải đang chạy khi validate/seed (platform gọi server để lấy danh sách tool).
 
 ---
@@ -578,6 +583,13 @@ required_tools: [metrics_query]
   `CAI_TEMPLATE_SKILL_MAX_BYTES` (mặc định 5 MB). Tên file: chữ, số, `.`, `_`, `-`; không file ẩn; `__pycache__`/`.pyc` bị bỏ
   qua. File text phải là UTF-8.
 - Skill phẳng cũ `skills/<skill_id>.md` vẫn đọc được (không có file kèm); export ghi ra dạng thư mục.
+- **Xuất/nhập một kỹ năng (Spec 160):** ở màn Template, mục kỹ năng có nút **Xuất kỹ năng** (gói `.zip` theo chuẩn
+  [Agent Skills](https://agentskills.io/specification): front matter `name` = `skill_id`, `description`, tên hiển thị và tool
+  cần dùng nằm ở `metadata.cai-name`, `metadata.cai-required-tools`), menu trái có **+ Nhập kỹ năng** nhận `.zip` (một hay nhiều
+  thư mục skill, kể cả skill viết cho Claude hay tool khác) hoặc một file `SKILL.md`. Xem trước báo từng skill mới / trùng id /
+  không đổi / lỗi; trùng id thì chọn ghi đè hoặc đổi tên; có thể gắn ngay cho agent. `allowed-tools` của skill ngoài **không**
+  thành quyền hay binding (tool do Template cấp), chỉ thành ghi chú; `license` ghi vào `LICENSE.txt`. Skill cần tool mà
+  Template chưa binding thì báo lỗi và không nhập.
 - **Agent tự nạp skill khi cần (Spec 062 D24):** prompt của agent chỉ có danh sách skill — `skill_id`, `name` và
   `description` — không có thân. Trước khi làm việc khớp mô tả, agent gọi built-in `skill_load(skill_id)` để đọc thân skill
   (đọc từ cấu hình đã pin của run; chỉ skill bind cho chính agent). Không cần khai `skill_load` trong `tools.yaml` hay

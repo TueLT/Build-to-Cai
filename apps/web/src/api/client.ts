@@ -977,6 +977,116 @@ export const deleteAdminMember = (memberId: string, expectedTemplateVersion: num
     ...options, method: 'DELETE', query: { expected_template_version: expectedTemplateVersion },
   });
 
+// --- Gói cai-bundle (ADR 030): xuất/nhập skill (Spec 160), Template và space (Spec 161); cần role.manage ---
+
+export type TemplateImportPreview = Schemas['TemplateImportPreview'];
+export type TemplateImportReceipt = Schemas['TemplateImportReceipt'];
+export type BundleSpacePrefill = Schemas['BundleSpacePrefill'];
+export type SkillImportPreview = Schemas['SkillImportPreview'];
+export type SkillImportItem = Schemas['SkillImportItem'];
+export type SkillImportReceipt = Schemas['SkillImportReceipt'];
+// Lệnh áp đi trong field `options` (JSON) của multipart nên OpenAPI không có schema riêng; khớp
+// `TemplateImportCommand` / `SkillImportCommand` ở backend/api/schemas/bundles.py.
+export interface TemplateImportCommand {
+  expected_bundle_digest: string;
+  /** Version mới nhất lúc xem trước; null = Template mới. */
+  expected_version?: number | null;
+  as_template_id?: string | null;
+  note?: string | null;
+}
+export interface SkillImportChoice {
+  source_id: string;
+  action: 'add' | 'overwrite' | 'rename' | 'skip';
+  skill_id?: string | null;
+  bind_agents?: string[];
+}
+export interface SkillImportCommand {
+  expected_bundle_digest: string;
+  expected_template_version: number;
+  template_id?: string | null;
+  note?: string | null;
+  skills: SkillImportChoice[];
+}
+
+/** Tên file trong `Content-Disposition` (ưu tiên `filename*` UTF-8). */
+function attachmentName(header: string | null, fallback: string): string {
+  if (!header) return fallback;
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(header);
+  if (encoded) {
+    try { return decodeURIComponent(encoded[1]); } catch { /* dùng tên ASCII bên dưới */ }
+  }
+  const plain = /filename="([^"]+)"/i.exec(header);
+  return plain ? plain[1] : fallback;
+}
+
+/** GET một gói zip rồi để trình duyệt lưu file; trả tên file đã lưu. */
+async function downloadBundle(path: string, query: RequestOptions['query'], fallback: string, options: CallOptions): Promise<string> {
+  let response: Response;
+  try {
+    response = await fetch(buildUrl(path, query), { headers: identityHeaders(options.devUser), signal: options.signal });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
+    throw new ApiError(0, { code: 'network_error', message: 'Không gọi được API.', retryable: true });
+  }
+  if (!response.ok) throw await errorFromResponse(response);
+  const name = attachmentName(response.headers.get('Content-Disposition'), fallback);
+  const url = URL.createObjectURL(await response.blob());
+  try {
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    link.rel = 'noopener';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+  return name;
+}
+
+/** POST multipart (`file` + field chữ) và đọc JSON; lệnh áp có `Idempotency-Key`, xem trước thì không. */
+async function postBundle<T>(path: string, file: Blob, fileName: string, fields: Record<string, string | undefined>,
+  options: CallOptions & { idempotent?: boolean }): Promise<T> {
+  const form = new FormData();
+  form.append('file', file, fileName);
+  for (const [name, value] of Object.entries(fields)) if (value !== undefined) form.append(name, value);
+  const headers: Record<string, string> = { Accept: 'application/json', ...identityHeaders(options.devUser) };
+  if (options.idempotent) headers[IDEMPOTENCY_KEY_HEADER] = newIdempotencyKey();
+  let response: Response;
+  try {
+    response = await fetch(buildUrl(path), { method: 'POST', headers, body: form, signal: options.signal });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
+    throw new ApiError(0, { code: 'network_error', message: 'Không gọi được API.', retryable: true });
+  }
+  if (!response.ok) throw await errorFromResponse(response);
+  return (await response.json()) as T;
+}
+
+/** Tải gói Template: Template org đang dùng, hoặc định nghĩa org sở hữu (`template_id`, `version`). */
+export const downloadTemplateBundle = ({ template_id, version, ...options }: CallOptions & { template_id?: string; version?: number }) =>
+  downloadBundle('/admin/template-config/export', { template_id, version }, `${template_id ?? 'template'}.zip`, options);
+/** Tải gói skill (chuẩn Agent Skills) của Template org đang dùng hoặc `template_id`. */
+export const downloadSkillBundle = (skillIds: string[], { template_id, ...options }: CallOptions & { template_id?: string }) =>
+  downloadBundle('/admin/template-config/skills/export', { skill_ids: skillIds.join(','), template_id },
+    `${skillIds.length === 1 ? skillIds[0] : 'skills'}.zip`, options);
+/** Tải gói space: định nghĩa + tên; giá trị slot và người (không email) chỉ khi chọn. */
+export const downloadSpaceBundle = (orgId: string, include: { slotValues: boolean; people: boolean }, options: CallOptions) =>
+  downloadBundle(`/admin/spaces/${encodeURIComponent(orgId)}/export`, {
+    include_slot_values: include.slotValues ? 'true' : undefined, include_people: include.people ? 'true' : undefined,
+  }, `${orgId}.zip`, options);
+export const previewTemplateImport = (file: File, asTemplateId: string | undefined, options: CallOptions) =>
+  postBundle<TemplateImportPreview>('/admin/template-config/import/preview', file, file.name, { as_template_id: asTemplateId }, options);
+export const importTemplateBundle = (file: File, command: TemplateImportCommand, options: CallOptions) =>
+  postBundle<TemplateImportReceipt>('/admin/template-config/import', file, file.name, { options: JSON.stringify(command) },
+    { ...options, idempotent: true });
+export const previewSkillImport = (file: File, templateId: string | undefined, options: CallOptions) =>
+  postBundle<SkillImportPreview>('/admin/template-config/skills/import/preview', file, file.name, { template_id: templateId }, options);
+export const importSkillBundle = (file: File, command: SkillImportCommand, options: CallOptions) =>
+  postBundle<SkillImportReceipt>('/admin/template-config/skills/import', file, file.name, { options: JSON.stringify(command) },
+    { ...options, idempotent: true });
+
 // --- Spaces (Spec 087 §6): org con của org gốc; mọi route cần space.manage ở org gốc ---
 
 export type SpacesView = Schemas['SpacesView'];

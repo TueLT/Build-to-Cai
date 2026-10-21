@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   asApiError,
@@ -8,11 +8,13 @@ import {
   refreshSpaceCorpora,
   updateSpace,
   type ApiError,
+  type BundleSpacePrefill,
   type SpaceCorpusView,
   type SpaceMemberInput,
   type SpaceTemplateOption,
   type SpaceView,
   type SpacesView,
+  type TemplateImportReceipt,
 } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
 import { formatDateTime } from '../../lib/locale';
@@ -21,14 +23,18 @@ import { Dropdown, type DropdownOption } from '../common/Dropdown';
 import { LoadingRegion, SkeletonTable } from '../common/Loading';
 import { Modal } from '../common/Modal';
 import { toastApiError, toastSuccess, toastWarning } from '../common/Toaster';
+import { SpaceExportDialog, TemplateImportDialog } from './BundleDialogs';
 import { useTemplateVersionUpdates } from './templateVersionSync';
 
 const CARD = 'rounded-xl border border-[var(--border)] bg-[var(--background)] overflow-hidden';
 const TH = 'text-left font-medium text-xs whitespace-nowrap text-[var(--muted-foreground)] py-2.5 px-3 border-b border-[var(--border)]';
 const TD = 'py-2.5 px-3 align-middle';
 
+/** Giá trị điền sẵn form Mở space từ gói space vừa nhập (Spec 161 Quyết định 9). */
+type Prefill = BundleSpacePrefill & { template_id: string; version: number };
+
 type Form =
-  | { kind: 'open' }
+  | { kind: 'open'; prefill?: Prefill }
   | { kind: 'members'; space: SpaceView };
 
 type Translate = ReturnType<typeof useTranslation>['t'];
@@ -77,8 +83,24 @@ export function SpacesTab({ devUser }: { devUser: string }) {
   const data = useApiResource((signal) => getSpaces({ devUser, signal }), [devUser], undefined, `admin:spaces:${devUser}`);
   const [form, setForm] = useState<Form | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  // Nhập/xuất space (Spec 161): hộp thoại nhập, space đang xuất, và gói vừa nhập chờ danh sách Template có nó để mở form.
+  const [importing, setImporting] = useState(false);
+  const [exporting, setExporting] = useState<SpaceView | null>(null);
+  const [pending, setPending] = useState<Prefill | null>(null);
   // Tab Role & quyền / Template vừa lưu version mới (vd vừa thêm `space.manage`, hoặc định nghĩa mới để nâng space): đọc lại.
   useTemplateVersionUpdates('spaces', () => data.reload());
+  useEffect(() => {
+    const option = pending && data.data?.templates.find((item) => item.template_id === pending.template_id);
+    if (!pending || !option?.versions.includes(pending.version)) return;
+    setPending(null);
+    setForm({ kind: 'open', prefill: pending });
+  }, [pending, data.data]);
+
+  const imported = (receipt: TemplateImportReceipt) => {
+    setImporting(false);
+    if (receipt.space) setPending({ ...receipt.space, template_id: receipt.template_id, version: receipt.version });
+    data.reload();
+  };
 
   const patch = async (space: SpaceView, body: Parameters<typeof updateSpace>[1], done: string) => {
     setBusy(space.org_id);
@@ -129,6 +151,7 @@ export function SpacesTab({ devUser }: { devUser: string }) {
     <section className={CARD} aria-label={t('admin.spaces.title')}>
       <header className="flex flex-wrap items-center gap-3 px-4 py-3">
         <h2 className="mr-auto text-sm font-semibold">{t('admin.spaces.title')}</h2>
+        <button type="button" className="btn" onClick={() => setImporting(true)}>{t('admin.bundles.importSpace')}</button>
         <button type="button" className="btn primary" disabled={view.templates.length === 0}
           onClick={() => setForm({ kind: 'open' })}>{t('admin.spaces.open')}</button>
       </header>
@@ -188,6 +211,8 @@ export function SpacesTab({ devUser }: { devUser: string }) {
                   <td className={`${TD} whitespace-nowrap`}>
                     <button type="button" className="btn ghost !px-2 !py-1 text-xs" disabled={busy === space.org_id}
                       onClick={() => setForm({ kind: 'members', space })}>{t('admin.spaces.editMembers')}</button>
+                    <button type="button" className="btn ghost !px-2 !py-1 text-xs" disabled={busy === space.org_id}
+                      onClick={() => setExporting(space)}>{t('admin.bundles.export')}</button>
                     <button type="button" className="btn ghost !px-2 !py-1 text-xs" disabled={busy === space.org_id || space.status !== 'active'}
                       onClick={() => void refreshCorpora(space)}>{t('admin.spaces.refreshCorpora')}</button>
                     <button type="button" className="btn ghost !px-2 !py-1 text-xs" disabled={busy === space.org_id}
@@ -208,6 +233,8 @@ export function SpacesTab({ devUser }: { devUser: string }) {
         <SpaceForm devUser={devUser} view={view} form={form} onClose={() => setForm(null)}
           onSaved={(message) => { setForm(null); toastSuccess(message); data.reload(); }} />
       )}
+      {importing && <TemplateImportDialog devUser={devUser} kind="space" onClose={() => setImporting(false)} onImported={imported} />}
+      {exporting && <SpaceExportDialog devUser={devUser} space={exporting} onClose={() => setExporting(null)} />}
     </section>
   );
 }
@@ -221,13 +248,22 @@ function SpaceForm({ devUser, view, form, onClose, onSaved }: {
 }) {
   const { t } = useTranslation();
   const space = form.kind === 'members' ? form.space : null;
-  const [name, setName] = useState('');
-  const [templateId, setTemplateId] = useState(space?.template_id ?? view.templates[0]?.template_id ?? '');
+  const prefill = form.kind === 'open' ? form.prefill : undefined;
+  const [name, setName] = useState(prefill?.name ?? '');
+  const [templateId, setTemplateId] = useState(prefill?.template_id ?? space?.template_id ?? view.templates[0]?.template_id ?? '');
   const template: SpaceTemplateOption | undefined = view.templates.find((item) => item.template_id === templateId);
-  const [version, setVersion] = useState<number | null>(null);
-  const [slots, setSlots] = useState<Record<string, string>>({});
-  const [members, setMembers] = useState<Record<string, string[]>>(() => Object.fromEntries(
-    (space?.members ?? []).map((member) => [member.principal_id, member.role_ids])));
+  const [version, setVersion] = useState<number | null>(prefill?.version ?? null);
+  const [slots, setSlots] = useState<Record<string, string>>(prefill?.slot_values ?? {});
+  // Người từ gói: chỉ người có trong tổ chức (match ok, không bị chặn), role chỉ giữ những role Template này có.
+  const [members, setMembers] = useState<Record<string, string[]>>(() => {
+    if (prefill) {
+      const roleIds = new Set((template?.roles ?? []).map((role) => role.role_id));
+      const allowed = new Set(view.people.filter((person) => !person.blocked).map((person) => person.principal_id));
+      return Object.fromEntries(prefill.members.filter((member) => member.match === 'ok' && allowed.has(member.principal_id))
+        .map((member) => [member.principal_id, member.role_ids.filter((role) => roleIds.has(role))]));
+    }
+    return Object.fromEntries((space?.members ?? []).map((member) => [member.principal_id, member.role_ids]));
+  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
 

@@ -84,6 +84,16 @@ Skill (F17, Project Lead chốt 25/09/2026 — [ADR 009, bổ sung 25/09](../dec
 - Một id có một dòng `principals` ở mỗi org nó thuộc (khóa `(principal_id, org_id)`, migration 0073, Spec 087 §7). Request chọn org bằng header `X-CAI-Org` (chỉ trong các org người dùng là thành viên active, không có thì org gốc); worker dựng requester ở org của run. People file khai người ở nhiều org bằng `memberships`.
 - Space (org con, Spec 087 §6, §8, §9) dùng kết nối của org gốc: mọi lời gọi MCP (gateway tool, tài khoản org/cá nhân, probe, corpus Drive, lịch rảnh/bận) gửi org gốc; email Google chỉ ghi ở org gốc. Ticket tạo trong space lưu ở hàng đợi org gốc với `source_org_id` (migration 0074); trong space không ai xử lý ticket.
 - Org gốc sở hữu được Template nó không dùng (Spec 087 §5, để mở space): thêm bằng `template:seed --definition-only`, sửa ở màn Template qua bộ chọn Template (`template_id` trên `/admin/template-config`); lưu chỉ ghi version định nghĩa (`template_defs`), không ghim, không dựng.
+- Gói `cai-bundle` (ADR 030; Spec 160, 161): `template/bundle.py` đọc/ghi zip (không DB; từ chối path traversal, symlink, file
+  mã hóa, tên trùng; trần số file, byte, tỉ lệ nén; manifest `cai-bundle.yaml` có sha256 từng file) và đổi skill giữa front matter
+  cAI và chuẩn Agent Skills; `task_services/bundles.py` xuất (`template.exported`, `skill.exported`, `space.exported`) và nhập
+  theo hai bước không trạng thái: `/import/preview` không ghi gì, lệnh áp gửi lại đúng file kèm `expected_bundle_digest` (lệch →
+  `409 bundle_changed`) và version mong đợi. Template/space nhập bằng `append_definition` như `template:seed --definition-only`
+  (Template org đang chạy → `409 template_in_use`; id agent trùng id người của org → lỗi `agent_id_taken`; tool `mcp` cần thêm
+  `connector.manage`). Skill nhập bằng `TemplateConfigServices.save` (một version; `unlocked_skill_files` mở khóa file
+  `scripts/`/`assets/` chỉ cho skill đang nhập, byte vào kho blob org trước). Idempotency của lệnh áp lưu theo thao tác
+  `template.import` / `skill.import` nên gửi lại trả đúng biên nhận cũ. Route ở `api/bundles.py` kiểm `role.manage` trước khi đọc
+  body; trần gói `CAI_BUNDLE_MAX_BYTES` (mặc định 25 MB).
 - Người được gắn vào role bằng **people file** theo môi trường: local là `configs/environments/local/people-green-sm.yaml` (org-green-sm, Template thật); Template fixture test dùng `backend/tests/fixtures/people/people.yaml` (người mẫu không kịch bản); môi trường thật dùng file ngoài git qua `--people` hoặc `CAI_PEOPLE_FILE`. Người giám sát agent là người duy nhất giữ `supervisor_role`; role có nhiều người thì phải chỉ định trong `supervisors` của people file, thiếu là lỗi (S3).
 - `GET /members`, `GET /members/{id}`: trường danh bạ (tên, vị trí, trách nhiệm, role, tuyến báo cáo, người giám sát, khả dụng) cho mọi member của org; chi tiết agent (instructions, model, tools, corpora, effects, delegation) chỉ khi viewer có `agent.read`. `GET /templates/current`: role, agent, `investigate_gate`; corpus/effect/chi tiết agent lọc theo quyền.
 - Context Builder (`backend/harness/runtime/member_context.py`) chỉ đưa vào context profile danh bạ của requester (cũng là người duyệt), delegate, ứng viên người nhận effect và người agent được giao việc (`task_candidate`), theo Template version run đã pin. Instructions/model/tools của agent khác không bao giờ vào context.

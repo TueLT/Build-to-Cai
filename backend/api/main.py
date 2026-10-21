@@ -13,6 +13,8 @@ from pydantic import BaseModel
 from api import v1
 from api.admin import router as admin_router
 from api.auth import router as auth_router
+from api.bundles import config_router as bundle_config_router
+from api.bundles import spaces_router as bundle_spaces_router
 from api.connectors import router as connectors_router
 from api.corpora import router as corpora_router
 from api.evidence import router as evidence_router
@@ -55,9 +57,11 @@ def build_app() -> FastAPI:
     app.include_router(role_connector_policy_router)
     app.include_router(template_changes_router)
     app.include_router(tickets_router)
+    app.include_router(bundle_config_router)
     app.include_router(template_config_router)
     app.include_router(member_admin_router)
     app.include_router(spaces_router)
+    app.include_router(bundle_spaces_router)
     app.include_router(connectors_router)
     app.include_router(corpora_router)
     # Telegram gateway (Spec 027) là legacy từ 16/10/2026: `api.telegram` không gắn vào app.

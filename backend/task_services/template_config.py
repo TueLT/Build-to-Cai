@@ -21,6 +21,7 @@
   chạy Template quản trị, Template làm việc là định nghĩa cho space).
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -168,10 +169,16 @@ class TemplateConfigServices:
 
     # --- Ghi ---
 
-    def save(self, caller: str, body, idempotency_key: str, agents: AgentChanges | None = None) -> dict[str, Any]:
+    def save(self, caller: str, body, idempotency_key: str, agents: AgentChanges | None = None, *,
+             unlocked_skill_files: frozenset[str] = frozenset(),
+             after_write: Callable[[Any, dict[str, Any]], None] | None = None) -> dict[str, Any]:
         """Lưu các mục gửi lên thành một version. `agents` (chỉ `template_update`, Spec 090 §5): tạo agent và bật/tắt agent
         trong cùng transaction, như màn Agents (Spec 014): `agent.create`, không tăng quyền, principal của agent, người
-        giám sát là caller; bật/tắt cần `agent.configure`. Lỗi bất kỳ → không ghi gì."""
+        giám sát là caller; bật/tắt cần `agent.configure`. Lỗi bất kỳ → không ghi gì.
+
+        Spec 160 (nhập skill): `unlocked_skill_files` là các skill được đổi file `scripts/`/`assets/` trong lần lưu này
+        (byte caller đã đưa vào kho blob của org trước); `after_write(conn, response)` ghi thêm audit trong cùng
+        transaction."""
         agents = agents or AgentChanges()
         sections = {name: value for name, value in body.model_dump(
             mode="json", exclude={"expected_template_version", "note", "template_id"}, exclude_unset=True).items()
@@ -197,10 +204,12 @@ class TemplateConfigServices:
             pinned_id = conn.execute(select(orgs.c.template_id).where(orgs.c.org_id == org)).scalar_one_or_none()
             if template_id is not None and template_id != pinned_id:
                 response = self._save_definition(conn, org, caller, template_id, body.expected_template_version,
-                                                 sections, people_in, note, agents)
+                                                 sections, people_in, note, agents, unlocked_skill_files)
                 writes.remember(conn, org, caller, "template_config.save", idempotency_key, digest, response)
                 writes.audit(conn, org, caller, "template_definition.saved", "template", template_id,
                              response["template_version"], digest)
+                if after_write is not None:
+                    after_write(conn, response)
                 return response
             version = writes.check_version(conn, org, body.expected_template_version)
             base, users, supervisors = load_people_state(conn, org, version)
@@ -219,7 +228,7 @@ class TemplateConfigServices:
                 changed.append("people")
             if not changed:
                 raise ApiError(422, "no_changes", "Không có thay đổi nào so với Template hiện hành.")
-            _guard_locked(base, updated, agents)
+            _guard_locked(base, updated, agents, unlocked_skill_files)
             updated = writes.validated(updated)
             if created:
                 self._check_creations(conn, context, base, created, grant, version, digest)
@@ -247,12 +256,15 @@ class TemplateConfigServices:
             for item in response.get("agents_toggled", []):
                 writes.audit(conn, org, caller, "agent.disabled" if item["disabled"] else "agent.enabled", "agent",
                              item["agent_id"], pin.version, digest)
+            if after_write is not None:
+                after_write(conn, response)
         return response
 
     @staticmethod
     def _save_definition(conn, org: str, caller: str, template_id: str, expected: int, sections: dict[str, Any],
                          people_in: dict[str, Any] | None, note: str | None,
-                         agents: AgentChanges | None = None) -> dict[str, Any]:
+                         agents: AgentChanges | None = None,
+                         unlocked_skill_files: frozenset[str] = frozenset()) -> dict[str, Any]:
         """Version định nghĩa mới của Template org gốc sở hữu mà không dùng (Spec 087 §5); caller đã `lock_org`. Không
         ghim, không dựng: space đang dùng Template này chỉ đổi khi admin nâng version ở tab Spaces.
 
@@ -287,7 +299,7 @@ class TemplateConfigServices:
         changed = [name for name in sections if _section(updated, name) != _section(base, name)]
         if not changed:
             raise ApiError(422, "no_changes", "Không có thay đổi nào so với Template hiện hành.")
-        _guard_locked(base, updated, agents)
+        _guard_locked(base, updated, agents, unlocked_skill_files)
         updated = writes.validated(updated)
         content = template_content(updated)
         body = definition_from_rendered(content, slots=parse_slots(latest.content.get("slots")), slot_values=probes)
@@ -484,9 +496,11 @@ def _section(template: Template, name: str) -> Any:
     return content_of(template)[name]
 
 
-def _guard_locked(base: Template, updated: Template, agents: "AgentChanges | None" = None) -> None:
+def _guard_locked(base: Template, updated: Template, agents: "AgentChanges | None" = None,
+                  unlocked_skill_files: frozenset[str] = frozenset()) -> None:
     """Agent và kết nối tool không đổi ở đây (Spec 014, Spec 016): chỉ sửa nội dung. `agents` (chỉ `template_update`,
-    Spec 090 §5): agent được tạo và được bật/tắt trong cùng lần lưu; không bao giờ bớt agent."""
+    Spec 090 §5): agent được tạo và được bật/tắt trong cùng lần lưu; không bao giờ bớt agent. `unlocked_skill_files`
+    (Spec 160): skill được nhập trong lần lưu này đổi được file `scripts/`/`assets/`."""
     agents = agents or AgentChanges()
     base_agents = {agent.member_id: agent for agent in base.agents}
     new_agents = {agent.member_id: agent for agent in updated.agents}
@@ -507,7 +521,7 @@ def _guard_locked(base: Template, updated: Template, agents: "AgentChanges | Non
     # đây sửa được SKILL.md và file text (`references/…`).
     base_files = {skill.skill_id: skill.files for skill in base.skills}
     for skill in updated.skills:
-        if skill.files != base_files.get(skill.skill_id, ()):
+        if skill.skill_id not in unlocked_skill_files and skill.files != base_files.get(skill.skill_id, ()):
             raise ApiError(422, "skill_files_locked",
                            f"Không đổi file scripts/, assets/ của skill '{skill.skill_id}' ở đây: sửa trong thư mục "
                            "Template rồi seed lại.")
