@@ -11,6 +11,11 @@ on:
 permissions:
   contents: read
 
+# Push mới lên cùng PR hủy lượt cũ đang chạy (đỡ tốn phút Actions); trên main mỗi commit có nhóm riêng nên chạy đủ.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 jobs:
   scaffold:
     name: Build và test
