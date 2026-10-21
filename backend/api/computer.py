@@ -7,14 +7,16 @@ gì); chính sách mạng ghi theo `expected_version`.
 
 Websocket live view (`.../live?ticket=`): websocket không mang header danh tính/org như fetch, nên quyền được kiểm khi
 cấp vé (`POST .../live-ticket`) và vé mã hoá gắn với phiên + người + org, sống một phút. Có cookie phiên thì cookie phải
-cùng người với vé. Mã đóng: 4401 vé sai/hết hạn (lấy vé mới), 4404 phiên đã kết thúc (sau một tin trạng thái cuối),
-4429 quá số người xem, 1011 không nối được màn hình của phiên còn sống (nối lại).
+cùng người với vé; trình duyệt gửi `Origin` thì origin phải cùng host với trang (chống trang lạ mở websocket). Mã đóng:
+4401 vé sai/hết hạn (lấy vé mới), 4403 origin lạ, 4404 phiên đã kết thúc (sau một tin trạng thái cuối), 4429 quá số người
+xem, 1011 không nối được màn hình của phiên còn sống (nối lại).
 """
 
 import asyncio
 import json
 import logging
 from typing import Annotated, Any, Literal
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, Path, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response
@@ -68,6 +70,7 @@ AgentId = Annotated[str, Path(min_length=1, max_length=63, pattern=r"^[a-z0-9][a
 ERRORS: dict[int | str, dict[str, Any]] = {code: {"model": ErrorBody} for code in (401, 403, 404, 409, 422, 503)}
 
 CLOSE_TICKET = 4401
+CLOSE_ORIGIN = 4403
 CLOSE_GONE = 4404
 CLOSE_VIEWERS = 4429
 CLOSE_UNAVAILABLE = 1011
@@ -130,6 +133,9 @@ async def computer_live_view(websocket: WebSocket, session_id: str,
     """Khung hình (binary JPEG) + trạng thái (`{"type":"state",...}`) tới người xem; input của người (JSON) về máy khi
     chính người đó đang điều khiển (Spec 171 §2)."""
     await websocket.accept()
+    if not _same_site(websocket):
+        await websocket.close(code=CLOSE_ORIGIN, reason="origin_not_allowed")
+        return
     try:
         services = get_services(websocket)  # type: ignore[arg-type]
         computer = _computer(services)
@@ -177,6 +183,17 @@ async def _stream(websocket: WebSocket, computer: ComputerServices, grant) -> No
         return
     await _send(websocket, {"type": "state", "status": (final or {}).get("status") or "ended"})
     await _close(websocket, CLOSE_GONE, "computer_session_ended")
+
+
+def _same_site(websocket: WebSocket) -> bool:
+    """Không có `Origin` (client không phải trình duyệt) thì vé là đủ; có thì host của origin phải là host của request
+    (qua proxy: `X-Forwarded-Host`)."""
+    origin = websocket.headers.get("origin")
+    if not origin:
+        return True
+    hosts = {websocket.headers.get("host", "")}
+    hosts.update(h.strip() for h in websocket.headers.get("x-forwarded-host", "").split(",") if h.strip())
+    return urlsplit(origin).netloc.lower() in {h.lower() for h in hosts if h}
 
 
 async def _send(websocket: WebSocket, message: dict[str, Any]) -> None:

@@ -227,6 +227,19 @@ def test_live_view_rejects_bad_tickets(world, case):
     assert closed.value.rcvd.code == 4401
 
 
+def test_live_view_rejects_a_foreign_origin(world):
+    session_id = world.open()
+    ticket = world.ticket(session_id)
+    url = f"{world.ws_base}{ticket['path']}?ticket={ticket['ticket']}"
+    with ws_connect(url, proxy=None, open_timeout=10, origin="https://evil.example") as ws, \
+            pytest.raises(ConnectionClosed) as closed:
+        ws.recv(timeout=10)
+    assert closed.value.rcvd.code == 4403
+    host = world.ws_base.split("://", 1)[1]
+    with ws_connect(url, proxy=None, open_timeout=10, origin=f"http://{host}") as ws:
+        assert ws.recv(timeout=10)  # cùng host: được xem
+
+
 def test_private_sign_in_fills_the_page_and_values_stay_out_of_trace_audit_and_logs(world, caplog):
     caplog.set_level(logging.DEBUG)
     session_id = world.open()
