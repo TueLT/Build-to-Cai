@@ -49,7 +49,7 @@ flowchart LR
     mark --> db
 ```
 
-### §1 Lưu trữ (`backend/persistence/provider_keys.py`, migration `0076`)
+### §1 Lưu trữ (`backend/persistence/provider_keys.py`, migration `0077`)
 
 - Bảng `org_provider_keys`, khóa chính `(org_id, provider)`, provider `openai | anthropic`, `ON DELETE CASCADE` theo org.
 - Cột: `ciphertext`, `wrapped_key`, `kms_key_id` (ba phần của `Sealed`), `key_last4`, `key_fingerprint` (12 ký tự hex
