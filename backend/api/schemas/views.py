@@ -69,7 +69,8 @@ class ConversationView(ContractModel):
     target_agent_id: OpaqueId
     created_at: UtcDatetime
     version: Version
-    # Spec 020: tin nhắn văn bản đầu tiên của người tạo, gộp khoảng trắng, cắt ≤ 80 ký tự; None khi chưa có.
+    # Spec 020: tin nhắn văn bản đầu tiên của người tạo, gộp khoảng trắng, cắt ≤ 80 ký tự; None khi chưa có. Spec 140 D18:
+    # tên người dùng đặt (`PATCH /conversations/{id}`) thắng tên tự động.
     title: str | None = Field(max_length=80)
     # Spec 037: số trao đổi giữa agent của hội thoại (chỉ có khi đọc qua danh sách; hội thoại vừa tạo là 0).
     thread_count: int = Field(default=0, ge=0)
@@ -112,6 +113,42 @@ class RoomView(ContractModel):
 class RoomPage(ContractModel):
     items: list[RoomView]
     next_cursor: Cursor | None = None
+
+
+class SearchConversationRef(ContractModel):
+    """Hội thoại chứa kết quả tìm (Spec 140 D4): web mở `/conversations/{conversation_id}`; `title` = tên đặt, tên tự động
+    hoặc tên phòng (None khi hội thoại riêng chưa có tên)."""
+
+    conversation_id: OpaqueId
+    kind: Literal["direct", "room"]
+    room_id: OpaqueId | None = None
+    title: str | None = Field(default=None, max_length=80)
+    target_agent_id: OpaqueId | None = None
+
+
+class MessageSearchHit(ContractModel):
+    message_id: OpaqueId
+    author_ref: OpaqueId
+    created_at: UtcDatetime
+    # Đoạn chữ ≤ 160 ký tự quanh chỗ khớp đầu tiên (gộp khoảng trắng, `…` khi bị cắt).
+    snippet: str = Field(max_length=162)
+    conversation: SearchConversationRef
+
+
+class FileSearchHit(ContractModel):
+    file_id: OpaqueId
+    name: str
+    mime_type: str
+    created_at: UtcDatetime
+    conversation: SearchConversationRef
+
+
+class SearchResults(ContractModel):
+    """`GET /search?q=` (Spec 140 D4; north-star NV-1, CV-16): tin nhắn và tệp khớp mọi từ của câu tìm (không dấu, không
+    phân biệt hoa thường) trong hội thoại người xem đọc được, mới nhất trước."""
+
+    messages: list[MessageSearchHit]
+    files: list[FileSearchHit]
 
 
 class MessageShareReceipt(ContractModel):

@@ -15,6 +15,13 @@ class CreateConversationCommand(CommandModel):
     context_ref: OpaqueId | None = None
 
 
+class RenameConversationCommand(CommandModel):
+    """Spec 140 D18: đặt tên hội thoại riêng; `null` hoặc chuỗi chỉ có khoảng trắng = quay về tên tự động."""
+
+    title: Annotated[str, Field(max_length=80)] | None
+    expected_version: Annotated[int, Field(ge=0)]
+
+
 class SetTypingCommand(CommandModel):
     """Spec 060: báo đang nhập (`true`, FE gửi lại định kỳ khi còn gõ) hoặc thôi nhập (`false`)."""
 

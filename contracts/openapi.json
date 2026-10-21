@@ -9111,6 +9111,41 @@
         "title": "ErrorBody",
         "type": "object"
       },
+      "FileSearchHit": {
+        "additionalProperties": false,
+        "properties": {
+          "conversation": {
+            "$ref": "#/components/schemas/SearchConversationRef"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "file_id": {
+            "minLength": 1,
+            "title": "File Id",
+            "type": "string"
+          },
+          "mime_type": {
+            "title": "Mime Type",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file_id",
+          "name",
+          "mime_type",
+          "created_at",
+          "conversation"
+        ],
+        "title": "FileSearchHit",
+        "type": "object"
+      },
       "FileSheetView": {
         "additionalProperties": false,
         "properties": {
@@ -10827,6 +10862,43 @@
           }
         },
         "title": "MessageReportView",
+        "type": "object"
+      },
+      "MessageSearchHit": {
+        "additionalProperties": false,
+        "properties": {
+          "author_ref": {
+            "minLength": 1,
+            "title": "Author Ref",
+            "type": "string"
+          },
+          "conversation": {
+            "$ref": "#/components/schemas/SearchConversationRef"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "message_id": {
+            "minLength": 1,
+            "title": "Message Id",
+            "type": "string"
+          },
+          "snippet": {
+            "maxLength": 162,
+            "title": "Snippet",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message_id",
+          "author_ref",
+          "created_at",
+          "snippet",
+          "conversation"
+        ],
+        "title": "MessageSearchHit",
         "type": "object"
       },
       "MessageShareReceipt": {
@@ -12942,6 +13014,35 @@
         "title": "RefreshTooSoonBody",
         "type": "object"
       },
+      "RenameConversationCommand": {
+        "additionalProperties": false,
+        "description": "Spec 140 D18: đặt tên hội thoại riêng; `null` hoặc chuỗi chỉ có khoảng trắng = quay về tên tự động.",
+        "properties": {
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "title",
+          "expected_version"
+        ],
+        "title": "RenameConversationCommand",
+        "type": "object"
+      },
       "ReplyReceipt": {
         "additionalProperties": false,
         "description": "Receipt của human reply vào đúng input wait của run.",
@@ -14950,6 +15051,93 @@
           "expected_template_version"
         ],
         "title": "SaveTemplateConfigCommand",
+        "type": "object"
+      },
+      "SearchConversationRef": {
+        "additionalProperties": false,
+        "description": "Hội thoại chứa kết quả tìm (Spec 140 D4): web mở `/conversations/{conversation_id}`; `title` = tên đặt, tên tự động\nhoặc tên phòng (None khi hội thoại riêng chưa có tên).",
+        "properties": {
+          "conversation_id": {
+            "minLength": 1,
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "direct",
+              "room"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "room_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Room Id"
+          },
+          "target_agent_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Agent Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "conversation_id",
+          "kind"
+        ],
+        "title": "SearchConversationRef",
+        "type": "object"
+      },
+      "SearchResults": {
+        "additionalProperties": false,
+        "description": "`GET /search?q=` (Spec 140 D4; north-star NV-1, CV-16): tin nhắn và tệp khớp mọi từ của câu tìm (không dấu, không\nphân biệt hoa thường) trong hội thoại người xem đọc được, mới nhất trước.",
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/FileSearchHit"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/MessageSearchHit"
+            },
+            "title": "Messages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "messages",
+          "files"
+        ],
+        "title": "SearchResults",
         "type": "object"
       },
       "SetAgentStatusCommand": {
@@ -30556,6 +30744,134 @@
         "tags": [
           "conversations"
         ]
+      },
+      "patch": {
+        "description": "Spec 140 D18: đặt tên hội thoại riêng (chỉ người tạo); `title = null` hoặc chỉ khoảng trắng → quay về tên tự động.\nPhòng → 409 `conversation_not_renamable`; lệch `expected_version` → 409 `version_conflict`. Gọi lại cùng tên không\nghi thêm. Audit `conversation.renamed`.",
+        "operationId": "rename_conversation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameConversationCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Rename Conversation",
+        "tags": [
+          "conversations"
+        ]
       }
     },
     "/api/v1/conversations/{conversation_id}/files": {
@@ -36931,6 +37247,125 @@
         "summary": "Stop Run",
         "tags": [
           "runs"
+        ]
+      }
+    },
+    "/api/v1/search": {
+      "get": {
+        "description": "Spec 140 D4 (north-star NV-1, CV-16): tin nhắn và tệp khớp mọi từ của `q` (không dấu, không phân biệt hoa\nthường) trong hội thoại riêng của người xem và phòng họ là thành viên, mới nhất trước. Tin \"xem riêng\" của người khác\nvà tin/tệp dựa trên nguồn người xem không đọc được không có trong kết quả.",
+        "operationId": "search_workspace",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 50,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResults"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Search Workspace",
+        "tags": [
+          "conversations"
         ]
       }
     },

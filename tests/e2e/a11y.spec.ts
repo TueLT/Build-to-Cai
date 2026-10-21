@@ -38,6 +38,19 @@ for (const language of ['vi', 'en'] as const) {
   });
 }
 
+test('bảng tìm kiếm và danh sách phím tắt', { tag: ['@goal:E4'] }, async ({ page }) => {
+  await signIn(page, 'user-sample-manager');
+  await page.keyboard.press('Control+K');
+  const palette = page.getByRole('dialog', { name: 'Tìm kiếm và lệnh' });
+  await palette.getByRole('combobox').fill('kho');
+  await expect(palette.getByRole('option').first()).toBeVisible();
+  expect({ dialog: 'palette', violations: await seriousViolations(page) }).toEqual({ dialog: 'palette', violations: [] });
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Shift+?');
+  await expect(page.getByRole('dialog', { name: 'Phím tắt' })).toBeVisible();
+  expect({ dialog: 'shortcuts', violations: await seriousViolations(page) }).toEqual({ dialog: 'shortcuts', violations: [] });
+});
+
 test('trang của quản trị viên', { tag: ['@goal:E4'] }, async ({ page }) => {
   await signIn(page, 'user-sample-admin');
   for (const path of ADMIN_PAGES) {

@@ -334,6 +334,9 @@ Index("uq_conversations_org_id_room_id", conversations.c.org_id, conversations.c
 # audit) giữ nguyên. Chỉ người tạo xóa được; phòng và hội thoại của routine không xóa.
 conversations.append_column(Column("deleted_at", TIMESTAMP(timezone=True)))
 conversations.append_column(Column("deleted_by", Text))
+# Spec 140 D18 (migration 0077): tên người dùng đặt; NULL = tên tự động từ tin nhắn đầu (Spec 020).
+conversations.append_column(Column("title", Text))
+conversations.append_constraint(CheckConstraint("title IS NULL OR char_length(title) BETWEEN 1 AND 80", name="title"))
 
 messages = Table(
     "messages",

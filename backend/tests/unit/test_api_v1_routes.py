@@ -27,6 +27,8 @@ READ_ROUTES = [
     ("get", "/api/v1/approvals/{proposal_id}/effect"),
     ("get", "/api/v1/notifications"),
     ("get", "/api/v1/notifications/unread-count"),
+    # Spec 140 D4: tìm tin nhắn và tệp.
+    ("get", "/api/v1/search"),
     ("get", "/api/v1/stream"),
     ("get", "/api/v1/agents"),
     ("get", "/api/v1/agents/creation-options"),
@@ -146,6 +148,13 @@ MUTATIONS = [
     ("post", "/api/v1/conversations/{conversation_id}/typing", "/api/v1/conversations/c1/typing", {"typing": True}),
     # Xóa mềm hội thoại riêng (migration 0066): 204, chỉ người tạo.
     ("delete", "/api/v1/conversations/{conversation_id}", "/api/v1/conversations/c1", None),
+    # Spec 140 D18: đặt tên hội thoại riêng (expected_version).
+    (
+        "patch",
+        "/api/v1/conversations/{conversation_id}",
+        "/api/v1/conversations/c1",
+        {"title": "Tên", "expected_version": 1},
+    ),
     (
         "post",
         "/api/v1/requests/{request_id}/cancel",
@@ -340,6 +349,8 @@ IMPLEMENTED = {
     ("post", "/api/v1/conversations/{conversation_id}/messages"),
     ("post", "/api/v1/conversations/{conversation_id}/typing"),
     ("delete", "/api/v1/conversations/{conversation_id}"),
+    ("patch", "/api/v1/conversations/{conversation_id}"),
+    ("get", "/api/v1/search"),
     ("get", "/api/v1/conversations/{conversation_id}/requests"),
     ("post", "/api/v1/requests/{request_id}/cancel"),
     ("post", "/api/v1/requests/{request_id}/cancel-waiting"),

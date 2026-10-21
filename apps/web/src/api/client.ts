@@ -26,6 +26,9 @@ export type TaskPage = Schemas['TaskPage'];
 export type TaskStatus = Schemas['TaskStatus'];
 export type ConversationView = Schemas['ConversationView'];
 export type ConversationPage = Schemas['ConversationPage'];
+export type SearchResults = Schemas['SearchResults'];
+export type MessageSearchHit = Schemas['MessageSearchHit'];
+export type FileSearchHit = Schemas['FileSearchHit'];
 /**
  * Tin/request của một việc tiếp nối (nhắn tiếp trong luồng của việc đã xong): `follow_up_assignment_id` = assignment gốc
  * (`thread_id` của luồng) trên MỌI tin của request tiếp nối và trên request. Backend đã có field; `schema.d.ts` sinh lại
@@ -339,6 +342,23 @@ export function createConversation(targetAgentId: string, options: CallOptions):
  */
 export function deleteConversation(conversationId: string, options: CallOptions): Promise<void> {
   return request<void>(`/conversations/${encodeURIComponent(conversationId)}`, { ...options, method: 'DELETE' });
+}
+
+/**
+ * Spec 140 D18: đặt tên hội thoại riêng (chỉ người tạo); `null` = quay về tên tự động. 409 `version_conflict` khi hội
+ * thoại vừa đổi ở nơi khác; 409 `conversation_not_renamable` với phòng.
+ */
+export function renameConversation(conversationId: string, title: string | null, expectedVersion: number,
+  options: CallOptions): Promise<ConversationView> {
+  return request<ConversationView>(`/conversations/${encodeURIComponent(conversationId)}`, {
+    ...options, method: 'PATCH', body: { title, expected_version: expectedVersion },
+  });
+}
+
+/** Spec 140 D4: tin nhắn và tệp khớp mọi từ của `q` (không dấu) trong hội thoại người xem đọc được, mới nhất trước. */
+export function searchWorkspace(q: string, options: CallOptions & { limit?: number }): Promise<SearchResults> {
+  const { limit, ...rest } = options;
+  return request<SearchResults>('/search', { ...rest, query: { q, limit } });
 }
 
 /**

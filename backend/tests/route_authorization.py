@@ -97,6 +97,9 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     # Xóa mềm hội thoại riêng (migration 0066): thành viên (chỉ người tạo) + conversation.write → người ngoài nhận 403.
     ("DELETE", f"{V1}/conversations/{{conversation_id}}"): Expectation(
         403, f"{V1}/conversations/{{conversation_id}}"),
+    ("PATCH", f"{V1}/conversations/{{conversation_id}}"): Expectation(
+        403, f"{V1}/conversations/{{conversation_id}}", {"title": "Đổi tên", "expected_version": 1}),
+    ("GET", f"{V1}/search"): Expectation(200, f"{V1}/search", reason=OWN_ITEMS, params={"q": "xin"}),
     ("GET", f"{V1}/conversations/{{conversation_id}}/requests"): Expectation(
         403, f"{V1}/conversations/{{conversation_id}}/requests"),
     # Spec 037: trao đổi giữa agent — đọc như history hội thoại (thành viên + conversation.read); gửi tin luôn bị từ
