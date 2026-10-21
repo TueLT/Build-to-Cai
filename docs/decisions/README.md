@@ -18,6 +18,7 @@
 | [018](018-aws-runtime-platform.md) | Nền chạy production trên AWS: ECS Fargate, một image backend, CloudFront VPC origin trước ALB nội bộ, release FE bằng KeyValueStore | Phê duyệt thường trực vòng 1, 21/10/2026 | Accepted — văn bản chờ review PR |
 | [022](022-provider-layer-responses-items.md) | Lớp provider tự viết: item OpenAI Responses là định dạng nội bộ, adapter Anthropic và Chat Completions, dự phòng theo lượt, circuit breaker trong process | Phê duyệt thường trực của owner 21/10/2026 | Accepted |
 | [024](024-connector-standard.md) | Chuẩn connector: kit dùng chung `tools/connector_kit`, nhiều tài khoản mỗi connector, token trong Secrets Manager, state OAuth tự mang, không gửi lại lệnh ghi đã gửi (`outcome_unknown` → `unconfirmed`), test bằng simulator + cassette | Ủy quyền thường trực của owner 21/10/2026 | Accepted — văn bản chờ review PR |
+| [032](032-agent-computer-architecture.md) | Máy tính của agent: mỗi agent-người một phiên trình duyệt/desktop, daemon `sessiond` có sandbox và proxy egress, driver CDP, backend local + AgentCore/ECS (tắt tới khi có AWS), hồ sơ mã hoá — thay phần trình duyệt của ADR 013 | Decided under the owner's standing approval of 21/10/2026 | Accepted — văn bản chờ review PR |
 
 Dùng [template](template.md) cho quyết định đáng kể về framework, boundary, persistence hoặc contract. Không tạo ADR cho mọi chỉnh sửa nhỏ.
 
