@@ -136,7 +136,10 @@ class ActivityPort(Protocol):
 
     def tool_finished(self, *, run_id: str, agent_id: str, step_no: int, tool_id: str, status: ToolStatus,
                       quality_flag: str | None, business_status: str | None, result_chars: int | None,
-                      duration_ms: int, call_index: int = 0) -> None: ...
+                      duration_ms: int, call_index: int = 0, connection_needed: dict[str, Any] | None = None) -> None:
+        """`connection_needed` (Spec 137): tài khoản connector cần kết nối (`ConnectionNeeded` dạng dict) khi lời gọi
+        thất bại vì tài khoản; graph chỉ truyền khi có."""
+        ...
 
     def sandbox_executed(self, *, run_id: str, agent_id: str, step_no: int, call_id: str, status: str) -> None: ...
 

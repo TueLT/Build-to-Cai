@@ -51,6 +51,9 @@ jobs:
   deploy:
     name: Deploy lên VPS
     needs: scaffold
+    # VPS đóng băng cho tới khi chuyển xong sang AWS (Spec 104 §6): chỉ deploy khi biến repository
+    # VPS_DEPLOY_ENABLED = 'true'.
+    if: vars.VPS_DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
 

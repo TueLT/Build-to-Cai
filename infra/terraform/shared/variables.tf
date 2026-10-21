@@ -25,6 +25,7 @@ variable "repositories" {
   type        = map(string)
   default = {
     backend = "API, worker, admin tasks and MCP servers (Dockerfile.backend)"
+    web     = "Built web bundle, scratch image the deploy copies to the web bucket (Dockerfile.web-bundle)"
     desktop = "Agent computer desktop sandbox (step 5, Dockerfile.desktop)"
   }
 }

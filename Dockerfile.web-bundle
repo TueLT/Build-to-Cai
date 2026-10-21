@@ -1,0 +1,18 @@
+# syntax=docker/dockerfile:1.7
+# Bản build web cho AWS (Spec 104 §2): image `scratch` chỉ chứa `apps/web/dist` dưới /web. Workflow build đẩy image theo
+# git sha lên ECR; workflow deploy kéo về rồi đưa file lên bucket web (`releases/<sha>/`). Build một lần, staging và
+# production dùng cùng bản. Bản build không phụ thuộc môi trường (API cùng origin, không có biến VITE_ theo môi trường).
+# Không dùng cho VPS cũ (Dockerfile.web).
+
+ARG NODE_IMAGE=node:24.14.1-bookworm-slim@sha256:b506e7321f176aae77317f99d67a24b272c1f09f1d10f1761f2773447d8da26c
+
+FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY apps/web/package.json apps/web/package.json
+RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
+COPY apps/web/ apps/web/
+RUN npm run build
+
+FROM scratch
+COPY --from=build /app/apps/web/dist/ /web/

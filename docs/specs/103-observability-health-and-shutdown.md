@@ -43,9 +43,12 @@ Spec 102). Driver awslogs của ECS đưa vào CloudWatch, CloudWatch tách thà
 ## 4. Health và dừng an toàn
 
 - `GET /api/health` giữ nguyên (liveness, health check của container).
-- `GET /api/health/ready` (công khai, không dữ liệu nghiệp vụ): 200 `{"status":"ready"}` khi DB trả lời và
-  `alembic_version` bằng head; 503 kèm `reason` `database_not_configured` | `database_unavailable` |
-  `migrations_pending`. ALB dùng làm health check của target group.
+- `GET /api/health/ready` (công khai, không dữ liệu nghiệp vụ): 200 `{"status":"ready"}` khi DB trả lời và schema
+  không cũ hơn image: `alembic_version` là head của image, hoặc là revision image không biết (image mới hơn đã migrate;
+  migration theo kiểu expand/contract nên code cũ vẫn chạy). 503 kèm `reason` `database_not_configured` |
+  `database_unavailable` | `migrations_pending` (DB chưa có revision hoặc ở revision cũ hơn head). ALB dùng làm health
+  check của target group; nhờ quy tắc "không cũ hơn", task cũ không rớt khỏi ALB ngay sau bước migrate của deploy, và
+  rollback về image cũ không cần hạ schema (Spec 104).
 - Worker: thread nền ghi heartbeat (`CAI_WORKER_HEARTBEAT_FILE`) mỗi 15 giây khi vòng còn tiến trong thời gian lease;
   health check của container chạy `python -m observability.heartbeat check` (file mới hơn 300 giây).
 - SIGTERM: cờ dừng là `threading.Event`, giấc chờ giữa hai lượt bị cắt ngay; lượt đang chạy làm nốt trong
@@ -57,7 +60,8 @@ Spec 102). Driver awslogs của ECS đưa vào CloudWatch, CloudWatch tách thà
 1. Không đặt biến: log dạng chữ như cũ, không TracerProvider, không metric, không heartbeat.
 2. Log JSON có trace_id khi trong span và không bao giờ chứa giá trị secret đã biết.
 3. Span bước rảnh không được xuất; bước có việc được xuất.
-4. `/api/health/ready` trả đúng ba lý do not_ready và ready ở head; route có dòng trong bảng authorization.
+4. `/api/health/ready` trả đúng ba lý do not_ready, ready ở head và khi DB mới hơn image; route có dòng trong bảng
+   authorization.
 5. Heartbeat ngừng khi vòng worker không tiến quá thời gian lease.
 
 ## Verification

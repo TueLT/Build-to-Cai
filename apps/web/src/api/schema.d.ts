@@ -15,7 +15,7 @@ export interface paths {
   "/api/health/ready": {
     /**
      * Ready
-     * @description Readiness: DB trả lời và schema ở head của Alembic.
+     * @description Readiness: DB trả lời và schema không cũ hơn head Alembic của image.
      */
     get: operations["ready_api_health_ready_get"];
   };
@@ -3233,6 +3233,28 @@ export interface components {
       write_access?: boolean | null;
     };
     /**
+     * ConnectionNeededView
+     * @description Spec 137: tài khoản connector mà lời gọi tool cần nhưng chưa kết nối / cần kết nối lại / thiếu quyền. Web hiện thẻ
+     * "Kết nối" dưới câu trả lời của lượt: `account: user` = người yêu cầu tự kết nối tài khoản của mình; `account: org` =
+     * admin kết nối tài khoản của tổ chức (người khác chỉ thấy câu nhờ admin).
+     */
+    ConnectionNeededView: {
+      /**
+       * Account
+       * @enum {string}
+       */
+      account: "org" | "user";
+      /** Connector Id */
+      connector_id: string;
+      /** Connector Name */
+      connector_name?: string | null;
+      /**
+       * Reason
+       * @enum {string}
+       */
+      reason: "not_connected" | "reauth_required" | "missing_scopes";
+    };
+    /**
      * ConnectorAccountLinkView
      * @description Authorization URL để trình duyệt của admin đăng nhập tài khoản cho org (Spec 018 §1).
      *
@@ -6052,7 +6074,8 @@ export interface components {
      *   `reasoning_requested` (bước có xin tóm tắt suy nghĩ) và `reasoning_summary`
      *   (tóm tắt suy nghĩ đã lưu khi bước xong; có thể không khớp hoàn toàn hành động; không phải nguồn).
      * - `tool_call`: `tool_id`, `args_preview` (args rút gọn ~200 ký tự; không có kết quả tool), `quality_flag`/
-     *   `business_status` nếu payload tool có, `result_chars`. `status`: ok / warning (cờ chất lượng xấu, không có dữ
+     *   `business_status` nếu payload tool có, `result_chars`; `connection_needed` khi lời gọi thất bại vì tài khoản của
+     *   connector (Spec 137). `status`: ok / warning (cờ chất lượng xấu, không có dữ
      *   liệu) / error / denied (thiếu quyền, corpus bị từ chối) / waiting (chờ duyệt truy xuất) / running.
      * - `sandbox_exec`: `call_id`, `code_line` (dòng code đầu); code + output đầy đủ ở `GET /runs/{id}/sandbox-executions`.
      * - `delegation`: `child_run_id`, `target_agent_ref`, `objective_preview`.
@@ -6074,6 +6097,7 @@ export interface components {
       child_run_id?: string | null;
       /** Code Line */
       code_line?: string | null;
+      connection_needed?: components["schemas"]["ConnectionNeededView"] | null;
       /** Duration Ms */
       duration_ms?: number | null;
       /** Finished At */
@@ -8271,7 +8295,7 @@ export interface operations {
   };
   /**
    * Ready
-   * @description Readiness: DB trả lời và schema ở head của Alembic.
+   * @description Readiness: DB trả lời và schema không cũ hơn head Alembic của image.
    */
   ready_api_health_ready_get: {
     responses: {

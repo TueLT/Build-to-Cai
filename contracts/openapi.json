@@ -5475,6 +5475,51 @@
         "title": "ConnectedAccountView",
         "type": "object"
       },
+      "ConnectionNeededView": {
+        "additionalProperties": false,
+        "description": "Spec 137: tài khoản connector mà lời gọi tool cần nhưng chưa kết nối / cần kết nối lại / thiếu quyền. Web hiện thẻ\n\"Kết nối\" dưới câu trả lời của lượt: `account: user` = người yêu cầu tự kết nối tài khoản của mình; `account: org` =\nadmin kết nối tài khoản của tổ chức (người khác chỉ thấy câu nhờ admin).",
+        "properties": {
+          "account": {
+            "enum": [
+              "org",
+              "user"
+            ],
+            "title": "Account",
+            "type": "string"
+          },
+          "connector_id": {
+            "title": "Connector Id",
+            "type": "string"
+          },
+          "connector_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connector Name"
+          },
+          "reason": {
+            "enum": [
+              "not_connected",
+              "reauth_required",
+              "missing_scopes"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connector_id",
+          "account",
+          "reason"
+        ],
+        "title": "ConnectionNeededView",
+        "type": "object"
+      },
       "ConnectorAccountLinkView": {
         "additionalProperties": false,
         "description": "Authorization URL để trình duyệt của admin đăng nhập tài khoản cho org (Spec 018 §1).\n\nURL chứa `state` dùng một lần, hết hạn ngắn; server (không phải cAI) nhận token ở callback.",
@@ -13095,7 +13140,7 @@
       },
       "RunActivityItemView": {
         "additionalProperties": false,
-        "description": "Một bước trong dòng hoạt động của run (Spec 025): lượt model, lời gọi tool, lần chạy code, việc giao cho agent con.\n\n- `model_step`: `step_no` (lượt model thứ n của run), `outcome_kind`, `tree_steps_used`/`tree_budget` (budget lượt\n  model của cả cây lúc bắt đầu bước), `tree_tokens_used`/`tree_token_budget` (token của cả cây, Spec 036),\n  `reasoning_requested` (bước có xin tóm tắt suy nghĩ) và `reasoning_summary`\n  (tóm tắt suy nghĩ đã lưu khi bước xong; có thể không khớp hoàn toàn hành động; không phải nguồn).\n- `tool_call`: `tool_id`, `args_preview` (args rút gọn ~200 ký tự; không có kết quả tool), `quality_flag`/\n  `business_status` nếu payload tool có, `result_chars`. `status`: ok / warning (cờ chất lượng xấu, không có dữ\n  liệu) / error / denied (thiếu quyền, corpus bị từ chối) / waiting (chờ duyệt truy xuất) / running.\n- `sandbox_exec`: `call_id`, `code_line` (dòng code đầu); code + output đầy đủ ở `GET /runs/{id}/sandbox-executions`.\n- `delegation`: `child_run_id`, `target_agent_ref`, `objective_preview`.",
+        "description": "Một bước trong dòng hoạt động của run (Spec 025): lượt model, lời gọi tool, lần chạy code, việc giao cho agent con.\n\n- `model_step`: `step_no` (lượt model thứ n của run), `outcome_kind`, `tree_steps_used`/`tree_budget` (budget lượt\n  model của cả cây lúc bắt đầu bước), `tree_tokens_used`/`tree_token_budget` (token của cả cây, Spec 036),\n  `reasoning_requested` (bước có xin tóm tắt suy nghĩ) và `reasoning_summary`\n  (tóm tắt suy nghĩ đã lưu khi bước xong; có thể không khớp hoàn toàn hành động; không phải nguồn).\n- `tool_call`: `tool_id`, `args_preview` (args rút gọn ~200 ký tự; không có kết quả tool), `quality_flag`/\n  `business_status` nếu payload tool có, `result_chars`; `connection_needed` khi lời gọi thất bại vì tài khoản của\n  connector (Spec 137). `status`: ok / warning (cờ chất lượng xấu, không có dữ\n  liệu) / error / denied (thiếu quyền, corpus bị từ chối) / waiting (chờ duyệt truy xuất) / running.\n- `sandbox_exec`: `call_id`, `code_line` (dòng code đầu); code + output đầy đủ ở `GET /runs/{id}/sandbox-executions`.\n- `delegation`: `child_run_id`, `target_agent_ref`, `objective_preview`.",
         "properties": {
           "activity_label": {
             "anyOf": [
@@ -13181,6 +13226,16 @@
               }
             ],
             "title": "Code Line"
+          },
+          "connection_needed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConnectionNeededView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "duration_ms": {
             "anyOf": [
@@ -19030,7 +19085,7 @@
     },
     "/api/health/ready": {
       "get": {
-        "description": "Readiness: DB trả lời và schema ở head của Alembic.",
+        "description": "Readiness: DB trả lời và schema không cũ hơn head Alembic của image.",
         "operationId": "ready_api_health_ready_get",
         "responses": {
           "200": {

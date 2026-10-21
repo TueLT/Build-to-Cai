@@ -1,0 +1,94 @@
+name: Build image
+
+# Spec 100 §3.8, Spec 104 §2: PR đụng tới code hoặc Dockerfile phải build được image và chạy được các lệnh của task (api,
+# heartbeat của worker, runtime_secrets, db-bootstrap, release). Không đẩy image ở đây (aws-delivery.yml đẩy sau merge).
+
+on:
+  pull_request:
+    paths:
+      - Dockerfile.backend
+      - Dockerfile.web-bundle
+      - .dockerignore
+      - backend/**
+      - tools/**
+      - configs/**
+      - templates/**
+      - apps/web/**
+      - package.json
+      - package-lock.json
+      - .github/workflows/images.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Image backend (smoke)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.backend
+          load: true
+          tags: cai-backend:ci
+          cache-from: type=gha,scope=backend-amd64
+          cache-to: type=gha,mode=max,scope=backend-amd64
+      - name: Chạy được các lệnh của task, user không phải root
+        run: |
+          set -euo pipefail
+          test "$(docker run --rm --entrypoint id cai-backend:ci -u)" = "10001"
+          docker run --rm --read-only --tmpfs /tmp -e CAI_ENV=production cai-backend:ci python -c \
+            "import api.main, harness.coordination.runner, scripts.db_bootstrap, scripts.blob_tools, scripts.restore_smoke, scripts.aws_release"
+          if docker run --rm --read-only --tmpfs /tmp cai-backend:ci python -m observability.heartbeat check; then
+            echo "::error::heartbeat check phải hỏng khi chưa có file"; exit 1
+          fi
+          if docker run --rm --read-only --tmpfs /tmp -e CAI_SECRETS_SOURCE=bad cai-backend:ci true; then
+            echo "::error::runtime_secrets phải từ chối nguồn secret lạ"; exit 1
+          fi
+          docker run --rm --read-only --tmpfs /tmp cai-backend:ci python -c \
+            "import ssl; ssl.create_default_context(cafile='/etc/ssl/certs/rds-global-bundle.pem')"
+          docker run --rm --read-only --tmpfs /tmp cai-backend:ci python /app/tools/mcp_google/server.py --help >/dev/null
+      - name: API trả liveness và readiness (chưa có DB → 503), log JSON
+        run: |
+          set -euo pipefail
+          docker run -d --name api --read-only --tmpfs /tmp -p 8000:8000 -e CAI_ENV=production -e CAI_LOG_FORMAT=json \
+            cai-backend:ci
+          for _ in $(seq 1 60); do curl -fsS http://127.0.0.1:8000/api/health && break; sleep 1; done
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/health/ready)" = "503"
+          docker logs api 2>&1 | head -5
+          docker logs api 2>&1 | grep -q '"service": "api"'
+          docker rm -f api
+
+  web:
+    name: Bản build web
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.web-bundle
+          load: true
+          tags: cai-web:ci
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+      - name: Image chứa bản build SPA
+        run: |
+          set -euo pipefail
+          container=$(docker create cai-web:ci /nonexistent)
+          docker cp "$container:/web/." web/
+          docker rm "$container" >/dev/null
+          grep -q '<div id="root">' web/index.html
+          ls web/assets/*.js >/dev/null
