@@ -16,8 +16,8 @@ from alembic import op
 
 from persistence.rls import APP_ROLE, disable_org_rls, enable_org_rls, tenant_predicate
 
-revision = "0076"
-down_revision = "0075"
+revision = "0077"
+down_revision = "0076"
 branch_labels = None
 depends_on = None
 

@@ -88,7 +88,7 @@ flowchart LR
 ### §3 Hai vai trò database
 
 - `cai_app_rw`: vai trò nhóm NOLOGIN, chỉ DML (SELECT/INSERT/UPDATE/DELETE, sequence), không DDL, không TRUNCATE, chỉ đọc
-  `alembic_version`. Migration 0076 tạo nhóm khi chưa có và đặt default privileges cho bảng mới.
+  `alembic_version`. Migration 0077 tạo nhóm khi chưa có và đặt default privileges cho bảng mới.
 - Vai trò đăng nhập của app (`CAI_DATABASE_URL`) là thành viên `cai_app_rw`, không superuser, không BYPASSRLS, không sở
   hữu bảng.
 - Vai trò migration (chủ bảng, `CAI_ADMIN_DATABASE_URL`) chạy migration, tạo bảng checkpoint LangGraph
