@@ -19,9 +19,15 @@ export function useAdminAccessState(devUser: string): 'unknown' | 'yes' | 'no' {
 }
 
 export function useTicketAccess(devUser: string): boolean {
+  return useTicketAccessState(devUser) === 'yes';
+}
+
+/** Trang Tickets: "chưa biết" khi đang thăm dò, để App chỉ hiện trang "không có quyền" khi đã chắc (Spec 140 §2). */
+export function useTicketAccessState(devUser: string): 'unknown' | 'yes' | 'no' {
   const probe = useApiResource((signal) => listTickets({ devUser, signal })
     .then((list) => list.can_create || list.can_manage).catch(() => false), [devUser], undefined, `tickets:access:${devUser}`);
-  return probe.data === true;
+  if (probe.data === true) return 'yes';
+  return probe.data === false ? 'no' : 'unknown';
 }
 
 /** Số ticket từ `T-n` (target_ref của thông báo ticket); null khi không phải số ticket. */

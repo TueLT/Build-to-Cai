@@ -159,7 +159,7 @@ export function SpacesTab({ devUser }: { devUser: string }) {
       {view.items.length === 0 ? (
         <p className="px-4 pb-4 text-sm text-[var(--muted-foreground)]">{t('admin.spaces.empty')}</p>
       ) : (
-        <div className="table-scroll overflow-x-auto">
+        <div className="table-scroll overflow-x-auto" tabIndex={0}>
           <table className="w-full text-sm">
             <thead>
               <tr>

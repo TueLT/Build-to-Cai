@@ -183,7 +183,8 @@ function MemberRow({ member, selected, onSelect }: { member: MemberView; selecte
       <button type="button" onClick={onSelect} aria-current={selected ? 'true' : undefined}
         className={`group flex w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors ${
           selected ? 'bg-[var(--selected-soft)]' : 'hover:bg-[var(--muted)]'}`}>
-        <span className={unavailable ? 'opacity-50' : undefined}>
+        {/* Xám thay cho làm mờ: chữ viết tắt trên avatar vẫn đủ tương phản (WCAG 1.4.3). */}
+        <span className={unavailable ? 'grayscale' : undefined}>
           <RowAvatar refId={member.member_id} agent={member.kind === 'agent'} size={32} />
         </span>
         <span className="min-w-0 flex-1">

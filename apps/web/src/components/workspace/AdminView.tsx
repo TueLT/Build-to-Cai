@@ -129,7 +129,7 @@ function Table({ label, headers, children, empty, bare = false }: { label: strin
   return (
     <div className={bare ? 'overflow-hidden' : 'rounded-xl border border-[var(--border)] bg-[var(--background)] overflow-hidden'}>
       {/* Màn hẹp: cột giữ độ rộng tối thiểu và bảng cuộn ngang trong khung (có bóng ở mép còn nội dung), không ép chữ vỡ từng ký tự. */}
-      <div className="table-scroll overflow-x-auto">
+      <div className="table-scroll overflow-x-auto" tabIndex={0}>
         <table className="w-full text-xs border-collapse" style={{ minWidth: Math.max(headers.length * 116, 560) }} aria-label={label}>
           <thead>
             <tr className="bg-[var(--sidebar)]">{headers.map((header) => <th key={header} className={TH}>{header}</th>)}</tr>
@@ -191,7 +191,9 @@ function IdText({ value }: { value: string | null | undefined }) {
     try { await navigator.clipboard.writeText(value); setCopied(true); window.setTimeout(() => setCopied(false), 1500); } catch { /* bỏ qua */ }
   };
   return (
-    <button type="button" className="mono whitespace-nowrap hover:underline" aria-label={t('admin.copyId', { id: value })}
+    // WCAG 2.5.3: tên nút chứa mã rút gọn đang hiện; mã đầy đủ ở tooltip và là thứ được chép.
+    <button type="button" className="mono whitespace-nowrap hover:underline" aria-label={t('admin.copyId', { id: shortId(value) })}
+      title={value}
       onClick={(event) => { event.stopPropagation(); void copy(); }}>
       {copied ? t('admin.copied') : shortId(value)}
     </button>
@@ -478,7 +480,9 @@ function RunsTab({ devUser }: AdminViewProps) {
               <tr key={run.run_id} className="cursor-pointer border-b border-[var(--border)] last:border-b-0 hover:bg-[var(--sidebar)]" onClick={() => setTraceRun(run)}>
                 <td className={TD}>
                   <button type="button" className="inline-block py-0.5 underline decoration-dotted underline-offset-2 text-left hover:decoration-solid hover:decoration-2 [@media(pointer:coarse)]:min-h-11"
-                    aria-label={t('admin.runs.viewSteps', { id: run.run_id })} onClick={(event) => { event.stopPropagation(); setTraceRun(run); }}>
+                    // WCAG 2.5.3: tên nút chứa đúng mã đang hiện (mã rút gọn); mã đầy đủ ở tooltip.
+                    aria-label={t('admin.runs.viewSteps', { id: shortId(run.run_id) })} title={run.run_id}
+                    onClick={(event) => { event.stopPropagation(); setTraceRun(run); }}>
                     {/* Chữ thường, không lồng nút "chép mã" vào trong nút xem bước (button trong button là HTML sai). */}
                     <span className="mono whitespace-nowrap">{shortId(run.run_id)}</span>
                   </button>{run.parent_run_id && <div className="text-xs text-[var(--muted-foreground)]">↳ <IdText value={run.parent_run_id} /></div>}
@@ -1269,7 +1273,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ devUser, initialTab, onOpe
   return (
     <section className="space-y-4" aria-label={t('admin.title')}>
       {/* Màn hẹp: 8 tab rộng hơn màn hình, cuộn ngang trong hàng tab thay vì làm tràn cả trang. */}
-      <div className="table-scroll overflow-x-auto pb-px">
+      <div className="table-scroll overflow-x-auto pb-px" tabIndex={0}>
         <div className="tabs min-w-max" role="tablist" aria-label={t('admin.title')} onKeyDown={onTabKeys}>
           {TABS.map((item) => (
             <button key={item} type="button" role="tab" aria-selected={tab === item} tabIndex={tab === item ? 0 : -1}

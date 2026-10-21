@@ -1,0 +1,57 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+import { signIn } from './support/ux';
+
+/**
+ * Spec 140 D15 (check E4): không có lỗi axe mức serious/critical (WCAG 2.1 A/AA) trên các trang hành trình, cho người dùng
+ * thường và quản trị viên, tiếng Việt và tiếng Anh, desktop và điện thoại.
+ */
+const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
+
+async function seriousViolations(page: Page) {
+  // Trang tải dữ liệu bất đồng bộ (stream SSE luôn mở nên không đợi "networkidle"): đợi hết khung chờ rồi mới quét.
+  await page.waitForTimeout(800);
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0, { timeout: 10_000 }).catch(() => undefined);
+  const result = await new AxeBuilder({ page }).withTags(TAGS).analyze();
+  return result.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')
+    .map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((node) => node.target.join(' ')).join(' | ')}`);
+}
+
+const MEMBER_PAGES = ['/workspace', '/conversations/new', '/tasks', '/members', '/settings/profile',
+  '/settings/preferences', '/settings/notifications', '/settings/connectors', '/settings/approval', '/tickets',
+  '/khong-co-trang-nay'];
+const ADMIN_PAGES = ['/overview', '/admin', '/template', '/tickets', '/settings/model'];
+
+test('trang đăng nhập', { tag: ['@goal:E4'] }, async ({ page }) => {
+  await page.goto('/login');
+  expect(await seriousViolations(page)).toEqual([]);
+});
+
+for (const language of ['vi', 'en'] as const) {
+  test(`trang của người dùng (${language})`, { tag: ['@goal:E4'] }, async ({ page }) => {
+    await signIn(page, 'user-sample-manager', language);
+    for (const path of MEMBER_PAGES) {
+      await page.goto(path);
+      expect({ path, violations: await seriousViolations(page) }).toEqual({ path, violations: [] });
+    }
+  });
+}
+
+test('trang của quản trị viên', { tag: ['@goal:E4'] }, async ({ page }) => {
+  await signIn(page, 'user-sample-admin');
+  for (const path of ADMIN_PAGES) {
+    await page.goto(path);
+    expect({ path, violations: await seriousViolations(page) }).toEqual({ path, violations: [] });
+  }
+});
+
+test.describe('điện thoại', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  test('trang của người dùng trên điện thoại', { tag: ['@goal:E4'] }, async ({ page }) => {
+    await signIn(page, 'user-sample-manager');
+    for (const path of ['/workspace', '/conversations/new', '/tasks', '/settings', '/settings/notifications']) {
+      await page.goto(path);
+      expect({ path, violations: await seriousViolations(page) }).toEqual({ path, violations: [] });
+    }
+  });
+});

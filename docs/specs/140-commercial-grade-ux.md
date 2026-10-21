@@ -40,8 +40,7 @@ hộp việc cần duyệt, trợ giúp và góp ý, và các check tự động
 - Không đổi phong cách hình ảnh (màu, font theo ADR 015, logo, mascot, bố cục sidebar + nội dung).
 - Không làm backend của phiên, xuất/xóa dữ liệu (bước 3), usage/BYOK (bước 4), lịch chạy, hoạt động nền, gửi email/web
   push (bước 7), máy tính của agent (bước 5). Bước 8 làm UI cuối trên API của các bước đó (§9).
-- Không làm app di động native; web responsive là đích cho điện thoại (dots chỉ hỗ trợ app, Grok Bot có app; cAI dùng
-  web, có thể đóng gói PWA ở vòng sau).
+- Không làm app di động native; web responsive là đích cho điện thoại, cài được như app (PWA, D19); app native ở vòng sau.
 - Không làm gọi thoại hai chiều với agent (dots có "call"); chỉ đọc chính tả vào ô nhập (§8).
 
 ## Quyết định (phê duyệt thường trực 21/10)
@@ -66,6 +65,8 @@ hộp việc cần duyệt, trợ giúp và góp ý, và các check tự động
 | D16 | Tốc độ: đo LCP, CLS, INP bằng `web-vitals` trên build production (vite preview) với CPU chậm 4× trong Playwright; ngân sách JS ban đầu ≤ 300 KB gzip, mỗi chunk tải muộn ≤ 120 KB gzip, test fail khi vượt | E5; ngưỡng "good" của web.dev (LCP ≤ 2,5 s, INP ≤ 200 ms, CLS ≤ 0,1) |
 | D17 | i18n: test fail khi thiếu key ở vi hoặc en, khi chuỗi en còn chữ tiếng Việt, khi `t(key, 'mặc định')` có fallback tiếng Việt, và khi JSX có chữ tiếng Việt viết cứng | Bắt lỗi trước người dùng; review chữ tiếng Việt theo `docs/ux/i18n-glossary.md` |
 | D18 | Đổi tên hội thoại (PATCH title) và tìm hội thoại qua bảng lệnh | Audit G15; Claude/ChatGPT đều có |
+| D19 | Bản đồ north-star (H1, 21/10) giao thêm cho bước 8: ON-2, ON-3 (lần đầu vào Trang chính có thẻ "Gặp đội của bạn": các agent của space, mỗi agent một nút bắt đầu; ẩn được; không tour tooltip), AG-4 (ẩn agent khỏi sidebar theo người, lưu server), AC-3 (trạng thái ở sidebar: cần bạn, chưa đọc, đang chạy), CV-2 (dán ảnh/tệp vào ô nhập = đính kèm), CV-12 (mọi tệp agent tạo có thẻ xem trước và tải về), MO-2 (web cài được: manifest + service worker tối thiểu, nút "Cài cAI" trong Trợ giúp), NV-3 (trên điện thoại mở bảng lệnh bằng nút tìm ở thanh trên, lọc theo loại), ST-3 (múi giờ của người dùng trong Tùy chọn, lưu server, dùng cho ngày giờ trong app và routine), ER-2 (chép thông tin phiên bản trong Trợ giúp), ER-3 (link trang trạng thái khi đã cấu hình) | `/mnt/project-files/research/north-star/north-star-map.md` §1, §4; mỗi dòng "this round" cần một browser test gắn tag `@ns:<ID>` |
+| D20 | Lỗi API hiện câu cho người dùng (không dùng từ hệ thống) và nút "Sao chép mã yêu cầu" (correlation_id); `onDismiss` thì đóng được. Trang 404 thay cho chuyển thầm; trang "chưa có quyền" cho Quản trị/Tổng quan/Template/Tickets khi probe quyền trả không | ER-1 (Grok Bot "Copy request ID"), G3–G6, G24 |
 
 ## 1. Lần chạy đầu (D1–D3)
 
@@ -92,7 +93,8 @@ hộp việc cần duyệt, trợ giúp và góp ý, và các check tự động
 - Trang 404 cho đường dẫn không tồn tại (thay chuyển hướng im lặng).
 - Không có quyền: route `/admin`, `/overview`, `/template`, `/tickets` khi probe trả 403 hiện trang "Bạn không có quyền
   xem trang này" kèm người có thể cấp quyền (admin của org) và nút quay lại; không hiện các bảng lỗi đỏ.
-- `ApiStateBanner`: chữ thân thiện theo mã lỗi; "Chi tiết kỹ thuật" chỉ hiện cho người có `admin.view`.
+- `ApiStateBanner`: chữ thân thiện theo mã lỗi, nút "Sao chép mã yêu cầu" và nút đóng; "Chi tiết kỹ thuật" (HTTP, mã lỗi)
+  thu gọn mặc định cho mọi người, để người dùng gửi đủ thông tin cho quản trị viên (D20).
 
 ## 3. Bảng lệnh và phím tắt (D4, D5)
 
@@ -264,3 +266,9 @@ Cập nhật theo từng PR.
   bấm vào mở đúng chỗ như trong chuông; `<html lang>` đúng ngôn ngữ ngay lúc mở trang. Browser pass: bật kênh trình
   duyệt, người quản lý duyệt phiếu → người rà soát (đang ở tab khác) nhận "Được giao việc", bấm vào mở /tasks; chọn
   English → trình duyệt mới mở bằng English; axe 0 lỗi. Ảnh: `/mnt/project-files/reviews/step-8/pr2-notifications/`.
+- PR 3 (D11, D20, ER-1, E4): lỗi API nói chuyện gì xảy ra và làm gì tiếp, có mã yêu cầu chép được; trang 404 (thay cho
+  chuyển thầm về Trang chính), trang "chưa có quyền" cho Quản trị, Tổng quan, Template, Tickets; `ErrorBoundary` cho cả
+  app và từng trang (tự thử lại khi đổi URL); dải báo mất mạng. a11y: tên đọc được khớp chữ hiện (Dropdown, menu tài
+  khoản, số trên chuông, nút run/ID ở Quản trị), avatar mờ đủ tương phản, bảng cuộn ngang dùng được bằng bàn phím. Cổng
+  axe trong e2e (`tests/e2e/a11y.spec.ts`, wcag2a/aa/21a/21aa): 0 lỗi serious/critical trên trang đăng nhập, trang của
+  người dùng (vi, en, điện thoại) và trang quản trị. Ảnh: `/mnt/project-files/reviews/step-8/pr3-errors/`.

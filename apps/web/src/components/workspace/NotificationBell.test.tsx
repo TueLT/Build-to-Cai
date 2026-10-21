@@ -121,7 +121,9 @@ describe('NotificationBell — chuông và footer', () => {
     render(<NotificationBell {...base} notifications={few} unreadCount={120} />);
     const bell = screen.getByRole('button', { name: 'Thông báo' });
     expect(bell).toHaveAccessibleDescription('120 chưa đọc');
-    expect(bell).toHaveTextContent('99+');
+    // Số vẽ bằng CSS (data-count) để không thành chữ của nút (WCAG 2.5.3).
+    expect(bell.querySelector('.bell-count')).toHaveAttribute('data-count', '99+');
+    expect(bell).not.toHaveTextContent('99');
   });
 
   it('dòng chưa đọc ghi "chưa đọc" trong tên; ticket mới có nhãn màu việc chờ xử lý', () => {

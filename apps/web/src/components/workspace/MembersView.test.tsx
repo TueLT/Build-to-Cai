@@ -157,7 +157,7 @@ describe('MembersView', () => {
       ? errorResponse(409, 'template_not_configured', 'Org chưa có Template') : membersHandler(url));
     renderMembers();
     fireEvent.click(screen.getByRole('tab', { name: 'Template' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Tổ chức chưa có Template hiện hành');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Tổ chức chưa được thiết lập xong');
   });
 });
 
@@ -338,8 +338,8 @@ describe('MembersView — quản trị thành viên (Spec 061)', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Sửa Điều phối mẫu' }));
     const dialog = screen.getByRole('dialog', { name: 'Sửa Điều phối mẫu' });
     expect(within(dialog).queryByLabelText('Tên hiển thị')).not.toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Agent cấp trên' })).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Người giám sát' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: /^Agent\ cấp\ trên(: |$)/ })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: /^Người\ giám\ sát(: |$)/ })).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Lưu' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(stub.callsTo(`/api/v1/admin/members/${AGENT}`)[0].body)
@@ -378,7 +378,7 @@ describe('MembersView — quản trị thành viên (Spec 061)', () => {
     const panel = await screen.findByRole('region', { name: 'Chỉnh sửa Chuyên viên rà soát 1' });
     const save = within(panel).getByRole('button', { name: 'Lưu' });
     expect(save).toBeDisabled();
-    fireEvent.click(within(panel).getByRole('button', { name: 'Báo cáo cho' }));
+    fireEvent.click(within(panel).getByRole('button', { name: /^Báo\ cáo\ cho(: |$)/ }));
     fireEvent.click(screen.getByRole('option', { name: /Không có/ }));
     expect(save).toBeEnabled();
     fireEvent.click(save);

@@ -415,7 +415,7 @@ describe('TemplateEditorView', () => {
         : jsonResponse({ ...view(2, content()), in_use: true, templates, slots: [] });
     });
     renderWithToaster(<TemplateEditorView devUser={ADMIN} />);
-    const picker = await screen.findByRole('button', { name: 'Chọn Template để sửa' });
+    const picker = await screen.findByRole('button', { name: /^Chọn\ Template\ để\ sửa(: |$)/ });
     expect(picker).toHaveTextContent('Template mẫu');
     expect(screen.getByText('Org đang dùng')).toBeInTheDocument();
     fireEvent.click(picker);
@@ -433,7 +433,7 @@ describe('TemplateEditorView', () => {
     await goto('Thông tin Template');
     fireEvent.change(within(editor('Thông tin Template')).getByLabelText('Mô tả'), { target: { value: 'Mô tả cho space' } });
     // Còn thay đổi chưa lưu thì không đổi Template được (tránh mất nháp).
-    expect(screen.getByRole('button', { name: 'Chọn Template để sửa' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^Chọn\ Template\ để\ sửa(: |$)/ })).toBeDisabled();
     fireEvent.change(noteInput(), { target: { value: 'Mô tả rõ hơn' } });
     fireEvent.click(saveButton());
     await waitFor(() => expect(puts).toHaveLength(1));

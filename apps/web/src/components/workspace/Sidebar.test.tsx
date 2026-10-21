@@ -532,7 +532,7 @@ describe('menu tài khoản ở chân sidebar', () => {
     );
     return { onLogout, onSelectPage };
   }
-  const accountButton = () => screen.getByRole('button', { name: `Tài khoản: ${DEV_PERSONAS[USER].full}` });
+  const accountButton = () => screen.getByRole('button', { name: new RegExp(`^Tài khoản: ${DEV_PERSONAS[USER].full}`) });
 
   it('không còn nút Đăng xuất đứng riêng; bấm tài khoản mở menu có Cài đặt và Đăng xuất', () => {
     const { onLogout, onSelectPage } = renderSidebar({ showSettings: true });

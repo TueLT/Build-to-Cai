@@ -301,7 +301,7 @@ describe('AdminView', () => {
   it('403 hiện lỗi quyền, không có dữ liệu', async () => {
     stubFetch((url) => url.includes('/admin/') ? errorResponse(403, 'forbidden', 'viewer_denied') : undefined);
     renderOverview();
-    expect(await screen.findByRole('alert')).toHaveTextContent('Không đủ quyền');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Bạn chưa có quyền làm việc này');
   });
 
   it('Runs & hàng đợi: link "Mở trace" chỉ khi có trace_url, lọc trạng thái, tải thêm, dead letter', async () => {
@@ -324,7 +324,7 @@ describe('AdminView', () => {
     expect(within(dead).getByTitle('attempts_exhausted')).toHaveTextContent('Đã thử lại hết số lần cho phép');
     expect(dead).toHaveTextContent('3');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Trạng thái lượt chạy' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Trạng\ thái\ lượt\ chạy(: |$)/ }));
     fireEvent.click(await screen.findByRole('option', { name: 'Thất bại' }));
     await waitFor(() => expect(stub.callsTo('/api/v1/admin/runs').some((call) => call.url.includes('status=failed'))).toBe(true));
     await waitFor(() => expect(screen.queryByText('run-traced')).not.toBeInTheDocument());
@@ -427,11 +427,11 @@ describe('AdminView', () => {
     expect(within(screen.getByRole('region', { name: 'Số trace' })).getByRole('img', { name: 'Số trace' })).toBeInTheDocument();
     expect(stub.callsTo('/api/v1/admin/run-metrics')[0].url).toContain('range=7d');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Khoảng thời gian' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Khoảng\ thời\ gian(: |$)/ }));
     fireEvent.click(await screen.findByRole('option', { name: '24 giờ qua' }));
     await waitFor(() => expect(stub.callsTo('/api/v1/admin/run-metrics').some((call) => call.url.includes('range=24h'))).toBe(true));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Nhóm theo' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Nhóm\ theo(: |$)/ }));
     fireEvent.click(await screen.findByRole('option', { name: 'Agent' }));
     await waitFor(() => expect(stub.callsTo('/api/v1/admin/run-metrics').some((call) => call.url.includes('group_by=agent'))).toBe(true));
     expect((await within(screen.getByRole('region', { name: 'Số trace' })).findAllByText('Điều phối mẫu')).length).toBeGreaterThan(0);
@@ -464,7 +464,7 @@ describe('AdminView', () => {
     expect(stub.callsTo('/api/v1/admin/cost-metrics').length).toBeGreaterThan(0);
     expect(screen.getByText('Tổng token').closest('div')).toHaveTextContent('8.400');  // 7 khoảng x (1000 + 200)
     expect(screen.getByText('Tổng chi phí').closest('div')).toHaveTextContent('$0,14');
-    fireEvent.click(screen.getByRole('button', { name: 'Nhóm theo' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Nhóm\ theo(: |$)/ }));
     fireEvent.click(await screen.findByRole('option', { name: 'Model' }));
     await waitFor(() => expect(stub.callsTo('/api/v1/admin/llm-metrics').some((call) => call.url.includes('group_by=model'))).toBe(true));
     expect((await within(screen.getByRole('region', { name: 'Token theo thời gian' })).findAllByText('gpt-a')).length).toBeGreaterThan(0);
@@ -534,11 +534,11 @@ describe('AdminView', () => {
     expect(within(list).getByRole('link', { name: 'Mở trace langsmith-only trên LangSmith' })).toHaveAttribute('href', 'https://smith.example/t/tr-3');
     expect(screen.getByText(/Đọc 3 trace từ LangSmith, 2 khớp/)).toBeInTheDocument();
     expect(within(list).getByText('$0,0123')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Trạng thái trace' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Trạng\ thái\ trace(: |$)/ }));
     fireEvent.click(await screen.findByRole('option', { name: 'Lỗi' }));
     expect(within(list).queryByRole('button', { name: 'Mở trace run-traced' })).not.toBeInTheDocument();
     expect(within(list).getByRole('button', { name: 'Mở trace run-bad' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Trạng thái trace' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Trạng\ thái\ trace(: |$)/ }));
     fireEvent.click(await screen.findByRole('option', { name: 'Tất cả' }));
     fireEvent.click(within(list).getByRole('button', { name: 'Mở trace run-traced' }));
 
@@ -654,7 +654,7 @@ describe('AdminView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Tìm' }));
     await waitFor(() => expect(stub.callsTo('/api/v1/admin/audit').some((call) =>
       call.url.includes('action=admin.view') && call.url.includes('actor_id=user-sample-manager'))).toBe(true));
-    fireEvent.click(screen.getByRole('button', { name: 'Kết quả' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Kết\ quả(: |$)/ }));
     fireEvent.click(await screen.findByRole('option', { name: 'Từ chối' }));
     await waitFor(() => expect(stub.callsTo('/api/v1/admin/audit').some((call) => call.url.includes('decision=deny'))).toBe(true));
   });
@@ -665,7 +665,7 @@ describe('AdminView', () => {
     openTab('Audit');
     await screen.findByRole('table', { name: 'Audit' });
     expect(stub.callsTo('/api/v1/admin/audit')[0].url).toContain('scope=significant');
-    fireEvent.click(screen.getByRole('button', { name: 'Hiển thị' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Hiển\ thị(: |$)/ }));
     fireEvent.click(await screen.findByRole('option', { name: /Tất cả, gồm lượt xem/ }));
     await waitFor(() => expect(stub.callsTo('/api/v1/admin/audit').some((call) => call.url.includes('scope=all'))).toBe(true));
     expect(screen.queryByText(/Đang ẩn các lượt xem thường lệ/)).not.toBeInTheDocument();

@@ -1235,6 +1235,8 @@ button.entity-chip:hover, button.mention.entity-agent:hover { text-decoration: u
   align-items: center;
   justify-content: center;
 }
+.bell-count::after { content: attr(data-count); }
+.initials-avatar::after { content: attr(data-initials); }
 
 /* Nav Item */
 .nav-item {
