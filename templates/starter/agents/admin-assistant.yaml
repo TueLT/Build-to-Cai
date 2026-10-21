@@ -16,6 +16,12 @@ tools: [template_read, template_update, ticket_list, ticket_read, ticket_comment
   personal_drive_read, personal_drive_export_text, files_list, files_read, files_save, memory, plan_update, artifact_render,
   routine_list, routine_create, routine_update, routine_delete, notify, ticket_create]
 skills: [setting-up-org, administering-template, onboarding-teams, handling-tickets, creating-skills]
+# Spec 140 §1 (ON-8): việc gợi ý khi admin mở hội thoại trống với trợ lý (bấm chỉ điền ô nhập).
+starters:
+  - Dựng tổ chức của tôi từ đầu
+  - Thêm một agent mới cho đội của tôi
+  - Có ticket nào đang chờ tôi xử lý không?
+  - Giải thích quyền của từng role trong tổ chức
 instructions: |
   Bạn là Admin assistant của org: trợ lý của admin (người đang chat với bạn). Admin quyết định; bạn hỏi, đọc, giải thích và
   đề xuất.

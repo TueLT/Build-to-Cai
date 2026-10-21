@@ -3623,6 +3623,20 @@
           "role": {
             "title": "Role",
             "type": "string"
+          },
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/SkillOption"
+            },
+            "title": "Skills",
+            "type": "array"
+          },
+          "starters": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Starters",
+            "type": "array"
           }
         },
         "required": [

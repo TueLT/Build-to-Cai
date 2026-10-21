@@ -1068,6 +1068,7 @@ function WorkspaceApp({
                                     onSelectAgent={handleSelectRegistryAgent}
                                     libraryOpen={widgetLibraryShowing}
                                     onToggleLibrary={toggleWidgetLibrary}
+                                    onStartWithAgent={startNewConversation}
                                   />
                                 }
                               />

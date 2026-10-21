@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { signIn, signOut } from './support/ux';
+import { asNewcomer, signIn, signOut } from './support/ux';
 
 /**
  * Spec 140 D15 (check E4): không có lỗi axe mức serious/critical (WCAG 2.1 A/AA) trên các trang hành trình, cho người dùng
@@ -63,6 +63,19 @@ test('hộp thoại góp ý và tab Góp ý của quản trị', { tag: ['@goal:
   await page.goto('/admin');
   await page.getByRole('tab', { name: 'Góp ý' }).click();
   expect({ tab: 'feedback', violations: await seriousViolations(page) }).toEqual({ tab: 'feedback', violations: [] });
+});
+
+test('thẻ Bắt đầu của người mới và hội thoại trống có gợi ý', { tag: ['@goal:E4'] }, async ({ page }) => {
+  await asNewcomer(page);
+  await signIn(page, 'user-sample-manager');
+  const card = page.getByRole('region', { name: 'Bắt đầu với cAI' });
+  await expect(card).toBeVisible();
+  expect({ view: 'getting-started', violations: await seriousViolations(page) })
+    .toEqual({ view: 'getting-started', violations: [] });
+  await card.getByRole('button', { name: 'Bắt đầu với Điều phối rà soát kho' }).click();
+  await expect(page.getByRole('group', { name: 'Gợi ý để bắt đầu' })).toBeVisible();
+  expect({ view: 'starters', violations: await seriousViolations(page) }).toEqual({ view: 'starters', violations: [] });
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
 test('trang của quản trị viên', { tag: ['@goal:E4'] }, async ({ page }) => {

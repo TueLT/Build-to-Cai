@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ApiError, type EffectStatus, type Message, type RequestView, type RunView } from '../../api/client';
 import { DEV_PERSONAS } from '../../api/identities';
-import { WithDirectory, MANAGER, task } from '../../test/fixtures';
+import { AGENTS, WithDirectory, MANAGER, directoryValue, task } from '../../test/fixtures';
 import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
 import { formatPausedSince } from './pausedSince';
 import { changeLanguage } from '../../i18n';
@@ -1094,6 +1094,19 @@ describe('ConversationView — cuộn và khung soạn', () => {
     unmount();
     view({});
     expect(screen.getByTestId('empty-greeting').textContent).toBe(first);
+  });
+
+  it('Spec 140 §1 (ON-4, ON-8): agent tự giới thiệu và gợi ý việc từ Template; bấm gợi ý chỉ điền ô nhập', () => {
+    const onSendMessage = vi.fn();
+    const agents = [{ ...AGENTS[0], description: 'Phân rã yêu cầu, giao specialist', starters: ['Rà soát kho A tuần này'] },
+      AGENTS[1]];
+    render(<WithDirectory value={directoryValue({ agents })}><ConversationView {...props({ onSendMessage })} /></WithDirectory>);
+    expect(screen.getByTestId('empty-intro')).toHaveTextContent('Việc tôi làm: Phân rã yêu cầu, giao specialist');
+    const group = screen.getByRole('group', { name: 'Gợi ý để bắt đầu' });
+    fireEvent.click(within(group).getByRole('button', { name: 'Rà soát kho A tuần này' }));
+    const input = screen.getByRole('combobox', { name: 'Nhập yêu cầu gửi cho agent…' }) as HTMLTextAreaElement;
+    expect(input.value).toBe('Rà soát kho A tuần này');
+    expect(onSendMessage).not.toHaveBeenCalled();
   });
 
   it('đang mở hội thoại có sẵn (deep link): khung chờ dạng hàng tin, không hiện màn trống', () => {

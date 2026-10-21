@@ -277,6 +277,26 @@ export const vi = {
       user: 'Người dùng',
     },
   },
+  // Spec 140 §1 (D3, D19): thẻ "Bắt đầu" đầu Trang chính cho người mới.
+  gettingStarted: {
+    title: 'Bắt đầu với cAI',
+    progress: 'Đã xong {{done}}/{{total}} bước',
+    hide: 'Ẩn thẻ Bắt đầu',
+    teamTitle: 'Gặp đội của bạn',
+    start: 'Bắt đầu',
+    startWith: 'Bắt đầu với {{name}}',
+    moreAgents: 'và {{count}} agent khác ở thanh bên',
+    stepsTitle: 'Các bước đầu tiên',
+    steps: {
+      assign: 'Giao việc đầu tiên cho một agent',
+      connect: 'Kết nối tài khoản để agent đọc được tài liệu của bạn',
+      approval: 'Chọn cách agent xin duyệt trước khi hành động',
+      result: 'Xem kết quả của một việc đã xong',
+    },
+    actions: { assign: 'Giao việc', connect: 'Kết nối', approval: 'Chọn', result: 'Xem việc' },
+    doneSr: ' (đã xong)',
+    todoSr: ' (chưa làm)',
+  },
   feedback: {
     title: 'Gửi góp ý',
     intro: 'Góp ý đến quản trị viên của tổ chức bạn. Đừng ghi mật khẩu hay thông tin nhạy cảm.',
@@ -2729,6 +2749,9 @@ export const vi = {
       ticketTitle: 'Bổ sung cho {{name}}: {{missing}}',
       ticketBody: '{{answer}}\n\nCuộc trò chuyện: {{link}}',
     },
+    // Spec 140 §1: agent tự giới thiệu trong hội thoại trống (mô tả việc của agent trong Template) và hàng gợi ý.
+    intro: 'Việc tôi làm: {{description}}',
+    suggestionsLabel: 'Gợi ý để bắt đầu',
     greeting: {
       help: 'Hôm nay <b>{{agent}}</b> giúp gì được cho bạn?',
       listen: 'Cứ hỏi thẳng — <b>{{agent}}</b> đang nghe đây.',
