@@ -5,8 +5,8 @@ NULL = tên tự động như trước (tin nhắn văn bản đầu tiên của
 """
 from alembic import op
 
-revision = "0076"
-down_revision = "0075"
+revision = "0077"
+down_revision = "0076"
 branch_labels = None
 depends_on = None
 

@@ -1136,6 +1136,31 @@ export const importSkillBundle = (file: File, command: SkillImportCommand, optio
   postBundle<SkillImportReceipt>('/admin/template-config/skills/import', file, file.name, { options: JSON.stringify(command) },
     { ...options, idempotent: true });
 
+// --- Thư viện Template (Spec 162): danh mục của deployment + Template org gốc giữ; cần role.manage ở org gốc ---
+export type LibraryView = Schemas['LibraryView'];
+export type CatalogCard = Schemas['CatalogCard'];
+export type OrgTemplateCard = Schemas['OrgTemplateCard'];
+export type CatalogDetail = Schemas['CatalogDetail'];
+export type OrgTemplateDetail = Schemas['OrgTemplateDetail'];
+export type LibraryAddCommand = Schemas['LibraryAddCommand'];
+export type LibraryAddReceipt = Schemas['LibraryAddReceipt'];
+export type LibraryCategory = CatalogCard['category'];
+
+export const getLibrary = (options: CallOptions) => request<LibraryView>('/admin/library', options);
+export const getCatalogEntry = (entryId: string, options: CallOptions) =>
+  request<CatalogDetail>(`/admin/library/catalog/${encodeURIComponent(entryId)}`, options);
+export const getLibraryTemplate = (templateId: string, options: CallOptions) =>
+  request<OrgTemplateDetail>(`/admin/library/templates/${encodeURIComponent(templateId)}`, options);
+/** Xem trước thêm vào org: cùng hình với xem trước nhập gói (`bundle_digest` = digest định nghĩa, gửi lại khi thêm). */
+export const previewLibraryAdd = (entryId: string, asTemplateId: string | undefined, options: CallOptions) =>
+  request<TemplateImportPreview>(`/admin/library/catalog/${encodeURIComponent(entryId)}/preview`, {
+    ...options, method: 'POST', body: asTemplateId ? { as_template_id: asTemplateId } : {},
+  });
+export const addLibraryTemplate = (entryId: string, body: LibraryAddCommand, options: CallOptions) =>
+  request<LibraryAddReceipt>(`/admin/library/catalog/${encodeURIComponent(entryId)}/add`, {
+    ...options, method: 'POST', body,
+  });
+
 // --- Spaces (Spec 087 §6): org con của org gốc; mọi route cần space.manage ở org gốc ---
 
 export type SpacesView = Schemas['SpacesView'];
@@ -1262,6 +1287,7 @@ export const logoutSession = () => request<unknown>('/auth/logout', { devUser: '
 // --- Tự đăng ký org (Spec 098): theo cookie `cai_signup` do callback Google đặt; không gửi X-Dev-User ---
 export type SignupView = Schemas['SignupView'];
 export type SignupOrgCreated = Schemas['SignupOrgCreated'];
+export type SignupTemplate = Schemas['SignupTemplate'];
 
 /** Tài khoản Google chưa thuộc org nào: email, tên gợi ý, hôm nay còn suất tạo tổ chức không. 401 = cookie hết hạn/không có. */
 export const getSignup = (signal?: AbortSignal) => request<SignupView>('/auth/signup', { devUser: '', signal });

@@ -62,8 +62,13 @@ const noClipboardProps = {
 /** Bỏ dấu + chữ thường để ô tìm mục khớp "tinh trang" với "Tình trạng". */
 const fold = (text: string) => text.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
 
-/** `focus`: mục cần mở khi được gọi từ chỗ khác (ma trận Policy theo actor mở một agent); `nonce` đổi mỗi lần bấm. */
-export function TemplateEditorView({ devUser, focus }: { devUser: string; focus?: { id: string; nonce: number } | null }) {
+/** `focus`: mục cần mở khi được gọi từ chỗ khác (ma trận Policy theo actor mở một agent); `nonce` đổi mỗi lần bấm.
+ * `openTemplate`: Template cần mở trong bộ chọn (thư viện, Spec 162); `id` null = Template org đang dùng. */
+export function TemplateEditorView({ devUser, focus, openTemplate }: {
+  devUser: string;
+  focus?: { id: string; nonce: number } | null;
+  openTemplate?: { id: string | null; nonce: number } | null;
+}) {
   const { i18n } = useTranslation();
   setTemplateEditorLang(i18n.language);
   const [load, setLoad] = useState<Load>({ state: 'loading' });
@@ -99,7 +104,7 @@ export function TemplateEditorView({ devUser, focus }: { devUser: string; focus?
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<ApiError | null>(null);
   // Bộ chọn Template (Spec 087 §5): null = Template org đang dùng; id khác = định nghĩa org gốc sở hữu mà không dùng.
-  const [templateId, setTemplateId] = useState<string | null>(null);
+  const [templateId, setTemplateId] = useState<string | null>(openTemplate?.id ?? null);
   // Xuất/nhập gói (Spec 160, 161): hộp thoại nhập đang mở và nút xuất đang chạy.
   const [bundleDialog, setBundleDialog] = useState<'template' | 'skills' | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -181,6 +186,7 @@ export function TemplateEditorView({ devUser, focus }: { devUser: string; focus?
   const focusedNonce = useRef<number | null>(null);
   // Mục được mở từ chỗ khác (chip skill, ma trận Policy) thuộc Template org đang dùng: quay về Template đó.
   useEffect(() => { if (focus) setTemplateId(null); }, [focus?.nonce]);
+  useEffect(() => { if (openTemplate) setTemplateId(openTemplate.id); }, [openTemplate?.nonce]);
   useEffect(() => {
     if (!focus || !ready || focusedNonce.current === focus.nonce || !(focus.id in draft)) return;
     focusedNonce.current = focus.nonce;

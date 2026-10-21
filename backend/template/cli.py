@@ -43,6 +43,7 @@ from sqlalchemy import select
 from persistence.db import create_engine_from_env
 from persistence.google_identities import normalize_email
 from persistence.schema import google_identities, orgs
+from template import catalog
 from template.errors import Issue, TemplateError
 from template.definition import PROBE_ORG, probe_values
 from template.loader import load_definition_dir, read_yaml
@@ -199,14 +200,20 @@ def _create_org(args) -> int:
 
 
 def _validate(args) -> int:
-    definition = load_definition_dir(_path(args.directory))
+    directory = _path(args.directory)
+    definition = load_definition_dir(directory)
     template = definition.render(PROBE_ORG, probe_values(definition.slots))
+    # Thư mục của danh mục (Spec 162): thẻ `library.yaml` chặt và luật của mục `signup`.
+    entry = catalog.load_entry(directory) if (directory / catalog.CATALOG_FILE).is_file() else None
     _print_warnings(template)
     manifests = ", ".join(f"{m.tool_id} → {m.remote_tool} @ {m.server_origin}" for m in template.tool_manifests)
     slots = ", ".join(f"{name} ({slot.type}{'' if slot.required else ', tùy chọn'})"
                       for name, slot in definition.slots.items())
     print(f"Template {template.template_id} hợp lệ, digest định nghĩa {definition.digest}"
           + (f"; slot: {slots}" if slots else "") + (f"; manifest tool MCP: {manifests}" if manifests else ""))
+    if entry:
+        print(f"Thẻ thư viện hợp lệ: {entry.meta.title.vi} ({entry.meta.category}"
+              + (", chọn được khi đăng ký" if entry.meta.signup else "") + ")")
     return 0
 
 

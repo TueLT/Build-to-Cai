@@ -64,7 +64,7 @@ hộp việc cần duyệt, trợ giúp và góp ý, và các check tự động
 | D15 | Accessibility: axe-core trong Playwright trên trang hành trình, 0 lỗi serious/critical là cổng merge; sửa lỗi hiện có (2.5.3 Label in Name, tương phản) | E4, WCAG 2.1 AA |
 | D16 | Tốc độ: đo LCP, CLS, INP bằng `web-vitals` trên build production (vite preview) với CPU chậm 4× trong Playwright; ngân sách JS ban đầu ≤ 300 KB gzip, mỗi chunk tải muộn ≤ 120 KB gzip, test fail khi vượt | E5; ngưỡng "good" của web.dev (LCP ≤ 2,5 s, INP ≤ 200 ms, CLS ≤ 0,1) |
 | D17 | i18n: test fail khi thiếu key ở vi hoặc en, khi chuỗi en còn chữ tiếng Việt, khi `t(key, 'mặc định')` có fallback tiếng Việt, và khi JSX có chữ tiếng Việt viết cứng | Bắt lỗi trước người dùng; review chữ tiếng Việt theo `docs/ux/i18n-glossary.md` |
-| D18 | Đổi tên hội thoại (PATCH title, migration 0076 `conversations.title`; để trống = tên tự động) tại chỗ ở thanh bên, và tìm hội thoại theo tên lẫn nội dung tin nhắn qua bảng lệnh | Audit G15; Claude/ChatGPT đều có |
+| D18 | Đổi tên hội thoại (PATCH title, migration 0077 `conversations.title`; để trống = tên tự động) tại chỗ ở thanh bên, và tìm hội thoại theo tên lẫn nội dung tin nhắn qua bảng lệnh | Audit G15; Claude/ChatGPT đều có |
 | D19 | Bản đồ north-star (H1, 21/10) giao thêm cho bước 8: ON-2, ON-3 (lần đầu vào Trang chính có thẻ "Gặp đội của bạn": các agent của space, mỗi agent một nút bắt đầu; ẩn được; không tour tooltip), AG-4 (ẩn agent khỏi sidebar theo người, lưu server), AC-3 (trạng thái ở sidebar: cần bạn, chưa đọc, đang chạy), CV-2 (dán ảnh/tệp vào ô nhập = đính kèm), CV-12 (mọi tệp agent tạo có thẻ xem trước và tải về), MO-2 (web cài được: manifest + service worker tối thiểu, nút "Cài cAI" trong Trợ giúp), NV-3 (trên điện thoại mở bảng lệnh bằng nút tìm ở thanh trên, lọc theo loại), ST-3 (múi giờ của người dùng trong Tùy chọn, lưu server, dùng cho ngày giờ trong app và routine), ER-2 (chép thông tin phiên bản trong Trợ giúp), ER-3 (link trang trạng thái khi đã cấu hình) | `/mnt/project-files/research/north-star/north-star-map.md` §1, §4; mỗi dòng "this round" cần một browser test gắn tag `@ns:<ID>` |
 | D20 | Lỗi API hiện câu cho người dùng (không dùng từ hệ thống) và nút "Sao chép mã yêu cầu" (correlation_id); `onDismiss` thì đóng được. Trang 404 thay cho chuyển thầm; trang "chưa có quyền" cho Quản trị/Tổng quan/Template/Tickets khi probe quyền trả không | ER-1 (Grok Bot "Copy request ID"), G3–G6, G24 |
 
@@ -286,6 +286,6 @@ Cập nhật theo từng PR.
 - PR 4 (D4, D5, D18; NV-1, NV-2, NV-3, CV-16): bảng tìm kiếm và lệnh (Ctrl/⌘ K, nút "Tìm kiếm" ở thanh bên, nút tìm ở
   thanh trên điện thoại), lọc theo loại, `GET /search` cho tin nhắn và tệp, danh sách phím tắt (`?`), `/`, `n`, `g` rồi
   `h`/`t`/`m`/`s` (`g i` đi tới "Cần xử lý" đến cùng `/inbox` ở PR 7), đổi tên hội thoại tại chỗ (`PATCH
-  /conversations/{id}`, migration 0076, audit `conversation.renamed`). Browser test `tests/e2e/ux-navigation.spec.ts`
+  /conversations/{id}`, migration 0077, audit `conversation.renamed`). Browser test `tests/e2e/ux-navigation.spec.ts`
   (`@ns:NV-1`, `@ns:NV-2`, `@ns:NV-3`, `@ns:CV-16`); cổng axe thêm bảng lệnh và danh sách phím tắt. Ảnh:
   `/mnt/project-files/reviews/step-8/pr4-navigation/`.

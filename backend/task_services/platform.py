@@ -1098,7 +1098,7 @@ class PlatformServices:
 
     def rename_conversation(self, verified_user_id: str, *, conversation_id: str, title: str | None,
                             expected_version: int) -> dict[str, Any]:
-        """Đặt tên hội thoại riêng (Spec 140 D18, migration 0076): `title` (gộp khoảng trắng, 1..80 ký tự) thay tên tự
+        """Đặt tên hội thoại riêng (Spec 140 D18, migration 0077): `title` (gộp khoảng trắng, 1..80 ký tự) thay tên tự
         động; `None` hoặc chuỗi rỗng = quay về tên tự động (tin nhắn đầu, Spec 020). Quyền như xóa: người tạo +
         `conversation.write` trên người tạo, bind đúng hội thoại và tên mới. Phòng → 409 `conversation_not_renamable`
         (tên phòng do Template đặt); lệch `expected_version` → 409 `version_conflict`. Cùng tên → trả như cũ, không ghi.

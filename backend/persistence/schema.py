@@ -205,9 +205,12 @@ template_defs = Table(
     Column("digest", Text, nullable=False),
     Column("created_by", Text, nullable=False),
     Column("note", Text),
+    # Spec 162: `catalog:<mục>@<digest nguồn>` (thêm từ thư viện), `bundle:<digest gói>` (nhập gói, Spec 161), hoặc NULL.
+    Column("source", Text),
     _created(),
     CheckConstraint("version >= 1", name="version_positive"),
     CheckConstraint("note IS NULL OR char_length(note) <= 500", name="note_length"),
+    CheckConstraint("source IS NULL OR char_length(source) <= 200", name="source_length"),
     ForeignKeyConstraint(["owner_org_id"], ["orgs.org_id"]),
 )
 # Byte file skill/artifact mà một version định nghĩa tham chiếu (kho blob của org sở hữu); GC giữ các blob này.
@@ -331,7 +334,7 @@ Index("uq_conversations_org_id_room_id", conversations.c.org_id, conversations.c
 # audit) giữ nguyên. Chỉ người tạo xóa được; phòng và hội thoại của routine không xóa.
 conversations.append_column(Column("deleted_at", TIMESTAMP(timezone=True)))
 conversations.append_column(Column("deleted_by", Text))
-# Spec 140 D18 (migration 0076): tên người dùng đặt; NULL = tên tự động từ tin nhắn đầu (Spec 020).
+# Spec 140 D18 (migration 0077): tên người dùng đặt; NULL = tên tự động từ tin nhắn đầu (Spec 020).
 conversations.append_column(Column("title", Text))
 conversations.append_constraint(CheckConstraint("title IS NULL OR char_length(title) BETWEEN 1 AND 80", name="title"))
 

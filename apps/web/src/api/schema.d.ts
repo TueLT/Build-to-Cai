@@ -62,6 +62,41 @@ export interface paths {
      */
     get: operations["get_admin_feedback_metrics"];
   };
+  "/api/v1/admin/library": {
+    /**
+     * Get Library
+     * @description Danh mục của deployment và Template org gốc đang giữ (không gọi mạng).
+     */
+    get: operations["get_library"];
+  };
+  "/api/v1/admin/library/catalog/{entry_id}": {
+    /**
+     * Get Catalog Entry
+     * @description Trang chi tiết một mục danh mục: đội agent, điều nó biết, kỹ năng, việc tự chạy, ứng dụng, role, slot.
+     */
+    get: operations["get_catalog_entry"];
+  };
+  "/api/v1/admin/library/catalog/{entry_id}/add": {
+    /**
+     * Add Library Template
+     * @description Chép mục danh mục thành định nghĩa org gốc sở hữu; audit `template.added_from_library`.
+     */
+    post: operations["add_library_template"];
+  };
+  "/api/v1/admin/library/catalog/{entry_id}/preview": {
+    /**
+     * Preview Library Add
+     * @description Xem trước thêm vào org (không ghi gì): mới, version mới (kèm diff), không đổi, hoặc org đang chạy.
+     */
+    post: operations["preview_library_add"];
+  };
+  "/api/v1/admin/library/templates/{template_id}": {
+    /**
+     * Get Library Template
+     * @description Trang chi tiết Template org gốc giữ (version mới nhất).
+     */
+    get: operations["get_library_template"];
+  };
   "/api/v1/admin/llm-metrics": {
     /**
      * Get Admin Llm Metrics
@@ -481,7 +516,8 @@ export interface paths {
   "/api/v1/auth/signup/orgs": {
     /**
      * Create Signup Org
-     * @description Công khai (cookie `cai_signup`, Spec 098 §3): tạo org mới từ Template khởi đầu, người gửi là admin; đặt phiên
+     * @description Công khai (cookie `cai_signup`, Spec 098 §3): tạo org mới từ Template đã chọn (Spec 162; mặc định Template khởi
+     * đầu), người gửi là admin; 422 `template_not_available` khi Template không dùng được khi đăng ký; đặt phiên
      * `cai_session`, xóa `cai_signup`. 429 `signup_limit_reached` khi hôm nay (giờ Việt Nam) đã đủ
      * `CAI_SIGNUP_DAILY_LIMIT` org; 409 `google_email_taken` khi tài khoản Google đã thuộc một người.
      */
@@ -3092,6 +3128,93 @@ export interface components {
       /** Reason */
       reason?: string | null;
     };
+    /** CatalogCard */
+    CatalogCard: {
+      /**
+       * Category
+       * @enum {string}
+       */
+      category: "general" | "marketing" | "sales" | "operations" | "support";
+      counts: components["schemas"]["LibraryCounts"];
+      /** Entry Id */
+      entry_id: string;
+      /** @description Bản org đã thêm từ mục này (gần nhất), null = chưa thêm */
+      in_org: components["schemas"]["CatalogCopy"] | null;
+      /** Publisher */
+      publisher: string;
+      /**
+       * Sample
+       * @description Mẫu: dữ liệu và connector demo
+       */
+      sample: boolean;
+      /**
+       * Signup
+       * @description Dùng được khi tự đăng ký org
+       */
+      signup: boolean;
+      summary: components["schemas"]["LocalizedText"];
+      /** Template Id */
+      template_id: string;
+      title: components["schemas"]["LocalizedText"];
+    };
+    /** CatalogCopy */
+    CatalogCopy: {
+      /**
+       * Current
+       * @description Bản thêm gần nhất trùng nội dung danh mục hiện tại; false = danh mục có bản mới hơn
+       */
+      current: boolean;
+      /** Template Id */
+      template_id: string;
+      /** Version */
+      version: number;
+    };
+    /** CatalogDetail */
+    CatalogDetail: {
+      /** Apps */
+      apps: components["schemas"]["LibraryApp"][];
+      /**
+       * Category
+       * @enum {string}
+       */
+      category: "general" | "marketing" | "sales" | "operations" | "support";
+      counts: components["schemas"]["LibraryCounts"];
+      /** Description */
+      description: string;
+      /** Entry Id */
+      entry_id: string;
+      /** @description Bản org đã thêm từ mục này (gần nhất), null = chưa thêm */
+      in_org: components["schemas"]["CatalogCopy"] | null;
+      knowledge: components["schemas"]["LibraryKnowledge"];
+      /** Name */
+      name: string;
+      /** Publisher */
+      publisher: string;
+      /** Roles */
+      roles: components["schemas"]["LibraryRole"][];
+      /** Routines */
+      routines: components["schemas"]["LibraryRoutine"][];
+      /**
+       * Sample
+       * @description Mẫu: dữ liệu và connector demo
+       */
+      sample: boolean;
+      /**
+       * Signup
+       * @description Dùng được khi tự đăng ký org
+       */
+      signup: boolean;
+      /** Skills */
+      skills: components["schemas"]["LibrarySkill"][];
+      /** Slots */
+      slots: components["schemas"]["LibrarySlot"][];
+      summary: components["schemas"]["LocalizedText"];
+      /** Team */
+      team: components["schemas"]["LibraryAgent"][];
+      /** Template Id */
+      template_id: string;
+      title: components["schemas"]["LocalizedText"];
+    };
     /**
      * ChoiceAnswerCommand
      * @description Câu trả lời cho một câu của thẻ trắc nghiệm (Spec 086 §3); server kiểm theo đúng câu đã hỏi.
@@ -4004,13 +4127,16 @@ export interface components {
     };
     /**
      * CreateSignupOrgCommand
-     * @description Tạo org mới; người gửi thành admin (`org-admin`). Không có trường chọn org có sẵn.
+     * @description Tạo org mới; người gửi thành admin (`org-admin`). Không có trường chọn org có sẵn. `template`: mục danh mục
+     * `signup` (Spec 162), mặc định `starter`.
      */
     CreateSignupOrgCommand: {
       /** Display Name */
       display_name: string;
       /** Org Name */
       org_name: string;
+      /** Template */
+      template?: string | null;
     };
     /**
      * CreateTemplateChangeCommand
@@ -4599,6 +4725,181 @@ export interface components {
       x: number;
       /** Y */
       y: number;
+    };
+    /** LibraryAddCommand */
+    LibraryAddCommand: {
+      /** As Template Id */
+      as_template_id?: string | null;
+      /**
+       * Expected Digest
+       * @description `bundle_digest` của bản xem trước
+       */
+      expected_digest: string;
+      /**
+       * Expected Version
+       * @description Version mới nhất lúc xem trước; null = mới
+       */
+      expected_version?: number | null;
+      /** Note */
+      note?: string | null;
+    };
+    /** LibraryAddPreviewCommand */
+    LibraryAddPreviewCommand: {
+      /** As Template Id */
+      as_template_id?: string | null;
+    };
+    /** LibraryAddReceipt */
+    LibraryAddReceipt: {
+      /** Created */
+      created: boolean;
+      /** Digest */
+      digest: string;
+      /** Name */
+      name: string;
+      /** Template Id */
+      template_id: string;
+      /** Version */
+      version: number;
+    };
+    /** LibraryAgent */
+    LibraryAgent: {
+      /** Agent Id */
+      agent_id: string;
+      /** Disabled */
+      disabled: boolean;
+      /** Name */
+      name: string;
+      /** Position */
+      position: string;
+      /** Reports To */
+      reports_to?: string | null;
+      /** Responsibilities */
+      responsibilities: string;
+      /** Skills */
+      skills: string[];
+    };
+    /** LibraryApp */
+    LibraryApp: {
+      /** App Id */
+      app_id: string;
+      /**
+       * Available
+       * @description Connector có trong deployment này
+       */
+      available: boolean;
+      /**
+       * Kind
+       * @description `mcp` hoặc tên connector khác
+       */
+      kind: string;
+      /** Name */
+      name: string;
+      /** Tools */
+      tools: string[];
+      /**
+       * Writes
+       * @description Số tool ghi hoặc có thể ghi (mọi lời gọi ghi luôn qua duyệt)
+       */
+      writes: number;
+    };
+    /** LibraryCorpus */
+    LibraryCorpus: {
+      /** Corpus Id */
+      corpus_id: string;
+      /** Description */
+      description: string;
+      /**
+       * Source
+       * @description Connector nguồn của corpus
+       */
+      source: string;
+    };
+    /** LibraryCounts */
+    LibraryCounts: {
+      /** Agents */
+      agents: number;
+      /** Apps */
+      apps: number;
+      /** Routines */
+      routines: number;
+      /** Skills */
+      skills: number;
+    };
+    /** LibraryKnowledge */
+    LibraryKnowledge: {
+      /**
+       * Conventions
+       * @description Quy ước chung (AGENTS.md), rút gọn
+       */
+      conventions: string;
+      /** Corpora */
+      corpora: components["schemas"]["LibraryCorpus"][];
+    };
+    /** LibraryRole */
+    LibraryRole: {
+      /** Responsibilities */
+      responsibilities: string;
+      /** Role Id */
+      role_id: string;
+      /** Title */
+      title: string;
+    };
+    /** LibraryRoutine */
+    LibraryRoutine: {
+      /** Routine Id */
+      routine_id: string;
+      /**
+       * Schedule
+       * @description HH:MM hằng ngày
+       */
+      schedule: string;
+      /** Target */
+      target: string;
+      /** Target Name */
+      target_name: string;
+      /**
+       * Task
+       * @description Nội dung việc, rút gọn
+       */
+      task: string;
+      /** Timezone */
+      timezone: string;
+    };
+    /** LibrarySkill */
+    LibrarySkill: {
+      /** Description */
+      description: string;
+      /** Name */
+      name: string;
+      /** Required Tools */
+      required_tools: string[];
+      /** Skill Id */
+      skill_id: string;
+    };
+    /** LibrarySlot */
+    LibrarySlot: {
+      /** Description */
+      description: string;
+      /** Name */
+      name: string;
+      /** Required */
+      required: boolean;
+      /** Type */
+      type: string;
+    };
+    /** LibraryView */
+    LibraryView: {
+      /** Catalog */
+      catalog: components["schemas"]["CatalogCard"][];
+      /** Templates */
+      templates: components["schemas"]["OrgTemplateCard"][];
+    };
+    /** LocalizedText */
+    LocalizedText: {
+      /** En */
+      en: string;
+      /** Vi */
+      vi: string;
     };
     /**
      * LogoutReceipt
@@ -5370,6 +5671,73 @@ export interface components {
       org_id: string;
       /** Parent Org Id */
       parent_org_id?: string | null;
+    };
+    /** OrgTemplateCard */
+    OrgTemplateCard: {
+      counts: components["schemas"]["LibraryCounts"];
+      /** Description */
+      description: string;
+      /**
+       * In Use
+       * @description Org gốc đang chạy Template này
+       */
+      in_use: boolean;
+      /** Name */
+      name: string;
+      /**
+       * Origin
+       * @description `catalog:<mục>` (thêm từ thư viện), `import` (nhập gói) hoặc `org`
+       */
+      origin: string;
+      /**
+       * Spaces
+       * @description Số space đang hoạt động ghim Template này
+       */
+      spaces: number;
+      /** Template Id */
+      template_id: string;
+      /** Version */
+      version: number;
+    };
+    /** OrgTemplateDetail */
+    OrgTemplateDetail: {
+      /** Apps */
+      apps: components["schemas"]["LibraryApp"][];
+      counts: components["schemas"]["LibraryCounts"];
+      /** Description */
+      description: string;
+      /**
+       * In Use
+       * @description Org gốc đang chạy Template này
+       */
+      in_use: boolean;
+      knowledge: components["schemas"]["LibraryKnowledge"];
+      /** Name */
+      name: string;
+      /**
+       * Origin
+       * @description `catalog:<mục>` (thêm từ thư viện), `import` (nhập gói) hoặc `org`
+       */
+      origin: string;
+      /** Roles */
+      roles: components["schemas"]["LibraryRole"][];
+      /** Routines */
+      routines: components["schemas"]["LibraryRoutine"][];
+      /** Skills */
+      skills: components["schemas"]["LibrarySkill"][];
+      /** Slots */
+      slots: components["schemas"]["LibrarySlot"][];
+      /**
+       * Spaces
+       * @description Số space đang hoạt động ghim Template này
+       */
+      spaces: number;
+      /** Team */
+      team: components["schemas"]["LibraryAgent"][];
+      /** Template Id */
+      template_id: string;
+      /** Version */
+      version: number;
     };
     /** PatchArtifactCommand */
     PatchArtifactCommand: {
@@ -6503,9 +6871,32 @@ export interface components {
       org_id: string;
     };
     /**
+     * SignupTemplate
+     * @description Template của danh mục dùng được khi tự đăng ký (Spec 162 §3).
+     */
+    SignupTemplate: {
+      /** Agents */
+      agents: number;
+      /** Category */
+      category: string;
+      /** Entry Id */
+      entry_id: string;
+      /** Skills */
+      skills: number;
+      summary: components["schemas"]["SignupTemplateText"];
+      title: components["schemas"]["SignupTemplateText"];
+    };
+    /** SignupTemplateText */
+    SignupTemplateText: {
+      /** En */
+      en: string;
+      /** Vi */
+      vi: string;
+    };
+    /**
      * SignupView
      * @description Màn tạo tổ chức (Spec 098 §2): tài khoản Google vừa đăng nhập (chưa thuộc org nào); `available` = hôm nay còn suất
-     * tự đăng ký.
+     * tự đăng ký; `templates` = Template chọn được (Spec 162), mục đầu là mặc định.
      */
     SignupView: {
       /** Available */
@@ -6514,6 +6905,8 @@ export interface components {
       display_name: string;
       /** Email */
       email: string;
+      /** Templates */
+      templates: components["schemas"]["SignupTemplate"][];
     };
     /**
      * SkillFileView
@@ -8632,6 +9025,304 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["AdminFeedbackMetricsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Library
+   * @description Danh mục của deployment và Template org gốc đang giữ (không gọi mạng).
+   */
+  get_library: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["LibraryView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Catalog Entry
+   * @description Trang chi tiết một mục danh mục: đội agent, điều nó biết, kỹ năng, việc tự chạy, ứng dụng, role, slot.
+   */
+  get_catalog_entry: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        entry_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["CatalogDetail"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Add Library Template
+   * @description Chép mục danh mục thành định nghĩa org gốc sở hữu; audit `template.added_from_library`.
+   */
+  add_library_template: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        entry_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["LibraryAddCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["LibraryAddReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Preview Library Add
+   * @description Xem trước thêm vào org (không ghi gì): mới, version mới (kèm diff), không đổi, hoặc org đang chạy.
+   */
+  preview_library_add: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        entry_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["LibraryAddPreviewCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["TemplateImportPreview"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Library Template
+   * @description Trang chi tiết Template org gốc giữ (version mới nhất).
+   */
+  get_library_template: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        template_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["OrgTemplateDetail"];
         };
       };
       /** @description Unauthorized */
@@ -12059,6 +12750,12 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
       /** @description Too Many Requests */
       429: {
         content: {
@@ -12075,7 +12772,8 @@ export interface operations {
   };
   /**
    * Create Signup Org
-   * @description Công khai (cookie `cai_signup`, Spec 098 §3): tạo org mới từ Template khởi đầu, người gửi là admin; đặt phiên
+   * @description Công khai (cookie `cai_signup`, Spec 098 §3): tạo org mới từ Template đã chọn (Spec 162; mặc định Template khởi
+   * đầu), người gửi là admin; 422 `template_not_available` khi Template không dùng được khi đăng ký; đặt phiên
    * `cai_session`, xóa `cai_signup`. 429 `signup_limit_reached` khi hôm nay (giờ Việt Nam) đã đủ
    * `CAI_SIGNUP_DAILY_LIMIT` org; 409 `google_email_taken` khi tài khoản Google đã thuộc một người.
    */
@@ -12115,10 +12813,10 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
-      /** @description Validation Error */
+      /** @description Unprocessable Entity */
       422: {
         content: {
-          "application/json": components["schemas"]["HTTPValidationError"];
+          "application/json": components["schemas"]["ErrorBody"];
         };
       };
       /** @description Too Many Requests */

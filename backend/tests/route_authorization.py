@@ -302,6 +302,14 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         403, f"{V1}/admin/template-config/skills/import/preview", {}),
     ("POST", f"{V1}/admin/template-config/skills/import"): Expectation(
         403, f"{V1}/admin/template-config/skills/import", {}),
+    # Spec 162: thư viện Template cần role.manage ở org gốc như màn Template.
+    ("GET", f"{V1}/admin/library"): Expectation(403, f"{V1}/admin/library"),
+    ("GET", f"{V1}/admin/library/catalog/{{entry_id}}"): Expectation(403, f"{V1}/admin/library/catalog/starter"),
+    ("GET", f"{V1}/admin/library/templates/{{template_id}}"): Expectation(403, f"{V1}/admin/library/templates/_sample"),
+    ("POST", f"{V1}/admin/library/catalog/{{entry_id}}/preview"): Expectation(
+        403, f"{V1}/admin/library/catalog/starter/preview", {}),
+    ("POST", f"{V1}/admin/library/catalog/{{entry_id}}/add"): Expectation(
+        403, f"{V1}/admin/library/catalog/starter/add", {"expected_digest": "sha"}),
     ("POST", f"{V1}/admin/members"): Expectation(
         403, f"{V1}/admin/members",
         {"member_id": "user-moi", "display_name": "Người mới", "expected_template_version": 1}),
