@@ -258,10 +258,13 @@ def test_worker_crash_between_rounds_resumes_next_round_exactly_once(debate_api,
 
     def crash_after_round_one(self, parent_run_id):
         siblings = self._assignments.list_for_parent(parent_run_id)
-        if (siblings and all(item.result is not None for item in siblings)
-                and all(item.delegation_key.startswith("debate:r1:") for item in siblings)):
-            crashed.append(parent_run_id)
-            return None  # lượt chết sau khi ghi kết quả con cuối, trước khi đánh thức moderator
+        if siblings and all(item.delegation_key.startswith("debate:r1:") for item in siblings):
+            # Vòng 1 không bao giờ gọi code thật: nhánh thấy thiếu kết quả lúc kiểm có thể thấy đủ khi code thật đọc lại
+            # (participant kia vừa giao) rồi đánh thức moderator. Nhánh thấy đủ kết quả là lượt chết sau khi ghi kết quả
+            # con cuối, trước khi đánh thức moderator.
+            if all(item.result is not None for item in siblings):
+                crashed.append(parent_run_id)
+            return None
         return original(self, parent_run_id)
 
     # Chỉ lượt đầu "chết" (kể cả khi hai participant giao kết quả gần như cùng lúc); worker sau chạy code thật.
