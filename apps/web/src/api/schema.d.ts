@@ -3460,6 +3460,20 @@ export interface components {
       items: components["schemas"]["ComputerActionView"][];
     };
     /**
+     * ComputerHighlightView
+     * @description Khung của phần tử sẽ bị tác động, theo toạ độ của ảnh chụp (viewport của phiên).
+     */
+    ComputerHighlightView: {
+      /** Height */
+      height: number;
+      /** Width */
+      width: number;
+      /** X */
+      x: number;
+      /** Y */
+      y: number;
+    };
+    /**
      * ComputerSessionView
      * @description Một phiên máy tính (một agent × một người × một loại). `waiting_for_user`: agent đang chờ người (đăng nhập,
      * giao bước); `blocked`: host trang đã chặn trong phiên (chính sách mạng, mạng nội bộ).
@@ -3527,6 +3541,76 @@ export interface components {
     ComputerSessionsView: {
       /** Items */
       items: components["schemas"]["ComputerSessionView"][];
+    };
+    /**
+     * ComputerStepView
+     * @description Thẻ máy tính của bước đang chờ người (Spec 171 §3, Spec 172 §3): ảnh chụp của dòng trace `action_id`
+     * (`GET /computer/actions/{action_id}/screenshot`), khung phần tử, trang và lý do. `kind`: `action` = hành động hệ quả
+     * chờ duyệt; `sign_in` = agent nhờ đăng nhập (thẻ đăng nhập riêng); `handoff` = agent nhờ làm giúp một bước. `reason`
+     * (chỉ `action`): mã ổn định (`submit_button`, `submit_detected`, `ask_list`, `provider_safety_check`…).
+     */
+    ComputerStepView: {
+      /** Action Id */
+      action_id: string;
+      /**
+       * Description
+       * @default
+       */
+      description?: string;
+      /**
+       * Domain
+       * @default
+       */
+      domain?: string;
+      /** Handoff Kind */
+      handoff_kind?: string | null;
+      highlight?: components["schemas"]["ComputerHighlightView"] | null;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "action" | "sign_in" | "handoff";
+      /** Member */
+      member: string;
+      /**
+       * Origin
+       * @default
+       */
+      origin?: string;
+      /** Reason */
+      reason?: string | null;
+      /**
+       * Reason Detail
+       * @default
+       */
+      reason_detail?: string;
+      /** Session Id */
+      session_id: string;
+      /**
+       * Target Name
+       * @default
+       */
+      target_name?: string;
+      /**
+       * Title
+       * @default
+       */
+      title?: string;
+      /**
+       * Tool
+       * @enum {string}
+       */
+      tool: "browser" | "computer";
+      /**
+       * Url
+       * @default
+       */
+      url?: string;
+      /**
+       * Viewport
+       * @default []
+       */
+      viewport?: number[];
     };
     /** ConfigRoleOption */
     ConfigRoleOption: {
@@ -7775,6 +7859,7 @@ export interface components {
       } | null;
       /** Agent Ref */
       agent_ref: string;
+      computer?: components["schemas"]["ComputerStepView"] | null;
       /**
        * Corpus Refs
        * @default []

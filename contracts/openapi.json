@@ -5682,6 +5682,36 @@
         "title": "ComputerActionsView",
         "type": "object"
       },
+      "ComputerHighlightView": {
+        "additionalProperties": false,
+        "description": "Khung của phần tử sẽ bị tác động, theo toạ độ của ảnh chụp (viewport của phiên).",
+        "properties": {
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          },
+          "x": {
+            "title": "X",
+            "type": "integer"
+          },
+          "y": {
+            "title": "Y",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "title": "ComputerHighlightView",
+        "type": "object"
+      },
       "ComputerSessionView": {
         "additionalProperties": false,
         "description": "Một phiên máy tính (một agent × một người × một loại). `waiting_for_user`: agent đang chờ người (đăng nhập,\ngiao bước); `blocked`: host trang đã chặn trong phiên (chính sách mạng, mạng nội bộ).",
@@ -5858,6 +5888,127 @@
           "items"
         ],
         "title": "ComputerSessionsView",
+        "type": "object"
+      },
+      "ComputerStepView": {
+        "additionalProperties": false,
+        "description": "Thẻ máy tính của bước đang chờ người (Spec 171 §3, Spec 172 §3): ảnh chụp của dòng trace `action_id`\n(`GET /computer/actions/{action_id}/screenshot`), khung phần tử, trang và lý do. `kind`: `action` = hành động hệ quả\nchờ duyệt; `sign_in` = agent nhờ đăng nhập (thẻ đăng nhập riêng); `handoff` = agent nhờ làm giúp một bước. `reason`\n(chỉ `action`): mã ổn định (`submit_button`, `submit_detected`, `ask_list`, `provider_safety_check`…).",
+        "properties": {
+          "action_id": {
+            "minLength": 1,
+            "title": "Action Id",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "domain": {
+            "default": "",
+            "title": "Domain",
+            "type": "string"
+          },
+          "handoff_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handoff Kind"
+          },
+          "highlight": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComputerHighlightView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "enum": [
+              "action",
+              "sign_in",
+              "handoff"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "member": {
+            "title": "Member",
+            "type": "string"
+          },
+          "origin": {
+            "default": "",
+            "title": "Origin",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "reason_detail": {
+            "default": "",
+            "title": "Reason Detail",
+            "type": "string"
+          },
+          "session_id": {
+            "minLength": 1,
+            "title": "Session Id",
+            "type": "string"
+          },
+          "target_name": {
+            "default": "",
+            "title": "Target Name",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "title": "Title",
+            "type": "string"
+          },
+          "tool": {
+            "enum": [
+              "browser",
+              "computer"
+            ],
+            "title": "Tool",
+            "type": "string"
+          },
+          "url": {
+            "default": "",
+            "title": "Url",
+            "type": "string"
+          },
+          "viewport": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Viewport",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "action_id",
+          "session_id",
+          "tool",
+          "member"
+        ],
+        "title": "ComputerStepView",
         "type": "object"
       },
       "ConfigRoleOption": {
@@ -17300,6 +17451,16 @@
             "minLength": 1,
             "title": "Agent Ref",
             "type": "string"
+          },
+          "computer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComputerStepView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "corpus_refs": {
             "default": [],
