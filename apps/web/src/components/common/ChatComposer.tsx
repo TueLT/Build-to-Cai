@@ -125,7 +125,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
       {popover}
       <div className="flex w-full flex-col rounded-2xl border border-[var(--border)] bg-[var(--background)] shadow-xs">
         {header}
-        <div className={`flex w-full items-end ${compact ? 'gap-1.5 p-1.5' : 'gap-2 py-2 pl-2 pr-2.5'}`}>
+        {/* Điện thoại: ô nhập chiếm cả dòng trên, công cụ và nút gửi ở dòng dưới (một dòng thì ô nhập chỉ còn vài chữ). */}
+        <div className={`flex w-full items-end max-sm:flex-wrap ${compact ? 'gap-1.5 p-1.5' : 'gap-2 py-2 pl-2 pr-2.5'}`}>
           {leading}
           <textarea
             {...inputProps}
@@ -141,11 +142,11 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             placeholder={shownPlaceholder}
             disabled={disabled}
             autoFocus={autoFocus}
-            className={`min-w-0 flex-1 resize-none border-0 bg-transparent text-[var(--foreground)] outline-none placeholder:truncate placeholder:text-[var(--muted-foreground)] disabled:cursor-not-allowed disabled:opacity-60 ${
+            className={`min-w-0 flex-1 resize-none border-0 max-sm:order-first max-sm:basis-full max-sm:px-1.5 bg-transparent text-[var(--foreground)] outline-none placeholder:truncate placeholder:text-[var(--muted-foreground)] disabled:cursor-not-allowed disabled:opacity-60 ${
               compact ? 'py-1 text-xs leading-5' : 'py-1.5 text-sm leading-6'
             }`}
           />
-          {trailing}
+          {trailing && <div className={`flex flex-none items-end max-sm:ml-auto ${compact ? 'gap-1.5' : 'gap-2'}`}>{trailing}</div>}
         </div>
       </div>
     </form>

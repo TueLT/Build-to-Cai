@@ -77,6 +77,8 @@ rõ chen vào với xếp hàng.
 - `ConversationView.tsx` (`redirectMode`, `onRedirectRun`, nhãn tin muộn), `ConversationComposer.tsx` (`queueLabel`,
   Alt+Enter, nút xếp hàng), `useConversation.ts` (`steer(…, { fallbackToMessage })`), `conversationTimeline.ts` (chỉ dẫn run
   gốc ở luồng chính), `App.tsx`. Chuỗi vi + en (`conversation.redirect.*`, `steer.lateLabel`).
+- `common/ChatComposer.tsx`: dưới 640 px ô nhập chiếm cả dòng trên, công cụ và nút gửi ở dòng dưới (browser pass 375 px: thêm
+  nút xếp hàng làm ô nhập một dòng chỉ còn vài chữ mỗi dòng).
 
 ## Acceptance
 
