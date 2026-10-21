@@ -129,7 +129,7 @@ function Table({ label, headers, children, empty, bare = false }: { label: strin
   return (
     <div className={bare ? 'overflow-hidden' : 'rounded-xl border border-[var(--border)] bg-[var(--background)] overflow-hidden'}>
       {/* Màn hẹp: cột giữ độ rộng tối thiểu và bảng cuộn ngang trong khung (có bóng ở mép còn nội dung), không ép chữ vỡ từng ký tự. */}
-      <div className="table-scroll overflow-x-auto">
+      <div className="table-scroll overflow-x-auto" tabIndex={0}>
         <table className="w-full text-xs border-collapse" style={{ minWidth: Math.max(headers.length * 116, 560) }} aria-label={label}>
           <thead>
             <tr className="bg-[var(--sidebar)]">{headers.map((header) => <th key={header} className={TH}>{header}</th>)}</tr>
@@ -1273,7 +1273,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ devUser, initialTab, onOpe
   return (
     <section className="space-y-4" aria-label={t('admin.title')}>
       {/* Màn hẹp: 8 tab rộng hơn màn hình, cuộn ngang trong hàng tab thay vì làm tràn cả trang. */}
-      <div className="table-scroll overflow-x-auto pb-px">
+      <div className="table-scroll overflow-x-auto pb-px" tabIndex={0}>
         <div className="tabs min-w-max" role="tablist" aria-label={t('admin.title')} onKeyDown={onTabKeys}>
           {TABS.map((item) => (
             <button key={item} type="button" role="tab" aria-selected={tab === item} tabIndex={tab === item ? 0 : -1}

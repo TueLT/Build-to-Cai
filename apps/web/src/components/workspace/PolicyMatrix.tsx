@@ -189,7 +189,7 @@ export function PolicyMatrix({ devUser, view, draft, onDraftChange, onEditAgent,
     capped ? m('cappedHint') : access === 'write' ? m('writeHint') : undefined;
   return (
     <div>
-      <div className="table-scroll overflow-x-auto">
+      <div className="table-scroll overflow-x-auto" tabIndex={0}>
         <table className="w-full border-collapse text-xs" style={{ minWidth: 240 + columns.length * 132 }} aria-label={m('title')}>
           <thead>
             <tr className="bg-[var(--sidebar)]">

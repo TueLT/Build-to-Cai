@@ -93,7 +93,8 @@ hộp việc cần duyệt, trợ giúp và góp ý, và các check tự động
 - Trang 404 cho đường dẫn không tồn tại (thay chuyển hướng im lặng).
 - Không có quyền: route `/admin`, `/overview`, `/template`, `/tickets` khi probe trả 403 hiện trang "Bạn không có quyền
   xem trang này" kèm người có thể cấp quyền (admin của org) và nút quay lại; không hiện các bảng lỗi đỏ.
-- `ApiStateBanner`: chữ thân thiện theo mã lỗi; "Chi tiết kỹ thuật" chỉ hiện cho người có `admin.view`.
+- `ApiStateBanner`: chữ thân thiện theo mã lỗi, nút "Sao chép mã yêu cầu" và nút đóng; "Chi tiết kỹ thuật" (HTTP, mã lỗi)
+  thu gọn mặc định cho mọi người, để người dùng gửi đủ thông tin cho quản trị viên (D20).
 
 ## 3. Bảng lệnh và phím tắt (D4, D5)
 
@@ -265,3 +266,9 @@ Cập nhật theo từng PR.
   bấm vào mở đúng chỗ như trong chuông; `<html lang>` đúng ngôn ngữ ngay lúc mở trang. Browser pass: bật kênh trình
   duyệt, người quản lý duyệt phiếu → người rà soát (đang ở tab khác) nhận "Được giao việc", bấm vào mở /tasks; chọn
   English → trình duyệt mới mở bằng English; axe 0 lỗi. Ảnh: `/mnt/project-files/reviews/step-8/pr2-notifications/`.
+- PR 3 (D11, D20, ER-1, E4): lỗi API nói chuyện gì xảy ra và làm gì tiếp, có mã yêu cầu chép được; trang 404 (thay cho
+  chuyển thầm về Trang chính), trang "chưa có quyền" cho Quản trị, Tổng quan, Template, Tickets; `ErrorBoundary` cho cả
+  app và từng trang (tự thử lại khi đổi URL); dải báo mất mạng. a11y: tên đọc được khớp chữ hiện (Dropdown, menu tài
+  khoản, số trên chuông, nút run/ID ở Quản trị), avatar mờ đủ tương phản, bảng cuộn ngang dùng được bằng bàn phím. Cổng
+  axe trong e2e (`tests/e2e/a11y.spec.ts`, wcag2a/aa/21a/21aa): 0 lỗi serious/critical trên trang đăng nhập, trang của
+  người dùng (vi, en, điện thoại) và trang quản trị. Ảnh: `/mnt/project-files/reviews/step-8/pr3-errors/`.
