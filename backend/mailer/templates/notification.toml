@@ -1,0 +1,28 @@
+# Thông báo qua email (bước 7, Spec 168): một việc cần người nhận (duyệt, câu hỏi, ticket...). Biến: title, summary,
+# open_url (mở đúng chỗ trong app), settings_url (trang Cài đặt > Thông báo).
+
+[vi]
+subject = "$title"
+text = """
+$summary
+
+Mở trong cAI: $open_url
+
+Đổi email thông báo: $settings_url"""
+html = """<p style="font-size:17px;font-weight:bold;margin:0 0 12px;">$title</p>
+<p>$summary</p>
+<p><a href="$open_url" style="display:inline-block;background:#1c1917;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px;">Mở trong cAI</a></p>
+<p style="font-size:13px;color:#57534e;"><a href="$settings_url" style="color:#57534e;">Đổi email thông báo</a></p>"""
+
+[en]
+subject = "$title"
+text = """
+$summary
+
+Open in cAI: $open_url
+
+Change email notifications: $settings_url"""
+html = """<p style="font-size:17px;font-weight:bold;margin:0 0 12px;">$title</p>
+<p>$summary</p>
+<p><a href="$open_url" style="display:inline-block;background:#1c1917;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px;">Open in cAI</a></p>
+<p style="font-size:13px;color:#57534e;"><a href="$settings_url" style="color:#57534e;">Change email notifications</a></p>"""

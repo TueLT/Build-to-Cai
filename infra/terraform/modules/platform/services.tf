@@ -31,7 +31,7 @@ locals {
     CAI_SECRETS_IDS                 = aws_secretsmanager_secret.app.arn
     CAI_MCP_DIRECTORY_FILE          = "/app/configs/environments/aws/mcp-directory.yaml"
     CAI_GOOGLE_SIGNIN_REDIRECT_URI  = "${local.base_url}/api/v1/auth/google/callback"
-    CAI_EMAIL_BACKEND               = local.email_on ? "ses" : "console"
+    CAI_EMAIL_BACKEND               = local.email_on ? "ses" : "disabled"
     CAI_EMAIL_FROM                  = local.email_on ? coalesce(var.email_from_address, "cAI <no-reply@${var.email_sending_domain}>") : ""
     CAI_EMAIL_SES_CONFIGURATION_SET = local.email_on ? module.email[0].configuration_set_name : ""
     CAI_DATA_KEY_PROVIDER           = "kms"
@@ -464,13 +464,17 @@ module "admin" {
   environment         = merge(local.app_environment, { OTEL_SERVICE_NAME = "cai-admin", CAI_OTEL_ENABLED = "false" })
   secrets             = { CAI_ADMIN_DATABASE_URL = local.db_migrator_url, CAI_DATABASE_URL = local.db_app_url }
   secret_kms_key_arns = [module.kms.secrets_key_arn]
-  task_policies       = { files = data.aws_iam_policy_document.files_restore.json, app-secret = data.aws_iam_policy_document.app_secret.json }
-  log_retention_days  = var.log_retention_days
-  ops_kms_key_arn     = module.kms.ops_key_arn
-  vpc_id              = module.network.vpc_id
-  subnet_ids          = module.network.app_subnet_ids
-  egress_cidrs        = var.app_egress
-  create_service      = false
+  # ses-send: `python -m mailer send-test` kiểm cấu hình gửi email từ task này (Spec 102 §6).
+  task_policies = merge(
+    { files = data.aws_iam_policy_document.files_restore.json, app-secret = data.aws_iam_policy_document.app_secret.json },
+    local.email_on ? { ses-send = data.aws_iam_policy_document.ses_send[0].json } : {},
+  )
+  log_retention_days = var.log_retention_days
+  ops_kms_key_arn    = module.kms.ops_key_arn
+  vpc_id             = module.network.vpc_id
+  subnet_ids         = module.network.app_subnet_ids
+  egress_cidrs       = var.app_egress
+  create_service     = false
   # ECS Exec cho task admin: chuyển dữ liệu từ VPS qua port forwarding (docs/deployment/aws/cutover-from-vps.md).
   enable_execute_command = var.enable_execute_command
   cluster_arn            = module.cluster.cluster_arn
