@@ -18,6 +18,7 @@ THREAD_SITES = {
     "harness/coordination/orchestrator.py": "dispatch song song qua copy_context().run",
     "harness/runtime/sandbox/openai_backend.py": "upload song song bọc in_current_scope",
     "observability/tracing.py": "thread export span sang LangSmith, không đọc DB",
+    "observability/worker_vitals.py": "thread heartbeat chỉ ghi file, không đọc DB",
     "observability/llm_reader.py": "đọc trace từ LangSmith, không đọc DB",
     "integrations/mcp_client.py": "coroutine MCP chạy trong copy_context().run",
     "knowledge/corpus_autoload.py": "run_once là @system_entry, từng Template trong tenant_scope",

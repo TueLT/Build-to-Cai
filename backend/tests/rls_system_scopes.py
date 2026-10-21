@@ -54,10 +54,13 @@ SYSTEM_SCOPES: dict[str, tuple[str, ...]] = {
     "persistence/outbox.py": ("outbox: gán delivery_seq cho event của mọi org",),
     "persistence/blobs.py": ("blob gc: tìm blob mồ côi của mọi org",),
     "persistence/sandbox.py": ("sandbox cleanup: container/file hết hạn của mọi org",),
+    # Số đo của deployment cho CloudWatch (Spec 103 §4): chỉ đếm, không trả dòng của org nào.
+    "observability/worker_vitals.py": ("worker vitals: đếm hàng đợi của mọi org",),
     "persistence/tool_memos.py": ("dọn memo tool của run đã xong ở mọi org",),
     # Lệnh vận hành chạy trên máy chủ bằng shell (đã là toàn quyền): đi qua mọi org bằng vai trò quản trị.
     "template/cli.py": ("cli: lệnh Template/org của người vận hành trên mọi org",),
     "scripts/migrate_blobs.py": ("cli: chuyển blob sang kho mới cho mọi org",),
+    "scripts/blob_tools.py": ("cli: blob mà DB của mọi org trỏ tới",),
     "scripts/reset_demo.py": ("cli: dọn dữ liệu demo của các org được chọn",),
     "scripts/clear_conversations.py": ("cli: xóa hội thoại theo bộ lọc của người vận hành",),
     "scripts/reset_template_tests.py": ("cli: dọn dữ liệu thử Template của các org được chọn",),
