@@ -2649,6 +2649,10 @@ export interface components {
       pending_revision?: number | null;
       /** Role */
       role: string;
+      /** Skills */
+      skills?: components["schemas"]["SkillOption"][];
+      /** Starters */
+      starters?: string[];
     };
     /**
      * AgentThreadItem

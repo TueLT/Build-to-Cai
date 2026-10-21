@@ -28,3 +28,21 @@ export async function signOut(page: Page): Promise<void> {
   await page.getByRole('menuitem', { name: 'Đăng xuất' }).click();
   await expect(page.getByRole('button', { name: 'Chọn người dùng mẫu' })).toBeVisible();
 }
+
+/**
+ * Giả lập "người mới" trên DB E2E dùng chung (Spec 140 §1): danh sách hội thoại và việc rỗng, preference chưa lưu
+ * (version 0, chưa chọn ngôn ngữ), để thẻ "Bắt đầu với cAI" hiện dù người mẫu đã dùng app ở spec khác. Gỡ bằng
+ * `page.unrouteAll`.
+ */
+export async function asNewcomer(page: Page): Promise<void> {
+  const empty = JSON.stringify({ items: [], next_cursor: null });
+  await page.route(/\/api\/v1\/conversations(\?.*)?$/, (route) => (route.request().method() === 'GET'
+    ? route.fulfill({ status: 200, contentType: 'application/json', body: empty }) : route.continue()));
+  await page.route(/\/api\/v1\/tasks(\?.*)?$/, (route) => (route.request().method() === 'GET'
+    ? route.fulfill({ status: 200, contentType: 'application/json', body: empty }) : route.continue()));
+  await page.route(/\/api\/v1\/me\/preferences$/, async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const response = await route.fetch();
+    return route.fulfill({ response, json: { ...(await response.json()), version: 0, locale: null } });
+  });
+}

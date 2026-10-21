@@ -273,6 +273,26 @@ export const en: Translations = {
       user: 'User',
     },
   },
+  // Spec 140 §1 (D3, D19): "Getting started" card at the top of Home for new users.
+  gettingStarted: {
+    title: 'Get started with cAI',
+    progress: '{{done}} of {{total}} steps done',
+    hide: 'Hide Getting started',
+    teamTitle: 'Meet your team',
+    start: 'Start',
+    startWith: 'Start with {{name}}',
+    moreAgents: 'and {{count}} more agents in the sidebar',
+    stepsTitle: 'First steps',
+    steps: {
+      assign: 'Give an agent its first task',
+      connect: 'Connect your account so agents can read your documents',
+      approval: 'Choose how agents ask for approval before acting',
+      result: 'See the result of a finished task',
+    },
+    actions: { assign: 'Assign', connect: 'Connect', approval: 'Choose', result: 'View tasks' },
+    doneSr: ' (done)',
+    todoSr: ' (to do)',
+  },
   feedback: {
     title: 'Send feedback',
     intro: 'Your feedback goes to your organization\'s administrators. Do not include passwords or sensitive data.',
@@ -2715,6 +2735,8 @@ export const en: Translations = {
       ticketTitle: 'Add for {{name}}: {{missing}}',
       ticketBody: '{{answer}}\n\nConversation: {{link}}',
     },
+    intro: 'What I do: {{description}}',
+    suggestionsLabel: 'Suggestions to get started',
     greeting: {
       help: 'What can <b>{{agent}}</b> help you with today?',
       listen: 'Ask away — <b>{{agent}}</b> is listening.',
