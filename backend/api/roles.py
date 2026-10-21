@@ -1,9 +1,8 @@
 """Route tab Role config `/api/v1/admin/roles` (Spec 056).
 
 Đọc cần `admin.view` trên org của caller (như dashboard Spec 013); ghi cần `role.manage` trên cùng
-resource, mỗi lần lưu ghi Template version mới (bất biến) rồi mới trả receipt, có audit. Ghi chỉ chạy
-ở `local`/`test`/`demo`; `production` → 403 `demo_configuration_only`. FE dùng 200/403 của route đọc
-để hiện/ẩn tab, và `can_manage` trong response để bật/tắt chế độ sửa.
+resource, mỗi lần lưu ghi Template version mới (bất biến) rồi mới trả receipt, có audit, ở mọi môi trường (Spec 112
+§3.8). FE dùng 200/403 của route đọc để hiện/ẩn tab, và `can_manage` trong response để bật/tắt chế độ sửa.
 """
 
 from typing import Annotated, Any

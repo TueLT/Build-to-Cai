@@ -2,8 +2,8 @@
  * Danh bạ dùng chung trong workspace: member của org (`GET /members`) và agent đích
  * (`GET /agents`). Chỉ để hiển thị tên/avatar và chọn agent; mọi quyết định quyền vẫn ở backend.
  *
- * `GET /agents` thuộc config editor nên môi trường `production` trả 403 `demo_configuration_only`;
- * khi đó danh sách agent đích lấy từ danh bạ (`GET /members?kind=agent`), vẫn là dữ liệu thật.
+ * `GET /agents` thuộc config editor nên cần `agent.read`; người không có quyền này nhận 403
+ * và danh sách agent đích lấy từ danh bạ (`GET /members?kind=agent`), vẫn là dữ liệu thật.
  */
 import { createContext, useContext, useMemo } from 'react';
 import {

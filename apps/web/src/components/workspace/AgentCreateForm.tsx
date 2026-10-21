@@ -144,7 +144,7 @@ export function AgentCreateForm({ devUser, options, onCreated, onCancel, draftKe
         <div className="grid gap-4 md:grid-cols-2">
           <div className={fieldClass}>
             <span className="block">{t('agents.model')}</span>
-            <ModelSelect catalog={options.model_catalog} labels={options.model_labels} value={draft.model_ref ?? options.default_model_ref}
+            <ModelSelect catalog={options.model_catalog} labels={options.model_labels} unavailable={options.model_unavailable} value={draft.model_ref ?? options.default_model_ref}
               defaultRef={options.default_model_ref} onChange={v => set('model_ref', v)} />
           </div>
           <div className={fieldClass}>

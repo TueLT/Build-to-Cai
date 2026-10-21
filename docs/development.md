@@ -210,7 +210,9 @@ Cổng đổi được qua env khi cần chạy E2E song song với môi trườ
 `npm run test:e2e:failover` (Spec 120 §6, `playwright.failover.config.ts`, test trong `tests/e2e-failover/`): cùng backend
 nhưng worker dùng model thật trỏ provider giả trên loopback (`tools/e2e/fake_providers.py`, cổng `CAI_E2E_PROVIDER_PORT`,
 mặc định **8767**): OpenAI từ chối khóa (`CAI_E2E_FAKE_OPENAI=down`: trả 503), Anthropic trả lời, nên mọi lượt chạy trên
-model dự phòng. Chromium cài sẵn khác phiên bản Playwright (container cloud): đặt
+model dự phòng. Cùng bộ chạy test khóa API riêng của org (Spec 121, `provider-keys.spec.ts`): provider giả nhận
+khóa `sk-fixture-good…`/`sk-ant-fixture-good…`, từ chối khóa khác và ghi 4 ký tự cuối của khóa mỗi request; API
+và worker dùng chung một `CAI_LOCAL_ENVELOPE_KEY` ngẫu nhiên. Chromium cài sẵn khác phiên bản Playwright (container cloud): đặt
 `PLAYWRIGHT_CHROMIUM_EXECUTABLE=/opt/pw-browsers/chromium`.
 
 Yêu cầu: PostgreSQL compose local đang chạy (`npm run db:up`), cổng 8000/5173/8765/8766/8768 (thêm 8767 khi chạy `test:e2e:failover`; hoặc cổng đã đổi) trống (dừng cả `mcp:fixture`/`mcp:google` nếu đang chạy) (dừng các terminal `dev:api`/`dev:worker`/`dev:web` trước), Chromium của Playwright (`npx playwright install chromium`). Không cần `.env` hay `OPENAI_API_KEY`.

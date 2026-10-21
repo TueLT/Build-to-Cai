@@ -1,7 +1,7 @@
 """Thiết lập model của org (Spec 033): trần token, model áp cho mọi agent, budget lượt model, tóm tắt suy nghĩ.
 
 Thiết lập ảnh hưởng mọi agent của org nên đọc/lưu cần `agent.configure` trên **mọi** agent của Template hiện hành
-(người giám sát các agent đó); thiếu một agent là 403. Như config editor, chỉ chạy ở `local`/`test`/`demo`.
+(người giám sát các agent đó); thiếu một agent là 403. Như config editor, chạy ở mọi môi trường (Spec 112 §3.8).
 
 Giá trị None = không ghi đè. Env là trần, giá trị org chỉ hạ xuống:
 - `max_output_tokens`: 1..CAI_MODEL_MAX_OUTPUT_TOKENS.
@@ -34,11 +34,12 @@ from persistence.audit import append_audit
 from persistence.model_settings import EnvDefaults, OrgModelSettings, current_model_settings, model_settings_history
 from persistence.schema import org_model_settings
 from runtime_config import (
-    demo_features_allowed, positive_number, reasoning_summary_mode, run_budgets_from_env, token_time_budgets_from_env,
+    positive_number, reasoning_summary_mode, run_budgets_from_env, token_time_budgets_from_env,
 )
 from task_services.agent_configuration import config_directory
 from task_services.pagination import paginate_authorized
 from task_services.platform import Conflict, Denied
+from task_services.provider_keys import catalog_unavailable
 from template.store import lock_org
 
 SETTING_FIELDS = ("max_output_tokens", "model_ref", "max_model_steps", "tree_max_model_steps", "reasoning_summary",
@@ -66,10 +67,7 @@ class ModelSettingsServices:
         self.config_dir = config_dir or config_directory()
 
     def _context(self, caller):
-        context = self.services.viewer(caller)
-        if not demo_features_allowed():
-            raise Denied("demo_configuration_only")
-        return context
+        return self.services.viewer(caller)
 
     def _authorize_all(self, context, digest):
         """`agent.configure` trên mọi agent của org; dừng ở agent đầu tiên bị từ chối (Denied → 403)."""
@@ -94,7 +92,7 @@ class ModelSettingsServices:
             version=settings.revision, updated_by=settings.updated_by,
             updated_at=settings.updated_at.isoformat() if settings.updated_at else None)
 
-    def _view(self, current: OrgModelSettings):
+    def _view(self, current: OrgModelSettings, org_id: str):
         env = env_defaults()
         effective = current.effective(env)
         models = self._models()
@@ -108,7 +106,8 @@ class ModelSettingsServices:
             effective_tree_max_seconds=effective.tree_max_seconds, tree_max_seconds_ceiling=env.tree_max_seconds,
             effective_reasoning_summary=effective.reasoning_summary, default_reasoning_summary=env.reasoning_summary,
             reasoning_summary_available=env.reasoning_summary != "off",
-            model_catalog=sorted(models), model_labels={key: value["model"] for key, value in models.items()})
+            model_catalog=sorted(models), model_labels={key: value["model"] for key, value in models.items()},
+            model_unavailable=catalog_unavailable(self.engine, org_id, self.config_dir, models))
 
     def _validate(self, body):
         env = env_defaults()
@@ -140,7 +139,7 @@ class ModelSettingsServices:
         self._authorize_read(context, "model_settings.read")
         with self.engine.connect() as conn:
             current = current_model_settings(conn, context.org_id)
-        return self._view(current)
+        return self._view(current, context.org_id)
 
     def history(self, caller, *, cursor=None, limit=None):
         """Các revision đã lưu, mới nhất trước; cùng quyền với đọc thiết lập."""
@@ -165,7 +164,7 @@ class ModelSettingsServices:
             if previous is not None:
                 if previous != digest:
                     raise Conflict("Idempotency-Key đã được dùng cho thiết lập khác.")
-                return self._view(current_model_settings(conn, org))
+                return self._view(current_model_settings(conn, org), org)
             current = current_model_settings(conn, org)
             if body.expected_version != current.revision:
                 raise Conflict("Thiết lập đã được sửa. Tải lại trước khi lưu để tránh ghi đè.")
@@ -176,4 +175,4 @@ class ModelSettingsServices:
             append_audit(conn, org_id=org, actor_id=caller, event="org.model_settings.applied",
                          resource_type="org", resource_id=org, decision="allow",
                          reason_code=f"revision_{revision}", payload_digest=digest)
-            return self._view(current_model_settings(conn, org))
+            return self._view(current_model_settings(conn, org), org)

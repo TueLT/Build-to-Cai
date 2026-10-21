@@ -244,7 +244,6 @@ export const vi = {
   apiError: {
     server: 'cAI gặp lỗi khi xử lý việc này. Hãy thử lại sau ít phút; nếu vẫn lỗi, gửi mã yêu cầu cho quản trị viên.',
     technical: 'Chi tiết kỹ thuật',
-    demo_configuration_only: 'Môi trường này không cho sửa cấu hình agent (chỉ bật ở local/test/demo).',
     template_not_configured: 'Tổ chức chưa được thiết lập xong. Hãy nhờ quản trị viên hoàn tất thiết lập.',
     attendee_not_in_org: 'Có người được mời không thuộc org hoặc chưa liên kết tài khoản Google.',
     not_organizer: 'Bạn không phải người tổ chức sự kiện này nên không dời hay hủy được.',
@@ -1629,7 +1628,7 @@ export const vi = {
     navLabel: 'Mục cài đặt',
     nav: {
       profile: 'Hồ sơ', preferences: 'Tùy chọn', notifications: 'Thông báo', connectors: 'Kết nối', approval: 'Chế độ duyệt',
-      appearance: 'Giao diện chat', model: 'Model',
+      appearance: 'Giao diện chat', model: 'Model', providers: 'Nhà cung cấp model',
     },
     // Spec 140 §4: hai nhóm mục của Cài đặt.
     groups: { personal: 'Cá nhân', org: 'Tổ chức' },
@@ -1678,6 +1677,47 @@ export const vi = {
     },
     intro: 'Thiết lập model cho mọi agent của org. Giá trị của deployment là mặc định và là trần: org chỉ hạ xuống, không nâng lên. Lượt chạy mới dùng thiết lập đã lưu; lượt chạy đang diễn ra giữ thiết lập lúc bắt đầu.',
     loading: 'Đang tải cài đặt…',
+    // Spec 121: khóa API riêng của tổ chức (BYOK).
+    providers: {
+      title: 'Nhà cung cấp model',
+      intro: 'Dùng khóa API của tổ chức thay khóa của nền tảng. Khóa được kiểm với nhà cung cấp trước khi lưu, được mã hóa và không bao giờ hiện lại (chỉ thấy 4 ký tự cuối). Mọi space của tổ chức dùng chung khóa này; chi phí gọi model bằng khóa này tính vào tài khoản của bạn ở nhà cung cấp.',
+      status: {
+        own: 'Khóa của tổ chức ··{{last4}}',
+        invalid: 'Khóa bị từ chối ··{{last4}}',
+        platform: 'Dùng khóa của nền tảng',
+        none: 'Chưa có khóa',
+      },
+      explain: {
+        own: 'Agent gọi model {{name}} bằng khóa này.',
+        invalid: '{{name}} đã từ chối khóa này nên model {{name}} đang tắt cho tổ chức. Lưu khóa mới để bật lại.',
+        platform: 'Agent đang gọi model {{name}} bằng khóa của nền tảng (tính vào hạn mức của tổ chức).',
+        none: 'Nền tảng chưa có khóa {{name}}: model {{name}} chưa dùng được cho tới khi tổ chức lưu khóa.',
+      },
+      checkedAt: 'Kiểm lần cuối {{when}}.',
+      rejectedAtRun: '{{name}} từ chối khóa khi agent đang chạy.',
+      keyLabel: 'Khóa API {{name}}',
+      replaceLabel: 'Thay bằng khóa API {{name}} mới',
+      saveAndCheck: 'Lưu và kiểm tra',
+      checking: 'Đang kiểm tra…',
+      saved: 'Đã lưu khóa {{name}} ··{{last4}}.',
+      remove: 'Gỡ khóa',
+      removeTitle: 'Gỡ khóa {{name}}?',
+      removeBodyPlatform: 'Khóa ··{{last4}} sẽ bị xóa. Từ lượt chạy sau (tối đa một phút), agent gọi model {{name}} bằng khóa của nền tảng.',
+      removeBodyNone: 'Khóa ··{{last4}} sẽ bị xóa. Nền tảng không có khóa {{name}}, nên model {{name}} sẽ không dùng được cho tới khi có khóa mới.',
+      confirmRemove: 'Gỡ khóa',
+      cancel: 'Hủy',
+      errors: {
+        provider_key_invalid: '{{name}} từ chối khóa này. Kiểm tra lại khóa (đúng tài khoản, còn hiệu lực, có quyền đọc danh sách model).',
+        provider_key_unverified: 'Chưa kiểm được khóa với {{name}} (mạng hoặc nhà cung cấp đang lỗi). Khóa chưa được lưu; thử lại sau ít phút.',
+        provider_key_malformed: 'Khóa không đúng dạng: dán nguyên khóa, không có khoảng trắng.',
+        provider_key_rate_limited: 'Đã kiểm quá nhiều khóa trong một giờ. Thử lại sau.',
+        provider_keys_unavailable: 'Máy chủ chưa cấu hình khóa mã hóa nên chưa lưu được khóa riêng. Báo quản trị viên hệ thống.',
+      },
+      unavailable: {
+        provider_not_configured: 'Cần khóa API (Cài đặt › Nhà cung cấp model)',
+        provider_key_invalid: 'Khóa API bị từ chối (Cài đặt › Nhà cung cấp model)',
+      },
+    },
     sections: {
       model: 'Model và token',
       budget: 'Ngân sách mỗi yêu cầu (lượt model, token, thời gian)',

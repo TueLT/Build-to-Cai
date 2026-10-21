@@ -1086,6 +1086,27 @@ export interface paths {
      */
     get: operations["list_model_settings_revisions"];
   };
+  "/api/v1/settings/provider-keys": {
+    /**
+     * List Provider Keys
+     * @description Khóa của org gốc theo provider (chỉ 4 ký tự cuối); cần `connector.manage`, từ space → 403.
+     */
+    get: operations["list_provider_keys"];
+  };
+  "/api/v1/settings/provider-keys/{provider}": {
+    /**
+     * Save Provider Key
+     * @description Kiểm khóa với provider (lời gọi miễn phí) rồi lưu mã hóa; thay khóa cũ. 422 `provider_key_invalid` khi provider
+     * từ chối, 502 `provider_key_unverified` khi không kiểm được (không lưu).
+     */
+    put: operations["save_provider_key"];
+    /**
+     * Remove Provider Key
+     * @description Gỡ khóa riêng: lượt model sau (tối đa 60 giây) dùng lại khóa của platform, hoặc provider đó tắt nếu platform
+     * không có khóa.
+     */
+    delete: operations["remove_provider_key"];
+  };
   "/api/v1/sources/{source_id}": {
     /** Get Source Content */
     get: operations["get_source_content"];
@@ -2335,6 +2356,10 @@ export interface components {
       };
       /** Model Ref */
       model_ref: string;
+      /** Model Unavailable */
+      model_unavailable?: {
+        [key: string]: "provider_key_invalid" | "provider_not_configured";
+      };
       /** Name */
       name: string;
       /** Pending Revision */
@@ -2413,6 +2438,10 @@ export interface components {
       /** Model Labels */
       model_labels?: {
         [key: string]: string;
+      };
+      /** Model Unavailable */
+      model_unavailable?: {
+        [key: string]: "provider_key_invalid" | "provider_not_configured";
       };
       /** Parent Options */
       parent_options: components["schemas"]["AgentRefOption"][];
@@ -5423,6 +5452,10 @@ export interface components {
       };
       /** Model Ref */
       model_ref?: string | null;
+      /** Model Unavailable */
+      model_unavailable?: {
+        [key: string]: "provider_key_invalid" | "provider_not_configured";
+      };
       /** Reasoning Summary */
       reasoning_summary?: ("off" | "auto" | "detailed") | null;
       /** Reasoning Summary Available */
@@ -6098,6 +6131,47 @@ export interface components {
      * @enum {string}
      */
     ProposalStatus: "pending" | "approved" | "rejected" | "superseded";
+    /**
+     * ProviderKeyView
+     * @description Một provider: khóa riêng của org (chỉ 4 ký tự cuối) hoặc chưa đặt. `platform_key`: deployment có khóa của
+     * provider này (org chưa đặt khóa thì dùng khóa đó); `last_error`: lý do provider từ chối khóa lúc chạy.
+     */
+    ProviderKeyView: {
+      /** Configured */
+      configured: boolean;
+      /** Label */
+      label: string;
+      /** Last4 */
+      last4?: string | null;
+      /** Last Error */
+      last_error?: string | null;
+      /** Platform Key */
+      platform_key: boolean;
+      /**
+       * Provider
+       * @enum {string}
+       */
+      provider: "openai" | "anthropic";
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "active" | "invalid" | "not_configured";
+      /** Updated At */
+      updated_at?: string | null;
+      /** Updated By */
+      updated_by?: string | null;
+      /** Validated At */
+      validated_at?: string | null;
+    };
+    /**
+     * ProviderKeysView
+     * @description Khóa của org gốc theo provider (Spec 121); cần `connector.manage`, chỉ ở org gốc.
+     */
+    ProviderKeysView: {
+      /** Items */
+      items: components["schemas"]["ProviderKeyView"][];
+    };
     /** ReadinessResponse */
     ReadinessResponse: {
       /** Reason */
@@ -6736,6 +6810,18 @@ export interface components {
        * @constant
        */
       type: "logs";
+    };
+    /**
+     * SaveProviderKeyCommand
+     * @description PUT: khóa API mới (kiểm với provider trước khi lưu, không bao giờ trả lại). Độ dài/ký tự kiểm ở server để lỗi
+     * validate không in lại khóa.
+     */
+    SaveProviderKeyCommand: {
+      /**
+       * Api Key
+       * Format: password
+       */
+      api_key: string;
     };
     /**
      * SaveTemplateConfigCommand
@@ -17390,6 +17476,198 @@ export interface operations {
       };
       /** @description Not Found */
       404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * List Provider Keys
+   * @description Khóa của org gốc theo provider (chỉ 4 ký tự cuối); cần `connector.manage`, từ space → 403.
+   */
+  list_provider_keys: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ProviderKeysView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Save Provider Key
+   * @description Kiểm khóa với provider (lời gọi miễn phí) rồi lưu mã hóa; thay khóa cũ. 422 `provider_key_invalid` khi provider
+   * từ chối, 502 `provider_key_unverified` khi không kiểm được (không lưu).
+   */
+  save_provider_key: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        provider: "openai" | "anthropic";
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SaveProviderKeyCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ProviderKeysView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Remove Provider Key
+   * @description Gỡ khóa riêng: lượt model sau (tối đa 60 giây) dùng lại khóa của platform, hoặc provider đó tắt nếu platform
+   * không có khóa.
+   */
+  remove_provider_key: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        provider: "openai" | "anthropic";
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ProviderKeysView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };

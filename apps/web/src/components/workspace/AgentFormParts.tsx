@@ -66,10 +66,12 @@ export function ChipPicker({ label, placeholder, empty, options, values, onChang
  * agent/vai trò và nhiều mã cùng trỏ về một model nên được gộp. Giá trị lưu vẫn là mã mục catalog: giữ mã hiện có nếu cùng
  * model, không thì lấy mã mặc định (nếu cùng model), không thì mã đầu tiên của model đó.
  */
-export function ModelSelect({ catalog, labels, value, defaultRef, onChange }: {
+export function ModelSelect({ catalog, labels, unavailable, value, defaultRef, onChange }: {
   catalog: string[];
   /** Mã mục catalog → tên model thật; thiếu thì hiện mã. */
   labels?: Record<string, string>;
+  /** Spec 121 §5: mục org chưa gọi được (chưa có khóa provider, khóa bị từ chối) → lý do; mục đó không chọn được. */
+  unavailable?: Record<string, string>;
   value: string;
   defaultRef?: string;
   onChange: (ref: string) => void;
@@ -79,13 +81,23 @@ export function ModelSelect({ catalog, labels, value, defaultRef, onChange }: {
   const names = [...new Set(catalog.map(nameOf))];
   // Model đang dùng không còn trong catalog vẫn hiện để người sửa thấy.
   if (!names.includes(nameOf(value))) names.unshift(nameOf(value));
+  const usable = (ref: string) => !unavailable?.[ref];
   const pick = (name: string) => {
     if (nameOf(value) === name) return value;
-    if (defaultRef && catalog.includes(defaultRef) && nameOf(defaultRef) === name) return defaultRef;
-    return catalog.find(ref => nameOf(ref) === name) ?? value;
+    if (defaultRef && catalog.includes(defaultRef) && nameOf(defaultRef) === name && usable(defaultRef)) return defaultRef;
+    return catalog.find(ref => nameOf(ref) === name && usable(ref)) ?? catalog.find(ref => nameOf(ref) === name) ?? value;
+  };
+  // Một tên model có thể ứng với nhiều mục catalog: chỉ khóa tên khi mọi mục của tên đó đều không gọi được.
+  const reasonOf = (name: string) => {
+    const refs = catalog.filter(ref => nameOf(ref) === name);
+    return refs.length > 0 && refs.every(ref => !usable(ref)) ? unavailable?.[refs[0]] : undefined;
   };
   return <Dropdown width="full" aria-label={t('agents.model')} value={nameOf(value)} onChange={name => onChange(pick(name))}
-    options={names.map(name => ({ value: name, label: name }))} />;
+    options={names.map(name => {
+      const reason = name === nameOf(value) ? undefined : reasonOf(name);
+      return { value: name, label: name, disabled: Boolean(reason),
+        sublabel: reason ? t(`settings.providers.unavailable.${reason}`) : undefined };
+    })} />;
 }
 
 /** Nhãn + dropdown chọn nhiều có chip, xếp như một ô trong form. */
