@@ -40,6 +40,7 @@ PURPOSES = frozenset({
     "computer.profile",   # hồ sơ trình duyệt / thư mục desktop (Spec 170 §4)
     "computer.login",     # mật khẩu đã lưu (Spec 171 §4)
     "computer.session",   # token của sessiond (Spec 170 §3)
+    "computer.live",      # vé một phút của websocket live view (Spec 171 §2)
     "model.key",          # key model BYOK (bước 4)
 })
 

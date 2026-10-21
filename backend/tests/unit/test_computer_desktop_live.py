@@ -3,11 +3,13 @@
 Bỏ qua khi máy thiếu Xvfb, openbox, xdotool, ImageMagick, l3afpad hoặc bubblewrap.
 """
 
+import asyncio
 import time
 
 from computer.cdp import CDPConnection
 from computer.classify import CONSEQUENTIAL, INTERACT, classify_browser, classify_desktop_app
 from computer.desktop import DesktopDriver
+from computer.live import DesktopScreen
 from tests.computer_support import computer_env, fixture_site, local_session, requires_desktop  # noqa: F401
 
 pytestmark = requires_desktop
@@ -83,3 +85,38 @@ def test_clicks_on_the_desktop_browser_are_classified_from_the_page(computer_env
                                                          "returnByValue": True},
                                     session_id=sid)["result"]["value"] == "Nguyễn Văn Á")
     assert not fixture_site.posts()
+
+
+def test_live_frames_and_user_input_reach_the_desktop(computer_env):
+    """Live view desktop (Spec 171 §2): luồng `/frames` gửi khung JPEG; input của người (chữ có dấu, phím) tới ứng dụng."""
+    with local_session("desktop") as (backend, handle):
+        with backend.rpc(handle) as client:
+            driver = DesktopDriver(client)
+            driver.run("key", {"text": "super+e"})
+            _wait(lambda: client.call("screen.active_window").get("class") == "L3afpad")
+            url, headers = backend.frames_endpoint(handle)
+
+            async def watch() -> bytes:
+                screen = await DesktopScreen.open(url, headers)
+                try:
+                    frame = await asyncio.wait_for(screen.next_frame(), 10)
+                    await screen.send_input({"type": "text", "text": "Ghi chú: Đà Nẵng"})
+                    await screen.send_input({"type": "key", "action": "down", "key": "Enter", "code": "Enter",
+                                             "ctrl": False, "alt": False, "shift": False, "meta": False})
+                    await screen.send_input({"type": "text", "text": "xong"})
+                    await asyncio.sleep(1)
+                    return frame
+                finally:
+                    await screen.close()
+
+            assert asyncio.run(watch())[:2] == b"\xff\xd8"
+            driver.run("key", {"text": "ctrl+s"})
+            _wait(lambda: "Save" in client.call("screen.active_window").get("title", "")
+                  or "Lưu" in client.call("screen.active_window").get("title", ""))
+            driver.run("wait", {"duration": 1})
+            driver.run("type", {"text": "ghi-chu.txt"})
+            driver.run("wait", {"duration": 1})
+            driver.run("key", {"text": "Return"})
+            _wait(lambda: [f for f in driver.list_files() if f["name"] == "ghi-chu.txt" and f["size"] > 0])
+            content = driver.read_file("ghi-chu.txt", limit=1024 * 1024).decode("utf-8")
+            assert content.startswith("Ghi chú: Đà Nẵng\nxong"), content

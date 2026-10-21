@@ -8,7 +8,14 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field
 
-from api.schemas.common import CommandModel, ContractModel, OpaqueId, Sequence, UtcDatetime, Version
+from api.schemas.common import (
+    CommandModel,
+    ContractModel,
+    OpaqueId,
+    Sequence,
+    UtcDatetime,
+    Version,
+)
 
 ComputerKind = Literal["browser", "desktop"]
 SessionStatus = Literal["starting", "ready", "ending", "ended", "failed"]

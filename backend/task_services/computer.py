@@ -26,6 +26,7 @@ from computer.settings import computer_settings
 from computer.signin import PageFields, fill, read_fields, saved_values
 from governance import crypto
 from governance.auth.actions import Action, ResourceType
+from task_services.org_context import acting_in_org
 from task_services.platform import Denied
 
 LIVE_TICKET_PURPOSE = "computer.live"
@@ -95,12 +96,6 @@ class ComputerServices:
                                 payload_digest=digest)
         return context
 
-    def _is_admin(self, caller: str, digest: str):
-        try:
-            return self._admin(caller, digest)
-        except Denied:
-            return None
-
     def _owned(self, caller: str, session_id: str, action: Action, digest: str) -> tuple[Any, SessionInfo]:
         context = self._self(caller, action, digest)
         info = self.sessions.session(session_id)
@@ -118,8 +113,11 @@ class ComputerServices:
             self.services.authorize(context, Action.IDENTITY_READ, ResourceType.IDENTITY, context.initiator_user_id,
                                     payload_digest=digest)
             return context, info, False
-        self.services.authorize(context, Action.CONNECTOR_MANAGE, ResourceType.CONNECTOR, context.org_id,
-                                payload_digest=digest)
+        try:
+            self.services.authorize(context, Action.CONNECTOR_MANAGE, ResourceType.CONNECTOR, context.org_id,
+                                    payload_digest=digest)
+        except Denied:
+            raise _not_found() from None  # phiên của người khác: che sự tồn tại như phiên không có
         return context, info, True
 
     # --- phiên ---
@@ -193,13 +191,21 @@ class ComputerServices:
         principal = str(data.get("p"))
         if cookie_principal is not None and cookie_principal != principal:
             raise Denied("live_ticket_invalid")
-        info = self.sessions.session(session_id)
+        # Websocket không qua middleware phạm vi của request: org lấy từ vé đã giải mã bằng khoá của chính org đó.
+        with acting_in_org(org_id):
+            info = self.sessions.session(session_id)
         if info is None or info.org_id != org_id or info.principal_id != principal:
             raise Denied("live_ticket_invalid")
         return LiveGrant(session=info, principal_id=principal)
 
-    def live_state(self, session_id: str) -> dict[str, Any] | None:
-        info = self.sessions.session(session_id)
+    def live_connect(self, grant: LiveGrant):
+        """(backend, handle, phiên) để nối màn hình của phiên trong vé."""
+        with acting_in_org(grant.session.org_id):
+            return self.sessions.connect_info(grant.session.session_id)
+
+    def live_state(self, grant: LiveGrant) -> dict[str, Any] | None:
+        with acting_in_org(grant.session.org_id):
+            info = self.sessions.session(grant.session.session_id)
         if info is None:
             return None
         return {"status": info.status, "controller": info.controller, "url": info.current_url,

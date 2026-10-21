@@ -6,7 +6,8 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig(({ mode }) => {
   const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
   const env = { ...loadEnv(mode, repoRoot, 'CAI_'), ...loadEnv(mode, process.cwd(), 'CAI_') };
-  const proxy = { '/api': env.CAI_API_PROXY || 'http://127.0.0.1:8000' };
+  // ws: live view của máy tính agent (Spec 171 §2) là websocket dưới /api.
+  const proxy = { '/api': { target: env.CAI_API_PROXY || 'http://127.0.0.1:8000', ws: true } };
   return {
     plugins: [react()],
     envDir: repoRoot,

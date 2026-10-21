@@ -22,7 +22,18 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import Engine, and_, delete, exists, func, insert, or_, select, text, update
+from sqlalchemy import (
+    Engine,
+    and_,
+    delete,
+    exists,
+    func,
+    insert,
+    or_,
+    select,
+    text,
+    update,
+)
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 
@@ -48,6 +59,7 @@ from persistence.schema import (
     computer_sessions,
     runs,
 )
+from persistence.tenancy import system_entry, tenant_scope
 
 logger = logging.getLogger("cai.computer")
 
@@ -693,8 +705,9 @@ class ComputerSessions:
                          resource_type="computer_session", resource_id=row.session_id, decision="allow",
                          agent_id=row.agent_id, reason_code=f"{reason[:60]}:{saved}")
 
+    @system_entry("computer: phiên rảnh, quá tuổi hoặc kẹt của mọi org")
     def sweep(self) -> int:
-        """Một lượt quét (worker leader). Trả số phiên đã kết thúc/dọn."""
+        """Một lượt quét (worker leader). Trả số phiên đã kết thúc/dọn; lưu hồ sơ và dừng từng phiên trong tenant của nó."""
         settings = self.settings
         with self._engine.begin() as conn:
             rows = conn.execute(update(computer_sessions).where(
@@ -722,12 +735,15 @@ class ComputerSessions:
                                                    runs.c.status != "running")))
                 .values(driver_lease_until=None))
         for row in rows:
-            self._finish(row, reason="max_age" if row.aged else "idle", actor_id=None)
+            with tenant_scope(row.org_id):
+                self._finish(row, reason="max_age" if row.aged else "idle", actor_id=None)
         for row in stuck:
-            self._finish(row, reason="stuck", actor_id=None)
+            with tenant_scope(row.org_id):
+                self._finish(row, reason="stuck", actor_id=None)
         self.sweep_trace()
         return len(rows) + len(stuck)
 
+    @system_entry("computer: trace quá hạn giữ của mọi org")
     def sweep_trace(self) -> int:
         cutoff = func.now() - timedelta(days=self.settings.trace_retention_days)
         removed = 0

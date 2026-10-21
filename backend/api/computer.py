@@ -7,15 +7,16 @@ gì); chính sách mạng ghi theo `expected_version`.
 
 Websocket live view (`.../live?ticket=`): websocket không mang header danh tính/org như fetch, nên quyền được kiểm khi
 cấp vé (`POST .../live-ticket`) và vé mã hoá gắn với phiên + người + org, sống một phút. Có cookie phiên thì cookie phải
-cùng người với vé. Mã đóng: 4401 vé sai/hết hạn (lấy vé mới), 4404 phiên đã kết thúc, 4429 quá số người xem, 1011 không
-nối được máy.
+cùng người với vé. Mã đóng: 4401 vé sai/hết hạn (lấy vé mới), 4404 phiên đã kết thúc (sau một tin trạng thái cuối),
+4429 quá số người xem, 1011 không nối được màn hình của phiên còn sống (nối lại).
 """
 
 import asyncio
+import json
 import logging
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Path, Query, WebSocket
+from fastapi import APIRouter, Depends, Path, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response
 from starlette.websockets import WebSocketState
 
@@ -43,7 +44,14 @@ from api.schemas.computer import (
     SignInReceipt,
 )
 from computer.backends import BackendUnavailable
-from computer.live import BrowserScreen, DesktopScreen, LiveUnavailable, ViewerLimit, serve, viewer_slot
+from computer.live import (
+    BrowserScreen,
+    DesktopScreen,
+    LiveUnavailable,
+    ViewerLimit,
+    serve,
+    viewer_slot,
+)
 from computer.service import ComputerError
 from task_services.computer import ComputerServices
 from task_services.platform import Denied
@@ -140,7 +148,7 @@ async def computer_live_view(websocket: WebSocket, session_id: str,
 async def _stream(websocket: WebSocket, computer: ComputerServices, grant) -> None:
     session_id = grant.session.session_id
     try:
-        backend, handle, info = await asyncio.to_thread(computer.sessions.connect_info, session_id)
+        backend, handle, info = await asyncio.to_thread(computer.live_connect, grant)
         if info.kind == "desktop":
             url, headers = backend.frames_endpoint(handle)
             screen = await DesktopScreen.open(url, headers)
@@ -156,20 +164,34 @@ async def _stream(websocket: WebSocket, computer: ComputerServices, grant) -> No
         return
 
     async def poll() -> dict[str, Any] | None:
-        return await asyncio.to_thread(computer.live_state, session_id)
+        return await asyncio.to_thread(computer.live_state, grant)
 
     def may_control(state: dict[str, Any]) -> bool:
         return state.get("controller") == "user" and state.get("controller_principal_id") == grant.principal_id
 
     await serve(websocket, screen, poll=poll, may_control=may_control, viewport=info.viewport)
-    await _close(websocket, 1000, "")
+    # Màn hình hoặc phiên vừa mất: báo trạng thái cuối để người xem biết nên nối lại (phiên còn sống) hay dừng.
+    final = await poll()
+    if final is not None and final.get("status") in ("starting", "ready"):
+        await _close(websocket, CLOSE_UNAVAILABLE, "computer_screen_lost")
+        return
+    await _send(websocket, {"type": "state", "status": (final or {}).get("status") or "ended"})
+    await _close(websocket, CLOSE_GONE, "computer_session_ended")
+
+
+async def _send(websocket: WebSocket, message: dict[str, Any]) -> None:
+    if websocket.application_state == WebSocketState.CONNECTED and websocket.client_state == WebSocketState.CONNECTED:
+        try:
+            await websocket.send_text(json.dumps(message))
+        except (RuntimeError, WebSocketDisconnect):
+            pass
 
 
 async def _close(websocket: WebSocket, code: int, reason: str) -> None:
     if websocket.application_state == WebSocketState.CONNECTED and websocket.client_state == WebSocketState.CONNECTED:
         try:
             await websocket.close(code=code, reason=reason)
-        except RuntimeError:  # người xem vừa ngắt
+        except (RuntimeError, WebSocketDisconnect):  # người xem vừa ngắt
             pass
 
 
