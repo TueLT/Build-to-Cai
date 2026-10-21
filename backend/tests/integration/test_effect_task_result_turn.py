@@ -281,3 +281,7 @@ def test_parallel_ticks_open_one_request(flow, engine):
         count = conn.execute(select(func.count()).select_from(turn_requests).where(
             turn_requests.c.result_task_id == task_id)).scalar_one()
     assert len(opened) == 1 and count == 1
+    # DB test dùng chung: hủy lượt để worker của test sau không nhận nó.
+    cancelled = client.post(f"/api/v1/requests/{opened[0]}/cancel", json={"expected_version": 0},
+                            headers=headers(DESK_HEAD))
+    assert cancelled.status_code == 200, cancelled.text
