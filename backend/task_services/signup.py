@@ -37,6 +37,7 @@ from template.catalog import CatalogEntry, get_entry, load_catalog, load_full
 from template.org_create import ADMIN_ROLE, ORG_PREFIX, link_google_identity, render_for_org
 from template.people import PeopleFile, Person, bind_people
 from template.store import TemplateStore
+from persistence.tenancy import bind_request_org, system_scope
 
 SELF_SIGNUP = "self-signup"
 SIGNUP_TIMEZONE = ZoneInfo("Asia/Ho_Chi_Minh")
@@ -140,7 +141,7 @@ class SignupServices:
         """Màn `/signup`: email Google, tên gợi ý, còn suất hôm nay không (đọc không khóa)."""
         limit = self._enabled()
         ticket = self._ticket(token)
-        with self.engine.connect() as conn:
+        with system_scope("signup: đếm org tự đăng ký hôm nay (mọi tenant)"), self.engine.connect() as conn:
             created = _created_today(conn, utcnow())
         return {"email": ticket.email, "display_name": ticket.name or ticket.email.partition("@")[0],
                 "available": created < limit, "templates": [_template_card(entry) for entry in signup_templates()]}
@@ -157,8 +158,9 @@ class SignupServices:
         starter = load_full(entry)
         full = False
         try:
-            # Khóa giữ tới hết transaction này, tức tới khi org mới đã commit: yêu cầu sau đếm thấy nó.
-            with self.engine.begin() as lock:
+            # Khóa giữ tới hết transaction này, tức tới khi org mới đã commit: yêu cầu sau đếm thấy nó. Đếm org tạo hôm
+            # nay và tạo tenant mới đi qua mọi tenant (Spec 110).
+            with system_scope("signup: đếm org tự đăng ký hôm nay và tạo tenant mới"), self.engine.begin() as lock:
                 lock.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": _LOCK_KEY})
                 if _created_today(lock, utcnow()) >= limit:
                     full = True
@@ -168,11 +170,12 @@ class SignupServices:
             # Email/`sub` vừa được liên kết ở chỗ khác giữa lúc kiểm và lúc ghi: transaction seed đã rollback.
             raise SignupEmailTaken() from None
         if full:
-            with self.engine.begin() as conn:
+            with system_scope("signup: audit từ chối khi hết suất (org _unknown)"), self.engine.begin() as conn:
                 append_audit(conn, org_id=UNKNOWN_ORG_ID, actor_id="anonymous", event="org.self_signup",
                              resource_type="google_account", resource_id=mask_email(email), decision="deny",
                              reason_code="signup_limit_reached")
             raise SignupLimitReached()
+        bind_request_org(org_id)
         session_token = AuthServices(self.services).new_session(org_id, admin_id)
         # Như lần đăng nhập đầu (Spec 057, sửa 06/10/2026): mời kết nối Calendar bằng cùng tài khoản.
         chained = ConnectorServices(self.services).chain_link_after_signin(

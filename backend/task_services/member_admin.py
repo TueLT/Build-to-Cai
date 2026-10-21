@@ -26,6 +26,7 @@ from template.model import Template
 from template.people import PeopleFile, Person, SupervisorAssignment, bind_people
 from template.repository import load_template
 from template.store import TemplateStore, lock_org
+from persistence.tenancy import system_scope
 
 USER_FIELDS = ("display_name", "role_ids", "reports_to", "availability", "position", "responsibilities")
 AGENT_FIELDS = ("reports_to", "supervisor_id")
@@ -200,8 +201,11 @@ def reactivate_or_reject(conn, org: str, member_id: str, display_name: str) -> N
     """Một người là một `principal_id` trong cây org của mình (org gốc và space, Spec 087 §7): dùng lại principal người
     đã gỡ của chính org; id là người đã ở cây org này (org khác cùng cây) thì thêm được; id của agent trong cây, hoặc id
     chỉ dùng ở cây org khác, là xung đột (admin không kéo được người của tổ chức khác vào org mình)."""
-    rows = conn.execute(select(principals.c.org_id, principals.c.kind)
-                        .where(principals.c.principal_id == member_id)).all()
+    # Id đã dùng ở tenant khác cũng là xung đột: tra trên mọi tenant (chỉ org và loại), ở kết nối riêng vì phạm vi DB của
+    # transaction đang mở đã cố định (Spec 110).
+    with system_scope("member: định danh đã dùng ở tenant khác (chỉ org và loại)"), conn.engine.connect() as anywhere:
+        rows = anywhere.execute(select(principals.c.org_id, principals.c.kind)
+                                .where(principals.c.principal_id == member_id)).all()
     if not rows:
         return
     tree = org_tree(conn, org)

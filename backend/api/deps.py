@@ -9,7 +9,8 @@ from functools import lru_cache
 from fastapi import Request
 
 from api.errors import unavailable
-from persistence.db import DatabaseNotConfigured, create_engine_from_env
+from persistence.db import DatabaseNotConfigured, create_engine_from_env, require_rls_role
+from runtime_config import deployment_environment
 from task_services.platform import PlatformServices
 from template.repository import policy_repository
 
@@ -17,6 +18,9 @@ from template.repository import policy_repository
 @lru_cache(maxsize=1)
 def _services_from_env() -> PlatformServices:
     engine = create_engine_from_env()
+    # Spec 110: lần đầu dựng service ở production cũng kiểm vai trò (khi DB chưa sẵn lúc khởi động).
+    if deployment_environment() == "production":
+        require_rls_role(engine, "production")
     # Policy chỉ sinh từ Template version hiện hành; org chưa có Template → 409 template_not_configured.
     return PlatformServices(engine, policies=policy_repository(engine))
 

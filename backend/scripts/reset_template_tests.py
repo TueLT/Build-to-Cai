@@ -25,7 +25,7 @@ import sys
 
 from sqlalchemy import and_, select, text, update
 
-from persistence.db import create_engine_from_env
+from persistence.db import create_admin_engine_from_env
 from persistence.schema import metadata
 from runtime_config import deployment_environment
 from scripts.clear_conversations import (
@@ -33,6 +33,7 @@ from scripts.clear_conversations import (
 )
 from template.loader import template_from_content
 from template.store import lock_org, record_definition
+from persistence.tenancy import system_entry
 
 PLATFORM_AGENT_ID = "platform:template-change"
 
@@ -55,6 +56,7 @@ def _delete(conn, selected, *, yes: bool) -> None:
             conn.execute(text(f'ALTER TABLE "{table.name}" ENABLE TRIGGER "{name}"'))
 
 
+@system_entry("cli: dọn dữ liệu thử Template của các org được chọn")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Xóa ticket sửa Template và đưa Template về version gốc (chỉ local/test).")
     parser.add_argument("--org", required=True)
@@ -71,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
 
     t = metadata.tables
     versions, current, runs, principals = t["template_versions"], t["template_current"], t["runs"], t["principals"]
-    engine = create_engine_from_env()
+    engine = create_admin_engine_from_env()
     with engine.begin() as conn:
         lock_org(conn, args.org)
         base = conn.execute(select(versions.c.content).where(

@@ -230,6 +230,27 @@ variable "cpu_target_percent" {
   default     = 60
 }
 
+variable "queue_scaling" {
+  description = <<-EOT
+    Autoscale theo tải hàng đợi thay cho CPU (worker, Spec 104 §6): mức dùng = (metric `busy_metrics` cộng lại) /
+    (số task đang chạy × `capacity_per_task`) × 100, giữ quanh `target_percent`. Metric lấy ở `namespace` với
+    `dimensions`; số task đang chạy từ Container Insights. null = autoscale theo CPU.
+  EOT
+  type = object({
+    namespace         = string
+    dimensions        = map(string)
+    busy_metrics      = list(string)
+    capacity_per_task = number
+    target_percent    = optional(number, 70)
+  })
+  default = null
+
+  validation {
+    condition     = var.queue_scaling == null || try(var.queue_scaling.capacity_per_task >= 1 && length(var.queue_scaling.busy_metrics) >= 1, false)
+    error_message = "queue_scaling cần capacity_per_task >= 1 và ít nhất một metric."
+  }
+}
+
 variable "deployment_minimum_healthy_percent" {
   description = "Tỉ lệ task khỏe tối thiểu khi deploy (100 = không gián đoạn)."
   type        = number

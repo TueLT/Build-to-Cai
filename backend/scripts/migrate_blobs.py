@@ -21,8 +21,9 @@ import sys
 from sqlalchemy import Engine, select, text, update
 
 from persistence.blobs import BlobStore, default_blob_store, digest_of
-from persistence.db import create_engine_from_env
+from persistence.db import create_admin_engine_from_env
 from persistence.schema import conversation_files, run_files
+from persistence.tenancy import system_entry
 
 BATCH = 100
 # (bảng, cột digest)
@@ -80,6 +81,7 @@ def vacuum(engine: Engine) -> None:
             conn.execute(text(f'VACUUM (FULL, ANALYZE) "{table.name}"'))
 
 
+@system_entry("cli: chuyển blob sang kho mới cho mọi org")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Chuyển byte file cũ từ PostgreSQL sang kho blob (Spec 064).")
     parser.add_argument("--dry-run", action="store_true", help="chỉ đếm dòng/byte còn trong PostgreSQL")
@@ -89,7 +91,7 @@ def main(argv: list[str] | None = None) -> int:
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
 
-    engine = create_engine_from_env()
+    engine = create_admin_engine_from_env()
     store = default_blob_store()
     for name, (rows, size) in pending(engine).items():
         print(f"  {name}: {rows} dòng còn byte trong PostgreSQL ({size} byte)")

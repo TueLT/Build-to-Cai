@@ -78,6 +78,11 @@ if [[ ! -f "$REPO_DIR/.env" ]]; then
   echo "    scp .env root@167.179.70.164:/opt/cai/.env"
   exit 1
 fi
+if ! grep -q '^CAI_DB_APP_PASSWORD=.\+' "$REPO_DIR/.env"; then
+  echo ""
+  echo "  ❌ .env thiếu CAI_DB_APP_PASSWORD (mật khẩu vai trò app cai_app, Spec 110 — khác CAI_DB_PASSWORD)"
+  exit 1
+fi
 
 # Kiểm tra CAI_DB_PASSWORD
 if ! grep -q "^CAI_DB_PASSWORD=" "$REPO_DIR/.env"; then
@@ -96,14 +101,17 @@ echo ""
 echo "[6/7] Build Docker images và khởi động services..."
 cd "$REPO_DIR"
 docker compose -f "$COMPOSE_FILE" --env-file .env build --no-cache
-docker compose -f "$COMPOSE_FILE" --env-file .env up -d
 
 echo "  Đợi PostgreSQL sẵn sàng..."
-sleep 10
+docker compose -f "$COMPOSE_FILE" --env-file .env up -d --wait postgres
 
-echo "  Chạy database migration..."
-docker compose -f "$COMPOSE_FILE" --env-file .env exec api \
-  sh -c "cd /app/backend && .venv/bin/alembic upgrade head"
+# Spec 110: migrate bằng vai trò chủ bảng, tạo bảng checkpoint và vai trò app `cai_app` TRƯỚC khi api/worker khởi động
+# (production từ chối khởi động khi vai trò app chưa đúng).
+echo "  Chạy database migration, bảng checkpoint và vai trò app..."
+docker compose -f "$COMPOSE_FILE" --env-file .env run --rm --no-deps api \
+  sh -c "cd /app/backend && .venv/bin/alembic upgrade head && .venv/bin/python -m persistence.checkpoint setup && .venv/bin/python -m persistence.app_role ensure"
+
+docker compose -f "$COMPOSE_FILE" --env-file .env up -d
 
 # Template mẫu `_sample*` đã chuyển thành fixture test (backend/tests/fixtures/templates); templates/ chỉ còn green_sm_fleet.
 # Seed cần MCP server fleet-db/google mà Template bind truy cập được từ container api; lỗi chỉ cảnh báo.

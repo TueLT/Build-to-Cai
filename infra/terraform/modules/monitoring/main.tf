@@ -2,7 +2,8 @@
 # email cho owner (owner xác nhận subscription một lần). Metric của app đến từ hai nguồn:
 # - Metric filter trên log JSON (dòng `"level": "ERROR"` của api/worker).
 # - EMF do worker ghi ra log mỗi phút (namespace `cAI`, dimension `Environment`): QueuedRequests,
-#   OldestQueuedRequestAgeSeconds, EmailOutboxPending, EmailOutboxDead; ModelCostUSD do lớp model (step 4) ghi.
+#   OldestQueuedRequestAgeSeconds, ActiveRequests, ClaimableRequests (autoscaling worker, Spec 104 §7), EmailOutboxPending,
+#   EmailOutboxDead; ModelCostUSD do lớp model (step 4) ghi.
 
 locals {
   namespace     = "cAI"
@@ -317,6 +318,8 @@ resource "aws_cloudwatch_dashboard" "this" {
           metrics = [
             [local.namespace, "QueuedRequests", "Environment", var.environment],
             [".", "OldestQueuedRequestAgeSeconds", ".", "."],
+            [".", "ActiveRequests", ".", "."],
+            [".", "ClaimableRequests", ".", "."],
             [".", "EmailOutboxPending", ".", "."],
             [".", "EmailOutboxDead", ".", "."],
           ]

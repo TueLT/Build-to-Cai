@@ -53,6 +53,7 @@ from mcp.types import CallToolResult, Tool
 from integrations.mcp_directory import DIRECTORY_FILE_ENV, DirectoryError, load_directory
 from runtime_config import deployment_environment, positive_number
 from template.connectors import DIRECTORY_REF_PREFIX, McpParams
+from contextvars import copy_context
 
 TIMEOUT_ENV = "CAI_MCP_TIMEOUT_SECONDS"
 MAX_RESPONSE_BYTES_ENV = "CAI_MCP_MAX_RESPONSE_BYTES"
@@ -436,7 +437,8 @@ def run_sync(fn: Callable[..., Awaitable[T]], *args: Any) -> T:
     except RuntimeError:
         return anyio.run(fn, *args)
     with ThreadPoolExecutor(max_workers=1) as pool:
-        return pool.submit(anyio.run, fn, *args).result()
+        # Thread mới không mang context: chạy trong bản sao context của lượt gọi (phạm vi DB của Spec 110 và ContextVar khác).
+        return pool.submit(copy_context().run, anyio.run, fn, *args).result()
 
 
 async def _list_all(client: Client) -> list[Tool]:

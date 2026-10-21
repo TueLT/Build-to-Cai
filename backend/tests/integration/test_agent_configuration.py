@@ -20,6 +20,7 @@ from task_services.agent_configuration import AgentConfigurationServices
 from task_services.platform import Conflict
 from test_effect_routing import DESK_HEAD, ORG_B, seed_template
 from test_template_platform import ADMIN, ANALYST, CONFIG, MANAGER, ORCH, ORG, current_version, sample  # noqa: F401
+from persistence.tenancy import in_current_scope
 
 FIELDS = {"name", "description", "role", "instructions", "model_ref", "skill_ids", "tool_ids",
           "delegate_agent_ids"}
@@ -123,7 +124,7 @@ def test_two_testers_cannot_overwrite_same_version(editor, engine):
             return "conflict"
 
     with ThreadPoolExecutor(2) as pool:
-        assert sorted(pool.map(attempt, ["Phiên bản A", "Phiên bản B"])) == ["conflict", "saved"]
+        assert sorted(pool.map(in_current_scope(attempt), ["Phiên bản A", "Phiên bản B"])) == ["conflict", "saved"]
 
 
 def test_audit_failure_rolls_back_config(editor, engine, monkeypatch):

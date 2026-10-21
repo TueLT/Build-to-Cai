@@ -370,7 +370,7 @@ resource "aws_appautoscaling_target" "this" {
 }
 
 resource "aws_appautoscaling_policy" "cpu" {
-  count              = length(aws_appautoscaling_target.this)
+  count              = var.queue_scaling == null ? length(aws_appautoscaling_target.this) : 0
   name               = "${var.environment_name}-${var.name}-cpu"
   policy_type        = "TargetTrackingScaling"
   service_namespace  = "ecs"
@@ -384,6 +384,74 @@ resource "aws_appautoscaling_policy" "cpu" {
 
     predefined_metric_specification {
       predefined_metric_type = "ECSServiceAverageCPUUtilization"
+    }
+  }
+}
+
+# Worker: chờ model chiếm phần lớn thời gian nên CPU không phản ánh tải; scale theo số việc đang chạy và claim được
+# ngay so với sức chứa (task × runner mỗi task).
+resource "aws_appautoscaling_policy" "queue" {
+  count              = var.queue_scaling == null ? 0 : length(aws_appautoscaling_target.this)
+  name               = "${var.environment_name}-${var.name}-queue"
+  policy_type        = "TargetTrackingScaling"
+  service_namespace  = "ecs"
+  resource_id        = aws_appautoscaling_target.this[0].resource_id
+  scalable_dimension = aws_appautoscaling_target.this[0].scalable_dimension
+
+  target_tracking_scaling_policy_configuration {
+    target_value       = var.queue_scaling.target_percent
+    scale_in_cooldown  = 600
+    scale_out_cooldown = 60
+
+    customized_metric_specification {
+      dynamic "metrics" {
+        for_each = var.queue_scaling.busy_metrics
+        content {
+          id          = "busy${metrics.key}"
+          return_data = false
+          metric_stat {
+            stat = "Maximum"
+            metric {
+              namespace   = var.queue_scaling.namespace
+              metric_name = metrics.value
+              dynamic "dimensions" {
+                for_each = var.queue_scaling.dimensions
+                content {
+                  name  = dimensions.key
+                  value = dimensions.value
+                }
+              }
+            }
+          }
+        }
+      }
+
+      metrics {
+        id          = "tasks"
+        return_data = false
+        metric_stat {
+          stat = "Average"
+          metric {
+            namespace   = "ECS/ContainerInsights"
+            metric_name = "RunningTaskCount"
+            dimensions {
+              name  = "ClusterName"
+              value = var.cluster_name
+            }
+            dimensions {
+              name  = "ServiceName"
+              value = aws_ecs_service.this[0].name
+            }
+          }
+        }
+      }
+
+      metrics {
+        id          = "utilization"
+        label       = "Phần trăm sức chứa runner đang dùng"
+        expression  = "100 * (${join(" + ", [for index, _ in var.queue_scaling.busy_metrics : "busy${index}"])}) / (tasks * ${var.queue_scaling.capacity_per_task})"
+        return_data = true
+      }
     }
   }
 }

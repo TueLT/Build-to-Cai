@@ -32,6 +32,7 @@ from knowledge.drive_corpus import (
 )
 from persistence.orgs import root_org
 from persistence.schema import orgs, template_current, template_versions
+from persistence.tenancy import system_entry, tenant_scope
 from runtime_config import ConfigurationError
 from template.connectors import WorkspaceDriveParams
 from template.model import Template
@@ -88,6 +89,7 @@ class CorpusAutoloader:
         self._now = now or (lambda: datetime.now(UTC))
         self._templates: dict[tuple[str, int], Template] = {}
 
+    @system_entry("corpus autoload: corpus Drive chưa nạp của mọi org")
     def run_once(self) -> list[dict[str, Any]]:
         """Một lượt: nạp các corpus đến hạn; trả tóm tắt từng lần nạp (không có nội dung tài liệu)."""
         now = self._now()
@@ -108,9 +110,11 @@ class CorpusAutoloader:
             template = self._template(row.org_id, row.version)
             if not drive_corpora(template):
                 continue
-            for status in store.statuses(template, since=row.created_at):
-                if self._due(status, now, lambda status=status: self._connected(template, status, accounts)):
-                    summaries.append(self._load(store, template, status))
+            # Nạp của một corpus chạy trong cây tenant của org đó (Spec 110); chỉ bước quét ở trên đi qua mọi org.
+            with tenant_scope(row.org_id):
+                for status in store.statuses(template, since=row.created_at):
+                    if self._due(status, now, lambda status=status: self._connected(template, status, accounts)):
+                        summaries.append(self._load(store, template, status))
         return summaries
 
     @staticmethod
