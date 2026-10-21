@@ -1285,8 +1285,12 @@ conversation_files = Table(
     Column("agent_id", Text),
     Column("source_run_id", Text),
     Column("sources", JSONB(), nullable=False, server_default=text("'[]'::jsonb")),
+    # Spec 169 (migration 0077): blob chữ rút từ PDF/DOCX + {format, pages, chars, truncated}.
+    Column("text_sha256", Text),
+    Column("text_meta", JSONB()),
     UniqueConstraint("org_id", "file_id"),
     CheckConstraint(_in("kind", CONVERSATION_FILE_KINDS), name="kind"),
+    CheckConstraint("text_sha256 IS NULL OR text_sha256 ~ '^[0-9a-f]{64}$'", name="text_sha256"),
     CheckConstraint(_in("origin", CONVERSATION_FILE_ORIGINS), name="origin"),
     CheckConstraint("size_bytes >= 0", name="size_non_negative"),
     _same_org_fk(["conversation_id"], "conversations", ["conversation_id"]),

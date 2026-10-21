@@ -10,7 +10,7 @@ import {
   type ConversationFileView,
   type MessageAttachment,
 } from '../../api/client';
-import type { ComposerAttachment } from '../../api/useConversation';
+import { isDocumentUpload, type ComposerAttachment } from '../../api/useConversation';
 import { MorphIcon } from '../common/MorphIcon';
 import { formatDateTime } from '../../lib/locale';
 import { useRefDisplay } from './identityDisplay';
@@ -36,11 +36,28 @@ export function useUploadErrorText() {
   const { t } = useTranslation();
   return (error: ApiError | undefined, name: string) => {
     const code = error?.code ?? 'unknown';
-    const known = ['file_type_not_allowed', 'file_too_large', 'file_content_mismatch', 'file_empty',
-      'too_many_attachments', 'attachment_invalid'];
+    const known = ['file_type_not_allowed', 'file_too_large', 'file_content_mismatch', 'file_empty', 'file_encrypted',
+      'file_unreadable', 'document_text_busy', 'too_many_attachments', 'attachment_invalid'];
     if (known.includes(code)) return t(`files.errors.${code}`, { name });
     return t('files.errors.other', { name, message: error?.message ?? '' });
   };
+}
+
+type TextMeta = ConversationFileView['text_meta'];
+
+/** "12 trang" của tài liệu (Spec 169); không có số trang → rỗng. */
+function usePagesText() {
+  const { t } = useTranslation();
+  return (meta: TextMeta | undefined) => (meta?.pages ? t('files.pages', { count: meta.pages }) : '');
+}
+
+/** Cảnh báo về chữ agent đọc được của PDF/DOCX: bản scan không có chữ, tài liệu dài bị cắt. */
+function DocumentTextNote({ meta }: { meta: TextMeta | undefined }) {
+  const { t } = useTranslation();
+  if (!meta) return null;
+  if (meta.chars === 0) return <div data-testid="document-no-text" className="text-xs text-[var(--amber)]">{t('files.noText')}</div>;
+  if (meta.truncated) return <div className="text-xs text-[var(--amber)]">{t('files.textTruncated')}</div>;
+  return null;
 }
 
 export function ComposerAttachmentChips({
@@ -48,6 +65,7 @@ export function ComposerAttachmentChips({
 }: { items: ComposerAttachment[]; onRemove: (localId: string) => void }) {
   const { t } = useTranslation();
   const errorText = useUploadErrorText();
+  const pagesText = usePagesText();
   if (!items.length) return null;
   return (
     <ul aria-label={t('files.composerList')} className="mx-auto mb-2 flex w-full max-w-3xl flex-wrap gap-2">
@@ -59,7 +77,10 @@ export function ComposerAttachmentChips({
           }`}>
           <div className="min-w-0 flex-1">
             <div className="truncate font-medium" title={item.name}>{item.name}</div>
-            {item.status === 'uploading' && (
+            {item.status === 'uploading' && item.progress >= 1 && isDocumentUpload(item.name) ? (
+              // Byte đã gửi xong; máy chủ đang rút chữ (Spec 169) — vài giây với tài liệu dài.
+              <div role="status" className="text-xs text-[var(--muted-foreground)]">{t('files.readingText', { name: item.name })}</div>
+            ) : item.status === 'uploading' && (
               <div className="mt-1 h-1 w-full overflow-hidden rounded bg-[var(--secondary)]" role="progressbar"
                 aria-label={t('files.uploading', { name: item.name })}
                 aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(item.progress * 100)}>
@@ -67,7 +88,12 @@ export function ComposerAttachmentChips({
               </div>
             )}
             {item.status === 'ready' && (
-              <div className="text-xs text-[var(--muted-foreground)]">{formatBytes(item.size)}</div>
+              <>
+                <div className="text-xs text-[var(--muted-foreground)]">
+                  {[formatBytes(item.size), pagesText(item.textMeta)].filter(Boolean).join(' · ')}
+                </div>
+                <DocumentTextNote meta={item.textMeta} />
+              </>
             )}
             {item.status === 'error' && <div role="alert" className="text-xs">{errorText(item.error, item.name)}</div>}
           </div>
@@ -201,6 +227,7 @@ export function ConversationFilesPanel({
 }) {
   const { t, i18n } = useTranslation();
   const refDisplay = useRefDisplay();
+  const pagesText = usePagesText();
   const [files, setFiles] = useState<ConversationFileView[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
@@ -260,7 +287,9 @@ export function ConversationFilesPanel({
                 <div className="text-xs text-[var(--muted-foreground)]">
                   {formatBytes(file.size_bytes)}
                   {file.table_meta ? ` · ${t('files.shape', { rows: file.table_meta.row_count, columns: file.table_meta.column_count })}` : ''}
+                  {file.text_meta?.pages ? ` · ${pagesText(file.text_meta)}` : ''}
                 </div>
+                <DocumentTextNote meta={file.text_meta} />
               </div>
               <button type="button" className="btn ghost !h-6 text-xs" disabled={attached}
                 onClick={() => onAttach(file)} aria-label={t('files.reattach', { name: file.name })}>

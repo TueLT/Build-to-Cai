@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { composer, loginAs } from './support/workspace';
+import { signIn } from './support/ux';
+import { composer } from './support/workspace';
 
 /**
  * Spec 026: tải file lên hội thoại. Model scripted (tests/e2e/model-scripts/file-upload.json) trả lời bằng mô tả file
@@ -9,21 +10,22 @@ import { composer, loginAs } from './support/workspace';
 const CSV = Buffer.from('kho,so_luong\nkho-a,10\nkho-b,7\nkho-a,3\n', 'utf8');
 
 test('tải CSV lên, hỏi agent: agent thấy bảng, tin nhắn hiện file; file sai loại bị từ chối rõ ràng', async ({ page }) => {
-  await loginAs(page, 'user-sample-manager');
-  await page.getByRole('button', { name: 'Hội thoại mới', exact: true }).first().click();
-  await page.getByRole('button', { name: 'Agent đích' }).click();
-  await page.getByRole('option', { name: /sample-orchestrator/ }).click();
+  await signIn(page, 'user-sample-manager');
+  // Thanh bên: agent điều phối (`sample-orchestrator`) → cuộc trò chuyện mới.
+  await page.getByRole('region', { name: 'Agent & cuộc trò chuyện' })
+    .getByRole('button', { name: /^Điều phối rà soát kho/ }).first().click();
+  await page.getByRole('button', { name: 'Cuộc trò chuyện mới' }).first().click();
 
   const input = page.getByLabel('Chọn file đính kèm');
   // Sai loại (chặn ở web) và giả đuôi (backend kiểm nội dung thật) đều báo lỗi trên chip.
   await input.setInputFiles([
-    { name: 'bao-cao.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7') },
+    { name: 'trinh-chieu.pptx', mimeType: 'application/vnd.ms-powerpoint', buffer: Buffer.from('PK') },
     { name: 'anh.png', mimeType: 'image/png', buffer: CSV },
   ]);
   const chips = page.getByTestId('attachment-chip');
-  await expect(chips.filter({ hasText: 'bao-cao.pdf' })).toContainText('chỉ nhận CSV, XLSX, TXT, MD, JSON, PNG, JPG');
+  await expect(chips.filter({ hasText: 'trinh-chieu.pptx' })).toContainText('chỉ nhận CSV, XLSX, TXT, MD, JSON, PNG, JPG, PDF, DOCX');
   await expect(chips.filter({ hasText: 'anh.png' })).toContainText('nội dung không đúng định dạng của đuôi file');
-  await page.getByRole('button', { name: 'Bỏ bao-cao.pdf' }).click();
+  await page.getByRole('button', { name: 'Bỏ trinh-chieu.pptx' }).click();
   await page.getByRole('button', { name: 'Bỏ anh.png' }).click();
 
   await input.setInputFiles({ name: 'ton-kho.csv', mimeType: 'text/csv', buffer: CSV });
@@ -41,8 +43,8 @@ test('tải CSV lên, hỏi agent: agent thấy bảng, tin nhắn hiện file; 
 
   // Panel file của hội thoại liệt kê file để đính kèm lại.
   await page.getByRole('button', { name: 'Mở công cụ soạn tin' }).click();
-  await page.getByRole('button', { name: 'File của hội thoại' }).click();
-  const panel = page.getByRole('dialog', { name: 'File của hội thoại' });
+  await page.getByRole('menuitem', { name: 'File của cuộc trò chuyện' }).click();
+  const panel = page.getByRole('dialog', { name: 'File của cuộc trò chuyện' });
   await expect(panel).toContainText('ton-kho.csv');
   await expect(panel).toContainText('3 dòng × 2 cột');
 });

@@ -1,11 +1,13 @@
 """Kiểm file tải lên hội thoại (Spec 026 §1): loại theo đuôi **và** nội dung thật, metadata bảng.
 
-Chỉ nhận CSV, XLSX, TXT, MD, JSON, PNG, JPG. Đuôi phải khớp nội dung:
+Chỉ nhận CSV, XLSX, TXT, MD, JSON, PNG, JPG, PDF, DOCX. Đuôi phải khớp nội dung:
 
 - PNG/JPG: magic bytes (`\\x89PNG\\r\\n\\x1a\\n`, `\\xff\\xd8\\xff`).
 - XLSX: zip hợp lệ có `[Content_Types].xml` và `xl/workbook.xml`; tổng dung lượng giải nén và số mục có trần (chống
   zip bomb); XML có DOCTYPE/ENTITY bị từ chối.
 - CSV/TXT/MD/JSON: UTF-8 hợp lệ (cho phép BOM), không có byte NUL; JSON phải parse được; CSV phải có ít nhất một dòng.
+- PDF/DOCX (Spec 169): kiểm nhanh ở đây (`domain.documents.looks_like`); chữ được rút sau đó trong process con
+  (`task_services.document_text`) và lưu thành blob riêng để agent đọc như file văn bản.
 
 Bảng (CSV, XLSX) có `table_meta`: số dòng (không tính dòng tiêu đề), số cột, tên cột, tên sheet và vài dòng đầu
 (`MAX_PREVIEW_ROWS`, ô cắt `MAX_CELL_CHARS`) để agent không có sandbox thấy preview mà không phải đọc lại file.
@@ -34,6 +36,9 @@ ALLOWED_TYPES: dict[str, tuple[str, FileKind]] = {
     "png": ("image/png", "image"),
     "jpg": ("image/jpeg", "image"),
     "jpeg": ("image/jpeg", "image"),
+    # Spec 169: tài liệu là "text" với agent (đọc phần chữ đã rút); tải về vẫn là file gốc.
+    "pdf": ("application/pdf", "text"),
+    "docx": ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", "text"),
 }
 KIND_OF_MIME: dict[str, FileKind] = {mime: kind for mime, kind in ALLOWED_TYPES.values()}
 
@@ -73,6 +78,11 @@ class InspectedFile:
     mime_type: str
     kind: FileKind
     table_meta: dict[str, Any] | None = field(default=None)
+
+    @property
+    def document(self) -> bool:
+        """PDF/DOCX: cần rút chữ (Spec 169) trước khi lưu."""
+        return self.extension in ("pdf", "docx")
 
 
 def sanitize_name(raw: str | None) -> str:
@@ -114,6 +124,10 @@ def inspect_upload(raw_name: str | None, content: bytes) -> InspectedFile:
         _require(content.startswith(_JPEG), extension)
     elif extension == "xlsx":
         meta = xlsx_meta(content)
+    elif extension in ("pdf", "docx"):
+        from domain.documents import looks_like
+
+        looks_like(extension, content)
     else:
         text = decode_text(content, extension)
         if extension == "json":
@@ -305,9 +319,18 @@ def xlsx_meta(content: bytes) -> dict[str, Any]:
     return _table_meta(header, max(rows - 1, 0), columns, kept[1:], sheets)
 
 
-def describe_for_model(name: str, mime_type: str, size_bytes: int, table_meta: dict[str, Any] | None) -> str:
-    """Một dòng mô tả file (tên, loại, kích thước, số dòng/cột + tên cột, sheet) cho model và evidence."""
+def describe_for_model(name: str, mime_type: str, size_bytes: int, table_meta: dict[str, Any] | None,
+                       text_meta: dict[str, Any] | None = None) -> str:
+    """Một dòng mô tả file (tên, loại, kích thước, số dòng/cột + tên cột, sheet; tài liệu: số trang, số ký tự chữ) cho
+    model và evidence."""
     parts = [f"{name} ({mime_type}, {size_bytes} byte"]
+    if text_meta:
+        if text_meta.get("pages"):
+            parts.append(f", {text_meta['pages']} trang")
+        chars = int(text_meta.get("chars") or 0)
+        parts.append(f", {chars} ký tự chữ" if chars else ", không có lớp chữ (bản scan)")
+        if text_meta.get("truncated"):
+            parts.append(", chữ đã cắt bớt")
     if table_meta:
         parts.append(f", {table_meta.get('row_count', 0)} dòng, {table_meta.get('column_count', 0)} cột")
         if table_meta.get("columns"):

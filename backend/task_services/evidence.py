@@ -182,11 +182,11 @@ class EvidenceServices:
         if row['sha256'] != expected_hash:
             raise Conflict('Nguồn đã đổi phiên bản; không trình bày dữ liệu mới như citation cũ.')
         meta = row.get('table_meta') or {}
-        body = describe_for_model(row['name'], row['mime_type'], row['size_bytes'], meta or None)
+        body = describe_for_model(row['name'], row['mime_type'], row['size_bytes'], meta or None, row.get('text_meta'))
         rows: list[dict[str, Any]] = []
         if row['kind'] == 'text':
-            text = files.content(org_id, file_id).decode('utf-8-sig', errors='replace')
-            body = f"{body}\n\n{text[:self.FILE_PREVIEW_CHARS]}"
+            text = files.text(org_id, file_id)  # Spec 169: PDF/DOCX trình bày phần chữ đã rút
+            body = f"{body}\n\n{text[:self.FILE_PREVIEW_CHARS]}" if text else body
         elif row['kind'] == 'table':
             columns = meta.get('columns') or []
             rows = [{(columns[index] if index < len(columns) else f'col_{index + 1}'): value

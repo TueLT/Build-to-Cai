@@ -56,6 +56,7 @@ class FakeConversationFiles:
         self.rows = list(rows)
         self.tree_calls = list(tree_calls)  # (agent đã gọi, kết quả tool) của run con — `artifact_render data`
         self.contents = contents or {}
+        self.texts: dict[str, str] = {}  # Spec 169: chữ rút từ PDF/DOCX
         self.pulled: list[str] = []
         self.saved: list[dict] = []
         self._run_sources = list(run_sources)
@@ -80,6 +81,9 @@ class FakeConversationFiles:
 
     def content(self, file_id):
         return self.contents.get(file_id, b"")
+
+    def text(self, file_id):
+        return self.texts.get(file_id) if file_id in self.texts else self.content(file_id).decode("utf-8-sig", "replace")
 
     def pull(self, run_id, file_id):
         row = next((item for item in self.rows if item["file_id"] == file_id), None)
@@ -357,3 +361,46 @@ def test_context_model_only_for_agents_bound_to_tool(monkeypatch):
     assert bound.conversation_files and bound.conversation_files[0].startswith("cf_u · lich.txt")
     unbound = ConversationFilesContextModel(_Echo(), tool, _Registry(["sandbox_run"])).decide(context)
     assert unbound.conversation_files == []
+
+
+# --- PDF/DOCX: đọc phần chữ đã rút (Spec 169) ---
+
+PDF_MIME = "application/pdf"
+
+
+def pdf_row(file_id: str, name: str, *, chars: int, truncated: bool = False) -> dict:
+    row = conv_row(file_id, name, mime=PDF_MIME, size=12_000_000)  # file gốc lớn hơn trần decode của văn bản
+    row["text_meta"] = {"format": "pdf", "pages": 3, "chars": chars, "truncated": truncated}
+    return row
+
+
+def test_read_pdf_returns_extracted_text_not_bytes_even_when_original_is_large():
+    tool, conv = make_tool(rows=[pdf_row("cf_pdf", "brief.pdf", chars=40)])
+    conv.contents["cf_pdf"] = b"%PDF-1.7 \x00\x01 nhi phan"
+    conv.texts["cf_pdf"] = "--- Trang 1 ---\nMục tiêu: tăng 20% đơn"
+    result = run(tool, op="read", file_id="cf_pdf")
+    assert result.status == "ok" and conv.pulled == ["cf_pdf"]
+    assert result.evidence[0].excerpt.startswith("--- Trang 1 ---") and "%PDF" not in result.evidence[0].excerpt
+    notes = " ".join(result.limitations)
+    assert "--- Trang N ---" in notes and "hình ảnh" in notes
+
+
+PDF_ID = "cf_" + "a" * 32
+
+
+def test_read_pulled_pdf_copy_in_work_reads_the_extracted_text():
+    copy = RunFile(file_id="rf_copy", run_id="run_child", name="brief.pdf", mime_type=PDF_MIME, size_bytes=12_000_000,
+                   digest="d" * 64, origin_source_id=f"file:{PDF_ID}", origin="attachment", tool_id="attachment")
+    tool, conv = make_tool([copy], rows=[pdf_row(PDF_ID, "brief.pdf", chars=12)], content=b"%PDF-1.7 \x00")
+    conv.texts[PDF_ID] = "Kênh: TikTok"
+    result = run(tool, op="read", file_id="rf_copy")
+    assert result.status == "ok" and result.evidence[0].excerpt == "Kênh: TikTok"
+    assert result.evidence[0].source_ref.source_id == f"file:{PDF_ID}"
+
+
+def test_read_scanned_pdf_without_text_returns_metadata_and_says_why():
+    tool, _ = make_tool(rows=[pdf_row("cf_scan", "scan.pdf", chars=0)])
+    result = run(tool, op="read", file_id="cf_scan")
+    assert result.status == "ok" and result.evidence[0].passage_locator == "metadata"
+    assert "không có lớp chữ" in result.evidence[0].excerpt
+    assert any("không có lớp chữ" in item for item in result.limitations)
