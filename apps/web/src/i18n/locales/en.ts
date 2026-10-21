@@ -991,6 +991,8 @@ export const en: Translations = {
       newVersion: 'This organization already has this Template (v{{current}}). Importing creates v{{next}}; spaces change only when you upgrade them in the Spaces tab.',
       newTemplate: 'The Template is added to your organization for opening spaces. Your organization keeps running its current Template.',
       issues: 'The bundle cannot be imported yet ({{count}} errors)',
+      skillIssues: 'This skill cannot be imported yet ({{count}} errors)',
+      missingTools: 'This Template has no {{tools}} tool, which the skill needs. Add the tool under Tools in the Template, then import again.',
       connectorManage: 'This Template uses connectors. Importing it also needs permission to manage connectors (connector.manage).',
       connectorMissing: 'not available on this system',
       scripts: 'Includes skills with scripts/: code only runs in the sandbox when an agent has the code tool.',

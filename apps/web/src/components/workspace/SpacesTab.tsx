@@ -307,7 +307,10 @@ function SpaceForm({ devUser, view, form, onClose, onSaved }: {
     }
   };
 
-  const templateOptions: DropdownOption<string>[] = view.templates.map((item) => ({ value: item.template_id, label: item.name }));
+  // Id dưới tên: Template nhập thành bản sao có thể trùng tên với bản gốc.
+  const templateOptions: DropdownOption<string>[] = view.templates.map((item) => ({
+    value: item.template_id, label: item.name, sublabel: item.template_id, triggerLabel: item.name,
+  }));
   const versionOptions: DropdownOption<string>[] = (template?.versions ?? []).map((item) => ({
     value: String(item), label: item === template?.latest_version ? t('admin.spaces.latest', { version: item }) : `v${item}`,
   }));

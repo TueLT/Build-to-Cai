@@ -355,7 +355,8 @@ export function TemplateEditorView({ devUser, focus }: { devUser: string; focus?
   const usage = (item: (typeof choices)[number]) => (item.in_use ? tr('Org đang dùng')
     : item.spaces ? tr('{{n}} space đang dùng', { n: item.spaces }) : tr('Chưa space nào dùng'));
   const templateOptions: DropdownOption<string>[] = choices.map((item) => ({
-    value: item.template_id, label: item.name, sublabel: usage(item), triggerLabel: item.name,
+    // Id kèm cách dùng: Template nhập thành bản sao có thể trùng tên với bản gốc (Spec 161).
+    value: item.template_id, label: item.name, sublabel: `${usage(item)} · ${item.template_id}`, triggerLabel: item.name,
   }));
   const current = choices.find((item) => item.template_id === view.template_id);
   const pickTemplate = (id: string) => {

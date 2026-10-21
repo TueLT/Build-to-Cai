@@ -995,6 +995,8 @@ export const vi = {
       newVersion: 'Tổ chức đã có Template này (v{{current}}). Nhập sẽ tạo v{{next}}; space đang dùng chỉ đổi khi bạn nâng version ở tab Spaces.',
       newTemplate: 'Template sẽ được thêm vào tổ chức để mở space. Tổ chức vẫn chạy Template hiện tại.',
       issues: 'Gói chưa nhập được ({{count}} lỗi)',
+      skillIssues: 'Kỹ năng chưa nhập được ({{count}} lỗi)',
+      missingTools: 'Template này chưa có công cụ {{tools}} mà kỹ năng cần. Thêm công cụ ở mục Công cụ của Template rồi nhập lại.',
       connectorManage: 'Template dùng connector. Người nhập cần thêm quyền quản lý connector (connector.manage).',
       connectorMissing: 'chưa có trên hệ thống này',
       scripts: 'Có kỹ năng kèm scripts/: mã chỉ chạy trong sandbox khi agent có công cụ chạy code.',

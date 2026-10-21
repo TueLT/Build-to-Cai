@@ -269,18 +269,18 @@ export function TemplateImportDialog({ devUser, kind = 'template', onClose, onIm
             {preview.mode === 'new' && !preview.issues.length ? <InlineAlert severity="info">{t('admin.bundles.newTemplate')}</InlineAlert> : null}
             {preview.issues.length ? <Issues title={t('admin.bundles.issues', { count: preview.issues.length })} issues={preview.issues} /> : null}
             {preview.mode === 'in_use' || copyOpen || appliedCopy ? (
-              <div className="flex flex-wrap items-end gap-2">
-                <div className="flex min-w-48 flex-1 flex-col gap-1 text-xs">
-                  <label htmlFor="cai-bundle-copy-id">{t('admin.bundles.copyId')}</label>
-                  <input id="cai-bundle-copy-id" className="control mono w-full" value={copyId} maxLength={63}
+              <div className="flex flex-col gap-1 text-xs">
+                <label htmlFor="cai-bundle-copy-id">{t('admin.bundles.copyId')}</label>
+                <div className="flex flex-wrap gap-2">
+                  <input id="cai-bundle-copy-id" className="control mono min-w-48 flex-1" value={copyId} maxLength={63}
                     placeholder={`${preview.source_template_id ?? preview.template_id}-copy`} aria-describedby="cai-bundle-copy-hint"
                     aria-invalid={copyId !== '' && !copyValid} onChange={(event) => setCopyId(event.target.value.trim())} />
-                  <span id="cai-bundle-copy-hint" className={copyId !== '' && !copyValid ? 'text-[var(--red)]' : 'text-[var(--muted-foreground)]'}>
-                    {t('admin.bundles.copyIdHint')}
-                  </span>
+                  <button type="button" className="btn" disabled={!file || !copyValid || busy !== null}
+                    onClick={() => file && void check(file, copyId)}>{t('admin.bundles.copyCheck')}</button>
                 </div>
-                <button type="button" className="btn" disabled={!file || !copyValid || busy !== null}
-                  onClick={() => file && void check(file, copyId)}>{t('admin.bundles.copyCheck')}</button>
+                <span id="cai-bundle-copy-hint" className={copyId !== '' && !copyValid ? 'text-[var(--red)]' : 'text-[var(--muted-foreground)]'}>
+                  {t('admin.bundles.copyIdHint')}
+                </span>
               </div>
             ) : (
               <button type="button" className="btn ghost !px-2 text-xs" onClick={() => setCopyOpen(true)}>{t('admin.bundles.copy')}</button>
@@ -301,6 +301,15 @@ export function TemplateImportDialog({ devUser, kind = 'template', onClose, onIm
 }
 
 type Choice = { include: boolean; action: 'add' | 'overwrite' | 'rename'; renameId: string; bind: string[] };
+
+/** Tool kỹ năng cần mà Template đích chưa binding (lỗi `required_tools[i]` của validate): gợi ý sửa dễ hiểu hơn câu kỹ thuật. */
+function missingTools(item: SkillImportItem): string[] {
+  return item.issues.flatMap((issue) => {
+    const index = /^required_tools\[(\d+)\]$/.exec(issue.path);
+    const tool = index ? item.required_tools[Number(index[1])] : undefined;
+    return tool ? [tool] : [];
+  });
+}
 
 function defaultChoice(item: SkillImportItem): Choice {
   return { include: item.status === 'new', action: item.status === 'conflict' ? 'overwrite' : 'add', renameId: '', bind: [] };
@@ -378,7 +387,8 @@ export function SkillImportDialog({ devUser, templateId, onClose, onImported }: 
         <>
           <button type="button" className="btn" disabled={busy === 'importing'} onClick={onClose}>{t('admin.bundles.cancel')}</button>
           <button type="button" className="btn primary" disabled={!ready || busy !== null} onClick={() => void submit()}>
-            {busy === 'importing' ? t('admin.bundles.submitting') : t('admin.bundles.submitSkills', { count: selected.length })}
+            {busy === 'importing' ? t('admin.bundles.submitting')
+              : selected.length ? t('admin.bundles.submitSkills', { count: selected.length }) : t('admin.bundles.importSkills')}
           </button>
         </>
       )}>
@@ -420,7 +430,10 @@ export function SkillImportDialog({ devUser, templateId, onClose, onImported }: 
                       {item.required_tools.length ? <span>{t('admin.bundles.needsTools', { tools: item.required_tools.join(', ') })}</span> : null}
                       {item.files.length ? <span title={item.files.map((f) => f.path).join('\n')}>{t('admin.bundles.fileCount', { count: item.files.length })}</span> : null}
                     </div>
-                    {item.issues.length ? <Issues title={t('admin.bundles.issues', { count: item.issues.length })} issues={item.issues} /> : null}
+                    {missingTools(item).length ? (
+                      <InlineAlert severity="warning">{t('admin.bundles.missingTools', { tools: missingTools(item).join(', ') })}</InlineAlert>
+                    ) : null}
+                    {item.issues.length ? <Issues title={t('admin.bundles.skillIssues', { count: item.issues.length })} issues={item.issues} /> : null}
                     {item.has_scripts ? <InlineAlert severity="info">{t('admin.bundles.scripts')}</InlineAlert> : null}
                     {item.bound_agents.length && item.status === 'conflict' ? (
                       <p className="text-xs text-[var(--amber)]">{t('admin.bundles.boundAgents', { agents: item.bound_agents.join(', ') })}</p>
