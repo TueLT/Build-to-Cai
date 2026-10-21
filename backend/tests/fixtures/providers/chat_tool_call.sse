@@ -1,0 +1,16 @@
+data: {"id":"chatcmpl-fixture-1","object":"chat.completion.chunk","created":1761004800,"model":"qwen3-fixture","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"FIXTURE nghĩ"},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-fixture-1","object":"chat.completion.chunk","created":1761004800,"model":"qwen3-fixture","choices":[{"index":0,"delta":{"content":"FIXTURE tra cứu."},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-fixture-1","object":"chat.completion.chunk","created":1761004800,"model":"qwen3-fixture","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_fixture_1","type":"function","function":{"name":"final_answer","arguments":""}}]},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-fixture-1","object":"chat.completion.chunk","created":1761004800,"model":"qwen3-fixture","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"summary\": \"FIXTURE "}}]},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-fixture-1","object":"chat.completion.chunk","created":1761004800,"model":"qwen3-fixture","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"xong\", \"report\": null}"}}]},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-fixture-1","object":"chat.completion.chunk","created":1761004800,"model":"qwen3-fixture","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}
+
+data: {"id":"chatcmpl-fixture-1","object":"chat.completion.chunk","created":1761004800,"model":"qwen3-fixture","choices":[],"usage":{"prompt_tokens":900,"completion_tokens":60,"total_tokens":960,"prompt_tokens_details":{"cached_tokens":512},"completion_tokens_details":{"reasoning_tokens":12}}}
+
+data: [DONE]
+

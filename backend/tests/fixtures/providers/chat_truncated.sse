@@ -1,0 +1,6 @@
+data: {"id":"chatcmpl-fixture-2","object":"chat.completion.chunk","created":1761004800,"model":"qwen3-fixture","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_fixture_2","type":"function","function":{"name":"final_answer","arguments":"{\"summary\": \"FIX"}}]},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-fixture-2","object":"chat.completion.chunk","created":1761004800,"model":"qwen3-fixture","choices":[{"index":0,"delta":{},"finish_reason":"length"}]}
+
+data: [DONE]
+

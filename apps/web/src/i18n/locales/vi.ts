@@ -212,6 +212,8 @@ export const vi = {
       attempts_exhausted: 'Đã thử lại hết số lần cho phép',
       loop_budget_exceeded: 'Vượt số vòng xử lý cho phép',
       model_call_failed: 'Không gọi được model',
+      model_refused: 'Model từ chối yêu cầu này',
+      model_unavailable: 'Model chưa được cấu hình trên máy chủ',
       model_output_invalid: 'Model trả kết quả sai định dạng',
       tool_error: 'Tool báo lỗi',
       repeated_tool_error: 'Tool lỗi lặp lại nhiều lần',

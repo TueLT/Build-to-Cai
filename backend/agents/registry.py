@@ -11,10 +11,28 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_serializer
+from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
 from domain.canonical import canonical_json
 from harness.runtime.types import DebateConfig
+
+
+# Spec 120: `openai` = Responses API; `anthropic` = Messages API; `openai_compatible` = endpoint tương thích OpenAI khai
+# trong khối `endpoints` của catalog (vLLM, Ollama, model tự host).
+ModelProvider = Literal["openai", "anthropic", "openai_compatible"]
+PROVIDERS: tuple[str, ...] = ("openai", "anthropic", "openai_compatible")
+
+
+class ModelEndpoint(BaseModel):
+    """Endpoint tương thích OpenAI (Spec 120 §5) trong khối `endpoints` của `configs/models.json`. Khóa không nằm trong
+    file: `api_key_env` là tên biến môi trường của worker (bỏ trống = endpoint không cần khóa)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    base_url: str = Field(pattern=r"^https?://")
+    api: Literal["chat_completions", "responses"] = "chat_completions"
+    api_key_env: str | None = Field(default=None, pattern=r"^[A-Z][A-Z0-9_]*$")
+    note: str | None = None
 
 
 class ModelBinding(BaseModel):
@@ -22,7 +40,7 @@ class ModelBinding(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    provider: Literal["openai"]
+    provider: ModelProvider
     model: str = Field(min_length=1)
     note: str | None = None
     # Spec 026: model nhận ảnh làm input. None/không khai = có (model OpenAI hiện dùng đều nhận ảnh); `false` → ảnh
@@ -36,15 +54,41 @@ class ModelBinding(BaseModel):
     # `history_too_long`. None/không khai = không biết: không tóm tắt, history theo trần cũ.
     context_window_tokens: int | None = Field(default=None, gt=0)
     max_input_tokens: int | None = Field(default=None, gt=0)
+    # Spec 120 §5: tên endpoint trong khối `endpoints` (chỉ và bắt buộc với `openai_compatible`).
+    endpoint: str | None = Field(default=None, min_length=1)
+    # Spec 120 §6: model_ref dự phòng theo thứ tự, dùng khi model này không gọi được (hết retry, khóa/model không dùng
+    # được, mạch mở). Chỉ một tầng: dự phòng của model dự phòng không được dùng.
+    fallbacks: tuple[str, ...] = ()
+    # Spec 170 (step 5): công cụ computer use gốc của provider (`native`) hay bộ function của platform (`functions`).
+    # None = `functions`.
+    computer_tool: Literal["native", "functions"] | None = None
+
+    @model_validator(mode="after")
+    def _check_endpoint(self):
+        if (self.provider == "openai_compatible") != (self.endpoint is not None):
+            raise ValueError("endpoint chỉ khai (và bắt buộc) với provider openai_compatible")
+        if len(set(self.fallbacks)) != len(self.fallbacks):
+            raise ValueError("fallbacks trùng model_ref")
+        return self
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler):
         # Không khai thì không ghi, để snapshot run đã pin (và digest) không đổi.
         value = handler(self)
-        for key in ("image_input", "reasoning_effort", "context_window_tokens", "max_input_tokens"):
+        for key in ("image_input", "reasoning_effort", "context_window_tokens", "max_input_tokens", "endpoint",
+                    "computer_tool"):
             if getattr(self, key) is None:
                 value.pop(key, None)
+        if not self.fallbacks:
+            value.pop("fallbacks", None)
         return value
+
+    @property
+    def route_key(self) -> str:
+        """Định danh model theo provider (`provider/model`, kèm endpoint): bucket, mạch và transcript theo khóa này."""
+        if self.provider == "openai_compatible":
+            return f"{self.provider}:{self.endpoint}/{self.model}"
+        return f"{self.provider}/{self.model}"
 
 
 class AgentBudget(BaseModel):
@@ -124,6 +168,7 @@ class AgentRegistry:
         self._models_file = models_file
         self._agents: dict[str, AgentConfig] = dict(agents or {})
         self._models: dict[str, ModelBinding] | None = None
+        self._endpoints: dict[str, ModelEndpoint] = {}
 
     def agents(self) -> dict[str, AgentConfig]:
         return self._agents
@@ -134,14 +179,48 @@ class AgentRegistry:
         except KeyError as exc:
             raise UnknownAgent(agent_id) from exc
 
-    def model_binding(self, model_ref: str) -> ModelBinding:
+    def _load(self) -> dict[str, ModelBinding]:
         if self._models is None:
-            raw = json.loads(self._models_file.read_text(encoding="utf-8"))
-            self._models = {key: ModelBinding.model_validate(value) for key, value in raw["models"].items()}
+            models, endpoints = load_catalog(self._models_file)
+            self._endpoints = endpoints
+            self._models = models
+        return self._models
+
+    def model_binding(self, model_ref: str) -> ModelBinding:
         try:
-            return self._models[model_ref]
+            return self._load()[model_ref]
         except KeyError as exc:
             raise UnknownModelRef(model_ref) from exc
 
+    def endpoints(self) -> dict[str, ModelEndpoint]:
+        self._load()
+        return dict(self._endpoints)
+
     def binding_for_agent(self, agent_id: str) -> ModelBinding:
         return self.model_binding(self.get(agent_id).model_ref)
+
+
+def load_catalog(models_file: Path) -> tuple[dict[str, ModelBinding], dict[str, ModelEndpoint]]:
+    """Khối `models` và `endpoints` của catalog; kiểm endpoint và model dự phòng tham chiếu đúng mục có trong file."""
+    raw = json.loads(models_file.read_text(encoding="utf-8"))
+    endpoints = {key: ModelEndpoint.model_validate(value) for key, value in (raw.get("endpoints") or {}).items()}
+    models = {key: ModelBinding.model_validate(value) for key, value in raw["models"].items()}
+    for ref, binding in models.items():
+        if binding.endpoint is not None and binding.endpoint not in endpoints:
+            raise ValueError(f"models.json: {ref} dùng endpoint không có trong khối endpoints: {binding.endpoint}")
+        for fallback in binding.fallbacks:
+            if fallback == ref or fallback not in models:
+                raise ValueError(f"models.json: {ref} có model dự phòng không hợp lệ: {fallback}")
+    return models, endpoints
+
+
+def fallback_chain(registry: Any, model_ref: str) -> list[tuple[str, ModelBinding]]:
+    """[model chính, *dự phòng] của `model_ref`; dự phòng không còn trong catalog/snapshot thì bỏ qua."""
+    primary = registry.model_binding(model_ref)
+    chain = [(model_ref, primary)]
+    for ref in primary.fallbacks:
+        try:
+            chain.append((ref, registry.model_binding(ref)))
+        except UnknownModelRef:
+            continue
+    return chain
