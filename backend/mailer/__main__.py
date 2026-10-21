@@ -19,14 +19,17 @@ from datetime import timedelta
 from mailer.backends import EmailError, OutgoingEmail, backend_from_env
 from mailer.outbox import check_address, requeue_dead, status_counts
 from mailer.templates import render
+from persistence.tenancy import system_entry
 
 
 def _engine():
-    from persistence.db import create_engine_from_env
+    # Spec 110: lệnh vận hành đọc/sửa outbox của mọi org bằng vai trò quản trị (`CAI_ADMIN_DATABASE_URL`).
+    from persistence.db import create_admin_engine_from_env
 
-    return create_engine_from_env()
+    return create_admin_engine_from_env()
 
 
+@system_entry("cli: outbox email của mọi org")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m mailer", description="Vận hành email (Spec 102).")
     commands = parser.add_subparsers(dest="command", required=True)

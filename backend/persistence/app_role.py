@@ -2,7 +2,7 @@
 
 `python -m persistence.app_role ensure` (bước cuối của `npm run db:migrate` và của deploy): bằng vai trò migration
 (`CAI_ADMIN_DATABASE_URL`), tạo vai trò có tên và mật khẩu trong `CAI_DATABASE_URL` khi chưa có (LOGIN, không superuser,
-không BYPASSRLS, không tạo database/vai trò) và cho vai trò đó vào `cai_app_rw` (nhóm DML do migration 0078 tạo). Vai trò
+không BYPASSRLS, không tạo database/vai trò) và cho vai trò đó vào `cai_app_rw` (nhóm DML do migration 0079 tạo). Vai trò
 đã có (ví dụ do bước bootstrap của database tạo bằng tài khoản master) thì giữ nguyên thuộc tính và mật khẩu, chỉ cấp nhóm;
 API/worker vẫn tự kiểm lúc khởi động (`db.require_rls_role`). Hai URL cùng một vai trò (máy dev một vai trò) → không làm
 gì; production từ chối khởi động với cấu hình đó. Đổi mật khẩu vai trò app sau này là việc vận hành (`ALTER ROLE`).

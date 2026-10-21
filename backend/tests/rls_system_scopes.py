@@ -30,6 +30,12 @@ SYSTEM_SCOPES: dict[str, tuple[str, ...]] = {
     "task_services/platform.py": (
         "audit: danh tính không resolve được (org _unknown)",
     ),
+    # Outbox email (Spec 102): worker nhận và dọn email của mọi org; lệnh vận hành xem/đưa lại email hỏng.
+    "mailer/outbox.py": (
+        "email: nhận email tới hạn của mọi org",
+        "email: xóa email đã xong quá hạn giữ của mọi org",
+    ),
+    "mailer/__main__.py": ("cli: outbox email của mọi org",),
     # Vòng worker: chỉ bước quét/nhận việc; lượt của từng run chạy trong `acting_in_org` (tenant của run).
     "harness/coordination/worker.py": (
         "worker: nhận request kế tiếp của mọi org",

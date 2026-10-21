@@ -16,8 +16,8 @@ from alembic import op
 
 from persistence.rls import APP_ROLE, disable_org_rls, enable_org_rls, tenant_predicate
 
-revision = "0078"
-down_revision = "0077"
+revision = "0079"
+down_revision = "0078"
 branch_labels = None
 depends_on = None
 
@@ -25,7 +25,7 @@ ORG_TABLES = (
     "agent_config_bundles", "agent_config_revisions", "agent_pins", "artifact_data", "artifact_states",
     "artifact_versions", "artifacts", "assignments", "audit_events", "channel_identities", "conversation_files",
     "conversation_source_handles", "conversation_summaries", "conversation_summary_jobs", "conversations", "corpora",
-    "corpus_snapshots", "corpus_states", "decisions", "effects", "execution_scopes", "google_identities",
+    "corpus_snapshots", "corpus_states", "decisions", "effects", "email_outbox", "execution_scopes", "google_identities",
     "idempotency_keys", "identity_link_codes", "knowledge_chunks", "knowledge_index_current", "member_profiles",
     "memory_file_revisions", "memory_files", "messages", "notifications", "org_model_settings", "outbox_events",
     "principals", "proposals", "receipts", "role_memberships", "routine_occurrences", "routines",

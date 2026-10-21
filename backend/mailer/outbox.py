@@ -27,6 +27,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from mailer.backends import EmailBackend, EmailError, OutgoingEmail, backend_from_env
 from mailer.templates import normalize_locale, render
 from persistence.schema import email_outbox, google_identities, principals, user_preferences
+from persistence.tenancy import system_entry
 
 logger = logging.getLogger("cai.email")
 
@@ -145,6 +146,7 @@ class EmailDispatcher:
                                                     email_outbox.c.status == "pending")
                          .values(locked_until=None, updated_at=func.now(), **values))
 
+    @system_entry("email: nhận email tới hạn của mọi org")
     def dispatch_once(self) -> int:
         """Gửi các email tới hạn; trả số email đã xử lý (gửi, hẹn lại hoặc bỏ)."""
         backend = self.backend
@@ -180,6 +182,7 @@ class EmailDispatcher:
         self._finish(row, last_error=error.code, next_attempt_at=func.now() + timedelta(seconds=delay))
         logger.warning("email %s (%s) lỗi %s, thử lại sau %ss", row.email_id, row.template, error.code, int(delay))
 
+    @system_entry("email: xóa email đã xong quá hạn giữ của mọi org")
     def purge_once(self, *, retention: timedelta = RETENTION) -> int:
         with self._engine.begin() as conn:
             return conn.execute(delete(email_outbox).where(
