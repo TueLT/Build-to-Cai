@@ -18842,7 +18842,7 @@
     },
     "/api/health/ready": {
       "get": {
-        "description": "Readiness: DB trả lời và schema ở head của Alembic.",
+        "description": "Readiness: DB trả lời và schema không cũ hơn head Alembic của image.",
         "operationId": "ready_api_health_ready_get",
         "responses": {
           "200": {

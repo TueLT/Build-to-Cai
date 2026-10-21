@@ -1,0 +1,59 @@
+name: AWS restore drill
+
+# Spec 104 §4 (check A5): khôi phục PITR bản mới nhất của database sang instance tạm, kiểm schema bằng task admin, đo RPO
+# (mục tiêu ≤ 5 phút) và RTO (≤ 1 giờ), luôn xóa instance tạm. Kết quả ở step summary và artifact JSON. Staging chạy hàng
+# tháng; production chạy tay (cần người duyệt của environment).
+
+on:
+  schedule:
+    - cron: "0 3 1 * *"
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Môi trường
+        type: choice
+        options: [staging, production]
+        required: true
+      instance-class:
+        description: Cỡ instance drill (bỏ trống = cỡ của instance gốc)
+        type: string
+        required: false
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: aws-drill-${{ inputs.environment || 'staging' }}
+  cancel-in-progress: false
+
+jobs:
+  drill:
+    name: Restore drill ${{ inputs.environment || 'staging' }}
+    if: vars.AWS_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment:
+      name: ${{ inputs.environment || 'staging' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/aws-release-env
+        with:
+          environment: ${{ inputs.environment || 'staging' }}
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          config-parameter: ${{ vars.DEPLOY_CONFIG_PARAMETER }}
+      - name: Restore drill
+        env:
+          INSTANCE_CLASS: ${{ inputs.instance-class }}
+        run: |
+          args=(restore-drill --report "$RUNNER_TEMP/restore-drill.json")
+          [[ -z "$INSTANCE_CLASS" ]] || args+=(--instance-class "$INSTANCE_CLASS")
+          uv run --directory backend --no-dev python -m scripts.aws_release "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: restore-drill-${{ inputs.environment || 'staging' }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/restore-drill.json
+          if-no-files-found: ignore
+          retention-days: 400

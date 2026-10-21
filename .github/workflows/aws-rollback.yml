@@ -1,0 +1,55 @@
+name: AWS rollback
+
+# Spec 104 §3 (check A2): quay lui một môi trường về release trước (lịch sử SSM) hoặc một sha chỉ định, không chạy
+# migration (migration theo kiểu expand/contract; readiness của image cũ chấp nhận DB mới hơn). Web đổi khóa release về
+# bản đó nếu bản build còn trên bucket. Một lệnh: `gh workflow run aws-rollback.yml -f environment=production`.
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Môi trường
+        type: choice
+        options: [staging, production]
+        required: true
+      to:
+        description: Git sha đích (bỏ trống = release ngay trước)
+        type: string
+        required: false
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: aws-release-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    name: Rollback ${{ inputs.environment }}
+    if: vars.AWS_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment:
+      name: ${{ inputs.environment }}
+      url: ${{ steps.env.outputs.app-url }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: env
+        uses: ./.github/actions/aws-release-env
+        with:
+          environment: ${{ inputs.environment }}
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          config-parameter: ${{ vars.DEPLOY_CONFIG_PARAMETER }}
+      - name: Rollback
+        env:
+          TO: ${{ inputs.to }}
+        run: |
+          args=(rollback)
+          if [[ -n "$TO" ]]; then
+            [[ "$TO" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::sha phải đủ 40 ký tự hex"; exit 1; }
+            args+=(--to "$TO")
+          fi
+          uv run --directory backend --no-dev python -m scripts.aws_release "${args[@]}"
