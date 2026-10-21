@@ -55,7 +55,8 @@ import { IntelligentWorkspaceView } from './components/workspace/intelligent/Int
 import { ConversationView } from './components/workspace/ConversationView';
 import { threadIdFromPath, threadPath } from './components/workspace/AgentThreads';
 import { TasksView, type TaskScope } from './components/workspace/TasksView';
-import { ticketNumber, useAdminAccessState, useTicketAccess } from './components/workspace/accessProbes';
+import { ticketNumber, useAdminAccessState, useTicketAccessState } from './components/workspace/accessProbes';
+import { ErrorBoundary, NoAccessPage, NotFoundPage, OfflineBanner } from './components/common/PageStates';
 import { EntityChipsProvider } from './components/workspace/EntityChips';
 import { OpenAgentProfileProvider } from './components/workspace/agentProfileLink';
 import type { TicketDraft } from './components/workspace/TicketsView';
@@ -478,7 +479,8 @@ function WorkspaceApp({
   // (khi đã biết chắc, không nháy lúc thăm dò).
   const adminAccess = useAdminAccessState(devUser);
   const canViewAdmin = adminAccess === 'yes';
-  const canUseTickets = useTicketAccess(devUser);
+  const ticketAccess = useTicketAccessState(devUser);
+  const canUseTickets = ticketAccess === 'yes';
   // Mục "Cài đặt" hiện cho mọi member (Spec 032: phần "Tài khoản Google của bạn" ai cũng dùng được); từng mục
   // con tự probe quyền (403 thì ẩn): Model (Spec 033) và phần quản trị Kết nối (Spec 016 §5).
 
@@ -843,6 +845,7 @@ function WorkspaceApp({
                 <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:rounded-md focus:border focus:border-[var(--border)] focus:bg-[var(--background)] focus:px-3 focus:py-2 focus:text-sm focus:shadow-lg">{t('common.skipToContent')}</a>
                 {stream.status === 'fallback' && <div role="status" className="fixed bottom-12 left-4 z-50 p-2 rounded border bg-[var(--background)] text-xs">{t('common.streamFallback')} <button type="button" className="underline" onClick={stream.retry}>{t('common.reconnect')}</button></div>}
                 {/* Spec 057 (sửa 06/10/2026): kết quả bước kết nối Calendar nối tiếp đăng nhập Google. */}
+                <OfflineBanner />
                 <CalendarChainNotice devUser={devUser} googleEmail={googleEmail} />
                 {/* Spec 140 §5: thông báo hệ thống khi người dùng không ở trên tab (kênh trình duyệt bật và đã cho phép). */}
                 <BrowserNotifier devUser={devUser} onOpen={handleOpenNotificationTarget} />
@@ -913,6 +916,8 @@ function WorkspaceApp({
                         )}
                         {/* Màn tải muộn (lazyPages.tsx): lần đầu/F5 hiện khung chờ; chuyển trang trong app thì React giữ màn cũ tới khi
                 chunk về (điều hướng chạy trong transition), không nháy khung chờ. */}
+                        {/* Spec 140 §2: lỗi khi vẽ trang chỉ hỏng vùng nội dung (thử lại, về Trang chính); đổi URL thì tự thử lại. */}
+                        <ErrorBoundary resetKey={location.pathname}>
                         <React.Suspense fallback={<PageFallback />}>
                           {canViewAdmin && !ADMIN_ALLOWED_PATHS.some((prefix) => location.pathname.startsWith(prefix)) ? (
                             <Navigate to={pathForPage('overview')} replace />
@@ -1063,11 +1068,11 @@ function WorkspaceApp({
                                 }
                               />
 
-                              <Route path="/admin" element={<AdminRoute devUser={devUser} />} />
+                              <Route path="/admin" element={adminAccess === 'no' ? <NoAccessPage /> : <AdminRoute devUser={devUser} />} />
 
                               {/* Tổng quan và Template của admin là mục riêng ở thanh bên (yêu cầu Project Lead 13/10/2026). */}
-                              <Route path="/overview" element={<AdminOverviewPage devUser={devUser} />} />
-                              <Route path="/template" element={<TemplateRoute devUser={devUser} />} />
+                              <Route path="/overview" element={adminAccess === 'no' ? <NoAccessPage /> : <AdminOverviewPage devUser={devUser} />} />
+                              <Route path="/template" element={adminAccess === 'no' ? <NoAccessPage /> : <TemplateRoute devUser={devUser} />} />
 
                               <Route path="/connections" element={<ConnectionsRedirect />} />
 
@@ -1075,13 +1080,15 @@ function WorkspaceApp({
                                 <SettingsView devUser={devUser} />
                               } />
 
-                              <Route path="/tickets" element={<TicketsRoute devUser={devUser} />} />
-                              <Route path="/tickets/:number" element={<TicketsRoute devUser={devUser} />} />
+                              <Route path="/tickets" element={ticketAccess === 'no' ? <NoAccessPage /> : <TicketsRoute devUser={devUser} />} />
+                              <Route path="/tickets/:number" element={ticketAccess === 'no' ? <NoAccessPage /> : <TicketsRoute devUser={devUser} />} />
 
-                              <Route path="*" element={<Navigate to={WORKSPACE_PATH} replace />} />
+                              {/* Spec 140 §2: URL lạ hiện "Không tìm thấy trang", không chuyển thầm về Trang chính. */}
+                              <Route path="*" element={<NotFoundPage />} />
                             </Routes>
                           )}
                         </React.Suspense>
+                        </ErrorBoundary>
                       </main>
                       {/* Trang mà <main> không cuộn (Trang chính, Template, hội thoại) thì hook thấy không cuộn được, hai mép tắt;
                           vùng cuộn riêng trong các trang đó tự gắn mép. */}

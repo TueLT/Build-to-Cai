@@ -149,7 +149,7 @@ describe('AgentConfigPanel', () => {
     const stub = stubConfig({ ...CONFIG, model_ref: 'model-specialist', model_catalog: ['model-coordinator', 'model-specialist', 'model-terra-a'],
       model_labels: { 'model-coordinator': 'gpt-5.6-luna', 'model-specialist': 'gpt-5.6-luna', 'model-terra-a': 'gpt-5.6-terra' } });
     renderPanel();
-    const model = await screen.findByRole('button', { name: 'Model' }, { timeout: 3000 });
+    const model = await screen.findByRole('button', { name: /^Model(: |$)/ }, { timeout: 3000 });
     expect(model).toHaveTextContent('gpt-5.6-luna');
     expect(model).not.toHaveTextContent('model-specialist');
     fireEvent.click(model);

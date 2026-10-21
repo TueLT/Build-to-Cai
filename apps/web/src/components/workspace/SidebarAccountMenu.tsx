@@ -83,9 +83,9 @@ export function SidebarAccountMenu({ persona, rail, onOpenSettings, onLogout, or
   const run = (action: () => void) => { close(false); action(); };
 
   const avatar = (size: string) => (
-    <span className={`${size} flex flex-none items-center justify-center rounded-full bg-[var(--info-soft)] text-xs font-semibold text-[var(--info)]`}>
-      {persona.initials}
-    </span>
+    // Chữ viết tắt vẽ bằng CSS (`data-initials`) để không thành chữ của nút tài khoản (WCAG 2.5.3: tên nút chứa chữ đang hiện).
+    <span aria-hidden data-initials={persona.initials}
+      className={`initials-avatar ${size} flex flex-none items-center justify-center rounded-full bg-[var(--info-soft)] text-xs font-semibold text-[var(--info)]`} />
   );
 
   return (
@@ -96,7 +96,8 @@ export function SidebarAccountMenu({ persona, rail, onOpenSettings, onLogout, or
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        aria-label={t('nav.accountMenu', { name: persona.full })}
+        // WCAG 2.5.3: tên nút chứa đúng chữ đang hiện (tên người và tổ chức).
+        aria-label={t('nav.accountMenu', { name: currentOrg ? `${persona.full} ${currentOrg.name}` : persona.full })}
         data-rail-tip={open ? undefined : persona.full}
         onClick={toggle}
         className={`rail-account flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left transition-colors hover:bg-[var(--secondary)] focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--ring)] ${

@@ -119,7 +119,7 @@ describe('PlanCard', () => {
     const editor = screen.getByTestId('plan-editor');
     fireEvent.change(within(editor).getByLabelText('Tiêu đề'), { target: { value: 'Rà soát (đã sửa)' } });
     fireEvent.click(within(editor).getByRole('button', { name: 'Bỏ bước 2' }));
-    fireEvent.click(within(editor).getByLabelText('Agent làm bước 1'));
+    fireEvent.click(within(editor).getByLabelText(/^Agent làm bước 1(: |$)/));
     fireEvent.click(screen.getByRole('option', { name: 'Agent B (mẫu)' }));
     expect(within(editor).queryByLabelText('Giả định (mỗi dòng một ý)')).toBeNull();
     expect(within(editor).queryByLabelText('Phạm vi')).toBeNull();

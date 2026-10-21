@@ -70,6 +70,12 @@ export function Dropdown<T extends string = string>({
   const listboxId = `${dropdownId}-listbox`;
 
   const selectedOption = options.find((opt) => opt.value === value);
+  // WCAG 2.5.3 (Label in Name): tên của nút phải chứa chữ đang hiện trên nút, nên nhãn riêng (`aria-label`) đi kèm giá trị
+  // đang chọn: "Agent đích: Điều phối rà soát kho".
+  const visibleText = selectedOption ? (selectedOption.triggerLabel ?? selectedOption.label) : placeholderText;
+  const visibleString = typeof visibleText === 'string' ? visibleText : null;
+  const triggerName = !ariaLabel ? (visibleString ?? placeholderText)
+    : visibleString && !ariaLabel.includes(visibleString) ? `${ariaLabel}: ${visibleString}` : ariaLabel;
 
   const handleSelect = useCallback(
     (option: DropdownOption<T>) => {
@@ -123,7 +129,7 @@ export function Dropdown<T extends string = string>({
           aria-haspopup="listbox"
           aria-expanded={isOpen}
           aria-controls={listboxId}
-          aria-label={ariaLabel || (typeof selectedOption?.label === 'string' ? selectedOption.label : placeholderText)}
+          aria-label={triggerName}
           className={`flex items-center justify-between rounded-[var(--radius-md)] text-[var(--foreground)] transition-colors focus:outline-none ${
             variant === 'ghost' ? 'hover:bg-[var(--secondary)]' : 'border border-[var(--border)] bg-[var(--background)] hover:border-[var(--connector)]'
           }  focus-visible:ring-1 focus-visible:ring-[var(--ring)] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${sizeClasses} ${

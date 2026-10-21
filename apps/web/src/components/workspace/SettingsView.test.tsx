@@ -75,9 +75,9 @@ describe('SettingsView (Spec 033)', () => {
     expect(save).toBeDisabled();
     fireEvent.change(screen.getByRole('spinbutton', { name: /Số lượt model tối đa của lượt chạy gồm agent con/ }), { target: { value: '24' } });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Model áp dụng cho các agent' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Model\ áp\ dụng\ cho\ các\ agent(: |$)/ }));
     fireEvent.click(screen.getByRole('option', { name: /model-specialist/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Chế độ tóm tắt suy nghĩ' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Chế\ độ\ tóm\ tắt\ suy\ nghĩ(: |$)/ }));
     fireEvent.click(screen.getByRole('option', { name: 'Tắt' }));
     fireEvent.click(save);
 
@@ -164,7 +164,7 @@ describe('SettingsView (Spec 033)', () => {
       reasoning_summary_available: false }));
     renderWithToaster(<ModelSettingsPanel devUser={MANAGER} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Chế độ tóm tắt suy nghĩ' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Chế\ độ\ tóm\ tắt\ suy\ nghĩ(: |$)/ }));
     expect(screen.getByRole('option', { name: 'Chi tiết' })).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByRole('option', { name: 'Tắt' })).not.toHaveAttribute('aria-disabled', 'true');
   });

@@ -152,10 +152,9 @@ const NotificationBellView: React.FC<NotificationBellProps> = ({
         aria-expanded={isNotificationsOpen}
       >
         <MorphIcon icon={Bell} size={16} />
+        {/* Số vẽ bằng CSS (`data-count`, ::after) để không thành chữ của nút (WCAG 2.5.3); số chưa đọc đọc qua describedby. */}
         {unreadCount > 0 && (
-          <span className="bell-count" aria-hidden>
-            {unreadCount > BELL_COUNT_MAX ? `${BELL_COUNT_MAX}+` : unreadCount}
-          </span>
+          <span className="bell-count" aria-hidden data-count={unreadCount > BELL_COUNT_MAX ? `${BELL_COUNT_MAX}+` : String(unreadCount)} />
         )}
       </button>
       {unreadCount > 0 && <span id={unreadDescriptionId} hidden>{t('notifications.unreadCount', { count: unreadCount })}</span>}

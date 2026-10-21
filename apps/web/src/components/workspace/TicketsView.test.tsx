@@ -78,7 +78,7 @@ describe('TicketsView (Spec 065 §7)', () => {
     const comments = within(detail).getByRole('list', { name: 'Bình luận' });
     expect(comments).toHaveTextContent('qua Admin assistant');
     expect(within(comments).getAllByRole('listitem')[1]).toHaveAttribute('data-kind', 'resolution');
-    expect(within(detail).queryByRole('button', { name: 'Trạng thái' })).not.toBeInTheDocument();
+    expect(within(detail).queryByRole('button', { name: /^Trạng\ thái(: |$)/ })).not.toBeInTheDocument();
     fireEvent.change(within(detail).getByRole('textbox', { name: 'Bình luận mới' }), { target: { value: 'Đã thử lại, đúng rồi.' } });
     fireEvent.click(within(detail).getByRole('button', { name: 'Gửi bình luận' }));
     await waitFor(() => expect(stub.callsTo('/api/v1/tickets/3/comments')).toHaveLength(1));
@@ -96,9 +96,9 @@ describe('TicketsView (Spec 065 §7)', () => {
     const send = within(dialog).getByRole('button', { name: 'Gửi ticket' });
     expect(send).toBeDisabled();
     fireEvent.change(within(dialog).getByLabelText('Tiêu đề'), { target: { value: 'Thiếu báo cáo tuần' } });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Loại' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Loại(: |$)/ }));
     fireEvent.click(within(dialog).getByRole('option', { name: 'Cần khả năng mới' }));
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Khu vực (không bắt buộc)' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Khu\ vực\ \(không\ bắt\ buộc\)(: |$)/ }));
     fireEvent.click(within(dialog).getByRole('option', { name: 'Điều phối mẫu' }));
     fireEvent.change(within(dialog).getByLabelText('Mô tả'), { target: { value: 'Cần báo cáo tồn kho theo tuần.' } });
     fireEvent.click(send);
@@ -117,7 +117,7 @@ describe('TicketsView (Spec 065 §7)', () => {
     expect(list).toHaveTextContent('Từ space Lớp A'); // Spec 087 §9: ticket gửi từ space
     expect(screen.queryByRole('button', { name: 'Tạo ticket' })).not.toBeInTheDocument();
     const detail = await screen.findByTestId('ticket-detail');
-    const select = await within(detail).findByRole('button', { name: 'Trạng thái' });
+    const select = await within(detail).findByRole('button', { name: /^Trạng\ thái(: |$)/ });
     const save = within(detail).getByRole('button', { name: 'Đổi trạng thái' });
     expect(save).toBeDisabled();
     fireEvent.click(select);

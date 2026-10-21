@@ -1715,7 +1715,7 @@ describe('ConversationView — cho ai (Spec 055 §3)', () => {
       runs: { 'run-1': run({ status: 'succeeded' }), 'run-2': run({ run_id: 'run-2' }) } });
     const filter = screen.getByTestId('requester-filter');
     expect(filter.querySelector('select')).toBeNull();
-    fireEvent.click(within(filter).getByRole('button', { name: 'Lọc theo người' }));
+    fireEvent.click(within(filter).getByRole('button', { name: /^Lọc\ theo\ người(: |$)/ }));
     const options = within(screen.getByRole('listbox')).getAllByRole('option');
     expect(options.map((option) => [option.textContent,
       option.querySelector('[data-testid="requester-swatch"]')?.getAttribute('data-hue') ?? null])).toEqual([
@@ -1724,7 +1724,7 @@ describe('ConversationView — cho ai (Spec 055 §3)', () => {
     expect(within(filter).getByTestId('requester-swatch')).toHaveAttribute('data-requester', MANAGER);
     expect(screen.getByText('Cau hoi cua toi')).toBeInTheDocument();
     expect(screen.queryByText('Cau hoi cua nguoi khac')).toBeNull();
-    fireEvent.click(within(filter).getByRole('button', { name: 'Lọc theo người' }));
+    fireEvent.click(within(filter).getByRole('button', { name: /^Lọc\ theo\ người(: |$)/ }));
     fireEvent.click(within(screen.getByRole('listbox')).getByRole('option', { name: /Mọi người/ }));
     expect(screen.getByText('Cau hoi cua nguoi khac')).toBeInTheDocument();
   });
