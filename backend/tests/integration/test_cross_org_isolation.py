@@ -87,7 +87,13 @@ def two_tenants(seeded, engine):
     with pytest.MonkeyPatch.context() as monkeypatch:
         for name, value in MODEL_ENV.items():
             monkeypatch.setenv(name, value)
-        yield _two_tenants(seeded, engine)
+        client, ids, markers, canary_request = _two_tenants(seeded, engine)
+        yield client, ids, markers
+        # Không để request của tin canary xếp hàng trong `org-sample`: worker ở file test sau trong cùng DB nhận request cũ
+        # nhất của org trước request của chính nó.
+        cancelled = client.post(f"/api/v1/requests/{canary_request}/cancel", json={"expected_version": 0},
+                                headers={"X-Dev-User": MANAGER, "Idempotency-Key": uuid.uuid4().hex})
+        assert cancelled.status_code == 200, cancelled.text
 
 
 def _two_tenants(seeded, engine):
@@ -111,7 +117,7 @@ def _two_tenants(seeded, engine):
     assert client.get("/api/v1/admin/overview", headers=_headers()).status_code == 200
     markers = {str(value) for key, value in ids.items() if key not in NOT_MARKERS and value}
     markers |= {uploaded.json()["file_id"], CANARY, *A_PEOPLE, SPACE_A}
-    return client, ids, markers
+    return client, ids, markers, posted.json()["request_id"]
 
 
 def _leaks(response, markers: set[str]) -> list[str]:
