@@ -55,7 +55,7 @@ function() {
     tag: t.tagName.toLowerCase(), type: (t.getAttribute('type') || '').toLowerCase(),
     role: (t.getAttribute('role') || '').toLowerCase(), name: names.join(' | ').slice(0, 400),
     autocomplete: (t.getAttribute('autocomplete') || '').toLowerCase(),
-    in_form: !!form, form_method: form ? (form.getAttribute('method') || 'get').toLowerCase() : '',
+    in_form: !!form, form_method: form ? (form.getAttribute('method') || '').toLowerCase() : '',
     form_action: form ? (form.getAttribute('action') || '') : '',
     form_has_password: form ? !!form.querySelector('input[type=password]') : false,
     form_buttons: form ? visibleButtons(form) : [],
@@ -321,7 +321,19 @@ class BrowserDriver:
                 obj = self._conn.call("DOM.resolveNode", {"backendNodeId": backend}, session_id=sid)["object"]
             except CDPError:
                 raise StaleRef(ref) from None
-        return backend, obj["objectId"]
+        object_id = obj.get("objectId")
+        if not object_id:
+            raise StaleRef(ref)
+        # Node của trang cũ có thể còn trong bộ nhớ sau điều hướng: chỉ nhận node còn gắn vào trang hiện tại.
+        try:
+            connected = self._conn.call("Runtime.callFunctionOn", {
+                "objectId": object_id, "functionDeclaration": "function() { return this.isConnected; }",
+                "returnByValue": True}, session_id=sid)
+        except CDPError:
+            raise StaleRef(ref) from None
+        if (connected.get("result") or {}).get("value") is not True:
+            raise StaleRef(ref)
+        return backend, object_id
 
     def _node_at(self, sid: str, x: int, y: int) -> tuple[int, str] | None:
         try:

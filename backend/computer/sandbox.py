@@ -44,6 +44,12 @@ CHROMIUM_POLICY = {
     "MetricsReportingEnabled": False,
     "BackgroundModeEnabled": False,
     "TranslateEnabled": False,
+    "SearchSuggestEnabled": False,
+    "NetworkPredictionOptions": 2,
+    "SpellcheckEnabled": False,
+    "UrlKeyedAnonymizedDataCollectionEnabled": False,
+    "HomepageLocation": "about:blank",
+    "NewTabPageLocation": "about:blank",
 }
 
 
@@ -171,6 +177,9 @@ def chromium_args(*, profile_dir: str, proxy_port: int, viewport: tuple[int, int
         "--disable-background-networking",
         "--disable-component-update",
         "--disable-default-apps",
+        "--disable-domain-reliability",
+        "--disable-breakpad",
+        "--no-pings",
         "--disable-sync",
         "--disable-features=Translate,MediaRouter,OptimizationHints,AutofillServerCommunication,PasswordManagerOnboarding",
         "--no-first-run",

@@ -15,7 +15,7 @@ Worker giữ khóa mã hoá: hồ sơ vào/ra `sessiond` dưới dạng tar.gz t
 bao giờ thấy khóa hay DB.
 
 Chạy: `python -m computer.sessiond --config-file <json>` (backend local; file bị xoá ngay sau khi đọc vì chứa token)
-hoặc `python -m computer.sessiond --from-env` (container ECS: `CAI_SESSIOND_TOKEN`, `CAI_SESSIOND_KIND`,
+hoặc `python -m computer.sessiond --from-env` (container ECS: `CAI_SESSIOND_TOKEN_SHA256`, `CAI_SESSIOND_KIND`,
 `CAI_SESSIOND_RULES`, `CAI_SESSIOND_MAX_SECONDS`…).
 """
 
@@ -69,7 +69,7 @@ _SAFE_NAME = re.compile(r"[^\w.\- ()\[\]]+", re.UNICODE)
 @dataclass
 class Config:
     kind: str
-    token: str
+    token_sha256: str  # sha256 hex của bearer token: env/DescribeTasks của ECS không lộ token
     session_dir: str
     viewport: tuple[int, int] = (1280, 800)
     rules: NetworkRules = field(default_factory=NetworkRules)
@@ -88,10 +88,15 @@ class Config:
         if kind not in ("browser", "desktop"):
             raise ValueError("kind phải là browser hoặc desktop")
         token = str(data.get("token") or "")
-        if len(token) < 32:
-            raise ValueError("token quá ngắn")
+        digest = str(data.get("token_sha256") or "").lower()
+        if token:
+            if len(token) < 32:
+                raise ValueError("token quá ngắn")
+            digest = hashlib.sha256(token.encode()).hexdigest()
+        if not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise ValueError("thiếu token")
         width, height = data.get("viewport") or (1280, 800)
-        return cls(kind=kind, token=token, session_dir=os.path.abspath(str(data["session_dir"])),
+        return cls(kind=kind, token_sha256=digest, session_dir=os.path.abspath(str(data["session_dir"])),
                    viewport=(int(width), int(height)),
                    rules=NetworkRules.from_json(data.get("rules") or {"policy": {}}),
                    sandbox=str(data.get("sandbox") or "bwrap"), chromium=str(data.get("chromium") or ""),
@@ -105,7 +110,7 @@ class Config:
         env = os.environ
         viewport = env.get("CAI_SESSIOND_VIEWPORT", "1280x800").lower().split("x")
         return cls.from_json({
-            "kind": env.get("CAI_SESSIOND_KIND", "desktop"), "token": env.get("CAI_SESSIOND_TOKEN", ""),
+            "kind": env.get("CAI_SESSIOND_KIND", "desktop"), "token_sha256": env.get("CAI_SESSIOND_TOKEN_SHA256", ""),
             "session_dir": env.get("CAI_SESSIOND_DIR", "/var/cai/session"),
             "viewport": (int(viewport[0]), int(viewport[1])),
             "rules": json.loads(env.get("CAI_SESSIOND_RULES") or '{"policy": {}}'),
@@ -400,6 +405,32 @@ def xdotool_key(text: str) -> str:
     return "+".join(parts)
 
 
+def _type_segments(text: str) -> list[tuple[str, str]]:
+    """Chia chữ cho xdotool: chữ hoa Latin-1 (Á, À, Ê…) thành `key shift+U00XX` vì `xdotool type` gõ ra chữ thường
+    (keysym Latin-1 có cặp hoa/thường trong X); phần còn lại gõ theo khúc ≤ 200 ký tự."""
+    out: list[tuple[str, str]] = []
+    buffer = ""
+    for ch in text:
+        if 0xC0 <= ord(ch) <= 0xDE and ch.isupper():
+            if buffer:
+                out.append(("type", buffer))
+                buffer = ""
+            out.append(("key", f"shift+U{ord(ch):04X}"))
+            continue
+        buffer += ch
+        if len(buffer) >= 200:
+            out.append(("type", buffer))
+            buffer = ""
+    if buffer:
+        out.append(("type", buffer))
+    return out
+
+
+# Dòng con của `xwininfo -children`: 0x400003 "tiêu đề": ("instance" "Class")  1280x800+0+0  +0+0
+_XWININFO_CHILD = re.compile(r'^\s+(0x[0-9a-f]+) (?:"[^"]*"|\(has no name\)): \((?:"([^"]*)" "([^"]*)")?\)\s+'
+                             r'(\d+)x(\d+)', re.MULTILINE)
+
+
 class XScreen:
     def __init__(self, display: str, xauthority: str, viewport: tuple[int, int]) -> None:
         self.display = display
@@ -498,9 +529,7 @@ class XScreen:
             text = str(args.get("text", ""))
             if len(text) > 5000:
                 raise RpcError("bad_input", "text tối đa 5000 ký tự")
-            for chunk in [text[i:i + 200] for i in range(0, len(text), 200)] or [""]:
-                if chunk:
-                    await self._run("xdotool", "type", "--delay", "8", "--", chunk, timeout=60)
+            await self._type(text)
             return "OK"
         if member == "key":
             repeat = max(1, min(int(args.get("repeat") or 1), 100))
@@ -522,6 +551,13 @@ class XScreen:
             return "OK"
         raise RpcError("bad_input", f"member không hỗ trợ: {member}")
 
+    async def _type(self, text: str, *, delay: str = "8") -> None:
+        for kind, chunk in _type_segments(text):
+            if kind == "key":
+                await self._run("xdotool", "key", "--clearmodifiers", chunk)
+            else:
+                await self._run("xdotool", "type", "--delay", delay, "--", chunk, timeout=60)
+
     async def window_at(self, x: int, y: int) -> dict:
         """Cửa sổ dưới điểm (x, y) — di chuột tới đó (vô hại) rồi hỏi xdotool."""
         await self._run("xdotool", "mousemove", "--sync", str(x), str(y))
@@ -540,10 +576,7 @@ class XScreen:
                 window = (await self._run("xdotool", "getactivewindow", stdout=True)).decode().strip()
             if not window or window == "0":
                 return {"window": None}
-            props = (await self._run("xprop", "-id", window, "WM_CLASS", stdout=True)).decode()
-            # WM_CLASS(STRING) = "chromium", "Chromium" → lấy phần class (sau cùng).
-            classes = re.findall(r'"([^"]*)"', props)
-            name = classes[-1] if classes else ""
+            name, window = await self._client_class(window)
             title = (await self._run("xdotool", "getwindowname", window, stdout=True)).decode().strip()
             geo = (await self._run("xdotool", "getwindowgeometry", "--shell", window, stdout=True)).decode()
             values = dict(line.split("=", 1) for line in geo.splitlines() if "=" in line)
@@ -552,6 +585,29 @@ class XScreen:
                     "width": int(values.get("WIDTH", 0)), "height": int(values.get("HEIGHT", 0))}
         except RpcError:
             return {"window": None}
+
+    async def _client_class(self, window: str) -> tuple[str, str]:
+        """(WM_CLASS, id) của cửa sổ ứng dụng: khung của openbox không có WM_CLASS → xuống cửa sổ con lớn nhất có
+        WM_CLASS; vùng vẽ con của ứng dụng không có WM_CLASS → leo lên cửa sổ cha."""
+        props = (await self._run("xprop", "-id", window, "WM_CLASS", stdout=True)).decode()
+        classes = re.findall(r'"([^"]*)"', props)
+        if classes:
+            return classes[-1], window
+        tree = (await self._run("xwininfo", "-children", "-id", window, stdout=True)).decode()
+        best: tuple[int, str, str] | None = None
+        for match in _XWININFO_CHILD.finditer(tree):
+            child, klass, width, height = match.group(1), match.group(3), int(match.group(4)), int(match.group(5))
+            if klass and width > 1 and height > 1 and (best is None or width * height > best[0]):
+                best = (width * height, klass, str(int(child, 16)))
+        if best:
+            return best[1], best[2]
+        parent = re.search(r"Parent window id: (0x[0-9a-f]+)(.*)", tree)
+        if parent and "root window" not in parent.group(2):
+            props = (await self._run("xprop", "-id", parent.group(1), "WM_CLASS", stdout=True)).decode()
+            classes = re.findall(r'"([^"]*)"', props)
+            if classes:
+                return classes[-1], str(int(parent.group(1), 16))
+        return "", window
 
     async def user_input(self, event: dict) -> None:
         """Input của người khi tiếp quản (Spec 171 §2); API đã kiểm quyền điều khiển."""
@@ -574,7 +630,7 @@ class XScreen:
             key = str(event.get("key", ""))
             mods = [m for m in ("ctrl", "alt", "shift", "super") if event.get(m)]
             if len(key) == 1 and not (set(mods) - {"shift"}):
-                await self._run("xdotool", "type", "--", key)
+                await self._type(key)
             else:
                 name = xdotool_key(key) if key else ""
                 if name and name not in ("ctrl", "alt", "shift", "super"):
@@ -582,7 +638,7 @@ class XScreen:
         elif kind == "text":
             text = str(event.get("text", ""))[:2000]
             if text:
-                await self._run("xdotool", "type", "--delay", "4", "--", text)
+                await self._type(text, delay="4")
 
 
 # --- Daemon ---
@@ -720,7 +776,8 @@ class Sessiond:
         os.makedirs(directory, exist_ok=True)
         spec = sb.SandboxSpec(home=self.home, mode=self.config.sandbox)
         menu = spec.home_path(".config", "openbox", "menu.xml")
-        editor = "l3afpad"
+        # Hộp lưu file của GTK mở ở thư mục làm việc: chạy trình soạn thảo trong ~/Documents (vùng được lưu và xuất).
+        editor = "sh -c 'cd \"$HOME/Documents\" &amp;&amp; exec l3afpad'"
         with open(os.path.join(directory, "menu.xml"), "w", encoding="utf-8") as handle:
             handle.write(f"""<?xml version="1.0" encoding="UTF-8"?>
 <openbox_menu xmlns="http://openbox.org/3.4/menu">
@@ -741,7 +798,8 @@ class Sessiond:
   <mouse><context name="Root"><mousebind button="Right" action="Press">
     <action name="ShowMenu"><menu>root-menu</menu></action></mousebind></context></mouse>
   <menu><file>{menu}</file></menu>
-  <applications><application class="*"><decor>yes</decor></application></applications>
+  <applications><application class="*"><decor>yes</decor></application>
+    <application class="*" type="normal"><maximized>yes</maximized></application></applications>
 </openbox_config>
 """)
 
@@ -827,8 +885,9 @@ class Sessiond:
         if path not in ("/rpc", "/cdp", "/frames"):
             return connection.respond(404, "not found\n")
         header = request.headers.get("Authorization", "")
-        expected = f"Bearer {self.config.token}"
-        if not hmac.compare_digest(header.encode(), expected.encode()):
+        presented = header[7:] if header.startswith("Bearer ") else ""
+        digest = hashlib.sha256(presented.encode()).hexdigest()
+        if not presented or not hmac.compare_digest(digest, self.config.token_sha256):
             return connection.respond(401, "unauthorized\n")
         return None
 

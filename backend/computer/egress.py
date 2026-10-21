@@ -166,7 +166,8 @@ class EgressProxy:
             await self._reply(writer, 403, f"cAI chặn cổng {port}")
             return None
         try:
-            addresses = await asyncio.wait_for(self._resolver(name, port), CONNECT_TIMEOUT)
+            addresses = [name] if _is_ip_literal(name) else await asyncio.wait_for(self._resolver(name, port),
+                                                                                   CONNECT_TIMEOUT)
         except (OSError, TimeoutError):
             await self._reply(writer, 502, f"không tra được DNS của {name}")
             return None
@@ -203,6 +204,14 @@ class EgressProxy:
 
 def _escape(text: str) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _is_ip_literal(name: str) -> bool:
+    try:
+        ipaddress.ip_address(name)
+    except ValueError:
+        return False
+    return True
 
 
 def _is_loopback_name(name: str) -> bool:
