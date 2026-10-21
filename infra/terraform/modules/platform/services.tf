@@ -447,7 +447,8 @@ module "mcp" {
 # --- Task admin: migrate và CLI quản trị ---
 # Migrate = `npm run db:migrate` của step 3: alembic và bảng checkpoint chạy bằng role cai_migrator
 # (CAI_ADMIN_DATABASE_URL), rồi `persistence.app_role ensure` cấp role nhóm cai_app_rw cho role trong CAI_DATABASE_URL.
-# CLI quản trị chạy bằng role app nên vẫn chịu RLS.
+# CLI quản trị (`scripts.*`, `python -m mailer`) đọc mọi org bằng `create_admin_engine_from_env()`, tức role cai_migrator
+# (Spec 110); request và worker đi qua RLS bằng role app.
 
 module "admin" {
   source           = "../ecs_app"
