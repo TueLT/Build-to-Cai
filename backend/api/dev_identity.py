@@ -17,6 +17,7 @@ import os
 from typing import Annotated
 
 from fastapi import Header, Request
+from starlette.requests import HTTPConnection
 
 from api.errors import ApiError, unauthorized
 from runtime_config import DEMO_FEATURE_ENVIRONMENTS, ENVIRONMENT_ENV, deployment_environment
@@ -60,6 +61,11 @@ def _session_principal(request: Request) -> str | None:
     request.state.auth_method = "google"
     request.state.session_id = resolved.session_id
     return resolved.principal_id
+
+
+def cookie_principal(connection: HTTPConnection) -> str | None:
+    """Principal của cookie phiên hợp lệ cho kết nối không qua dependency thường (websocket live view, Spec 171 §2)."""
+    return _session_principal(connection)  # type: ignore[arg-type]
 
 
 def verified_user_id(

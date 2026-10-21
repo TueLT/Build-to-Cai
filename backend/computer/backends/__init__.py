@@ -75,6 +75,13 @@ class ComputerBackend(ABC):
     def cdp_endpoint(self, handle: Handle) -> tuple[str, dict[str, str]]:
         """URL websocket CDP và header xác thực (gọi ngay trước khi nối: header SigV4 hết hạn sau 5 phút)."""
 
+    def frames_endpoint(self, handle: Handle) -> tuple[str, dict[str, str]]:
+        """Websocket `/frames` của `sessiond` (desktop: khung hình và input khi tiếp quản, Spec 171 §2)."""
+        if not self.has_sessiond:
+            raise BackendUnavailable(f"backend {self.name} không có sessiond")
+        url = handle.endpoint.replace("http://", "ws://", 1).replace("https://", "wss://", 1)
+        return url + "/frames", {"Authorization": f"Bearer {handle.token}"}
+
     def rpc(self, handle: Handle) -> SessiondClient:
         if not self.has_sessiond:
             raise BackendUnavailable(f"backend {self.name} không có sessiond")

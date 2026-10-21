@@ -71,6 +71,7 @@ AUDIT_SAVED_LOGIN_SAVED = "computer.saved_login_saved"
 AUDIT_SAVED_LOGIN_USED = "computer.saved_login_used"
 AUDIT_SAVED_LOGIN_DELETED = "computer.saved_login_deleted"
 AUDIT_COMPUTER_RESET = "computer.reset"
+AUDIT_SIGN_IN = "computer.sign_in"
 
 
 class ComputerError(Exception):
@@ -145,6 +146,7 @@ class SessionInfo:
     end_reason: str | None
     driver_run_id: str | None
     hold_until: datetime | None
+    active_target_id: str | None = None
 
     def to_json(self) -> dict[str, Any]:
         iso = (lambda value: value.isoformat() if value else None)
@@ -188,7 +190,7 @@ def _info(row) -> SessionInfo:
         viewport=(row.viewport_width, row.viewport_height), blocked_hosts=dict(row.blocked_hosts or {}),
         created_at=row.created_at, last_active_at=row.last_active_at, expires_at=row.expires_at,
         ended_at=row.ended_at, end_reason=row.end_reason, driver_run_id=row.driver_run_id,
-        hold_until=row.hold_until)
+        hold_until=row.hold_until, active_target_id=row.active_target_id)
 
 
 def _now(conn) -> datetime:
@@ -551,6 +553,28 @@ class ComputerSessions:
                 computer_actions.c.run_id == run_id, computer_actions.c.member == member,
                 computer_actions.c.decision == "pending")).first()
         return _action_json(row) if row is not None else None
+
+    def open_human_step(self, session_id: str, *, members: tuple[str, ...] = ("request_sign_in",)
+                        ) -> dict[str, Any] | None:
+        """Thẻ giao bước (đăng nhập, giao bước) đang mở của phiên — mới nhất; None khi không có (Spec 171 §3)."""
+        with self._engine.connect() as conn:
+            row = conn.execute(select(computer_actions).where(
+                computer_actions.c.session_id == session_id, computer_actions.c.member.in_(members),
+                computer_actions.c.decision == "pending").order_by(computer_actions.c.created_seq.desc())).first()
+        return _action_json(row) if row is not None else None
+
+    def record_sign_in(self, info: "SessionInfo", *, actor_id: str, how: str, origin: str, fields: int,
+                       submitted: bool) -> None:
+        """Audit + dòng trace của lần đăng nhập riêng; không có giá trị nào người dùng nhập (Spec 171 §3)."""
+        with self._engine.begin() as conn:
+            append_audit(conn, org_id=info.org_id, actor_id=actor_id, event=AUDIT_SIGN_IN,
+                         resource_type="computer_session", resource_id=info.session_id, decision="allow",
+                         agent_id=info.agent_id, target_origin=origin, reason_code=f"{how}:{fields}:{int(submitted)}")
+            conn.execute(insert(computer_actions).values(
+                action_id=f"ca_{uuid.uuid4().hex}", org_id=info.org_id, session_id=info.session_id, run_id=None,
+                agent_id=info.agent_id, principal_id=actor_id, member="sign_in",
+                args={"how": how, "fields": fields, "submitted": submitted}, classification="control",
+                decision="allowed", actor="user", url=origin))
 
     def decide_action(self, action_id: str, *, decision: str, outcome: str | None, screenshot: bytes | None = None,
                       url: str | None = None, title: str | None = None, duration_ms: int | None = None,

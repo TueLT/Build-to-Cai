@@ -83,6 +83,8 @@ _CONFIGURATION = {
 }
 
 V1 = "/api/v1"
+_COMPUTER_SESSION = f"cs_{'0' * 32}"
+
 ROUTES: dict[tuple[str, str], Expectation] = {
     # --- Conversation / request ---
     ("GET", f"{V1}/conversations"): Expectation(200, f"{V1}/conversations", reason=OWN_ITEMS),
@@ -377,6 +379,43 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     # --- Corpus nguồn Drive (Spec 032 §1): connector.manage trên org của viewer, kiểm trước khi đọc Template ---
     ("GET", f"{V1}/corpora"): Expectation(403, f"{V1}/corpora"),
     ("POST", f"{V1}/corpora/{{corpus_id}}/refresh"): Expectation(403, f"{V1}/corpora/handbook/refresh"),
+    # --- Máy tính của agent (Spec 171 §6, Spec 172 §4): chủ phiên = identity.read/link trên chính mình (owner rule S2),
+    # phiên của người khác → 404; admin = connector.manage trên org. Websocket live view không nằm trong bảng (không phải
+    # route HTTP): vé do `live-ticket` cấp sau khi kiểm chủ phiên, kiểm ở tests/integration/test_computer_api.py. ---
+    ("GET", f"{V1}/computer/sessions"): Expectation(200, f"{V1}/computer/sessions", reason=(
+        "200: owner rule S2 — scope=mine chỉ trả phiên của chính viewer; scope=org cần connector.manage (403).")),
+    ("GET", f"{V1}/computer/sessions/{{session_id}}"): Expectation(
+        404, f"{V1}/computer/sessions/{_COMPUTER_SESSION}", reason=HIDDEN),
+    ("POST", f"{V1}/computer/sessions/{{session_id}}/control"): Expectation(
+        404, f"{V1}/computer/sessions/{_COMPUTER_SESSION}/control", {"action": "take"}, reason=HIDDEN),
+    ("POST", f"{V1}/computer/sessions/{{session_id}}/end"): Expectation(
+        404, f"{V1}/computer/sessions/{_COMPUTER_SESSION}/end", reason=HIDDEN),
+    ("GET", f"{V1}/computer/sessions/{{session_id}}/actions"): Expectation(
+        404, f"{V1}/computer/sessions/{_COMPUTER_SESSION}/actions", reason=HIDDEN),
+    ("GET", f"{V1}/computer/actions/{{action_id}}/screenshot"): Expectation(
+        404, f"{V1}/computer/actions/ca_{'0' * 32}/screenshot", reason=HIDDEN),
+    ("POST", f"{V1}/computer/sessions/{{session_id}}/live-ticket"): Expectation(
+        404, f"{V1}/computer/sessions/{_COMPUTER_SESSION}/live-ticket", reason=HIDDEN),
+    ("POST", f"{V1}/computer/sessions/{{session_id}}/sign-in/fields"): Expectation(
+        404, f"{V1}/computer/sessions/{_COMPUTER_SESSION}/sign-in/fields", reason=HIDDEN),
+    ("POST", f"{V1}/computer/sessions/{{session_id}}/sign-in"): Expectation(
+        404, f"{V1}/computer/sessions/{_COMPUTER_SESSION}/sign-in",
+        {"origin": "https://shop.example", "values": {"f_1": "x"}}, reason=HIDDEN),
+    ("POST", f"{V1}/computer/sessions/{{session_id}}/sign-in/saved"): Expectation(
+        404, f"{V1}/computer/sessions/{_COMPUTER_SESSION}/sign-in/saved", {"login_id": f"cl_{'0' * 32}"},
+        reason=HIDDEN),
+    ("GET", f"{V1}/computer/saved-logins"): Expectation(200, f"{V1}/computer/saved-logins", reason=OWN_ITEMS),
+    ("DELETE", f"{V1}/computer/saved-logins/{{login_id}}"): Expectation(
+        404, f"{V1}/computer/saved-logins/cl_{'0' * 32}", reason=HIDDEN),
+    ("POST", f"{V1}/computer/agents/{{agent_id}}/reset"): Expectation(
+        200, f"{V1}/computer/agents/coordinator/reset", {"logins": True}, reason=(
+            "200: owner rule S2 — chỉ kết thúc phiên và xoá hồ sơ/mật khẩu đã lưu của chính viewer với agent đó; "
+            "máy của người khác không đổi (admin dùng /computer/admin/reset).")),
+    ("GET", f"{V1}/computer/policy"): Expectation(403, f"{V1}/computer/policy"),
+    ("PUT", f"{V1}/computer/policy"): Expectation(
+        403, f"{V1}/computer/policy", {"mode": "allow_all", "expected_version": 0}),
+    ("POST", f"{V1}/computer/admin/reset"): Expectation(
+        403, f"{V1}/computer/admin/reset", {"agent_id": "coordinator"}),
     # --- Workspace, artifact theo người (Spec 068 §4, 084): owner rule S2 preference.* trên viewer; artifact/file người khác → 404 ---
     ("GET", f"{V1}/me/workspace"): Expectation(200, f"{V1}/me/workspace", reason=(
         "200: owner rule S2 — chỉ trả workspace của chính viewer (preference.read trên principal của mình); chưa lưu → "
