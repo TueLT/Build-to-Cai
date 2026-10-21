@@ -74,6 +74,7 @@ def service(engine, tmp_path, backend=None, **overrides):
                             backends=lambda name: fake, sleep=lambda _: None), fake
 
 
+@pytest.mark.goal("G3")
 def test_lease_busy_and_user_control(engine, org, tmp_path):
     svc, fake = service(engine, tmp_path)
     key = SessionKey(org, "agent-a", "u-an", "browser")
@@ -202,6 +203,7 @@ def test_a_run_that_stopped_does_not_keep_the_computer_busy(engine, org, tmp_pat
     assert svc.acquire(key, run_id="run-next", wait_seconds=0).session_id == lease.session_id
 
 
+@pytest.mark.goal("G1", "G3")
 def test_saved_logins_are_sealed_scoped_and_deletable(engine, org, tmp_path):
     svc, _ = service(engine, tmp_path)
     key = SessionKey(org, "agent-a", "u-an", "browser")

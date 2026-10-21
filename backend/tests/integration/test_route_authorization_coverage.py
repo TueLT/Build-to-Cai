@@ -11,10 +11,11 @@ Model scripted, dữ liệu tổng hợp; không gọi model/network thật.
 """
 
 import uuid
+from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from api.main import create_app
 from harness.coordination import runner
@@ -22,7 +23,7 @@ from harness.runtime.types import artifact_document
 from persistence.checkpoint import postgres_checkpointer
 from persistence.sandbox import PgRunConversationFiles
 from persistence.schema import (
-    assignments, messages, notifications, turn_requests, workspace_layouts, artifact_states,
+    assignments, messages, notifications, turn_requests, user_sessions, workspace_layouts, artifact_states,
 )
 from task_services.platform import PlatformServices
 from template.repository import policy_repository
@@ -92,6 +93,11 @@ def seeded(engine, database_url):
             with engine.begin() as conn:
                 for table in (workspace_layouts, artifact_states):
                     conn.execute(table.delete().where(table.c.principal_id == NO_ROLE))
+                # Spec 112 §3: một phiên đăng nhập còn hiệu lực của người khác (thu hồi được chỉ bởi chính người đó).
+                manager_session = f"ses_{uuid.uuid4().hex}"
+                conn.execute(user_sessions.insert().values(
+                    session_id=manager_session, token_hash=uuid.uuid4().hex, org_id=ORG, principal_id=MANAGER,
+                    auth_method="google", expires_at=func.now() + timedelta(days=1)))
             ids = {
                 "conversation_id": conversation_id, "request_id": request_id, "run_id": processed.run_id,
                 "proposal_id": run["proposal_id"], "task_id": effect["task_ref"], "notification_id": notification_id,
@@ -102,6 +108,7 @@ def seeded(engine, database_url):
                 # Spec 056: role có thật của `_sample` (403 là do quyền, không phải dữ liệu).
                 "role_id": "org-admin",
                 "artifact_id": pinned.json()["artifact"]["artifact_id"], "artifact_ref": pinned.json()["artifact"]["ref"],
+                "session_id": manager_session,
             }
             assert all(ids.values()), ids
             # Tiền đề: resource tồn tại và chủ của nó truy cập được (403 bên dưới là do quyền, không phải dữ liệu).

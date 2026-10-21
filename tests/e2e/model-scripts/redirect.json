@@ -1,0 +1,51 @@
+{
+  "format_version": 1,
+  "rules": [
+    {
+      "agent": "sample-orchestrator",
+      "objective_contains": "LATE-FOLLOWUP",
+      "outcome": {"outcome_kind": "final", "summary": "Việc tiếp nối LATE-FOLLOWUP: đã thêm dòng tóm tắt kho-b."}
+    },
+    {
+      "agent": "sample-orchestrator",
+      "objective_contains": "REDIRECT-LATE-E2E",
+      "stream_delay_ms": 300,
+      "outcome": {
+        "outcome_kind": "final",
+        "summary": "REDIRECT-LATE-E2E xong: đơn xuất trễ kho-a được tổng hợp từ dữ liệu mẫu, gồm số đơn trễ theo ngày, nguyên nhân thường gặp và đề xuất theo dõi tiếp trong tuần sau cho từng ca làm việc."
+      }
+    },
+    {
+      "agent": "sample-orchestrator",
+      "phase": "guidance_waiting",
+      "objective_contains": "REDIRECT-E2E",
+      "outcome": {"outcome_kind": "keep_waiting"}
+    },
+    {
+      "agent": "sample-orchestrator",
+      "objective_contains": "REDIRECT-E2E",
+      "when": ["child_results", "history"],
+      "outcome": {"outcome_kind": "final", "summary": "REDIRECT-E2E: đã làm theo chỉ dẫn mới."}
+    },
+    {
+      "agent": "sample-orchestrator",
+      "objective_contains": "REDIRECT-E2E",
+      "when": ["child_results"],
+      "outcome": {"outcome_kind": "final", "summary": "REDIRECT-E2E: không có chỉ dẫn mới."}
+    },
+    {
+      "agent": "sample-orchestrator",
+      "phase": "act",
+      "objective_contains": "REDIRECT-E2E",
+      "stream_delay_ms": 300,
+      "reasoning_summary": "Tóm tắt suy nghĩ REDIRECT-E2E: cần đối chiếu quy định kho về đơn xuất trễ trước, nên giao cho người đọc quy định rồi mới tổng hợp câu trả lời cho người dùng.",
+      "outcome": {
+        "outcome_kind": "delegate",
+        "assignments": [
+          {"delegation_key": "policy", "target_agent_id": "policy-reader",
+           "objective": "Đối chiếu quy định kho về đơn xuất trễ (REDIRECT-E2E, dữ liệu tổng hợp)"}
+        ]
+      }
+    }
+  ]
+}

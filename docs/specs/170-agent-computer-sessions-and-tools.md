@@ -52,7 +52,7 @@ ADR 013), ghi lại video phiên.
 | Giai đoạn | Quy tắc |
 | --- | --- |
 | Bắt đầu | Lười: call tool computer đầu tiên của run. Khôi phục hồ sơ đã lưu (§4) nếu có. |
-| Đang chạy | `last_active_at` cập nhật ở mỗi hành động của agent hoặc người. |
+| Đang chạy | `last_active_at` cập nhật ở mỗi hành động của agent hoặc người. Một run lái phiên tại một thời điểm (lease 60 giây, gia hạn ở mỗi hành động); run khác của cùng khóa chờ tối đa 20 giây rồi nhận `computer_busy`. Run giữ lease đã dừng (xong, lỗi, chờ người) thì lease coi như trả: run kế tiếp nhận ngay, không chờ hết hạn — người nhắn tiếp ngay sau câu trả lời vẫn có máy. |
 | Chờ người | Khi run dừng ở thẻ duyệt/tiếp quản/đăng nhập của phiên, phiên được giữ tới `CAI_COMPUTER_HOLD_SECONDS` (mặc định 1800). |
 | Rảnh | Không hoạt động quá `CAI_COMPUTER_IDLE_SECONDS` (mặc định 600) và không đang giữ → kết thúc, lưu hồ sơ. |
 | Tối đa | Sống quá `CAI_COMPUTER_MAX_SECONDS` (mặc định 3600) → kết thúc, lưu hồ sơ; call kế tiếp mở phiên mới. |
@@ -73,9 +73,12 @@ Theo ADR 032: mỗi phiên là một `sessiond`; driver nói CDP.
 | --- | --- | --- | --- |
 | `local` | browser, desktop | spawn `python -m computer.sessiond` (process tách rời), đọc cổng từ file ready | **Bật** (mặc định) |
 | `agentcore` | browser | `StartBrowserSession` trên custom browser (`CAI_AGENTCORE_BROWSER_ID`), websocket automation stream ký SigV4 | Viết, **tắt**, chờ AWS |
-| `ecs` | desktop | `ecs:RunTask` task definition `cai-desktop` (image `Dockerfile.desktop`, `sessiond` cổng 7070), IP private của task | Viết, **tắt**, chờ AWS |
+| `ecs` | browser, desktop | `ecs:RunTask` task definition `cai-desktop` (image `Dockerfile.desktop`, `sessiond` cổng 7070, loại phiên qua `CAI_SESSIOND_KIND`), IP private của task | Viết, **tắt**, chờ AWS |
 
-- Chọn backend: `CAI_COMPUTER_BROWSER_BACKEND=local|agentcore`, `CAI_COMPUTER_DESKTOP_BACKEND=local|ecs`.
+- Chọn backend: `CAI_COMPUTER_BROWSER_BACKEND=local|agentcore|ecs`, `CAI_COMPUTER_DESKTOP_BACKEND=local|ecs`. Terraform
+  (`agent_computer.enabled`) đặt cả hai thành `ecs` cho api/worker: trình duyệt trên AWS chạy được ngay bằng task
+  Fargate, không cần tạo custom browser AgentCore hay dịch vụ proxy egress riêng. AgentCore (khởi động nhanh hơn task
+  Fargate) là lựa chọn sau: đặt `agent_computer.browser_backend = "agentcore"` cùng id custom browser và proxy egress.
 - Token của `sessiond`: 32 byte ngẫu nhiên, lưu **đã mã hoá** trong `computer_sessions.token_sealed` (purpose
   `computer.session`), để API mở live view mà không đi qua worker.
 - Sandbox local: Chromium và ứng dụng desktop chạy trong bubblewrap (namespace riêng, `/usr` `/etc` chỉ đọc, `/tmp` và
@@ -224,7 +227,7 @@ có câu tiếng Việt + tiếng Anh cho UI và câu hướng dẫn cho model.
 
 | Biến | Mặc định | Ý nghĩa |
 | --- | --- | --- |
-| `CAI_COMPUTER_BROWSER_BACKEND` | `local` | `local` / `agentcore` |
+| `CAI_COMPUTER_BROWSER_BACKEND` | `local` | `local` / `agentcore` / `ecs` |
 | `CAI_COMPUTER_DESKTOP_BACKEND` | `local` | `local` / `ecs` |
 | `CAI_COMPUTER_IDLE_SECONDS` / `_MAX_SECONDS` / `_HOLD_SECONDS` | 600 / 3600 / 1800 | §2 |
 | `CAI_COMPUTER_MAX_SESSIONS` / `_PER_ORG` | 20 / 5 | §2 |

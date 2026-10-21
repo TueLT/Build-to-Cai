@@ -648,6 +648,27 @@ def google_signin_settings() -> GoogleSigninSettings | None:
                                 session_secret=secret)
 
 
+# Chỉ E2E (plan production 21/10/2026, hành trình J1): Google giả `tools/e2e/fake_google_signin.py` thay ba endpoint
+# OIDC của Google; luồng Spec 057 §1 (PKCE, state, nonce, xác minh chữ ký theo JWKS) giữ nguyên.
+GOOGLE_SIGNIN_FAKE_URL_ENV = "CAI_GOOGLE_SIGNIN_FAKE_URL"
+
+
+def google_signin_fake_url() -> str | None:
+    """Origin của Google giả cho E2E (`http://127.0.0.1:<cổng>`); None = Google thật. Chỉ nhận ở `CAI_ENV=test` và địa
+    chỉ loopback: đặt ở môi trường khác hoặc sai dạng → từ chối khởi động (ADR 007), để không deployment thật nào tin ID
+    token ký bằng khóa ngoài Google."""
+    value = os.environ.get(GOOGLE_SIGNIN_FAKE_URL_ENV, "").strip()
+    if not value:
+        return None
+    if deployment_environment() != "test":
+        raise ConfigurationError(f"{GOOGLE_SIGNIN_FAKE_URL_ENV} chỉ dùng được khi CAI_ENV=test")
+    parts = urlsplit(value)
+    if (parts.scheme != "http" or parts.hostname not in {"127.0.0.1", "localhost"} or parts.path not in {"", "/"}
+            or parts.query or parts.fragment):
+        raise ConfigurationError(f"{GOOGLE_SIGNIN_FAKE_URL_ENV} phải là http://127.0.0.1:<cổng>")
+    return value.rstrip("/")
+
+
 def session_secret() -> str | None:
     """Khóa ký phiên cookie (HMAC); None khi chưa đặt hoặc quá ngắn (không phiên nào được tạo hay chấp nhận)."""
     value = os.environ.get(SESSION_SECRET_ENV, "").strip()
@@ -703,6 +724,49 @@ def signup_daily_limit() -> int:
     if value > SIGNUP_DAILY_LIMIT_CEILING:
         raise ConfigurationError(f"{SIGNUP_DAILY_LIMIT_ENV} không được vượt {SIGNUP_DAILY_LIMIT_CEILING}")
     return value
+
+
+# --- Phiên và lớp chặn request (Spec 112) ---
+
+SESSION_IDLE_ENV = "CAI_SESSION_IDLE_SECONDS"
+DEFAULT_SESSION_IDLE_SECONDS = 86400
+SESSION_IDLE_RANGE = (900, SESSION_TTL_SECONDS)
+# `last_seen_at` ghi tối đa một lần mỗi ngần này giây mỗi phiên (không biến mỗi request thành một lần ghi).
+SESSION_TOUCH_SECONDS = 300
+TRUSTED_PROXY_HOPS_ENV = "CAI_TRUSTED_PROXY_HOPS"
+TRUSTED_PROXY_HOPS_CEILING = 5
+ALLOWED_ORIGINS_ENV = "CAI_ALLOWED_ORIGINS"
+_ORIGIN = re.compile(r"^https?://[a-z0-9.-]+(:[0-9]{1,5})?$")
+
+
+def session_idle_seconds() -> int:
+    """`CAI_SESSION_IDLE_SECONDS` (mặc định 86400 = 24 giờ, 900–604800): phiên không dùng quá ngần này giây thì hết hạn,
+    ngoài hạn tuyệt đối 7 ngày. Sai → từ chối khởi động (ADR 007)."""
+    value = _non_negative_int(SESSION_IDLE_ENV, DEFAULT_SESSION_IDLE_SECONDS)
+    low, high = SESSION_IDLE_RANGE
+    if not low <= value <= high:
+        raise ConfigurationError(f"{SESSION_IDLE_ENV} phải trong khoảng {low}–{high}")
+    return value
+
+
+def trusted_proxy_hops() -> int:
+    """`CAI_TRUSTED_PROXY_HOPS` (mặc định 0, 0–5): số proxy tin cậy nối thêm vào `X-Forwarded-For` (CloudFront + ALB
+    = 2). 0 = dùng địa chỉ uvicorn đã xử lý (`request.client.host`)."""
+    value = _non_negative_int(TRUSTED_PROXY_HOPS_ENV, 0)
+    if value > TRUSTED_PROXY_HOPS_CEILING:
+        raise ConfigurationError(f"{TRUSTED_PROXY_HOPS_ENV} không được vượt {TRUSTED_PROXY_HOPS_CEILING}")
+    return value
+
+
+def allowed_origins() -> frozenset[str]:
+    """`CAI_ALLOWED_ORIGINS`: origin tin cậy khác origin của chính API (phân cách bằng dấu phẩy, ví dụ
+    `https://app.example.com`), cho deployment tách domain web và API. Mặc định rỗng: chỉ cùng origin."""
+    raw = os.environ.get(ALLOWED_ORIGINS_ENV, "")
+    origins = frozenset(item.strip().lower().rstrip("/") for item in raw.split(",") if item.strip())
+    for origin in origins:
+        if not _ORIGIN.match(origin):
+            raise ConfigurationError(f"{ALLOWED_ORIGINS_ENV} chỉ nhận origin dạng https://host[:port]")
+    return origins
 
 
 # --- Tìm giờ họp (Spec 057 §4): cấu hình org mặc định, không hardcode trong code nghiệp vụ ---

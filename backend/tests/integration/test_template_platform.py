@@ -185,6 +185,11 @@ def test_config_editor_creates_template_version_for_supervisor_only(sample, engi
     assert runnable[ORCH] is True
     # Sửa đổi 13/10/2026: `administers_template` = agent bind `template_update` (trợ lý quản trị); Template mẫu không có agent nào.
     assert not any(a["administers_template"] for a in client.get("/api/v1/agents", headers=headers(MANAGER)).json()["items"])
+    # Spec 140 §1 (ON-8): việc gợi ý khai trong Template và skill đang bind (gợi ý dự phòng), mọi member đều đọc được.
+    hints = {a["agent_id"]: (a["starters"], a["skills"]) for a in listed.json()["items"]}
+    assert hints[ORCH] == (["Rà soát tồn kho kho A tuần này", "Mặt hàng nào sắp hết hàng?"], [])
+    assert hints[ANALYST][0] == [] and [skill["skill_id"] for skill in hints[ANALYST][1]] == ["stock-review"]
+    assert hints[ANALYST][1][0]["name"] and hints[READER] == ([], [])
     assert not any(a["can_execute"] for a in client.get("/api/v1/agents", headers=headers(NO_ROLE)).json()["items"])
     assert client.get(f"/api/v1/agents/{ORCH}/configuration", headers=headers(REVIEWER)).status_code == 403
     assert client.get(f"/api/v1/agents/{ORCH}/configuration", headers=headers(DIRECTOR)).status_code == 200
@@ -216,6 +221,9 @@ def test_config_editor_creates_template_version_for_supervisor_only(sample, engi
     stored = TemplateStore(engine).current(ORG)
     edited = next(a for a in stored.template.agents if a.member_id == ANALYST)
     assert edited.instructions.startswith("Chỉ dùng metrics_query") and edited.position == "Specialist số liệu kho (đã sửa)"
+    # Sửa cấu hình một agent không làm mất `starters` của agent khác (và của chính nó: lệnh sửa không mang field này).
+    assert next(a for a in stored.template.agents if a.member_id == ORCH).starters == (
+        "Rà soát tồn kho kho A tuần này", "Mặt hàng nào sắp hết hàng?")
     with engine.connect() as conn:
         created_by = conn.execute(select(template_versions.c.created_by).where(
             template_versions.c.org_id == ORG, template_versions.c.version == before + 1)).scalar_one()
@@ -443,7 +451,8 @@ def test_template_org_end_to_end_with_pinned_version_and_member_context(sample, 
 
         # Trigger từ triggers.yaml: routine do seed tạo, creator là người giám sát, chạy bằng quyền creator.
         page = client.get("/api/v1/routines", headers=headers()).json()["items"]
-        assert [r["routine_id"] for r in page] == [ROUTINE]
+        # Module khác cùng database worker có thể để lại routine đã tắt (trigger bị bỏ khỏi Template): chỉ xét routine bật.
+        assert [r["routine_id"] for r in page if r["enabled"]] == [ROUTINE]
         assert client.post(f"/api/v1/routines/{ROUTINE}/trigger", headers=headers(DIRECTOR)).status_code in {403, 404}
         triggered = client.post(f"/api/v1/routines/{ROUTINE}/trigger", headers=headers())
         assert triggered.status_code == 202, triggered.text

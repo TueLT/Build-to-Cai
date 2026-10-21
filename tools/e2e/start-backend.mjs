@@ -7,6 +7,10 @@
 //    Server Google bắt buộc bearer token chia sẻ (Spec 018): mỗi lần chạy sinh một token ngẫu nhiên đặt vào
 //    CAI_GOOGLE_MCP_SHARED_TOKEN của server và API/worker; luồng OAuth giả đưa trình duyệt về trang Kết nối
 //    của web E2E (CAI_GOOGLE_MCP_RETURN_URL theo CAI_E2E_WEB_PORT).
+//    Google giả cho đăng nhập (tools/e2e/fake_google_signin.py, hành trình J1) ở cổng CAI_E2E_SIGNIN_PORT (mặc định
+//    8768): API đặt CAI_GOOGLE_SIGNIN_FAKE_URL (chỉ nhận khi CAI_ENV=test) nên nút "Đăng nhập bằng Google" chạy đúng
+//    luồng Spec 057/098 (PKCE, state, nonce, ID token ký RS256) mà không gọi Google. Client secret và session secret sinh
+//    ngẫu nhiên mỗi lần chạy.
 // 1. Dựng DB riêng (mặc định `cai_e2e` trên Postgres compose local): migrate head + seed Template fixture test
 //    `_sample`, `_sample_b`, `_sample_debate` từ backend/tests/fixtures (tools/e2e/prepare_db.py).
 // 2. Chạy API (uvicorn, cổng CAI_E2E_API_PORT, mặc định 8000) và worker với CAI_ENV=test, nhận diện tạm X-Dev-User và model
@@ -42,6 +46,7 @@ const googlePort = process.env.CAI_E2E_GOOGLE_PORT ?? '8766';
 const googleOrigin = `http://127.0.0.1:${googlePort}`;
 const webPort = process.env.CAI_E2E_WEB_PORT ?? '5173';
 const computerSitePort = '8779';
+const signinPort = process.env.CAI_E2E_SIGNIN_PORT ?? '8768';
 
 function envExample() {
   const values = {};
@@ -59,6 +64,8 @@ const appDatabaseUrl = (() => {
   url.password = 'cai-app-e2e-only';
   return url.toString();
 })();
+
+const sessionSecret = `e2e-${randomBytes(24).toString('hex')}`;
 
 const env = {
   ...process.env,
@@ -87,12 +94,21 @@ const env = {
   CAI_GOOGLE_MCP_AUTH: 'fake',
   CAI_GOOGLE_MCP_SHARED_TOKEN: `e2e-${randomBytes(16).toString('hex')}`,
   CAI_GOOGLE_MCP_RETURN_URL: `http://127.0.0.1:${webPort}/connections`,
+  // Đăng nhập Google qua Google giả (J1); callback đi qua proxy Vite để cookie cùng origin với web E2E.
+  CAI_GOOGLE_SIGNIN_CLIENT_ID: 'e2e-signin.apps.example.test',
+  CAI_GOOGLE_SIGNIN_CLIENT_SECRET: `e2e-${randomBytes(16).toString('hex')}`,
+  CAI_GOOGLE_SIGNIN_REDIRECT_URI: `http://127.0.0.1:${webPort}/api/v1/auth/google/callback`,
+  CAI_GOOGLE_SIGNIN_FAKE_URL: `http://127.0.0.1:${signinPort}`,
+  CAI_SESSION_SECRET: randomBytes(32).toString('hex'),
   // Spec 121, Spec 170 §4: khóa chủ mã hóa phong bì (khóa API riêng của org, hồ sơ trình duyệt, mật khẩu đã lưu của
   // máy tính agent); local, mỗi lần chạy một khóa mới.
   CAI_LOCAL_ENVELOPE_KEY: randomBytes(32).toString('base64'),
   // Spec 170 §6: trình duyệt của agent vào được site fixture trên loopback (chỉ CAI_ENV=local/test).
   CAI_COMPUTER_ALLOW_LOOPBACK: '1',
   CAI_COMPUTER_ALLOWED_PORTS: `80,443,${computerSitePort}`,
+  // Spec 112 §4: khóa ký phiên cookie, mỗi lần chạy một khóa mới; test phiên Google (ST-5) chèn phiên bằng
+  // tools/e2e/seed_session.py đọc khóa này ở .local/e2e/session-secret (không có đăng nhập Google thật trong E2E).
+  CAI_SESSION_SECRET: sessionSecret,
   PYTHONUNBUFFERED: '1',
   PYTHONIOENCODING: 'utf-8',
 };
@@ -113,6 +129,7 @@ const uv = (args) => ['uv', ['run', '--directory', 'backend', ...args]];
 const logDir = resolve(repoRoot, '.local', 'e2e');
 mkdirSync(logDir, { recursive: true });
 const logPath = resolve(logDir, 'backend.log');
+writeFileSync(resolve(logDir, 'session-secret'), sessionSecret, { mode: 0o600 });
 // Danh mục connector của E2E: các mục như local nhưng theo cổng E2E.
 const directoryPath = resolve(logDir, 'mcp-directory.yaml');
 writeFileSync(directoryPath, [
@@ -139,7 +156,8 @@ writeFileSync(directoryPath, [
   '    max_output_chars: 30000',
   // Spec 039: phạm vi thư mục theo agent (connector_scopes) gửi trong header của server Google.
   '    resource_scope: {kind: folders, header: X-Cai-Allowed-Folders}',
-  // Spec 032: tài khoản Google riêng của từng người (cùng server fake); Spec 137: thẻ Kết nối trong hội thoại.
+  // Spec 032: tài khoản Google riêng của từng người (cùng server fake); Spec 137: thẻ Kết nối trong hội thoại. Template
+  // khởi đầu của org tự đăng ký (Spec 089/098, hành trình J1) bind cả tool ghi Drive cá nhân nên mục này cho phép ghi.
   '  - connector_id: google-personal',
   '    name: Google Workspace cá nhân',
   '    description: Tài khoản Google riêng của người đang chat (E2E, server fake, dữ liệu tổng hợp).',
@@ -147,6 +165,7 @@ writeFileSync(directoryPath, [
   '    risk_tier: RX',
   '    auth_ref: env:CAI_GOOGLE_MCP_SHARED_TOKEN',
   '    user_oauth: true',
+  '    allow_write: true',
   '',
 ].join('\n'), 'utf8');
 env.CAI_MCP_DIRECTORY_FILE = directoryPath;
@@ -212,6 +231,7 @@ async function waitForPort(port, timeoutMs = 30_000, label = 'fixture MCP server
 
 start('mcp', ['python', '../tools/mcp_fixture/servicedesk_server.py', '--port', mcpPort]);
 start('google', ['python', '../tools/mcp_google/server.py', '--port', googlePort, '--fake']);
+start('signin', ['python', '../tools/e2e/fake_google_signin.py', '--port', signinPort]);
 start('site', ['python', '../tools/e2e/computer_site.py', '--port', computerSitePort]);
 const fakeProviders = process.env.CAI_E2E_FAKE_PROVIDERS === '1';
 const providerPort = process.env.CAI_E2E_PROVIDER_PORT ?? '8767';
@@ -222,6 +242,7 @@ if (fakeProviders) {
 try {
   await waitForPort(mcpPort);
   await waitForPort(googlePort, 30_000, 'MCP server Google (fake)');
+  await waitForPort(signinPort, 30_000, 'Google giả của đăng nhập');
   await waitForPort(computerSitePort, 30_000, 'site fixture máy tính agent');
   if (fakeProviders) await waitForPort(providerPort, 30_000, 'provider giả');
 } catch (error) {

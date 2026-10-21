@@ -101,9 +101,10 @@ CloudFront + ALB, nơi phần đầu của `X-Forwarded-For` do client tự gử
 ### §3 API phiên (hợp đồng Spec 140 §9)
 
 - `GET /api/v1/me/sessions` → `{items:[{session_id, current, auth_method, created_at, last_seen_at, expires_at,
-  user_agent?, ip_hint?}]}`: phiên còn hiệu lực (chưa thu hồi, chưa hết hạn tuyệt đối hay hạn không dùng) của chính
-  người gọi, mới dùng gần nhất trước. Quyền `identity.read` trên chính mình (owner rule S2, như `/auth/me`). Đăng nhập
-  bằng người mẫu không có dòng phiên → `items: []`.
+  user_agent?, ip_hint?}], idle_timeout_seconds}`: phiên còn hiệu lực (chưa thu hồi, chưa hết hạn tuyệt đối hay hạn
+  không dùng) của chính người gọi, mới dùng gần nhất trước; `idle_timeout_seconds` (thêm vào hợp đồng Spec 140 §9, không
+  phá tương thích) để trang nói rõ phiên hết hạn sau bao lâu không dùng. Quyền `identity.read` trên chính mình (owner
+  rule S2, như `/auth/me`). Đăng nhập bằng người mẫu không có dòng phiên → `items: []`.
 - `DELETE /api/v1/me/sessions/{session_id}` → 204. Quyền `identity.link` trên chính mình. Phiên không thuộc người gọi,
   đã thu hồi hoặc không tồn tại → 404 `session_not_found` (không phân biệt, để không dò được ID của người khác). Xóa phiên
   hiện tại thì xóa luôn cookie. Audit `auth.session_revoked` (`resource_id` = session_id, `reason_code` = `self` hoặc
@@ -242,6 +243,15 @@ mẫu test (`identities.test.ts`). Không đổi gì, chỉ ghi lại để chec
 ## Verification
 
 Điền khi xong từng PR: lệnh đã chạy, kết quả, ảnh browser pass.
+
+- PR 1 (§9, #262): `test:api` + `test:db` pass (trừ test debate cũng hỏng trên main), `npm test` + build pass; browser
+  pass: admin lưu Template, người thiếu quyền thấy trạng thái chỉ đọc / chưa có quyền
+  (`/mnt/project-files/reviews/spec-112-config-browser-pass/`).
+- PR 2 (§1–§6, §8): `test:api` + `test:db` pass (trừ `test_blob_storage_flow`, chỉ nhiễu khi chạy song song, chạy riêng
+  pass); `test_sessions.py`, `test_request_guard.py`, `test_client_ip.py`, cross-org cho ba route mới; `npm test` +
+  build pass; Playwright `sessions.spec.ts` (`@ns:ST-5`, có quét axe trang và hộp thoại) cùng `a11y`, `ux-errors`,
+  `ux-navigation`, `library`, `connect-card` pass dưới middleware CSRF/header mới
+  (`/mnt/project-files/reviews/spec-112-sessions-browser-pass/`).
 
 ## Kết quả review
 

@@ -6,13 +6,15 @@ Bỏ qua khi máy thiếu Xvfb, openbox, xdotool, ImageMagick, l3afpad hoặc bu
 import asyncio
 import time
 
+import pytest
+
 from computer.cdp import CDPConnection
 from computer.classify import CONSEQUENTIAL, INTERACT, classify_browser, classify_desktop_app
 from computer.desktop import DesktopDriver
 from computer.live import DesktopScreen
 from tests.computer_support import computer_env, fixture_site, local_session, requires_desktop  # noqa: F401
 
-pytestmark = requires_desktop
+pytestmark = [requires_desktop, pytest.mark.goal("G2")]
 
 
 def _wait(predicate, timeout=10.0):

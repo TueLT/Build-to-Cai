@@ -18,7 +18,7 @@ from tests.mcp_support import GOOGLE_TOKEN_ENV, link_fake_account, load_google_s
 
 server = load_google_server()
 backend_module = server.sys.modules["google_backend"]
-oauth_module = server.sys.modules["oauth"]
+google_accounts = server.sys.modules["google_accounts"]
 SETTINGS = McpSettings(timeout_seconds=10, max_response_bytes=1_000_000, max_output_chars=8000)
 PARAMS = McpParams(server_ref="directory:google-workspace", remote_tool="sheets_append_rows", risk_tier="W",
                    auth_ref=f"env:{GOOGLE_TOKEN_ENV}")
@@ -34,7 +34,6 @@ def fresh(google_fake_server):
     assert link_fake_account(google_fake_server, ORG).status_code == 303
     yield google_fake_server.workspace.data
     google_fake_server.workspace.data.reset()
-    google_fake_server.workspace.fake_client.granted_scopes = (*backend_module.SCOPES, *backend_module.WRITE_SCOPES)
 
 
 def call(tool, args, *, key=None, org=ORG):
@@ -176,22 +175,16 @@ def test_create_file_folder_and_argument_errors(fresh):
 
 
 def test_connection_without_write_scope_refuses_writes_but_still_reads(fresh, google_fake_server):
-    """Org kết nối với scope cũ (chỉ đọc) hoặc bỏ chọn quyền ghi: tool ghi → `insufficient_scope`, đọc vẫn chạy."""
+    """Org bỏ chọn quyền ghi ở màn đồng ý: tool ghi → `insufficient_scope`, đọc vẫn chạy; kết nối lại cấp quyền ghi."""
     old = "org-google-read-only"
-    google_fake_server.workspace.fake_client.granted_scopes = backend_module.SCOPES
-    assert link_fake_account(google_fake_server, old).status_code == 303
+    assert link_fake_account(google_fake_server, old, write=False).status_code == 303
     status = google_fake_server.workspace.status(old)
     assert (status["status"], status["write_access"]) == ("connected", False)
     error, body = append(org=old, key="k-old")
     assert error and body["error"]["code"] == "insufficient_scope" and "kết nối lại" in body["error"]["message"]
     assert not call("drive_search", {"query": "máy in", "max_results": 3}, org=old)[0]
-    # Bản ghi của Spec 018 (không có `scopes`) cũng chỉ là quyền đọc.
-    record = google_fake_server.accounts.store.get(old)
-    google_fake_server.accounts.store.put(old, {key: value for key, value in record.items() if key != "scopes"})
-    assert append(org=old)[1]["error"]["code"] == "insufficient_scope"
     assert fresh.write_count() == 0
     # Kết nối lại, cho phép quyền ghi → ghi được (khóa cũ chưa ghi gì nên không bị coi là trùng).
-    google_fake_server.workspace.fake_client.granted_scopes = (*backend_module.SCOPES, *backend_module.WRITE_SCOPES)
     assert link_fake_account(google_fake_server, old).status_code == 303
     assert google_fake_server.workspace.status(old)["write_access"] is True
     assert not append(org=old, key="k-old")[0] and fresh.write_count() == 1
@@ -199,33 +192,39 @@ def test_connection_without_write_scope_refuses_writes_but_still_reads(fresh, go
 
 def test_not_connected_org_cannot_write(fresh):
     error, body = append(org="org-google-chua-ket-noi")
-    assert error and body["error"]["code"] == "google_not_connected" and fresh.write_count() == 0
+    assert error and body["error"]["code"] == "account_not_connected" and fresh.write_count() == 0
 
 
-def test_write_ledger_expires_and_bounds_entries():
-    now = [0.0]
-    ledger = server.WriteLedger(max_entries=2, ttl_seconds=10, clock=lambda: now[0])
+def test_ledger_run_replays_bounds_entries_and_forgets_certain_failures():
+    """Sổ chống trùng của kit (Spec 130 §6) qua `_ledger_run`: lỗi chắc chắn của Google không được nhớ (chạy lại được);
+    sổ bộ nhớ giữ tối đa `max_entries` mục."""
+    ledger = server.MemoryLedger(max_entries=2)
     calls = []
 
     def write():
         calls.append(1)
         return {"n": len(calls)}
 
-    assert not ledger.run("org", None, "a", "f", write).is_error and len(calls) == 1
-    assert json.loads(ledger.run("org", None, "a", "f", write).content[0].text) == {"n": 1, "replayed": True}
-    ledger.run("org", None, "b", "f", write)
-    ledger.run("org", None, "c", "f", write)  # vượt 2 mục → bỏ mục cũ nhất ("a")
-    assert len(calls) == 3
-    ledger.run("org", None, "a", "f", write)
-    assert len(calls) == 4
-    now[0] = 11  # hết hạn
-    ledger.run("org", None, "c", "f", write)
-    assert len(calls) == 5
-    # Lỗi không được nhớ: lần sau cùng khóa vẫn thử ghi.
-    with pytest.raises(backend_module.BackendError):
-        ledger.run("org", None, "e", "f", lambda: (_ for _ in ()).throw(backend_module.BackendError("google_error", "x")))
-    ledger.run("org", None, "e", "f", write)
-    assert len(calls) == 6
+    def run(key, action=write, args=None):
+        result = server._ledger_run(ledger, ("google", "org", key), "sheets_append_rows", args or {"a": 1}, action)
+        return result.is_error, json.loads(result.content[0].text)
+
+    assert run("a") == (False, {"n": 1})
+    assert run("a") == (False, {"n": 1, "replayed": True}) and len(calls) == 1
+    assert run("a", args={"a": 2})[1]["error"]["code"] == "idempotency_conflict"
+    run("b")
+    run("c")  # vượt 2 mục → bỏ mục cũ nhất ("a")
+    assert run("a") == (False, {"n": 4})
+
+    def refused():
+        raise backend_module.BackendError("permission_denied", "x", details={"hint": "editor"})
+
+    assert run("e", refused) == (True, {"error": {"code": "permission_denied", "message": "x",
+                                                  "details": {"hint": "editor"}}})
+    assert run("e") == (False, {"n": 5})
+    # Không có idempotency key: ghi thẳng, không vào sổ.
+    result = server._ledger_run(ledger, None, "sheets_append_rows", {}, write)
+    assert json.loads(result.content[0].text) == {"n": 6}
 
 
 # --- Backend Google thật, HTTP giả (không gọi mạng) ---
@@ -300,8 +299,8 @@ def test_google_backend_create_file_multipart_with_parent():
     (404, {"error": {"message": "Requested entity was not found."}}, None, "not_found"),
     (400, {"error": {"message": "Unable to parse range"}}, None, "invalid_argument"),
     (429, {"error": {"message": "Quota exceeded"}}, None, "rate_limited"),
-    (401, {"error": {"message": "Invalid Credentials"}}, None, "google_reauth_required"),
-    (500, {}, None, "google_error"),
+    (401, {"error": {"message": "Invalid Credentials"}}, None, "account_reauth_required"),
+    (500, {}, None, "provider_error"),
 ])
 def test_google_backend_maps_write_errors(status, body, folder, code):
     api = backend_module.GoogleApiBackend(_Token(), opener=FakeHttp((status, body)))
@@ -314,25 +313,12 @@ def test_google_backend_maps_write_errors(status, body, folder, code):
     assert "tok-w" not in failure.value.message and "Request had" not in failure.value.message
 
 
-def test_oauth_exchange_keeps_optional_write_scopes():
+def test_granted_scopes_keep_optional_write_scopes_and_implied_read():
     """Màn đồng ý cho bỏ chọn quyền ghi: vẫn kết nối (đọc), lưu scope đã cấp; `spreadsheets` thay được `.readonly`."""
-    def exchange(scope):
-        payload = {"access_token": "at", "refresh_token": "rt", "scope": scope,
-                   "id_token": "h." + _b64({"email": "agent@example.test"}) + ".s"}
-        client = oauth_module.GoogleOAuthClient("c", "s", "http://127.0.0.1:8766/oauth/callback",
-                                                opener=lambda request, timeout: _Response(json.dumps(payload).encode()))
-        return client.exchange("code", "v" * 64)
-
-    read = " ".join(backend_module.SCOPES)
-    assert exchange(f"openid email {read}")[2] == tuple(sorted(backend_module.SCOPES))
-    full = exchange(f"openid email {read} {' '.join(backend_module.WRITE_SCOPES)}")[2]
-    assert set(full) == set(backend_module.SCOPES + backend_module.WRITE_SCOPES)
-    upgraded = exchange("openid email https://www.googleapis.com/auth/drive.readonly "
-                        + " ".join(backend_module.WRITE_SCOPES))[2]
-    assert oauth_module.has_write_scopes({"scopes": list(upgraded)})
-    assert not oauth_module.has_write_scopes({}) and not oauth_module.has_write_scopes({"scopes": list(backend_module.SCOPES)})
-
-
-def _b64(claims):
-    import base64
-    return base64.urlsafe_b64encode(json.dumps(claims).encode()).rstrip(b"=").decode()
+    product = google_accounts.product_config("full")
+    read, write = product.required_scopes, product.write_scopes
+    assert google_accounts.granted_scopes(("openid", "email", *read), product) == tuple(sorted(read))
+    assert set(google_accounts.granted_scopes((*read, *write), product)) == set(read + write)
+    upgraded = google_accounts.granted_scopes((google_accounts.DRIVE_READONLY, *write), product)
+    assert set(read) <= set(upgraded) and set(write) <= set(upgraded)
+    assert not set(write) <= set(google_accounts.granted_scopes(read, product))

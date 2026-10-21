@@ -72,6 +72,7 @@ def _ref(page_text: str, pattern: str) -> str:
     raise AssertionError(f"không thấy {pattern!r} trong:\n{page_text}")
 
 
+@pytest.mark.goal("G4")
 def test_submit_waits_for_approval_then_runs_exactly_once(setup, fixture_site, engine):  # noqa: F811
     sessions, executor, _files, call, key, run_id = setup
     assert call("navigate", url=fixture_site.url + "/contact").status == "ok"
@@ -106,6 +107,7 @@ def test_submit_waits_for_approval_then_runs_exactly_once(setup, fixture_site, e
     assert {row["decision"] for row in trace} >= {"allowed", "approved"}
 
 
+@pytest.mark.goal("G4")
 def test_page_change_after_approval_blocks_the_action(setup, fixture_site):  # noqa: F811
     sessions, executor, _files, call, key, run_id = setup
     call("navigate", url=fixture_site.url + "/contact")
@@ -122,6 +124,7 @@ def test_page_change_after_approval_blocks_the_action(setup, fixture_site):  # n
     assert sessions.action(asked.action_id)["decision"] == "failed"
 
 
+@pytest.mark.goal("G3")
 def test_password_field_is_refused_and_sign_in_is_a_human_step(setup, fixture_site, engine):  # noqa: F811
     sessions, executor, _files, call, key, run_id = setup
     call("navigate", url=fixture_site.url + "/login")
@@ -147,6 +150,7 @@ def test_password_field_is_refused_and_sign_in_is_a_human_step(setup, fixture_si
     assert not fixture_site.posts("/login")
 
 
+@pytest.mark.goal("G5")
 def test_domain_policy_blocks_navigation_and_ask_needs_approval(setup, fixture_site):  # noqa: F811
     sessions, executor, _files, call, key, run_id = setup
     sessions.set_policy(key.org_id, {"mode": "allowlist", "allow": ["shop.test"], "ask": []}, actor_id="u-an")
@@ -190,6 +194,7 @@ def test_downloads_land_in_conversation_files_and_upload_needs_approval(setup, f
     assert done.status == "ok", done.text
 
 
+@pytest.mark.goal("G1", "G4")
 def test_screenshot_returns_image_and_profile_survives_session_end(setup, fixture_site):  # noqa: F811
     sessions, executor, _files, call, key, run_id = setup
     call("navigate", url=fixture_site.url + "/")

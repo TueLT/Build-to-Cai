@@ -179,7 +179,12 @@ npm run test:db         # tests/integration trên cai_test_gw0… (mỗi worker 
 uv run --directory backend python -m api.export_contracts --check
 npx playwright install chromium
 npm run test:e2e
+npm run goal:check     # chỉ các test gắn mã check của plan production, rồi gộp scorecard
 ```
+
+### Goal check (plan production 21/10/2026)
+
+Test chứng minh một check của scorecard production gắn mã check: pytest `@pytest.mark.goal("B1")` (`backend/tests/goal_plugin.py`), Playwright tag `@goal:J1` trong tên test hoặc `{ tag: '@goal:J1' }`. Danh mục mã ở `tools/goal/checks.json`; mã lạ làm runner exit 1. Tính năng north star "this round" (check H2) gắn thêm tag `@ns:<ID>` vào test trình duyệt của nó (ví dụ `{ tag: ['@goal:H2', '@ns:RT-2'] }`); danh sách ID và quyết định ở `tools/goal/north-star.json` (bản sao của bản đồ north star), H2 xanh khi mọi tính năng "this round" có test pass, và scorecard có bảng riêng theo từng tính năng. `npm run goal:check` chạy các test đó (E2E gồm cả bộ failover `playwright.failover.config.ts`) rồi ghi `.local/goal/report.json` và `.local/goal/scorecard.md` (`-- --suites pytest` chỉ pytest, `-- --strict` exit 1 khi có check đỏ). CI không chạy lại test: các bước test ghi report (`--goal-report=<file>` cho pytest, reporter `json` cho Playwright) rồi `node tools/goal/run.mjs --from-reports --strict` gộp lại.
 
 `test:api`/`test:db` chạy `pytest -n auto --dist loadfile` (Spec 030): số worker theo số CPU, tối đa 8 cho unit và 4 cho integration (`backend/tests/conftest.py`); đặt `PYTEST_XDIST_AUTO_NUM_WORKERS` để đổi, thêm `-n 0` để chạy một process (ví dụ `npm run test:db -- -n 0`). Integration dùng một database riêng mỗi worker, tên `<database của CAI_TEST_DATABASE_URL>_gw0`, `_gw1`…, tự tạo nếu chưa có và dựng lại schema mỗi phiên; chạy một process thì dùng đúng database của URL. Chạy một file khi đang sửa: `uv run --directory backend pytest tests/integration/test_queue.py`. Tìm test chậm: thêm `--durations=30` (ví dụ `npm run test:db -- --durations=30`).
 
@@ -201,10 +206,10 @@ Build gồm TypeScript type check. Đổi contract API thì chạy `uv run --dir
 
 `npm run test:e2e` chạy Playwright với hai `webServer` trong `playwright.config.ts`, tự bật và tự dừng khi xong:
 
-1. `node tools/e2e/start-backend.mjs`: chạy fixture MCP server (cổng `CAI_E2E_MCP_PORT`, mặc định **8765**; `_sample_b` bind tool MCP nên seed cần server) và MCP server Google chế độ fake (cổng `CAI_E2E_GOOGLE_PORT`, mặc định **8766**), ghi danh mục connector của E2E ra `.local/e2e/mcp-directory.yaml`, dựng database **riêng** cho E2E (`tools/e2e/prepare_db.py`: tạo DB nếu chưa có, xóa sạch schema `public`, migrate head, seed Template fixture test `_sample` + `_sample_b` + `_sample_debate` từ `backend/tests/fixtures/templates/` với people file fixture `backend/tests/fixtures/people/people.yaml`), rồi chạy API (cổng `CAI_E2E_API_PORT`, mặc định **8000**) và worker. Mỗi lần chạy DB được dựng lại từ đầu. Script từ chối database có tên không kết thúc bằng `_e2e` để không bao giờ xóa DB dev/test.
+1. `node tools/e2e/start-backend.mjs`: chạy fixture MCP server (cổng `CAI_E2E_MCP_PORT`, mặc định **8765**; `_sample_b` bind tool MCP nên seed cần server) MCP server Google chế độ fake (cổng `CAI_E2E_GOOGLE_PORT`, mặc định **8766**) và Google giả cho đăng nhập bằng Google (`tools/e2e/fake_google_signin.py`, cổng `CAI_E2E_SIGNIN_PORT`, mặc định **8768**; API đặt `CAI_GOOGLE_SIGNIN_FAKE_URL`, chỉ nhận khi `CAI_ENV=test` và địa chỉ loopback, nên nút "Đăng nhập bằng Google" chạy đúng luồng Spec 057/098 mà không gọi Google; client secret và session secret ngẫu nhiên mỗi lần chạy), ghi danh mục connector của E2E ra `.local/e2e/mcp-directory.yaml`, dựng database **riêng** cho E2E (`tools/e2e/prepare_db.py`: tạo DB nếu chưa có, xóa sạch schema `public`, migrate head, seed Template fixture test `_sample` + `_sample_b` + `_sample_debate` từ `backend/tests/fixtures/templates/` với people file fixture `backend/tests/fixtures/people/people.yaml`), rồi chạy API (cổng `CAI_E2E_API_PORT`, mặc định **8000**) và worker. Mỗi lần chạy DB được dựng lại từ đầu. Script từ chối database có tên không kết thúc bằng `_e2e` để không bao giờ xóa DB dev/test.
 2. Vite của `apps/web` ở cổng `CAI_E2E_WEB_PORT` (mặc định **5173**, `--strictPort`), proxy `/api` sang cổng API E2E qua `CAI_API_PROXY` (`playwright.config.ts` đặt, `vite.config.ts` đọc); `VITE_CAI_TEST_PERSONAS=1` để màn đăng nhập có người của Template fixture test.
 
-Cổng đổi được qua env khi cần chạy E2E song song với môi trường dev đang giữ cổng mặc định (mặc định giữ nguyên): `CAI_E2E_API_PORT` (8000), `CAI_E2E_WEB_PORT` (5173), `CAI_E2E_MCP_PORT` (8765), `CAI_E2E_GOOGLE_PORT` (8766); DB qua `CAI_E2E_DATABASE_URL` (tên phải kết thúc bằng `_e2e`). `tests/e2e/support/workspace.ts` gọi API trực tiếp theo cùng `CAI_E2E_API_PORT`. Ví dụ khi các cổng mặc định đang bận (PowerShell): `$env:CAI_E2E_API_PORT='8100'; $env:CAI_E2E_WEB_PORT='5273'; $env:CAI_E2E_MCP_PORT='8865'; $env:CAI_E2E_GOOGLE_PORT='8866'; npm run test:e2e`.
+Cổng đổi được qua env khi cần chạy E2E song song với môi trường dev đang giữ cổng mặc định (mặc định giữ nguyên): `CAI_E2E_API_PORT` (8000), `CAI_E2E_WEB_PORT` (5173), `CAI_E2E_MCP_PORT` (8765), `CAI_E2E_GOOGLE_PORT` (8766), `CAI_E2E_SIGNIN_PORT` (8768); DB qua `CAI_E2E_DATABASE_URL` (tên phải kết thúc bằng `_e2e`). `tests/e2e/support/workspace.ts` gọi API trực tiếp theo cùng `CAI_E2E_API_PORT`. Ví dụ khi các cổng mặc định đang bận (PowerShell): `$env:CAI_E2E_API_PORT='8100'; $env:CAI_E2E_WEB_PORT='5273'; $env:CAI_E2E_MCP_PORT='8865'; $env:CAI_E2E_GOOGLE_PORT='8866'; $env:CAI_E2E_SIGNIN_PORT='8868'; npm run test:e2e`.
 
 `npm run test:e2e:failover` (Spec 120 §6, `playwright.failover.config.ts`, test trong `tests/e2e-failover/`): cùng backend
 nhưng worker dùng model thật trỏ provider giả trên loopback (`tools/e2e/fake_providers.py`, cổng `CAI_E2E_PROVIDER_PORT`,
@@ -214,7 +219,7 @@ khóa `sk-fixture-good…`/`sk-ant-fixture-good…`, từ chối khóa khác và
 và worker dùng chung một `CAI_LOCAL_ENVELOPE_KEY` ngẫu nhiên. Chromium cài sẵn khác phiên bản Playwright (container cloud): đặt
 `PLAYWRIGHT_CHROMIUM_EXECUTABLE=/opt/pw-browsers/chromium`.
 
-Yêu cầu: PostgreSQL compose local đang chạy (`npm run db:up`), cổng 8000/5173/8765/8766 (hoặc cổng đã đổi) trống (dừng cả `mcp:fixture`/`mcp:google` nếu đang chạy) (dừng các terminal `dev:api`/`dev:worker`/`dev:web` trước), Chromium của Playwright (`npx playwright install chromium`). Không cần `.env` hay `OPENAI_API_KEY`.
+Yêu cầu: PostgreSQL compose local đang chạy (`npm run db:up`), cổng 8000/5173/8765/8766/8768 (thêm 8767 khi chạy `test:e2e:failover`; hoặc cổng đã đổi) trống (dừng cả `mcp:fixture`/`mcp:google` nếu đang chạy) (dừng các terminal `dev:api`/`dev:worker`/`dev:web` trước), Chromium của Playwright (`npx playwright install chromium`). Không cần `.env` hay `OPENAI_API_KEY`.
 
 | Biến (do `start-backend.mjs` đặt) | Giá trị E2E |
 | --- | --- |
@@ -225,6 +230,7 @@ Yêu cầu: PostgreSQL compose local đang chạy (`npm run db:up`), cổng 8000
 | `CAI_WORKER_POLL_SECONDS` | `0.2` (`CAI_E2E_WORKER_POLL_SECONDS` để đổi) |
 | `MCP_SERVICEDESK_URL` | fixture MCP server của E2E: `http://127.0.0.1:<CAI_E2E_MCP_PORT>/mcp` |
 | `CAI_MCP_DIRECTORY_FILE` | `.local/e2e/mcp-directory.yaml` do script ghi: `servicedesk` (cổng MCP E2E) và `google-workspace` (cổng Google E2E, server fake `CAI_GOOGLE_MCP_AUTH=fake` với OAuth giả, `auth_ref: env:CAI_GOOGLE_MCP_SHARED_TOKEN` + `org_oauth: true`; token ngẫu nhiên mỗi lần chạy) |
+| `CAI_SESSION_SECRET` | ngẫu nhiên mỗi lần chạy, ghi `.local/e2e/session-secret` để `tools/e2e/seed_session.py` chèn phiên Google cho test phiên đăng nhập (Spec 112, E2E không có đăng nhập Google thật) |
 | Thông số vận hành khác | giá trị khởi điểm trong `.env.example`; `OPENAI_API_KEY` bị xóa khỏi môi trường API/worker |
 
 **Model scripted** (`backend/harness/runtime/scripted_model.py`) thay `OpenAIModelPort` ở seam ModelPort của runner, chỉ khi `CAI_MODEL_PROVIDER=scripted` **và** `CAI_ENV=test` (môi trường khác, thiếu hoặc sai kịch bản → worker từ chối khởi động). Kịch bản là JSON theo agent/phase (`tests/e2e/model-scripts/*.json`, nối theo tên file: `agent-lifecycle.json`, `google-sample-b.json`, `mcp-sample-b.json`, `sample-b.json`, `sample.json`): rule đầu tiên khớp `agent`, `phase`, `objective_contains` (objective chứa chuỗi), `when`/`unless` (field context khác rỗng/rỗng) trả outcome (kể cả `tool_call` gọi tool MCP); ứng viên effect, người nhận human task (`task_candidate`), source_id của `metrics_query` (`$metric_source_ids`) và của evidence tool MCP (`$tool_source_ids`) lấy từ context do harness dựng, không ghi cứng. Không rule nào khớp → run `failed` với `script_no_match`. Model scripted không có embedding: corpus `indexed` báo lỗi, nên kịch bản không truy xuất sổ tay của `_sample_b`.
@@ -288,7 +294,7 @@ PostgreSQL giữ metadata. Chi tiết: [Spec 064](specs/064-storage-refactor.md)
 
 ## Quyết định vận hành
 
-Theo quyết định 21/09 và ADR 009: không đầu tư CI; CD/VPS tạm dừng. Workflow hiện có chưa bị xóa; vẫn chạy kiểm chứng cục bộ cho flow thay đổi.
+Hướng 21/10/2026 (AGENTS.md) thay quyết định 21/09 và ADR 009 về CI: CI là cổng merge. `.github/workflows/ci.yml` chạy build FE, Vitest, `test:api`, `test:db` (PostgreSQL service container, `CAI_TEST_DATABASE_URL`), E2E và scorecard goal check. Job deploy lên VPS trong `cd.yml` chỉ chạy khi biến repository `VPS_DEPLOY_ENABLED = 'true'` (VPS đóng băng, Spec 104 §6); deploy mới đi qua AWS (`docs/deployment/aws/`). Vẫn chạy kiểm chứng cục bộ cho flow thay đổi.
 
 ## File đưa vào Git
 

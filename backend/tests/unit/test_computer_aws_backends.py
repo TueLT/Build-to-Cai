@@ -186,6 +186,15 @@ def test_ecs_runs_a_private_task_and_hides_the_token(monkeypatch):
     assert env["CAI_SESSIOND_TOKEN_SHA256"] == hashlib.sha256(second.token.encode()).hexdigest()
     assert second.token not in json.dumps(captured)
     assert json.loads(env["CAI_SESSIOND_RULES"])["policy"]["allow"] == ["shop.example"]
+    assert env["CAI_SESSIOND_KIND"] == "desktop"
+
+    # Phiên chỉ trình duyệt chạy cùng image (sessiond loại browser): không cần AgentCore.
+    with Stubber(client) as stub:
+        captured.clear()
+        monkeypatch.setattr(client, "run_task", capture)
+        browser = backend.start(_request(kind="browser"))
+    env = {item["name"]: item["value"] for item in captured["overrides"]["containerOverrides"][0]["environment"]}
+    assert env["CAI_SESSIOND_KIND"] == "browser" and browser.kind == "browser"
 
     with Stubber(client) as stub:
         stub.add_response("stop_task", {"task": {"taskArn": arn}}, {"cluster": "cai", "task": arn, "reason": ANY})

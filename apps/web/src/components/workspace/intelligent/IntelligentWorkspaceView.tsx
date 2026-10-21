@@ -15,6 +15,7 @@ import { InlineAlert } from '../../common/InlineAlert';
 import { NoAccessNotice } from '../../common/NoAccessNotice';
 import { toast } from '../../common/Toaster';
 import { MorphIcon } from '../../common/MorphIcon';
+import { GettingStarted } from '../GettingStarted';
 import { ScrollEdges } from '../../common/ScrollEdges';
 import { useMediaQuery } from '../ConversationParts';
 import { useRefDisplay, useHumanizeRefs } from '../identityDisplay';
@@ -114,13 +115,15 @@ interface IntelligentWorkspaceProps extends WorkspaceViewProps {
   /** Thư viện widget đang mở ở Inspector. */
   libraryOpen: boolean;
   onToggleLibrary: () => void;
+  /** Spec 140 §1: mở hội thoại trống với agent (thẻ "Bắt đầu"); không truyền thì không có thẻ. */
+  onStartWithAgent?: (agentId: string) => void;
 }
 
 export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (props) => {
   const {
     devUser, userName, tasks, notifications, onOpenNotificationTarget, conversations,
     onOpenConversation, onSelectTask, targetAgentId, onChangeTargetAgent, onAssignWork, sending,
-    selectedAgentId, onSelectAgent, libraryOpen, onToggleLibrary,
+    selectedAgentId, onSelectAgent, libraryOpen, onToggleLibrary, onStartWithAgent,
   } = props;
   const { t, i18n } = useTranslation();
   const refDisplay = useRefDisplay();
@@ -442,9 +445,11 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
   const locale = i18n.language === 'en' ? 'en-US' : 'vi-VN';
   const today = new Date().toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'numeric', year: 'numeric' });
 
+  // Danh bạ agent chưa về (hoặc org chưa có agent): chưa biết giao cho ai, nên giữ nút gửi thay vì báo lỗi `no_target_agent`.
+  const canSend = Boolean(prompt.trim()) && !sending && Boolean(targetAgentId);
   const submitWork = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!prompt.trim() || sending) return;
+    if (!canSend) return;
     onAssignWork(prompt.trim());
     setPrompt('');
   };
@@ -630,6 +635,9 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
         </header>
 
         {noAccess && <NoAccessNotice onReload={() => window.location.reload()} />}
+        {!noAccess && onStartWithAgent && (
+          <GettingStarted devUser={devUser} conversations={conversations} tasks={tasks} onStartWithAgent={onStartWithAgent} />
+        )}
         {workspace.error && !noAccess && (
           <div role="alert" className="flex items-center gap-2 rounded-lg bg-[var(--red-soft)] px-3 py-2 text-xs text-[var(--red)]">
             <span className="flex-1">{t('intelligentWs.loadFailed')} {workspaceErrorMessage(workspace.error)}</span>
@@ -747,6 +755,9 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
             <span>{t('workspace.assignTo')}</span>
             <Dropdown size="sm" placement="top" aria-label={t('workspace.assignTarget')} value={targetAgentId} onChange={onChangeTargetAgent}
               options={agents.map((agent) => ({ value: agent.agent_id, label: agent.name }))} />
+            {!targetAgentId && (
+              <span role="status">{directory.agentsLoading ? t('workspace.loadingAgents') : t('workspace.noAgents')}</span>
+            )}
           </div>
           <ChatComposer
             compact
@@ -757,7 +768,7 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
             placeholder={t('workspace.assignPlaceholder')}
             leading={<span className="flex h-7 w-7 flex-none items-center justify-center text-[var(--muted-foreground)]"><MorphIcon icon={MessageSquare} size={14} /></span>}
             trailing={
-              <button type="submit" disabled={!prompt.trim() || sending} aria-label={sending ? t('workspace.sending') : t('workspace.send')}
+              <button type="submit" disabled={!canSend} aria-label={sending ? t('workspace.sending') : t('workspace.send')}
                 className="send-btn flex h-7 w-7 flex-none items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)] hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-30">
                 <MorphIcon icon={ArrowUp} size={14} />
               </button>

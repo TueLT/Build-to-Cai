@@ -35,7 +35,6 @@ EVENT = {"summary": "Họp kế hoạch tuần", "start": "2026-10-06T10:00:00+0
 
 @pytest.fixture(scope="module", autouse=True)
 def linked(google_fake_server):
-    google_fake_server.workspace.fake_client.granted_scopes = (*backend_module.SCOPES, *backend_module.WRITE_SCOPES)
     for subject in (HOST, GUEST):
         assert link_fake_account(google_fake_server, ORG, subject=subject).status_code == 303
 

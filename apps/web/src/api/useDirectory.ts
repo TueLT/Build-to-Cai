@@ -22,6 +22,10 @@ export interface AgentOption {
   can_execute?: boolean;
   /** Agent bind `template_update` (trợ lý quản trị, Spec 065): web hiện nút "Hỏi trợ lý" trên màn Quản trị cho agent này. */
   administers_template?: boolean;
+  /** Spec 140 §1 (ON-8): việc gợi ý khai trong Template; thiếu (danh bạ dự phòng) = không có. */
+  starters?: string[];
+  /** Skill agent đang bind: gợi ý dự phòng khi Template không khai `starters`. */
+  skills?: AgentSummary['skills'];
 }
 
 /** Agent viewer chạy được (thanh bên, mặc định "Giao cho"); không biết quyền (danh bạ dự phòng) thì giữ cả danh sách. */
@@ -57,8 +61,8 @@ export const useDirectory = () => useContext(DirectoryContext);
 async function loadAgentOptions(devUser: string, signal: AbortSignal): Promise<AgentOption[]> {
   try {
     const page = await listAllAgents({ devUser, signal });
-    return page.items.map(({ agent_id, name, description, mascot_color, can_execute, administers_template }) => ({
-      agent_id, name, description, mascot_color, can_execute, administers_template }));
+    return page.items.map(({ agent_id, name, description, mascot_color, can_execute, administers_template, starters, skills }) => ({
+      agent_id, name, description, mascot_color, can_execute, administers_template, starters, skills }));
   } catch (cause) {
     if (!(cause instanceof ApiError) || cause.kind !== 'forbidden') throw cause;
     const page = await listMembers({ devUser, signal, kind: 'agent' });

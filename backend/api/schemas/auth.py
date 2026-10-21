@@ -1,5 +1,6 @@
 """Schema của `/api/v1/auth` (Spec 057 §1): cấu hình đăng nhập, danh tính hiện tại, đăng xuất; tự đăng ký org (Spec 098)."""
 
+from datetime import datetime
 from typing import Annotated, Literal
 
 from pydantic import Field, StringConstraints
@@ -118,3 +119,33 @@ class SignupOrgCreated(ContractModel):
 
     org_id: OpaqueId
     next: str
+
+
+class SessionView(ContractModel):
+    """Một phiên đăng nhập Google còn hiệu lực của chính người gọi (Spec 112 §3). `current` = phiên của request này.
+    `user_agent` cắt ở 256 ký tự; `ip_hint` là mạng rút gọn (IPv4 /24, IPv6 /48), không phải IP đầy đủ."""
+
+    session_id: OpaqueId
+    current: bool
+    auth_method: Literal["google"]
+    created_at: datetime
+    last_seen_at: datetime
+    # Hạn tuyệt đối (phải đăng nhập lại); phiên còn hết hạn sớm hơn nếu không dùng quá `CAI_SESSION_IDLE_SECONDS`.
+    expires_at: datetime
+    user_agent: str | None = None
+    ip_hint: str | None = None
+
+
+class SessionsView(ContractModel):
+    """Phiên còn hiệu lực của chính người gọi, dùng gần nhất trước. Người mẫu (dev identity) không có phiên → rỗng.
+    `idle_timeout_seconds` = hạn khi không dùng của deployment (`CAI_SESSION_IDLE_SECONDS`) để trang giải thích cho người
+    dùng."""
+
+    items: list[SessionView]
+    idle_timeout_seconds: int
+
+
+class RevokeOtherSessionsReceipt(ContractModel):
+    """Số phiên khác vừa bị đăng xuất (phiên hiện tại giữ nguyên)."""
+
+    revoked: int

@@ -11,6 +11,8 @@
   dependency).
 - Mọi lời gọi mạng qua `opener` tiêm được (test dùng JWKS/token endpoint giả). Lỗi thành `SigninError` với mã ổn định,
   không chứa token, code hay secret.
+- E2E trình duyệt (`CAI_GOOGLE_SIGNIN_FAKE_URL`, chỉ `CAI_ENV=test`): ba endpoint trỏ sang Google giả
+  `tools/e2e/fake_google_signin.py` cùng đường dẫn; mọi bước xác minh giữ nguyên.
 """
 
 import base64
@@ -29,7 +31,7 @@ from typing import Any
 
 import jwt
 
-from runtime_config import GoogleSigninSettings
+from runtime_config import GoogleSigninSettings, google_signin_fake_url
 
 AUTHORIZATION_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
@@ -48,7 +50,7 @@ Opener = Callable[[urllib.request.Request, float], Any]
 
 
 def default_opener(request: urllib.request.Request, timeout: float) -> Any:
-    return urllib.request.urlopen(request, timeout=timeout)  # noqa: S310 — URL cố định của Google
+    return urllib.request.urlopen(request, timeout=timeout)  # noqa: S310 — URL cố định của Google (hay Google giả E2E)
 
 
 class SigninError(Exception):
@@ -77,6 +79,24 @@ def sha256_hex(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
+@dataclass(frozen=True)
+class OidcEndpoints:
+    authorization: str
+    token: str
+    jwks: str
+
+
+GOOGLE_ENDPOINTS = OidcEndpoints(AUTHORIZATION_ENDPOINT, TOKEN_ENDPOINT, JWKS_URI)
+
+
+def oidc_endpoints() -> OidcEndpoints:
+    """Endpoint OIDC của Google; E2E (`CAI_GOOGLE_SIGNIN_FAKE_URL`) trỏ sang Google giả cùng đường dẫn."""
+    fake = google_signin_fake_url()
+    if fake is None:
+        return GOOGLE_ENDPOINTS
+    return OidcEndpoints(f"{fake}/o/oauth2/v2/auth", f"{fake}/token", f"{fake}/oauth2/v3/certs")
+
+
 def authorization_url(settings: GoogleSigninSettings, *, state: str, nonce: str) -> str:
     params = {
         "client_id": settings.client_id, "redirect_uri": settings.redirect_uri, "response_type": "code",
@@ -84,7 +104,7 @@ def authorization_url(settings: GoogleSigninSettings, *, state: str, nonce: str)
         "code_challenge": code_challenge(pkce_verifier(settings.session_secret, state)),
         "code_challenge_method": "S256",
     }
-    return f"{AUTHORIZATION_ENDPOINT}?{urllib.parse.urlencode(params)}"
+    return f"{oidc_endpoints().authorization}?{urllib.parse.urlencode(params)}"
 
 
 @dataclass(frozen=True)
@@ -106,7 +126,7 @@ def _read(response: Any) -> bytes:
 class JwksCache:
     """Khóa công khai của Google theo `kid`; tải lại khi hết hạn cache hoặc gặp kid lạ (Google xoay khóa)."""
 
-    def __init__(self, *, uri: str = JWKS_URI, opener: Opener = default_opener,
+    def __init__(self, *, uri: str | None = None, opener: Opener = default_opener,
                  clock: Callable[[], float] = time.monotonic) -> None:
         self._uri = uri
         self._opener = opener
@@ -117,7 +137,8 @@ class JwksCache:
 
     def _fetch(self) -> None:
         try:
-            with self._opener(urllib.request.Request(self._uri), HTTP_TIMEOUT_SECONDS) as response:
+            uri = self._uri or oidc_endpoints().jwks
+            with self._opener(urllib.request.Request(uri), HTTP_TIMEOUT_SECONDS) as response:
                 raw = _read(response)
                 cache_control = str(getattr(response, "headers", {}).get("Cache-Control", "") or "")
         except SigninError:
@@ -161,7 +182,7 @@ class GoogleSigninClient:
             "redirect_uri": settings.redirect_uri, "grant_type": "authorization_code",
             "code_verifier": pkce_verifier(settings.session_secret, state),
         }).encode("ascii")
-        request = urllib.request.Request(TOKEN_ENDPOINT, data=body, method="POST",
+        request = urllib.request.Request(oidc_endpoints().token, data=body, method="POST",
                                          headers={"Content-Type": "application/x-www-form-urlencoded"})
         try:
             with self._opener(request, HTTP_TIMEOUT_SECONDS) as response:

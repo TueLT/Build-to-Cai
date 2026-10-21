@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from computer.netpolicy import PolicyError, normalize_pattern
 from runtime_config import ConfigurationError, deployment_environment
 
-BROWSER_BACKENDS = ("local", "agentcore")
+BROWSER_BACKENDS = ("local", "agentcore", "ecs")
 DESKTOP_BACKENDS = ("local", "ecs")
 
 

@@ -117,6 +117,10 @@ READ_ROUTES = [
     # Spec 054 §1: chế độ duyệt của chính người dùng.
     ("get", "/api/v1/me/preferences"),
     ("put", "/api/v1/me/preferences"),
+    # Spec 112 §3: phiên đăng nhập của chính mình.
+    ("get", "/api/v1/me/sessions"),
+    ("delete", "/api/v1/me/sessions/{session_id}"),
+    ("post", "/api/v1/me/sessions/revoke-others"),
     ("get", "/api/v1/agent-activity"),
     ("get", "/api/v1/settings/model"),
     ("get", "/api/v1/settings/model/revisions"),

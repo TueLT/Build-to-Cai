@@ -64,6 +64,10 @@ HINTS = {
     "not_found": "Không thấy thư mục/file, hoặc tài khoản Google của org chưa được chia sẻ.",
     "unavailable": "Không kết nối được MCP server Google.",
 }
+# Spec 131: server Google trên connector kit báo mã chung của kit (Spec 130 §4); trạng thái corpus giữ mã cũ để bản ghi
+# đã lưu, gợi ý `HINTS` và màn quản trị không đổi.
+ACCOUNT_CODE_ALIASES = {"account_not_connected": "google_not_connected",
+                        "account_reauth_required": "google_reauth_required"}
 
 
 class CorpusSourceError(Exception):
@@ -139,6 +143,7 @@ class WorkspaceDriveLoader:
                 raise CorpusSourceError(error.code, error.message) from None
             if result.is_error:
                 code = remote_error_code(result) or "tool_error"
+                code = ACCOUNT_CODE_ALIASES.get(code, code)
                 raise CorpusSourceError(code, f"MCP server Google báo lỗi {code} khi chạy {tool}")
             text, _ = result_text(result)
             try:

@@ -427,8 +427,10 @@ export function useConversation(
   }, [devUser, startPolling]);
 
   /** Spec 055 §4: Điều hướng riêng một run của request đang chạy của viewer; `sourceMessageId` khi "Áp dụng" tin của
-   * người khác. Run nhận chỉ dẫn ở lượt model kế tiếp. */
-  const steer = useCallback(async (request: RequestView, run: RunView, text: string, sourceMessageId?: string) => {
+   * người khác. Run nhận chỉ dẫn ở lượt model kế tiếp. Spec 049 (`fallbackToMessage`, chữ gõ khi việc đang chạy): việc
+   * đã xong hoặc đổi trạng thái trước khi chỉ dẫn tới (409) → gửi chữ thành tin mới, không mất chữ người đã gõ. */
+  const steer = useCallback(async (request: RequestView, run: RunView, text: string, sourceMessageId?: string,
+    options?: { fallbackToMessage?: boolean }) => {
     const current = generation.current;
     setError(null);
     try {
@@ -437,9 +439,12 @@ export function useConversation(
       }, { devUser });
       if (current === generation.current) { changed.current(); startPolling(); }
     } catch (cause) {
-      if (current === generation.current) setError(asApiError(cause));
+      if (current !== generation.current) return;
+      const error = asApiError(cause);
+      if (options?.fallbackToMessage && error.status === 409) await sendMessage(text);
+      else setError(error);
     }
-  }, [devUser, startPolling]);
+  }, [devUser, startPolling, sendMessage]);
 
   /** Spec 055 §4: Dừng riêng một run; run con kết thúc ở điểm an toàn kế tiếp, cha làm tiếp. */
   const stopRun = useCallback(async (run: RunView) => {

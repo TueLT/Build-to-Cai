@@ -12,7 +12,7 @@ from computer.browser import BrowserDriver, BrowserError, StaleRef, SubmitGate
 from computer.cdp import CDPConnection
 from tests.computer_support import computer_env, fixture_site, local_rules, local_session, requires_chromium  # noqa: F401
 
-pytestmark = requires_chromium
+pytestmark = [requires_chromium, pytest.mark.goal("G1")]
 
 
 def _driver(backend, handle):

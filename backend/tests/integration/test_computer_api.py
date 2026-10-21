@@ -174,6 +174,7 @@ def test_session_routes_are_for_the_owner_and_admin_sees_org_sessions(world):
                        headers=who(MANAGER)).status_code == 422
 
 
+@pytest.mark.goal("G3")
 def test_live_view_streams_frames_and_only_the_controller_types(world):
     session_id = world.open()
     world.go(session_id, "/contact")
@@ -225,6 +226,7 @@ def test_live_view_streams_frames_and_only_the_controller_types(world):
 
 
 @pytest.mark.parametrize("case", ["garbage", "other_session"])
+@pytest.mark.goal("G3")
 def test_live_view_rejects_bad_tickets(world, case):
     session_id = world.open()
     ticket = world.ticket(session_id)["ticket"]
@@ -252,6 +254,7 @@ def test_live_view_rejects_a_foreign_origin(world):
         assert ws.recv(timeout=10)  # cùng host: được xem
 
 
+@pytest.mark.goal("G1", "G3")
 def test_private_sign_in_fills_the_page_and_values_stay_out_of_trace_audit_and_logs(world, caplog):
     caplog.set_level(logging.DEBUG)
     session_id = world.open()
@@ -319,6 +322,7 @@ def test_private_sign_in_fills_the_page_and_values_stay_out_of_trace_audit_and_l
     assert client.get(f"{V1}/saved-logins", headers=who(MANAGER)).json()["items"] == []
 
 
+@pytest.mark.goal("G5")
 def test_network_policy_is_versioned_and_resets_end_sessions(world):
     client = world.client
     assert client.get(f"{V1}/policy", headers=who(MANAGER)).status_code == 403

@@ -36,7 +36,7 @@ from tests.computer_support import (  # noqa: F401
     start_site,
 )
 
-pytestmark = requires_chromium
+pytestmark = [requires_chromium, pytest.mark.goal("G5")]
 
 AGENT = "agent-web"
 SHOP_ONLY = {"mode": "allowlist", "allow": ["shop.localhost"]}

@@ -17,6 +17,8 @@ from computer.netpolicy import (
     parse_navigation_url,
 )
 
+pytestmark = pytest.mark.goal("G5")
+
 
 @pytest.mark.parametrize("raw, expected", [
     ("Example.COM", "example.com"), ("*.example.com", "*.example.com"), ("bücher.de", "xn--bcher-kva.de"),

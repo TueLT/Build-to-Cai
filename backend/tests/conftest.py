@@ -24,6 +24,9 @@ from pathlib import Path
 import pytest
 
 os.environ.setdefault("CAI_ENV", "test")
+# Template GSM trong repo cần trần tổng skill 16000 như deployment chạy nó (.env.example); default code giữ 12000.
+# Đặt ở đây để mọi test nạp GSM chạy được mà không cần .env (CI, `npm run test:api`); test kiểm trần tự setenv.
+os.environ.setdefault("CAI_TEMPLATE_AGENT_SKILLS_MAX_TOKENS", "16000")
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "tools" / "mcp_fixture"))
@@ -31,6 +34,16 @@ sys.path.insert(0, str(REPO / "tools" / "mcp_fixture"))
 import servicedesk_server  # noqa: E402 — cần sys.path ở trên
 
 from tests.mcp_support import DIRECTORY_FILE_ENV, GOOGLE_TOKEN_ENV, directory_yaml, load_google_server  # noqa: E402
+
+# Marker `goal` và `--goal-report` của scorecard production (tests/goal_plugin.py); hook nạp theo tên trong conftest.
+# `pytest_configure` của plugin gọi trong `pytest_configure` dưới đây (một module chỉ có một hook mỗi tên).
+from tests.goal_plugin import (  # noqa: E402,F401
+    pytest_addoption,
+    pytest_collection_modifyitems,
+    pytest_runtest_logreport,
+    pytest_sessionfinish,
+)
+from tests.goal_plugin import pytest_configure as goal_pytest_configure  # noqa: E402
 
 os.environ[GOOGLE_TOKEN_ENV] = f"test-shared-{secrets.token_hex(8)}"
 
@@ -74,6 +87,7 @@ def pytest_configure(config):
     không mang phạm vi (đóng khi thiếu) trừ khi bọc bằng `persistence.tenancy.in_current_scope`."""
     from persistence.tenancy import _scope, DbScope
 
+    goal_pytest_configure(config)
     _scope.set(DbScope(system="test: code của test"))
 
 

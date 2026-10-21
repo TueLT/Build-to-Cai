@@ -30,6 +30,9 @@ TemplateId = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_][a-z0-9_-]{0,6
 EffectType = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
 ToolId = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
 NonEmpty = Annotated[str, StringConstraints(min_length=1)]
+# Spec 140 §1 (ON-8): việc gợi ý để bắt đầu với agent; người dùng bấm thì câu điền vào ô nhập để sửa trước khi gửi.
+Starter = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+MAX_STARTERS = 6
 # Giá trị tham số connector: scalar JSON hoặc danh sách chuỗi (Spec 032: `allowed_folders`, `file_ids`); chuỗi có thể
 # là `env:NAME` (giá trị lấy lúc chạy). Model tham số của từng connector quyết định field nào nhận danh sách.
 ParamValue = str | int | float | bool | list[str]
@@ -197,6 +200,16 @@ class AgentMember(_Model):
     reasoning_effort: Literal["minimal", "low", "medium", "high"] | None = None
     # Màu mascot do admin chọn; không khai = giao diện tự gán. Chỉ hiển thị, không ảnh hưởng runtime.
     mascot_color: MascotColor | None = None
+    # Spec 140 §1 (ON-4, ON-8): việc gợi ý khi hội thoại với agent còn trống (≤ 6 câu, mỗi câu ≤ 200 ký tự). Chỉ hiển thị,
+    # không vào prompt của run.
+    starters: tuple[Starter, ...] = Field(default=(), max_length=MAX_STARTERS)
+
+    @field_validator("starters")
+    @classmethod
+    def _unique_starters(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        if len(set(value)) != len(value):
+            raise ValueError("starters không được khai trùng")
+        return value
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler):
@@ -212,6 +225,8 @@ class AgentMember(_Model):
             value.pop("reasoning_effort", None)
         if self.mascot_color is None:
             value.pop("mascot_color", None)
+        if not self.starters:
+            value.pop("starters", None)
         return value
 
 

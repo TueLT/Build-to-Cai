@@ -15,7 +15,8 @@ Placeholder lấy từ context do harness dựng, không từ kịch bản:
 - giá trị chuỗi đúng bằng `$effect_candidate` → ứng viên đầu tiên của effect cùng `proposal.action`;
   `$task_candidate` → member đầu tiên có relation `task_candidate`;
   `$metric_source_ids` → danh sách source_id của kết quả `metrics_query` status ok (của run và run con);
-  `$tool_source_ids` → danh sách source_id evidence của kết quả tool connector status ok (run và run con);
+  `$tool_source_ids` → danh sách source_id evidence của kết quả tool connector status ok (run và run con; nguồn tool con
+  chưa cite mà run cha chỉ thấy dạng handle `uncited_sources`, Spec 050 §7, cũng tính);
   `$attachment_source_ids` → `file:<file_id>` của file đính kèm được đưa cho run (Spec 026).
 - trong chuỗi: `{objective}`, `{requested_skill}` (skill `/<id>` được yêu cầu và đang bind cho agent,
   hoặc `không có`), `{bound_skills}`, `{template_version}`, `{human_results}`, `{child_summaries}`,
@@ -310,7 +311,11 @@ def _metric_source_ids(context: ModelContext) -> list[str]:
 def _tool_source_ids(context: ModelContext) -> list[str]:
     results = [*context.tool_results,
                *(item for child in context.child_results.values() for item in child.tool_results)]
-    return sorted({item.source_ref.source_id for result in results if result.status == "ok" for item in result.evidence})
+    ids = {item.source_ref.source_id for result in results if result.status == "ok" for item in result.evidence}
+    # View cô đọng của run cha (Spec 050 §7) bỏ evidence tool con chưa cite, chỉ giữ handle: model thật vẫn cite được.
+    ids.update(source.source_id for child in context.child_results.values() for source in child.uncited_sources
+               if source.provider == "mcp")
+    return sorted(ids)
 
 
 def _attachments_text(context: ModelContext) -> str:

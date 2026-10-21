@@ -32,7 +32,6 @@ from tests.mcp_support import load_google_server, use_directory
 from tests.signin_support import SIGNIN_ENV, FakeGoogle
 
 google_module = load_google_server()
-oauth = google_module.sys.modules["oauth"]
 EMAIL = "desk-head.chain@example.test"
 RETURN_ORIGIN = "http://127.0.0.1:5999"
 START = "/api/v1/auth/google/start"
@@ -104,12 +103,18 @@ def sign_in(client, google, *, email=EMAIL, next_path="/conversations"):
                       headers={"Cookie": f"{STATE_COOKIE}={cookies(started)[STATE_COOKIE]}"})
 
 
-def consent_links(url: str) -> list[str]:
-    """Trang đồng ý giả của MCP server: [Cho phép (tài khoản login_hint), Từ chối, Cho phép bằng tài khoản khác]."""
+def consent_links(url: str) -> tuple[str, str, str]:
+    """Màn đồng ý giả của server Google (connector kit): (Cho phép bằng tài khoản login_hint, Từ chối, Cho phép bằng
+    tài khoản khác). Tài khoản theo login_hint đứng đầu danh sách, như Google chọn sẵn."""
     page = httpx2.get(url)
     assert page.status_code == 200, page.text
-    return [urllib.parse.urljoin(url, part.split('"')[0].replace("&amp;", "&"))
-            for part in page.text.split('href="')[1:]]
+    links = []
+    for part in page.text.split('<a href="')[1:]:
+        href, _, rest = part.partition('">')
+        links.append((rest.split("</a>")[0], urllib.parse.urljoin(url, href.replace("&amp;", "&"))))
+    allows = [href for label, href in links if label.startswith("Cho phép bằng ")]
+    (deny,) = [href for label, href in links if label == "Từ chối"]
+    return allows[0], deny, allows[1]
 
 
 def back_into_cai(client, mcp_redirect) -> str:
@@ -123,7 +128,7 @@ def back_into_cai(client, mcp_redirect) -> str:
 
 
 def personal_status(server) -> dict:
-    return server.workspace.accounts.status(ORG_B, DESK_HEAD)
+    return server.manager.status(ORG_B, DESK_HEAD)
 
 
 def linked_audits(engine) -> list:
@@ -152,9 +157,12 @@ def test_signin_chains_to_calendar_consent_for_same_account_then_lands_at_next(c
     again = sign_in(client, google)
     assert again.headers["location"] == "/conversations" and SESSION_COOKIE in cookies(again)
     # Hết hạn / bị thu hồi (reauth_required) → mời kết nối lại.
-    record = server.workspace.accounts.store.get(oauth.account_key(ORG_B, DESK_HEAD))
-    server.workspace.accounts.store.put(oauth.account_key(ORG_B, DESK_HEAD),
-                                        {"status": "reauth_required", "email": record["email"], "scopes": []})
+    server.workspace.revoke_all()
+    with pytest.raises(google_module.BackendError) as revoked:
+        server.workspace.backend_for(ORG_B, DESK_HEAD)  # lời gọi tool kế tiếp: làm mới token → invalid_grant
+    assert revoked.value.code == "account_reauth_required"
+    server.workspace.restore_all()
+    assert personal_status(server)["status"] == "reauth_required"
     assert sign_in(client, google).headers["location"].startswith(f"{server.origin}/oauth/fake-consent?")
 
 
@@ -177,7 +185,7 @@ def test_other_google_account_is_refused_and_not_stored(chain):
     assert back_into_cai(client, httpx2.get(other)) == \
         "/conversations?calendar=error&connector=google-personal&reason=account_mismatch"
     assert personal_status(server)["status"] == "not_connected"
-    assert len(server.workspace.fake_client.revoked) == 1  # token của tài khoản khác bị thu hồi ngay
+    assert len(server.workspace.sim.revoked_tokens) == 1  # token của tài khoản khác bị thu hồi ngay
 
 
 def test_no_chain_when_connector_not_enabled_or_mcp_down(chain, engine, tmp_path, monkeypatch, mcp_fixture_server):
@@ -213,5 +221,5 @@ def test_connections_page_link_sends_expected_email_only_for_linked_people(chain
     plain = client.post("/api/v1/connectors/my/google-personal/account-link", headers=headers).json()
     assert "login_hint" not in plain["authorization_url"]
     allow = consent_links(plain["authorization_url"])[0]
-    assert httpx2.get(allow).headers["location"].endswith("oauth=connected")
-    assert personal_status(server)["email"] == oauth.FAKE_ACCOUNT_EMAIL
+    assert "oauth=connected&account=" in httpx2.get(allow).headers["location"]
+    assert personal_status(server)["email"] == google_module.FAKE_ACCOUNT_EMAIL

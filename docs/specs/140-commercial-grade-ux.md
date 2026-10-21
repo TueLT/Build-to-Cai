@@ -70,18 +70,29 @@ hộp việc cần duyệt, trợ giúp và góp ý, và các check tự động
 
 ## 1. Lần chạy đầu (D1–D3)
 
-- **Giới thiệu của agent.** Hội thoại trống với một agent hiện thẻ giới thiệu: mascot, tên, vị trí, một câu "Tôi là …,
-  tôi có thể giúp …" (mô tả của agent trong Template; thiếu thì câu chung), và tối đa 4 gợi ý dạng nút. Bấm gợi ý điền vào ô
-  nhập (không gửi ngay) để người dùng sửa trước khi gửi.
-- **Nguồn gợi ý** theo thứ tự: `starters` (danh sách chuỗi, tối đa 6, mỗi chuỗi ≤ 200 ký tự) khai trong agent của
-  Template; skill đã bind của agent (`Dùng skill {tên}: {mô tả ngắn}`); không có gì thì không hiện gợi ý. API: thêm
-  `starters: list[str]` vào cấu hình agent (`GET /agents/{id}/configuration`), validate ở template loader.
-- **"Bắt đầu" trên Trang chính** (widget hệ thống, đầu trang, cho người mới): các bước, mỗi bước có nút đi tới chỗ làm:
-  1. Giao việc đầu tiên cho agent (có hội thoại nào chưa).
-  2. Kết nối tài khoản (có connector cá nhân trong danh mục thì: đã kết nối ít nhất một).
-  3. Chọn chế độ duyệt (đã lưu preference).
-  4. Xem một kết quả (có task hoàn tất).
-  Ẩn bằng nút "Ẩn" (lưu ở `localStorage` theo người, vì chỉ là tiện ích hiển thị); xong cả bốn thì tự ẩn.
+- **Giới thiệu của agent.** Hội thoại trống với một agent giữ khung hiện có (mascot vẫy tay, câu chào có tên agent) và
+  thêm một dòng "Việc tôi làm: {mô tả}" (mô tả của agent trong Template; thiếu thì không có dòng này), cùng tối đa 4 gợi ý
+  dạng nút dưới ô nhập. Bấm gợi ý điền vào ô nhập (không gửi ngay) để người dùng sửa trước khi gửi. Phòng nhiều agent
+  không có giới thiệu và gợi ý.
+- **Nguồn gợi ý** theo thứ tự: `starters` (danh sách chuỗi, tối đa 6, mỗi chuỗi 1–200 ký tự sau khi bỏ khoảng trắng hai
+  đầu, không trùng) khai trong agent của Template; không có thì skill đang bind của agent (nhãn là tên skill, mô tả là
+  tooltip, bấm thì điền `/{skill_id} ` để người dùng gõ tiếp yêu cầu); không có gì thì không hiện gợi ý. Không có thẻ gợi
+  ý chung viết cứng trong core (thẻ chung cũ đã bỏ 14/10). API: `starters` và `skills` (id, tên, mô tả của skill đang
+  bind) nằm trong `GET /agents` (`AgentSummary`), vì người dùng thường không có quyền `agent.read` để đọc
+  `/agents/{id}/configuration`; template loader validate `starters`. Template `starter` khai 4 gợi ý cho Admin assistant;
+  GSM chưa khai (chữ skill/tool của GSM còn tạm, rule 17).
+- **"Bắt đầu với cAI" trên Trang chính** (thẻ hệ thống đầu Trang chính, dưới lời chào, không phải widget kéo thả):
+  - Trái, "Gặp đội của bạn" (ON-2, ON-3): các agent người dùng chạy được (tối đa 4, còn lại gom một dòng), mascot, tên,
+    mô tả, nút "Bắt đầu" mở hội thoại mới với agent đó. Agent có `starters` đứng trước, rồi agent có skill, để bước
+    "Giao việc" mở agent có gợi ý.
+  - Phải, các bước, mỗi bước chưa xong có nút đi tới chỗ làm:
+    1. Giao việc đầu tiên cho agent (có hội thoại nào chưa).
+    2. Kết nối tài khoản (chỉ khi danh mục có connector cá nhân đang bật: đã kết nối ít nhất một).
+    3. Chọn chế độ duyệt (preference đã lưu ít nhất một lần, `version > 0`).
+    4. Xem một kết quả (có task hoàn tất).
+  - Ẩn bằng nút "Ẩn" (lưu ở `localStorage` theo người, vì chỉ là tiện ích hiển thị); xong mọi bước thì tự ẩn. Thẻ chỉ vẽ
+    khi đã có đủ danh bạ agent, preference và danh mục connector, để không hiện rồi biến mất. Không hiện khi người dùng
+    không có quyền vào space hoặc không có agent nào.
 
 ## 2. Lỗi, mất mạng, không có quyền (D11)
 
@@ -303,3 +314,12 @@ Cập nhật theo từng PR.
   `scrollable-region-focusable` của danh sách phím tắt ở màn 1280×720). Browser test `tests/e2e/ux-help.spec.ts`
   (`@goal:E6`, `@ns:ER-2`, `@ns:ER-3`); cổng axe thêm `/help`, hộp thoại góp ý và tab Góp ý. Ảnh:
   `/mnt/project-files/reviews/step-8/pr5-help/`.
+- PR 5b (D11, ER-1): ô "Giao việc" ở Trang chính (cả bản widget) và ô soạn của hội thoại mới giữ nút gửi khi chưa biết agent
+  nhận việc (danh bạ agent chưa về, hoặc org chưa có agent), kèm dòng "Đang tải danh sách agent…" hoặc "Tổ chức chưa có
+  agent nào để giao việc."; `no_target_agent` có câu riêng thay cho câu 422 chung. Browser test thêm ở
+  `tests/e2e/ux-errors.spec.ts`. Ảnh: `/mnt/project-files/reviews/step-8/pr5b-home-send/`.
+- PR 6 (D1–D3, D19; ON-2, ON-3, ON-4, ON-5, ON-8, E1): thẻ "Bắt đầu với cAI" trên Trang chính (gặp đội, các bước tính
+  từ dữ liệu thật, ẩn được), hội thoại trống có dòng "Việc tôi làm" và gợi ý từ `starters` của Template hoặc skill đang
+  bind; `starters` trong model Template (validate, tài liệu ở `docs/guides/template-guide.md`), `starters` và `skills`
+  trong `GET /agents`. Browser test `tests/e2e/ux-onboarding.spec.ts` (`@goal:E1`, `@ns:ON-2`…`@ns:ON-8`); cổng axe thêm
+  thẻ Bắt đầu và hội thoại trống có gợi ý. Ảnh: `/mnt/project-files/reviews/step-8/pr6-onboarding/`.

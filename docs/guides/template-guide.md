@@ -199,6 +199,19 @@ reasoning_effort: high    # minimal | low | medium | high; không khai = theo m�
   lại không có tham số (như cơ chế hiện có của catalog).
 - Sửa được ở tab Cấu hình của hồ sơ agent, trang Thành viên (người có `agent.configure`); run đang chạy giữ giá trị đã pin.
 
+**`starters` — việc gợi ý để bắt đầu (Spec 140 §1, tùy chọn):**
+
+```yaml
+starters:
+  - Rà soát tồn kho kho A tuần này
+  - Mặt hàng nào sắp hết hàng?
+```
+
+- Tối đa 6 câu, mỗi câu tối đa 200 ký tự, không trùng. Hiện thành nút dưới ô nhập khi hội thoại với agent còn trống và
+  trong thẻ "Gặp đội của bạn" ở Trang chính; bấm thì câu chỉ điền vào ô nhập để người dùng sửa trước khi gửi.
+- Không khai thì app gợi ý skill agent đang bind (gõ sẵn `/skill`); không có skill thì không có gợi ý. Chỉ để hiển thị,
+  không vào prompt của run. Viết như một yêu cầu thật, cụ thể theo công việc của space.
+
 **Phạm vi tài nguyên theo agent — `connector_scopes` (Spec 039):** tool khai **một lần** trong `tools.yaml`; agent nào
 được thấy/ghi tài nguyên nào (ví dụ thư mục Drive) khai ngay trên agent, tách đọc và ghi:
 

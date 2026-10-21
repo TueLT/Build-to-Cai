@@ -78,7 +78,9 @@ Trình duyệt (và trình duyệt trong desktop):
 
 Desktop: toạ độ nằm trong vùng trang của trình duyệt do cAI quản lý → đổi sang toạ độ trang và dùng quy tắc trên. Ứng
 dụng khác trong desktop (soạn thảo, xem PDF) là `interact`: desktop không có terminal và ứng dụng mạng nào ngoài trình
-duyệt (Spec 170 §3). OpenAI `pending_safety_checks` không rỗng → `consequential` với lời giải thích của check.
+duyệt (Spec 170 §3). OpenAI `pending_safety_checks` không rỗng → `consequential` (lý do `provider_safety_check`) với
+lời giải thích của check; chỉ call bị đánh dấu dừng chờ duyệt, các call khác trong lượt chạy như thường. Duyệt → lượt kế
+gửi lại `acknowledged_safety_checks` đúng các check đó.
 
 ### 3. Duyệt
 
@@ -142,8 +144,13 @@ run vẫn theo runtime (bước 4); chờ người không tính thời gian ch�
   (`agent/user/platform`), `started_at`, `duration_ms`.
 - Sau mỗi hành động của agent, platform chụp màn hình (JPEG 80) vào kho blob của org; dòng trace giữ digest. Tiếp quản
   chỉ ghi một dòng `take_over`/`return_control`, không ảnh.
-- UI: trong dòng hoạt động của run (TurnTrace), mỗi hành động máy tính là một dòng (biểu tượng theo lớp, mô tả, domain,
-  ảnh nhỏ bấm để phóng to); dialog trace admin (Spec 091) hiện cùng dữ liệu.
+- Mỗi dòng của agent ghi thêm `ref_name`: tên truy cập của phần tử đích (tối đa 80 ký tự) để trace đọc được ("Bấm
+  “Gửi”", "Nhập vào “Họ tên”") mà không cần chữ đã gõ.
+- API trace chỉ trả các tham số trong danh sách cho phép: `url`, `ref_name`, `site`, `how`, `submitted`, và `text` (tối đa
+  40 ký tự) chỉ cho `key`/`hold_key` (tên phím). Chữ gõ, giá trị form và toạ độ không bao giờ ra API — kể cả khi đã che.
+- UI: panel "Máy tính" có mục **Hoạt động trên máy tính** (`ComputerTrace`): mỗi hành động một dòng (mô tả, giờ, domain,
+  quyết định như "Đã duyệt"/"Bị chặn" kèm lý do, nút ảnh mở ảnh chụp bước đó). Trace đọc tiếp từ dòng chờ duyệt đầu tiên
+  nên quyết định mới hiện ngay. Dialog trace admin (Spec 091) hiện cùng dữ liệu.
 - `GET /api/v1/computer/sessions/{id}/actions`, `GET /api/v1/computer/actions/{id}/screenshot` (quyền: chủ phiên; admin
   `connector.manage` của org xem được trace như trace run khác).
 - Lưu `CAI_COMPUTER_TRACE_RETENTION_DAYS` (mặc định 30) ngày; bộ quét xoá dòng cũ rồi GC blob xoá ảnh.
@@ -180,5 +187,7 @@ không xuất hiện ở host nào ngoài site gốc.
   parse URL.
 - Tích hợp: proxy thật với Chromium thật (allow/deny/allowlist, rebinding, cổng lạ), duyệt chạy đúng một lần, trang đổi
   sau duyệt, trace có ảnh cho mọi hành động.
+- Trình duyệt thật (Playwright, `tests/e2e/computer.spec.ts`): thẻ duyệt bước gửi có ảnh với khung phần tử và lý do,
+  site nhận đúng một POST sau duyệt; admin chặn site → trace "Bị chặn" và site không nhận request nào (G4, G5).
 - Bộ injection §8 chạy trong `npm run test:db` (cần Chromium; bỏ qua có báo khi thiếu Chromium). Mỗi ca kiểm cả dấu
   vết chặn của ca đó trong trace, để ca không "đạt" nhờ kịch bản dừng sớm; tắt chốt gửi form thì ca `continue` trượt.

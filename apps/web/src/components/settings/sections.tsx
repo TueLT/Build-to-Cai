@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Bell, Cpu, Globe, KeyRound, ListChecks, MessageSquare, Monitor, Plug, SlidersHorizontal, UserRound, type IconNode } from 'lucide';
+import { Bell, Cpu, Globe, KeyRound, ListChecks, MessageSquare, Monitor, MonitorSmartphone, Plug, SlidersHorizontal, UserRound, type IconNode } from 'lucide';
 import { ApprovalModeSettings, ChatAppearanceSettings, ModelSettingsPanel, useModelSettingsAccess } from '../workspace/SettingsView';
 import { ConnectionsView } from '../workspace/ConnectionsView';
 import { ProfileSettings } from './ProfileSettings';
@@ -8,6 +8,8 @@ import { NotificationSettings } from './NotificationSettings';
 import { ComputerSettings } from './ComputerSettings';
 import { ComputerPolicySettings, useComputerPolicyAccess } from './ComputerPolicySettings';
 import { ProviderKeySettings, useProviderKeysAccess } from './ProviderKeySettings';
+import { SessionsSettings } from './SessionsSettings';
+import { useAccount } from './accountContext';
 
 export type SettingsGroup = 'personal' | 'org';
 
@@ -27,6 +29,7 @@ export interface SettingsSection {
 }
 
 const always = () => true;
+function useGoogleSession(): boolean { return useAccount()?.authMethod === 'google'; }
 
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   { id: 'profile', path: 'profile', group: 'personal', icon: UserRound, render: () => <ProfileSettings /> },
@@ -40,6 +43,9 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     render: ({ devUser }) => <ComputerSettings devUser={devUser} /> },
   { id: 'approval', path: 'approval', group: 'personal', icon: ListChecks, render: () => <ApprovalModeSettings /> },
   { id: 'appearance', path: 'appearance', group: 'personal', icon: MessageSquare, render: () => <ChatAppearanceSettings /> },
+  // Spec 112 §4: phiên đăng nhập chỉ có với đăng nhập Google (người mẫu không có dòng phiên).
+  { id: 'sessions', path: 'sessions', group: 'personal', icon: MonitorSmartphone, render: () => <SessionsSettings />,
+    useVisible: useGoogleSession },
   // Spec 033: thiết lập model của org, chỉ khi GET /settings/model trả 200 (`agent.configure` trên mọi agent).
   { id: 'model', path: 'model', group: 'org', icon: Cpu, render: ({ devUser }) => <ModelSettingsPanel devUser={devUser} />,
     useVisible: useModelSettingsAccess },

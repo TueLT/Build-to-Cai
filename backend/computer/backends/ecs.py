@@ -1,6 +1,7 @@
-"""Backend desktop trên AWS ECS Fargate (Spec 170 §3). **Tắt** tới khi có AWS (`CAI_COMPUTER_DESKTOP_BACKEND=ecs`).
+"""Backend ECS Fargate cho máy tính của agent (Spec 170 §3). **Tắt** tới khi có AWS (`CAI_COMPUTER_DESKTOP_BACKEND=ecs`,
+và `CAI_COMPUTER_BROWSER_BACKEND=ecs` để trình duyệt cũng chạy ở đây thay vì AgentCore).
 
-Mỗi phiên một task `cai-desktop` (image `infra/computer/Dockerfile.desktop`, `sessiond --from-env`, cổng 7070) trong
+Mỗi phiên (desktop hoặc chỉ trình duyệt) một task `cai-desktop` (image `infra/computer/Dockerfile.desktop`, `sessiond --from-env`, cổng 7070) trong
 subnet riêng của bước 2 (không public IP, NACL chặn dải riêng, SG chỉ cho worker/API vào 7070 và ra 80/443). Task Fargate
 là sandbox (microVM). Token: task chỉ nhận sha256 của token (`CAI_SESSIOND_TOKEN_SHA256`) nên `DescribeTasks` không lộ
 token; worker giữ token đã mã hoá trong DB.
@@ -34,7 +35,7 @@ def _csv(name: str) -> list[str]:
 
 class EcsBackend(ComputerBackend):
     name = "ecs"
-    kinds = frozenset({"desktop"})
+    kinds = frozenset({"browser", "desktop"})
 
     def __init__(self, *, cluster: str, task_definition: str, subnets: list[str], security_groups: list[str],
                  region: str | None = None, client=None, sleep=time.sleep) -> None:
@@ -71,12 +72,12 @@ class EcsBackend(ComputerBackend):
             raise BackendUnavailable(f"ECS lỗi: {code}") from None
 
     def start(self, request: StartRequest) -> Handle:
-        if request.kind != "desktop":
-            raise BackendUnavailable("Backend ECS chỉ chạy phiên desktop")
+        if request.kind not in self.kinds:
+            raise BackendUnavailable(f"Backend ECS không chạy loại {request.kind}")
         token = secrets.token_urlsafe(32)
         environment = [
             {"name": "CAI_SESSIOND_TOKEN_SHA256", "value": hashlib.sha256(token.encode()).hexdigest()},
-            {"name": "CAI_SESSIOND_KIND", "value": "desktop"},
+            {"name": "CAI_SESSIOND_KIND", "value": request.kind},
             {"name": "CAI_SESSIOND_RULES", "value": json.dumps(request.rules.to_json(), separators=(",", ":"))},
             {"name": "CAI_SESSIOND_VIEWPORT", "value": f"{request.viewport[0]}x{request.viewport[1]}"},
             {"name": "CAI_SESSIOND_MAX_SECONDS", "value": str(request.max_seconds)},
@@ -98,7 +99,7 @@ class EcsBackend(ComputerBackend):
         task_arn = result["tasks"][0]["taskArn"]
         try:
             address = self._wait_running(task_arn)
-            handle = Handle(session_id=request.session_id, backend=self.name, kind="desktop", external_id=task_arn,
+            handle = Handle(session_id=request.session_id, backend=self.name, kind=request.kind, external_id=task_arn,
                             endpoint=f"http://{address}:{SESSIOND_PORT}", token=token)
             self._wait_healthy(handle)
             params = {"profile": base64.b64encode(request.profile_archive).decode()} if request.profile_archive else {}

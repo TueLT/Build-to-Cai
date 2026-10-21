@@ -43,13 +43,15 @@ export interface ApprovalModeState {
   /** Preference thông báo (null khi server chưa trả). */
   notifications: NotificationPreferences | null;
   setNotifications: (next: NotificationPreferences) => Promise<void>;
+  /** Version preference trên server (0 = chưa lưu lần nào); thẻ "Bắt đầu" (Spec 140 §1) coi > 0 là đã chọn. */
+  version: number;
 }
 
 /** Ngoài provider (test component lẻ): mặc định `auto`, đổi không làm gì. */
 const DEFAULT_STATE: ApprovalModeState = {
   mode: 'auto', effective: 'auto', orgDisabled: false, loaded: false, saving: false, error: null,
   setMode: async () => {}, freebusyShared: true, setFreebusyShared: async () => {},
-  locale: null, setLocale: async () => {}, notifications: null, setNotifications: async () => {},
+  locale: null, setLocale: async () => {}, notifications: null, setNotifications: async () => {}, version: 0,
 };
 
 export const ApprovalModeContext = createContext<ApprovalModeState>(DEFAULT_STATE);
@@ -131,7 +133,7 @@ export function useApprovalModeState(devUser: string): ApprovalModeState {
 
   return useMemo(() => ({
     mode, effective: orgDisabled ? 'plan_first' : mode, orgDisabled, loaded: Boolean(server), saving, error, setMode,
-    freebusyShared: freebusy ?? true, setFreebusyShared, locale, setLocale, notifications, setNotifications,
+    freebusyShared: freebusy ?? true, setFreebusyShared, locale, setLocale, notifications, setNotifications, version,
   }), [mode, orgDisabled, server, saving, error, setMode, freebusy, setFreebusyShared, locale, setLocale, notifications,
-    setNotifications]);
+    setNotifications, version]);
 }

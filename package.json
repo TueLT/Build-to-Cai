@@ -28,6 +28,7 @@
     "mcp:fixture": "uv run --directory backend python ../tools/mcp_fixture/servicedesk_server.py --port 8765",
     "mcp:google": "uv run --directory backend python ../tools/mcp_google/server.py --port 8766",
     "mcp:fleet-db": "uv run --directory backend python ../tools/mcp_fleet_db/server.py --port 8768",
+    "connectors:smoke": "uv run --directory backend python ../tools/connectors_smoke.py",
     "fleet:db:setup": "uv run --directory backend python ../tools/fleet_db/load_postgres.py setup",
     "fleet:db:verify": "uv run --directory backend python ../tools/fleet_db/load_postgres.py verify",
     "fleet:db:reset": "uv run --directory backend python ../tools/fleet_db/load_postgres.py reset",
@@ -54,7 +55,8 @@
     "storage:blob-tools": "uv run --env-file ../.env --directory backend python -m scripts.blob_tools",
     "test:db": "uv run --directory backend pytest tests/integration -n auto --dist loadfile",
     "test:e2e": "playwright test",
-    "test:e2e:failover": "playwright test -c playwright.failover.config.ts"
+    "test:e2e:failover": "playwright test -c playwright.failover.config.ts",
+    "goal:check": "node tools/goal/run.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.13.0",

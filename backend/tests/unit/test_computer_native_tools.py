@@ -27,6 +27,8 @@ from harness.runtime.providers.openai_computer import OpenAIComputerClient, from
 from harness.runtime.types import DecisionInput, ModelContext, ToolCallResult
 from tests.sandbox_support import FakeOpenAI
 
+pytestmark = pytest.mark.goal("G6")
+
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "computer"
 CONTEXT = dict(run_id="r", agent_id="a", phase="act", objective="o", scope_ref="s")
 

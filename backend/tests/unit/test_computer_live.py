@@ -84,6 +84,7 @@ def services(monkeypatch, tmp_path):
     return ComputerServices(Platform(), sessions=sessions), sessions
 
 
+@pytest.mark.goal("G3")
 def test_live_ticket_is_bound_to_session_person_org_and_time(services, monkeypatch):
     computer, sessions = services
     ticket = computer.live_ticket("u-an", SESSION)["ticket"]
@@ -118,6 +119,7 @@ def test_live_ticket_needs_a_live_session(services):
     assert getattr(other.value, "status_code", 0) == 404
 
 
+@pytest.mark.goal("G3", "G4")
 def test_trace_rows_show_page_and_element_but_never_typed_text():
     base = {"action_id": "ca_1", "session_id": SESSION, "run_id": None, "agent_id": "agent-web", "classification": "interact",
             "reason": "input", "decision": "allowed", "outcome": "ok", "url": "https://shop.example/contact", "title": "Liên hệ",

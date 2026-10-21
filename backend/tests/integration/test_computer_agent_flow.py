@@ -106,6 +106,7 @@ def decide(run, choice, comment=None):
     return run.graph.get_state(run.config)
 
 
+@pytest.mark.goal("G1", "G4")
 def test_agent_fills_site_and_submit_runs_once_after_approval(world, fixture_site):  # noqa: F811
     sessions, start = world
     run = start(contact_rules(fixture_site))
@@ -155,6 +156,7 @@ def test_agent_fills_site_and_submit_runs_once_after_approval(world, fixture_sit
                                                 "left_click"]
 
 
+@pytest.mark.goal("G4")
 def test_rejected_submit_never_sends_and_agent_hears_why(world, fixture_site):  # noqa: F811
     sessions, start = world
     rules = [final("Người dùng không đồng ý gửi.", when=["feedback"]), *contact_rules(fixture_site)]
@@ -183,6 +185,7 @@ def test_failed_call_halts_rest_of_batch(world, fixture_site):  # noqa: F811
     assert not values.get("computer_halt")
 
 
+@pytest.mark.goal("G3")
 def test_sign_in_is_a_human_step(world, fixture_site):  # noqa: F811
     sessions, start = world
     rules = [

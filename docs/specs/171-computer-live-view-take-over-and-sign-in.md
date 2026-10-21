@@ -39,11 +39,22 @@ tiếp quản để đăng nhập, trả quyền và duyệt bước submit cu�
 
 ### 2. Live view và tiếp quản
 
-- Websocket `GET /api/v1/computer/sessions/{id}/live` (cookie phiên như mọi API, kiểm `Origin` cùng site, quyền như
-  §1). Server gửi khung hình JPEG (nhị phân) và sự kiện JSON (`url`, `title`, `controller`, `ended`); client gửi sự kiện
-  chuột/phím JSON **chỉ khi đang tiếp quản**.
-- Nguồn khung hình: loại browser dùng CDP `Page.startScreencast` (JPEG chất lượng 60, ack từng khung); loại desktop dùng
-  luồng khung hình của `sessiond` (chụp X root khi có thay đổi, tối đa 4 khung/giây). Giới hạn 3 người xem mỗi phiên.
+- **Vé live view:** websocket không mang header danh tính/org như fetch, nên quyền kiểm khi cấp vé
+  `POST /api/v1/computer/sessions/{id}/live-ticket` (chủ phiên, phiên còn sống). Vé mã hoá (envelope purpose
+  `computer.live`) gắn với phiên + người + org, sống một phút. Websocket `GET /api/v1/computer/sessions/{id}/live?ticket=`
+  kiểm vé, `Origin` cùng site, và nếu có cookie phiên thì cookie phải là cùng người.
+- Server gửi khung hình JPEG (nhị phân) và mỗi giây (và khi đổi) một tin `{"type": "state", "status", "controller",
+  "url", "title", "waiting_for_user"}`. `url`/`title` theo **tab đang hiện** (CDP `Target.getTargetInfo`), nên trang
+  người mở lúc tiếp quản hiện đúng ngay. Client gửi sự kiện chuột/phím/chữ JSON; server chỉ nhận khi người này đang điều
+  khiển (đọc lại trạng thái một lần trước khi từ chối, vì vừa bấm Tiếp quản), không thì trả
+  `{"type": "error", "code": "not_in_control"}`.
+- Mã đóng websocket: `4401` vé sai/hết hạn (client xin vé mới), `4403` `Origin` lạ hoặc cookie khác người (dừng, "không
+  có quyền"), `4404` phiên đã kết thúc (dừng hẳn), `4429` quá 3 người xem, `1011` máy không phản hồi. Mã khác: nối lại với
+  vé mới sau 0,5 → 1 → 2 → 4 → 8 giây ("Đang nối lại"); hết lượt thì "Không kết nối được" và các bước sửa (§7).
+- Nguồn khung hình: loại browser dùng CDP `Page.startScreencast` (JPEG chất lượng 60, ack từng khung). Screencast chỉ gửi
+  khi trang vẽ lại, nên sau một giây không có khung (trang tĩnh, tab nền) server gửi một ảnh chụp `Page.captureScreenshot`
+  để người xem không kẹt ở "Đang kết nối". Loại desktop dùng luồng khung hình của `sessiond` (chụp X root khi có thay
+  đổi, tối đa 4 khung/giây). Giới hạn 3 người xem mỗi phiên.
 - `POST /api/v1/computer/sessions/{id}/control` `{"action": "take" | "return"}`:
   - `take`: `controller = user`. Call tool của agent trong lúc này chờ tối đa 60 giây rồi trả lỗi `computer_busy` ("Người
     dùng đang điều khiển máy tính; đợi họ trả quyền"). Nếu run đang dừng ở thẻ đăng nhập/giao bước của phiên, thẻ vẫn
@@ -51,8 +62,10 @@ tiếp quản để đăng nhập, trả quyền và duyệt bước submit cu�
   - `return`: `controller = agent`; ghi khoảng thời gian tiếp quản; kết quả tool kế tiếp của agent kèm ghi chú "Người
     dùng đã điều khiển máy tính từ … tới …; trang có thể đã đổi" — không kèm nội dung người gõ.
 - Input lúc tiếp quản: chuột (move/down/up/wheel theo toạ độ khung hình), phím (`keydown`/`keyup` với `key`, `code`,
-  phím bổ trợ) và chữ (`insertText` cho IME tiếng Việt). Loại browser: CDP `Input.dispatchMouseEvent` /
-  `dispatchKeyEvent` / `insertText`; loại desktop: API input của `sessiond` (xdotool).
+  phím bổ trợ) cho phím điều khiển, và chữ (`text`, `insertText`, gồm cả IME tiếng Việt) cho mọi ký tự in được — client
+  không gửi ký tự in được dưới dạng phím, nên không gõ trùng. Loại browser: CDP `Input.dispatchMouseEvent` /
+  `dispatchKeyEvent` (`rawKeyDown`/`keyUp`) / `insertText`; riêng Enter có thêm sự kiện `char` "\r" để gửi form như người
+  gõ, Tab thì không (thêm `char` "\t" là nhảy hai ô). Loại desktop: API input của `sessiond` (xdotool).
 - **Không lưu, không gửi model:** khung hình lúc người điều khiển, sự kiện phím/chuột của người. Trace ghi một dòng
   `take_over` / `return_control` (ai, lúc nào, bao lâu), không ghi nội dung.
 
@@ -98,13 +111,21 @@ tiếp quản để đăng nhập, trả quyền và duyệt bước submit cu�
 | --- | --- | --- |
 | `GET /api/v1/computer/sessions` | người dùng (phiên của mình); admin `connector.manage` (cả org) | danh sách phiên sống |
 | `GET /api/v1/computer/sessions/{id}` | chủ phiên | trạng thái, URL, tiêu đề, controller |
-| `WS /api/v1/computer/sessions/{id}/live` | chủ phiên | §2 |
+| `POST /api/v1/computer/sessions/{id}/live-ticket` | chủ phiên, phiên còn sống | vé một phút, §2 |
+| `WS /api/v1/computer/sessions/{id}/live?ticket=` | vé hợp lệ | §2 |
+| `GET /api/v1/computer/sessions/{id}/actions` | chủ phiên; admin `connector.manage` | trace, Spec 172 §7 |
+| `GET /api/v1/computer/actions/{id}/screenshot` | chủ phiên; admin `connector.manage` | ảnh của một bước |
 | `POST /api/v1/computer/sessions/{id}/control` | chủ phiên | §2 |
 | `POST /api/v1/computer/sessions/{id}/sign-in/fields` | chủ phiên, có thẻ đăng nhập đang mở | §3 |
 | `POST /api/v1/computer/sessions/{id}/sign-in` | chủ phiên, có thẻ đăng nhập đang mở | §3; body không log |
 | `POST /api/v1/computer/sessions/{id}/sign-in/saved` | chủ phiên, có thẻ đăng nhập đang mở | §4 |
 | `POST /api/v1/computer/sessions/{id}/end` | chủ phiên; admin `connector.manage` | lưu hồ sơ rồi kết thúc |
 | `GET /api/v1/computer/saved-logins`, `DELETE …/{id}` | chính người dùng | §4 |
+| `POST /api/v1/computer/agents/{agent_id}/reset` | chính người dùng | đặt lại máy của mình (§7), tuỳ chọn xoá mật khẩu đã lưu |
+| `GET`/`PUT /api/v1/computer/policy`, `POST /api/v1/computer/admin/reset` | admin `connector.manage` | Spec 172 §4 |
+
+Thiếu khóa chủ mã hoá (`CAI_KMS_KEY_ID` / `CAI_LOCAL_ENVELOPE_KEY`): vé live view, đăng nhập riêng có lưu và dùng mật khẩu
+đã lưu trả 503 `computer_unavailable`; mở phiên cũng vậy (hồ sơ, token và mật khẩu đều cần khóa).
 
 Mỗi route có dòng trong `backend/tests/route_authorization.py`. Mọi hành động ghi audit (`computer.take_over`,
 `computer.return_control`, `computer.sign_in`, `computer.saved_login_used`, `computer.saved_login_deleted`,
@@ -112,9 +133,18 @@ Mỗi route có dòng trong `backend/tests/route_authorization.py`. Mọi hành 
 
 ### 7. FE
 
-- Thành phần trong `apps/web/src/components/workspace/computer/`: `ComputerActivityCard`, `ComputerPanel` (canvas khung
-  hình, thanh trạng thái, nút), `SignInCard` (form đăng nhập riêng trong thẻ duyệt), `HandoffCard`; dùng component chung
-  (`Modal`, `InlineAlert`, `SegmentedSwitch`) và token thiết kế hiện tại.
+- Thành phần trong `apps/web/src/components/workspace/computer/`: `ComputerStripLine` (dòng "<agent> đang dùng máy tính ·
+  <trang> · Xem" trên dải của hội thoại), `ComputerPanel` (khung cạnh chat; điện thoại toàn trang, chừa chỗ các nút nổi),
+  `ComputerLiveView` + `ComputerScreen` (canvas khung hình, thanh trạng thái, Tiếp quản/Trả quyền, bàn phím ảo trên điện
+  thoại) với hook `useComputerLive` (vé, websocket, nối lại), `ComputerStepCard` (thẻ máy tính trong phiếu duyệt: hành
+  động chờ duyệt có ảnh và khung phần tử, đăng nhập, giao bước), `SignInForm` (đăng nhập riêng, mật khẩu đã lưu có xác
+  nhận), `ComputerTrace` + `ComputerScreenshot` (hoạt động trên máy tính, ảnh từng bước), `ComputerFixSteps`. Cài đặt:
+  `ComputerSettings` (Cá nhân › Máy tính của agent) và `ComputerPolicySettings` (Tổ chức › Mạng máy tính agent).
+- **Các bước sửa (ER-4, như Grok Bot)**, thứ tự cố định, bước sau mạnh tay hơn bước trước: **Thử lại** (nối lại live view,
+  chỉ khi đang không kết nối được) → **Mở lại** (đọc lại phiên, vé mới) → **Cập nhật** (tải lại cAI) → **Khôi phục** (kết
+  thúc phiên; bước kế của agent mở máy mới, giữ đăng nhập) → **Đặt lại** (xoá hồ sơ của máy, tuỳ chọn cả mật khẩu đã
+  lưu, có xác nhận). Luôn có trong "Máy tính không phản hồi?" của panel; khi mất kết nối thì hiện thành một hàng nút đánh
+  số trên khung hình. Phiên đã kết thúc thì ẩn.
 - Truy cập: nút có nhãn, panel nhận focus khi tiếp quản (bàn phím đi vào phiên; `Esc` hai lần hoặc nút Trả quyền để
   thoát), thông báo `aria-live` khi đổi người điều khiển, khung hình có mô tả thay thế (URL + tiêu đề).
 - Chuỗi vi + en trong i18n hiện có.
@@ -125,5 +155,7 @@ Mỗi route có dòng trong `backend/tests/route_authorization.py`. Mọi hành 
   `Origin` lạ bị từ chối.
 - Tích hợp: đăng nhập riêng gõ đúng ô, transcript/trace không chứa mật khẩu (tìm chuỗi), mật khẩu đã lưu mã hoá (DB
   không có plaintext), dùng lại chỉ sau lựa chọn.
-- J8 (Playwright): xem → tiếp quản → đăng nhập trong live view → trả quyền → duyệt submit → site fixture nhận đúng một
-  lần; chụp màn hình từng bước.
+- J8 (Playwright, `tests/e2e/computer.spec.ts`): xem → tiếp quản → đăng nhập trong live view → trả quyền → duyệt submit →
+  site fixture nhận đúng một lần; chụp màn hình từng bước. Cùng file: đăng nhập riêng có lưu, phiên giữ qua máy mới, site
+  hết hạn phiên thì dùng mật khẩu đã lưu có xác nhận; các bước sửa khi mất kết nối; quản trị chặn site và đặt lại; điện
+  thoại (chạm, bàn phím ảo). Site fixture chạy trên `shop.localhost:8779` (`tools/e2e/computer_site.py`).

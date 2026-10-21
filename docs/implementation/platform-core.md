@@ -617,6 +617,20 @@ Trang "Kết nối" (`/connections`, `ConnectionsView.tsx`): chỉ hiện khi `G
 
 **Giới hạn.** Chưa thử với Google thật (acceptance 10, thủ công theo guide). App Testing: refresh token hết hạn 7 ngày, chỉ test user đăng nhập được. Một tài khoản cho cả org (không OAuth theo người dùng). Phiên đăng nhập (`state`) nằm trong bộ nhớ server: khởi động lại server giữa lúc đăng nhập → callback báo phiên không hợp lệ, bấm Kết nối lại. Callback đi qua `http://127.0.0.1` ở local; ngoài local cần HTTPS cho server và redirect URI tương ứng. Trạng thái tài khoản hỏi server mỗi lần mở trang (không cache). Mất `CAI_GOOGLE_MCP_STORE_KEY` = mọi org phải kết nối lại.
 
+### Server Google trên connector kit (Spec 131)
+
+[Spec 131](../specs/131-google-connector-standard.md), [ADR 025](../decisions/025-google-drive-scope.md). Thay phần server của Spec 018/023/032 ở trên (bearer, tool, `X-Cai-Org-Id`, callback, chế độ giữ nguyên); `oauth.py` và `EncryptedFileTokenStore` đã gỡ.
+
+- **Tài khoản.** `google_accounts.py`: product `google` của `tools/connector_kit` (`GoogleOAuthProvider` trên `StandardOAuth2Provider`: PKCE, offline, `login_hint`, danh tính từ `id_token`, thiếu scope đọc hoặc email → thu hồi và không lưu). `KitWorkspace` lấy access token qua `AccountManager.access(org, subject, account)`; mỗi org/người nhiều tài khoản có nhãn, tài khoản đầu là mặc định. Giao thức quản trị v2 của kit (`/admin/accounts`, `/admin/accounts/default`, `/admin/oauth/forget-org`, trạng thái có `health`), callback `/oauth/callback` và `/oauth/google/callback`.
+- **Kho token.** Vault của kit (`CAI_CONNECTOR_VAULT=file|aws|memory`; file `CAI_GOOGLE_MCP_ACCOUNTS_FILE`, khóa `CAI_GOOGLE_MCP_STORE_KEY`). File cũ `CAI_GOOGLE_MCP_STORE_FILE` được nhập một lần khi khởi động (`import_legacy_store`) rồi đổi tên `.imported`. State OAuth niêm phong bằng `CAI_CONNECTOR_STATE_KEY` (chung mọi replica).
+- **HTTP.** `GoogleApiBackend` gọi Google qua `KitOpener` → `ProviderClient` (backoff, đọc thử lại qua 5xx, ghi không gửi lại sau timeout, giới hạn tốc độ theo `userRateLimitExceeded`/`rateLimitExceeded`/429). 401 → bỏ access token đã cache của tài khoản đó (`AccountManager.forget_access`), lần sau làm mới; `invalid_grant` → `reauth_required`. Kết quả mỗi lời gọi ghi sức khỏe (`note_ok` / `note_error`).
+- **Mã lỗi** theo Spec 130 §4: `account_not_connected` (thay `google_not_connected`, `user_account_not_connected`), `account_reauth_required` (thay `google_reauth_required`), `account_not_found`, `provider_error`, `provider_unavailable`. Corpus Drive giữ mã `google_*` cho trạng thái lần nạp (`ACCOUNT_CODE_ALIASES` trong `knowledge/drive_corpus.py`); gateway, thẻ Kết nối (Spec 137) và thẻ họp đã nhận cả hai họ mã.
+- **Chọn tài khoản.** Mọi tool nhận `account` tùy chọn; `google_list_accounts` / `personal_google_list_accounts` liệt kê tài khoản (nhãn, mặc định, sức khỏe, quyền ghi).
+- **Sổ chống trùng.** Ledger của kit (`CAI_CONNECTOR_LEDGER_DSN` → PostgreSQL dùng chung, nếu không thì bộ nhớ), khóa theo (product, tài khoản, idempotency key); lỗi chắc chắn không ghi không lưu.
+- **Scope** theo hồ sơ `CAI_GOOGLE_DRIVE_SCOPE` (ADR 025): `full` (mặc định tới khi có Picker) hoặc `picked` (`drive.file` thay `drive.readonly`). Tài khoản kết nối trước giữ scope đã cấp.
+- **Fake.** Màn đồng ý giả của kit (một dòng mỗi danh tính, "chỉ quyền đọc", "Từ chối"); `GoogleOAuthSim` là token/revoke endpoint giả sau adapter thật; dữ liệu vẫn là `FakeBackend`.
+- **Test.** `test_mcp_google_oauth.py` (luồng kit, nhiều tài khoản, `invalid_grant`, kết nối lại đúng danh tính, `forget-org`, hồ sơ scope, nhập kho cũ, adapter thật trên transport giả), `test_mcp_google_contract.py` (cassette `tools/mcp_google/cassettes/workspace.json`: Drive, Docs export, Sheets đọc/ghi, Calendar đọc/tạo, thu hồi; thử lại 403 rate limit, 401 → làm mới → `invalid_grant`, 5xx; smoke plan trên fake), `test_mcp_google_write.py`, `test_connector_accounts_platform.py` (client v2 trên server Google), các test tích hợp Google; E2E `connections.spec.ts`, `connect-card.spec.ts`. Smoke sống: `tools/mcp_google/smoke.py`, `npm run connectors:smoke -- --connector google-workspace`.
+
 ## 19. Độ bền harness (Spec 017)
 
 [Spec 017](../specs/017-harness-reliability.md): năm sửa lỗi độ bền của PR #61 (tác giả Tri Tue) làm lại trên graph hợp nhất (§16). Không mang sang budget/dispatch/context-limit của PR #61; giới hạn kích thước kết quả tool/context để spec riêng.
@@ -1924,6 +1938,49 @@ cùng run, tool đã chọn bị bỏ, tin chỉ dẫn + audit; không dừng đ
 - Test: `test_pause_and_redirect_flow.py` (mốc dừng ở request + danh sách hội thoại, xóa khi tiếp tục), web
   `pausedSince.test.tsx` (định dạng, Workspace), `Sidebar.test.tsx`, `ConversationView.test.tsx`.
 
+### Gõ khi agent đang chạy = chỉnh hướng (Spec 049)
+
+[Spec 049](../specs/049-type-to-redirect.md). Không tạm dừng: chữ gõ khi việc của viewer đang chạy là chỉ dẫn cho run gốc qua
+route điều hướng của Spec 055 §4, agent đọc ở bước kế tiếp.
+
+```mermaid
+sequenceDiagram
+    participant W as Web (khung soạn)
+    participant A as API
+    participant G as Graph run gốc
+    participant Q as TurnQueue.finish
+    W->>A: Enter: POST guidance cho run gốc
+    A-->>W: 202, tin chỉ dẫn, guidance_revision tăng 1
+    alt Run còn bước model
+        G->>G: đầu lượt kế tiếp: chỉ dẫn vào history
+    else Đang chờ con
+        G->>G: lượt guidance_waiting (Spec 066 §3)
+    else Đang viết câu trả lời cuối
+        G->>Q: run xong khi còn chỉ dẫn chưa đọc
+        Q->>Q: request queued mới mở bằng chính tin chỉ dẫn
+    end
+    A-->>W: 409 khi việc đã xong, web gửi chữ thành tin mới
+```
+
+- Web (`ConversationView.tsx`): `redirectMode` khi đúng một việc của viewer đang chạy (`runningOwnRequest`), run gốc chưa kết
+  thúc, hội thoại riêng, không có file đính kèm, không đang trả lời câu hỏi/đã tạm dừng. Placeholder và nhãn nút gửi nêu tên
+  agent; "/skill …" và tin có "@" vẫn là việc mới. `ConversationComposer` nhận `queueLabel`: Alt+Enter hoặc nút "Xếp thành việc
+  mới" (icon `ListEnd`) gửi `onSend(text, mentions, queue=true)` → tin mới xếp hàng như Spec 029. Ô trống vẫn là nút Dừng.
+- `useConversation.steer(…, { fallbackToMessage: true })`: 409 (request không còn active, version khác, run đã kết thúc) →
+  `sendMessage(text)`; lỗi khác hiện như cũ. App nối `onRedirectRun`.
+- Tin chỉ dẫn cho run gốc (`kind = guidance`, `thread_id` NULL) là tin của luồng chính (`isAgentDialogue` = false) với nhãn
+  "Điều hướng việc của <agent>"; tin đã thành việc mới (request của tin khác request của run) ghi "Gửi khi <agent> đã trả lời xong
+  · thành việc #n". Chỉ dẫn cho việc con vẫn ở luồng của việc.
+- Backend: `Coordinator` ghi `runs.guidance_seen_revision` = `guidance_revision` của state khi run kết thúc (như khi vào
+  `waiting_children`). `TurnQueue._transition(active → finished)` gọi `TurnQueue.follow_up_late_guidance` trong cùng
+  transaction: run gốc `succeeded`, không bị Dừng, có tin `msg:<run>:guidance:<n>` (n > seen) của requester → mỗi tin một
+  request `queued` (cùng requester và agent, `task_number` mới, chế độ duyệt pin lại), `messages.request_id` chuyển sang request
+  mới, event `request.status_changed`, audit `run.guidance_follow_up` (`reason_code = guidance_after_final_turn`). Đường dọn
+  lỗi (`finish_locked`, dead letter, kết quả một phần) không tạo việc tiếp nối.
+- Test: integration `tests/integration/test_type_to_redirect_flow.py` (chỉ dẫn trong lượt cuối → việc mới chạy với objective là
+  chỉ dẫn, history có câu trả lời trước; chỉ dẫn trước lượt cuối → run đọc, không việc mới); web `TypeToRedirect.test.tsx`;
+  E2E `tests/e2e/redirect.spec.ts` (`@ns:CV-7`, kịch bản `model-scripts/redirect.json`).
+
 ## 40. Function calling gốc (Spec 043)
 
 [Spec 043](../specs/043-native-function-calling.md). Công tắc `CAI_MODEL_PROTOCOL=native|decision` (mặc định `native`),
@@ -2875,6 +2932,29 @@ Vận hành Google Cloud: [google-workspace-setup.md §11](../guides/google-work
   `request.state.auth_method` = `google` | `dev`. Authorize/approval/audit phía sau không đổi.
 - `GET /auth/me` (`identity.read` trên chính mình) → principal, org, tên, `auth_method`, `google_email`. `POST /auth/logout`
   → có phiên hợp lệ thì `identity.link` trên chính mình + thu hồi; luôn xóa cookie; trả `{signed_out}`.
+
+### Phiên đăng nhập, CSRF và header bảo mật (Spec 112)
+
+[Spec 112](../specs/112-sign-in-sessions-and-request-hardening.md) §1–§6.
+
+- Hạn phiên: tuyệt đối 7 ngày + không dùng quá `CAI_SESSION_IDLE_SECONDS` (mặc định 86400, 900–604800). `resolve_session`
+  lọc `last_seen_at`, kéo `last_seen_at` tối đa 5 phút một lần (`SESSION_TOUCH_SECONDS`). Migration 0083 thêm
+  `last_seen_at`, `user_agent` (≤ 256 ký tự), `ip_hint` (IPv4 /24, IPv6 /48; không lưu IP đầy đủ).
+- `api/client_ip.py`: `CAI_TRUSTED_PROXY_HOPS=N` (0–5, AWS = 2) lấy phần tử thứ N từ phải của `X-Forwarded-For`; chuỗi
+  ngắn hơn hoặc 0 → địa chỉ peer. Thiết bị (User-Agent + `ip_hint`) ghi khi tạo phiên (đăng nhập, tự đăng ký).
+- `/api/v1/me/sessions` (`api/me_sessions.py`, `task_services/sessions.py`): `GET` (phiên còn hiệu lực của chính mình,
+  `current`, `idle_timeout_seconds`), `DELETE /{session_id}` (204; xóa phiên hiện tại thì xóa cookie; không thuộc mình
+  → 404 `session_not_found`), `POST /revoke-others` (`{revoked}`; người mẫu → 409 `no_current_session`). Quyền
+  `identity.read`/`identity.link` trên chính mình; audit `auth.session_revoked`, `auth.sessions_revoked_others`.
+  Web: mục Cài đặt › Phiên đăng nhập (`SessionsSettings.tsx`), chỉ hiện với phiên Google.
+- `api/request_guard.py` (`RequestGuardMiddleware`, ASGI thuần, trước định tuyến): method không an toàn có
+  `Sec-Fetch-Site` khác `same-origin`/`none`, hoặc không có Fetch Metadata mà `Origin` khác host của request (theo
+  `X-Forwarded-Host`/`-Proto` khi có) → 403 `csrf_rejected`, trừ origin trong `CAI_ALLOWED_ORIGINS`. Header mặc định
+  của mọi response API (route đặt riêng thì giữ của route): `nosniff`, `X-Frame-Options: DENY`,
+  CSP `default-src 'none'; frame-ancestors 'none'`, `Cache-Control: no-store`, CORP `same-origin`; HSTS 1 năm chỉ khi
+  `CAI_ENV=production`.
+- E2E: `start-backend.mjs` đặt `CAI_SESSION_SECRET` ngẫu nhiên mỗi lần chạy (ghi `.local/e2e/session-secret`);
+  `tools/e2e/seed_session.py` chèn phiên Google cho test `sessions.spec.ts` (`@ns:ST-5`).
 
 ### Liên kết Google ↔ người (`task_services/google_identity.py`)
 

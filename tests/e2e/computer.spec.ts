@@ -1,6 +1,6 @@
 import { expect, request, test, type Locator, type Page } from '@playwright/test';
 import { signIn } from './support/ux';
-import { apiAs, composer } from './support/workspace';
+import { apiAs, startConversation } from './support/workspace';
 
 /**
  * Máy tính của agent (Spec 170–172, journey J8). Template fixture `_sample_computer`: agent `web-agent` có trình duyệt
@@ -45,12 +45,7 @@ async function expireSiteSessions(): Promise<void> {
 /** Thanh bên → agent "Trợ lý web" → cuộc trò chuyện mới → gửi tin. Điện thoại mở menu trước. */
 async function startChat(page: Page, text: string, { phone = false } = {}): Promise<void> {
   if (phone) await page.getByRole('button', { name: 'Mở menu' }).tap();
-  await page.getByRole('region', { name: 'Agent & cuộc trò chuyện' })
-    .getByRole('button', { name: /^Trợ lý web/ }).first().click();
-  await page.getByRole('button', { name: 'Cuộc trò chuyện mới' }).first().click();
-  await composer(page).fill(text);
-  await composer(page).press('Enter');
-  await expect(page).toHaveURL(/\/conversations\/(?!new)[^/]+$/);
+  await startConversation(page, text, AGENT);
 }
 
 /** Mở yêu cầu duyệt đang chờ từ dòng việc trên dải của hội thoại; trả về dialog và thẻ máy tính trong đó. */

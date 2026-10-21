@@ -1524,7 +1524,9 @@ feedback = Table(
 SESSION_AUTH_METHODS = ("google",)
 
 # Phiên đăng nhập cookie `cai_session` (Q9): chỉ lưu HMAC của token (khóa `CAI_SESSION_SECRET`), không lưu token.
-# `revoked_at` khi đăng xuất hoặc admin gỡ liên kết Google của người đó.
+# `revoked_at` khi đăng xuất, người dùng tự đăng xuất phiên (Spec 112 §3) hoặc admin gỡ liên kết Google của người đó.
+# Spec 112 (migration 0083): `last_seen_at` cho hạn khi không dùng (ghi tối đa 5 phút một lần); `user_agent` (≤ 256 ký tự)
+# và `ip_hint` (IPv4 /24, IPv6 /48) để người dùng nhận ra thiết bị ở trang Phiên đăng nhập.
 user_sessions = Table(
     "user_sessions", metadata,
     Column("session_id", Text, primary_key=True),
@@ -1535,7 +1537,12 @@ user_sessions = Table(
     _created(),
     Column("expires_at", TIMESTAMP(timezone=True), nullable=False),
     Column("revoked_at", TIMESTAMP(timezone=True)),
+    Column("last_seen_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now()),
+    Column("user_agent", Text),
+    Column("ip_hint", Text),
     UniqueConstraint("token_hash"),
+    CheckConstraint("user_agent IS NULL OR char_length(user_agent) <= 256", name="user_agent"),
+    CheckConstraint("ip_hint IS NULL OR char_length(ip_hint) <= 64", name="ip_hint"),
     CheckConstraint(_in("auth_method", SESSION_AUTH_METHODS), name="auth_method"),
     _same_org_fk(["principal_id"], "principals", ["principal_id"]),
     Index("ix_user_sessions_org_id_principal_id", "org_id", "principal_id"),
@@ -1873,7 +1880,7 @@ Index("ix_email_outbox_finished", email_outbox.c.status, email_outbox.c.finished
       postgresql_where=text("status <> 'pending'"))
 Index("ix_email_outbox_org_id_created_at", email_outbox.c.org_id, email_outbox.c.created_at)
 
-# --- Máy tính của agent (Spec 170–172, ADR 032, migration 0083) ---
+# --- Máy tính của agent (Spec 170–172, ADR 032, migration 0084) ---
 
 COMPUTER_KINDS = ("browser", "desktop")
 # `starting`: đang mở trên backend; `ready`: dùng được; `ending`: đang lưu hồ sơ rồi dừng (phiên mới của cùng khóa chờ,

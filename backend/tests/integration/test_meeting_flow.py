@@ -38,9 +38,8 @@ from test_effect_routing import (  # noqa: F401  (fixture `api`)
     start_chat, worker_for,
 )
 from tests.db_support import set_approval_mode
-from tests.mcp_support import GOOGLE_TOKEN_ENV, link_fake_account, load_google_server, use_directory
+from tests.mcp_support import GOOGLE_TOKEN_ENV, link_fake_account, use_directory
 
-backend_module = load_google_server().sys.modules["google_backend"]
 VN = ZoneInfo("Asia/Ho_Chi_Minh")
 NOW = datetime(2026, 10, 5, 8, 0, tzinfo=VN)  # thứ Hai
 EMAILS = {DESK_HEAD: "desk-head.s057@example.test", DESK_DEPUTY: "desk-deputy.s057@example.test",
@@ -140,7 +139,6 @@ def flow(api, engine, database_url, monkeypatch, tmp_path, google_fake_server, m
                                           "google-workspace": google_fake_server.url,
                                           "google-personal": google_fake_server.url}, **{"google-personal": PERSONAL})
     fake = google_fake_server.workspace
-    fake.fake_client.granted_scopes = (*backend_module.SCOPES, *backend_module.WRITE_SCOPES)
     for subject in EMAILS:
         assert link_fake_account(google_fake_server, ORG_B, subject=subject, hint="google-personal").status_code == 303
         fake.backend_for(ORG_B, subject).reset()
@@ -185,8 +183,9 @@ def flow(api, engine, database_url, monkeypatch, tmp_path, google_fake_server, m
         conn.execute(delete(google_identities).where(google_identities.c.org_id == ORG_B))
     set_approval_mode(engine, ORG_B, OPS_LEAD, None)
     for subject in EMAILS:
-        fake.backend_for(ORG_B, subject).reset()
-        fake.accounts.disconnect(ORG_B, subject)
+        if (data := fake.user_data(ORG_B, subject)) is not None:
+            data.reset()
+        fake.manager.disconnect(ORG_B, subject)
     seed_template(engine, "_sample_b", ORG_B)
 
 
