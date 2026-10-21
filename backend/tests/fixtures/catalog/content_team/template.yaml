@@ -1,0 +1,5 @@
+# Template của mục danh mục test `content_team` (Spec 162). Dữ liệu tổng hợp, chỉ dùng cho pytest/E2E.
+format_version: 3
+template_id: content_team
+name: Đội nội dung (test)
+description: Biên tập viên AI lên dàn ý và viết nháp; admin duyệt trước khi dùng.

@@ -1,12 +1,13 @@
-"""Alembic env: chạy online với CAI_DATABASE_URL; target metadata là persistence.schema."""
+"""Alembic env: chạy online với CAI_ADMIN_DATABASE_URL (vai trò migration, Spec 110), thiếu thì CAI_DATABASE_URL; target
+metadata là persistence.schema."""
 
 from alembic import context
 from sqlalchemy import create_engine, pool
 
-from persistence.db import database_url
+from persistence.db import admin_database_url
 from persistence.schema import metadata
 
-url = context.config.attributes.get("database_url") or database_url()
+url = context.config.attributes.get("database_url") or admin_database_url()
 
 # Bảng checkpoint do LangGraph PostgresSaver.setup() tự quản lý, không thuộc migration platform.
 LANGGRAPH_TABLE_PREFIX = "checkpoint"

@@ -46,17 +46,30 @@ function envExample() {
   return values;
 }
 
+const adminDatabaseUrl = process.env.CAI_E2E_DATABASE_URL ?? DEFAULT_DATABASE_URL;
+const appDatabaseUrl = (() => {
+  const url = new URL(adminDatabaseUrl);
+  url.username = 'cai_app_e2e';
+  url.password = 'cai-app-e2e-only';
+  return url.toString();
+})();
+
 const env = {
   ...process.env,
   ...envExample(),
   CAI_ENV: 'test',
   CAI_DEV_IDENTITY: '1',
-  CAI_DATABASE_URL: process.env.CAI_E2E_DATABASE_URL ?? DEFAULT_DATABASE_URL,
+  // Spec 110: API/worker chạy bằng vai trò app dưới row-level security như production (prepare_db tạo vai trò); migration,
+  // seed và checkpoint bằng vai trò chủ bảng của DB E2E, không bao giờ vào DB dev của .env.example.
+  CAI_DATABASE_URL: appDatabaseUrl,
+  CAI_ADMIN_DATABASE_URL: adminDatabaseUrl,
   CAI_MODEL_PROVIDER: 'scripted',
   CAI_MODEL_SCRIPT: resolve(repoRoot, 'tests', 'e2e', 'model-scripts'),
   // People file của Template fixture test (người mẫu E2E đăng nhập; web E2E bật VITE_CAI_TEST_PERSONAS).
   CAI_PEOPLE_FILE: resolve(repoRoot, 'backend', 'tests', 'fixtures', 'people', 'people.yaml'),
   CAI_ORG_ID: '',
+  // Thư viện Template (Spec 162): danh mục test thêm mục `content_team` (không tool MCP, `signup: true`) để thêm vào org.
+  CAI_TEMPLATE_CATALOG_DIRS: resolve(repoRoot, 'backend', 'tests', 'fixtures', 'catalog'),
   // Worker poll ngắn để test không chờ lâu; lease vẫn phải lớn hơn nhịp poll.
   CAI_WORKER_POLL_SECONDS: process.env.CAI_E2E_WORKER_POLL_SECONDS ?? '0.2',
   // Fixture MCP server của E2E (Spec 012): URL cho binding `env:MCP_SERVICEDESK_URL`; allowlist là danh mục
@@ -85,7 +98,7 @@ const uv = (args) => ['uv', ['run', '--directory', 'backend', ...args]];
 const logDir = resolve(repoRoot, '.local', 'e2e');
 mkdirSync(logDir, { recursive: true });
 const logPath = resolve(logDir, 'backend.log');
-// Danh mục connector của E2E: cùng hai mục như local nhưng theo cổng E2E.
+// Danh mục connector của E2E: các mục như local nhưng theo cổng E2E.
 const directoryPath = resolve(logDir, 'mcp-directory.yaml');
 writeFileSync(directoryPath, [
   'connectors:',
@@ -111,6 +124,14 @@ writeFileSync(directoryPath, [
   '    max_output_chars: 30000',
   // Spec 039: phạm vi thư mục theo agent (connector_scopes) gửi trong header của server Google.
   '    resource_scope: {kind: folders, header: X-Cai-Allowed-Folders}',
+  // Spec 032: tài khoản Google riêng của từng người (cùng server fake); Spec 137: thẻ Kết nối trong hội thoại.
+  '  - connector_id: google-personal',
+  '    name: Google Workspace cá nhân',
+  '    description: Tài khoản Google riêng của người đang chat (E2E, server fake, dữ liệu tổng hợp).',
+  `    url: ${googleOrigin}/mcp`,
+  '    risk_tier: RX',
+  '    auth_ref: env:CAI_GOOGLE_MCP_SHARED_TOKEN',
+  '    user_oauth: true',
   '',
 ].join('\n'), 'utf8');
 env.CAI_MCP_DIRECTORY_FILE = directoryPath;

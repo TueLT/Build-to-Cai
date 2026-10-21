@@ -3,11 +3,12 @@
 - Danh tính là cookie `cai_signup` do callback đăng nhập Google cấp (`task_services.auth.issue_signup_ticket`): tài khoản
   Google đã xác minh, chưa liên kết với ai. Chưa có phiên hay org nào để kiểm grant; sau khi org tồn tại, mọi quyền của
   admin sinh từ Template khởi đầu như org tạo bằng `npm run org:create`.
-- `view`: email, tên từ Google, còn suất hôm nay không.
+- `view`: email, tên từ Google, còn suất hôm nay không, và Template của danh mục dùng được khi đăng ký (Spec 162).
 - `create_org`: dưới một khóa advisory của cả deployment, đếm org gốc `created_by = 'self-signup'` tạo từ đầu ngày hiện
   tại theo giờ Việt Nam; đủ `CAI_SIGNUP_DAILY_LIMIT` → `SignupLimitReached` (429). Email/`sub` đã thuộc người khác →
   `SignupEmailTaken` (409). Còn lại: `org-<slug tên org>` (thêm `-2`, `-3`… khi trùng), admin `user-<slug>-admin` (duy
-  nhất trên cả deployment vì người mẫu/`viewer` tìm org theo principal), seed Template khởi đầu, admin giữ `org-admin`,
+  nhất trên cả deployment vì người mẫu/`viewer` tìm org theo principal), seed Template đã chọn (mục danh mục `signup`,
+  mặc định `starter`; Spec 162) với `template_defs.source` của mục đó, admin giữ `org-admin`,
   liên kết email và `sub` trong cùng transaction, audit `org.self_signup`; rồi phiên `cai_session` và `next` như một lần
   đăng nhập đầu (mời kết nối Calendar nếu org bật tài khoản cá nhân, không thì `/overview`).
 - Org tạo bằng lệnh không tính vào giới hạn (`created_by` khác).
@@ -32,10 +33,11 @@ from runtime_config import google_signin_settings, session_secret, signup_daily_
 from task_services.auth import CALENDAR_RETURN_PATH, AuthServices, SignupTicket, mask_email, read_signup_ticket
 from task_services.connectors import ConnectorServices
 from task_services.platform import PlatformServices, utcnow
-from template.loader import load_definition_dir
-from template.org_create import ADMIN_ROLE, ORG_PREFIX, STARTER_DIR, link_google_identity, render_for_org
+from template.catalog import CatalogEntry, get_entry, load_catalog, load_full
+from template.org_create import ADMIN_ROLE, ORG_PREFIX, link_google_identity, render_for_org
 from template.people import PeopleFile, Person, bind_people
 from template.store import TemplateStore
+from persistence.tenancy import bind_request_org, system_scope
 
 SELF_SIGNUP = "self-signup"
 SIGNUP_TIMEZONE = ZoneInfo("Asia/Ho_Chi_Minh")
@@ -58,6 +60,25 @@ class SignupLimitReached(Exception):
 
 class SignupEmailTaken(Exception):
     """Email/tài khoản Google đã liên kết với một người → 409."""
+
+
+class SignupTemplateUnavailable(Exception):
+    """Template chọn không có trong danh mục hoặc không dùng được khi đăng ký (Spec 162) → 422."""
+
+
+DEFAULT_TEMPLATE = "starter"
+
+
+def signup_templates() -> list[CatalogEntry]:
+    """Mục danh mục dùng được khi tự đăng ký, theo thứ tự của danh mục."""
+    return [entry for entry in load_catalog() if entry.meta.signup]
+
+
+def _template_card(entry: CatalogEntry) -> dict[str, Any]:
+    content = entry.definition.content
+    return {"entry_id": entry.entry_id, "title": entry.meta.title.model_dump(),
+            "summary": entry.meta.summary.model_dump(), "category": entry.meta.category,
+            "agents": len(content.get("agents", [])), "skills": len(content.get("skills", []))}
 
 
 @dataclass(frozen=True)
@@ -120,49 +141,55 @@ class SignupServices:
         """Màn `/signup`: email Google, tên gợi ý, còn suất hôm nay không (đọc không khóa)."""
         limit = self._enabled()
         ticket = self._ticket(token)
-        with self.engine.connect() as conn:
+        with system_scope("signup: đếm org tự đăng ký hôm nay (mọi tenant)"), self.engine.connect() as conn:
             created = _created_today(conn, utcnow())
         return {"email": ticket.email, "display_name": ticket.name or ticket.email.partition("@")[0],
-                "available": created < limit}
+                "available": created < limit, "templates": [_template_card(entry) for entry in signup_templates()]}
 
-    def create_org(self, token: str | None, *, org_name: str, display_name: str) -> SignupCreated:
+    def create_org(self, token: str | None, *, org_name: str, display_name: str,
+                   template: str | None = None) -> SignupCreated:
         limit = self._enabled()
         ticket = self._ticket(token)
         email = normalize_email(ticket.email)
-        # Discover tool MCP của Template khởi đầu (mạng) trước khi khóa.
-        starter = load_definition_dir(STARTER_DIR)
+        entry = get_entry(template or DEFAULT_TEMPLATE)
+        if entry is None or not entry.meta.signup:
+            raise SignupTemplateUnavailable()
+        # Discover tool MCP của Template đã chọn (mạng) trước khi khóa.
+        starter = load_full(entry)
         full = False
         try:
-            # Khóa giữ tới hết transaction này, tức tới khi org mới đã commit: yêu cầu sau đếm thấy nó.
-            with self.engine.begin() as lock:
+            # Khóa giữ tới hết transaction này, tức tới khi org mới đã commit: yêu cầu sau đếm thấy nó. Đếm org tạo hôm
+            # nay và tạo tenant mới đi qua mọi tenant (Spec 110).
+            with system_scope("signup: đếm org tự đăng ký hôm nay và tạo tenant mới"), self.engine.begin() as lock:
                 lock.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": _LOCK_KEY})
                 if _created_today(lock, utcnow()) >= limit:
                     full = True
                 else:
-                    org_id, admin_id = self._create(lock, starter, ticket, email, org_name, display_name)
+                    org_id, admin_id = self._create(lock, starter, entry, ticket, email, org_name, display_name)
         except IntegrityError:
             # Email/`sub` vừa được liên kết ở chỗ khác giữa lúc kiểm và lúc ghi: transaction seed đã rollback.
             raise SignupEmailTaken() from None
         if full:
-            with self.engine.begin() as conn:
+            with system_scope("signup: audit từ chối khi hết suất (org _unknown)"), self.engine.begin() as conn:
                 append_audit(conn, org_id=UNKNOWN_ORG_ID, actor_id="anonymous", event="org.self_signup",
                              resource_type="google_account", resource_id=mask_email(email), decision="deny",
                              reason_code="signup_limit_reached")
             raise SignupLimitReached()
+        bind_request_org(org_id)
         session_token = AuthServices(self.services).new_session(org_id, admin_id)
         # Như lần đăng nhập đầu (Spec 057, sửa 06/10/2026): mời kết nối Calendar bằng cùng tài khoản.
         chained = ConnectorServices(self.services).chain_link_after_signin(
             admin_id, expected_email=email, return_path=f"{CALENDAR_RETURN_PATH}?{urlencode({'next': NEXT_PATH})}")
         return SignupCreated(org_id=org_id, next=chained or NEXT_PATH, session_token=session_token)
 
-    def _create(self, conn: Connection, starter, ticket: SignupTicket, email: str, org_name: str,
+    def _create(self, conn: Connection, starter, entry: CatalogEntry, ticket: SignupTicket, email: str, org_name: str,
                 display_name: str) -> tuple[str, str]:
         taken = conn.execute(select(google_identities.c.principal_id).where(
             or_(google_identities.c.email == email, google_identities.c.sub == ticket.sub))).first()
         if taken is not None:
             raise SignupEmailTaken()
         org_id, admin_id = _free_ids(conn, org_slug(org_name) or secrets.token_hex(4))
-        definition, template = render_for_org(starter, org_id, name=org_name)
+        definition, template = render_for_org(starter, org_id, name=org_name, label=entry.directory)
         people = PeopleFile(people=(Person(principal_id=admin_id, display_name=display_name, org_id=org_id,
                                            role_ids=(ADMIN_ROLE,)),))
         profiles = bind_people(people, template, label="signup")
@@ -175,5 +202,5 @@ class SignupServices:
                          reason_code="org_created")
 
         TemplateStore(self.engine).seed(template, profiles, created_by=SELF_SIGNUP, definition=definition,
-                                        slot_values={}, in_transaction=link)
+                                        slot_values={}, in_transaction=link, source=entry.source)
         return org_id, admin_id

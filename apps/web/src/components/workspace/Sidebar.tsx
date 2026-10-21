@@ -19,13 +19,15 @@ import { SidebarRooms } from './RoomParts';
 import { toastApiError, toastWarning } from '../common/Toaster';
 import {
   LayoutGrid, CheckSquare, Users, ChevronDown, ChevronRight, Plus, MessageSquare, ShieldCheck,
-  Pin, PinOff, Pause, Ticket, LayoutDashboard, FileCog, Trash2, PanelLeftClose, PanelLeftOpen,
+  Pin, PinOff, Pause, Ticket, LayoutDashboard, FileCog, LibraryBig, Trash2, PanelLeftClose, PanelLeftOpen, Pencil,
+  Search,
 } from 'lucide';
 import { usePausedSinceLabel } from './pausedSince';
 import { previewText } from './displayText';
 import { prefetchPage } from '../../lazyPages';
 import { useSidebarCollapsed } from '../../lib/sidebarCollapse';
 import { SidebarAccountMenu } from './SidebarAccountMenu';
+import { isMacPlatform, modKeyLabel } from '../../lib/hotkeys';
 
 const randomBetween = (min: number, max: number) => min + Math.random() * (max - min);
 const MASCOT_ACTIONS: CaiMascotAnim[] = ['wave', 'jump', 'walk'];
@@ -147,6 +149,10 @@ interface SidebarProps {
   onSelectConversation: (c: ConversationView) => void;
   /** Xóa (mềm) hội thoại riêng sau khi người dùng xác nhận; reject bằng `ApiError` để dòng hiện lý do (409 còn việc…). */
   onDeleteConversation?: (c: ConversationView) => Promise<void>;
+  /** Spec 140 D18: đặt tên hội thoại riêng (`null` = tên tự động); reject bằng `ApiError` để báo bằng toast. */
+  onRenameConversation?: (c: ConversationView, title: string | null) => Promise<void>;
+  /** Spec 140 §3: mở bảng tìm kiếm và lệnh (nút "Tìm kiếm" đầu thanh bên). */
+  onOpenSearch?: () => void;
   isMobileOpen: boolean;
   onCloseMobile: () => void;
   /** Desktop: thu sidebar (nut o dau sidebar); nut mo lai nam o ShellChrome. */
@@ -182,7 +188,7 @@ const SidebarView: React.FC<SidebarProps> = ({
   agents,
   activeConversationId,
   onSelectConversation, conversations, conversationsLoading, conversationsError, onReloadConversations, onNewConversation,
-  onDeleteConversation, isMobileOpen, onCloseMobile, onToggleSidebar, showAdmin = false, showSettings = false, showTickets = false, navPending = false, resizeHandle,
+  onDeleteConversation, onRenameConversation, onOpenSearch, isMobileOpen, onCloseMobile, onToggleSidebar, showAdmin = false, showSettings = false, showTickets = false, navPending = false, resizeHandle,
   activeThreadId = null, onOpenThread, rooms = [], onOpenRoom, orgs, onSwitchOrg,
 }) => {
   const { t } = useTranslation();
@@ -240,6 +246,31 @@ const SidebarView: React.FC<SidebarProps> = ({
       setConfirmDeleteId(null);
     }
   };
+  // Đổi tên tại chỗ (Spec 140 D18): bút chì đổi dòng thành ô nhập; Enter hoặc rời ô thì lưu, Esc hủy; để trống = tên tự động.
+  const [renamingId, setRenamingId] = React.useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = React.useState('');
+  // Ref: Enter, Esc và rời ô có thể nối nhau trong một khung hình; chỉ lần đầu được tính.
+  const renameRef = React.useRef<{ id: string; initial: string } | null>(null);
+  const startRename = (c: ConversationView, initial: string) => {
+    setConfirmDeleteId(null);
+    renameRef.current = { id: c.conversation_id, initial };
+    setRenamingId(c.conversation_id);
+    setRenameDraft(initial);
+  };
+  const cancelRename = () => { renameRef.current = null; setRenamingId(null); };
+  const saveRename = async (c: ConversationView) => {
+    const editing = renameRef.current;
+    if (!onRenameConversation || editing?.id !== c.conversation_id) return;
+    cancelRename();
+    const next = renameDraft.trim().replace(/\s+/g, ' ');
+    if (next === editing.initial.trim()) return;
+    try {
+      await onRenameConversation(c, next || null);
+    } catch (cause) {
+      if (isApiError(cause) && cause.code === 'version_conflict') toastWarning(t('nav.renameConversationConflict'));
+      else toastApiError(cause, t('nav.renameConversationFailed'));
+    }
+  };
   const toggleAgent = (id: string) => {
     setExpandedAgentIds((prev) => {
       const next = new Set(prev);
@@ -248,10 +279,12 @@ const SidebarView: React.FC<SidebarProps> = ({
     });
   };
 
-  // Người có quyền Quản trị (`showAdmin`): thanh bên gọn — Tổng quan, Template (mục riêng, yêu cầu Project Lead 13/10/2026), Quản trị,
-  // Tickets (xử lý ticket, Spec 065); Cài đặt (Model, Kết nối) nằm ở menu tài khoản;
+  // Người có quyền Quản trị (`showAdmin`): thanh bên gọn — Tổng quan, Template (mục riêng, yêu cầu Project Lead 13/10/2026),
+  // Thư viện (Spec 162, chỉ ở org gốc: space không có thư viện), Quản trị, Tickets (xử lý ticket, Spec 065); Cài đặt (Model,
+  // Kết nối) nằm ở menu tài khoản;
   // khối hội thoại vẫn có nhưng chỉ gồm agent họ chạy được (trợ lý quản trị). Không có Trang chính, Công việc, Agent, Thành viên
   // và phòng chat.
+  const inSpace = Boolean(orgs?.find((org) => org.current)?.parent_org_id);
   const allNavItems: { id: NavPage; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: 'workspace', label: t('nav.workspace'), icon: <MorphIcon icon={LayoutGrid} size={16} /> },
     { id: 'tasks', label: t('nav.tasks'), icon: <MorphIcon icon={CheckSquare} size={16} />, badge: pendingTaskCount },
@@ -260,11 +293,12 @@ const SidebarView: React.FC<SidebarProps> = ({
     ...(showAdmin ? [
       { id: 'overview' as NavPage, label: t('nav.overview'), icon: <MorphIcon icon={LayoutDashboard} size={16} /> },
       { id: 'template' as NavPage, label: t('nav.template'), icon: <MorphIcon icon={FileCog} size={16} /> },
+      ...(inSpace ? [] : [{ id: 'library' as NavPage, label: t('nav.library'), icon: <MorphIcon icon={LibraryBig} size={16} /> }]),
       { id: 'admin' as NavPage, label: t('nav.admin'), icon: <MorphIcon icon={ShieldCheck} size={16} /> },
     ] : []),
     // Cài đặt: chỉ còn trong menu tài khoản ở chân sidebar (15/10/2026), không lặp ở đây.
   ];
-  const ADMIN_NAV: NavPage[] = ['overview', 'template', 'admin', 'tickets'];
+  const ADMIN_NAV: NavPage[] = ['overview', 'template', 'library', 'admin', 'tickets'];
   const navItems = showAdmin
     ? ADMIN_NAV.flatMap((id) => allNavItems.filter((item) => item.id === id))
     : allNavItems;
@@ -331,6 +365,27 @@ const SidebarView: React.FC<SidebarProps> = ({
         const open = hasThreads && threadsOpen(c.conversation_id);
         // Spec 097: tiêu đề (từ tin nhắn đầu) là chữ thường, không còn markdown.
         const title = previewText(c.title) || t('nav.conversationN', { n: agentConversations.length - index });
+        if (renamingId === c.conversation_id) {
+          return (
+            <form key={c.conversation_id} className="px-1 py-0.5"
+              onSubmit={(event) => { event.preventDefault(); void saveRename(c); }}>
+              <input
+                autoFocus
+                value={renameDraft}
+                maxLength={80}
+                aria-label={t('nav.renameConversationInput')}
+                aria-describedby={`rename-hint-${c.conversation_id}`}
+                placeholder={t('nav.conversationN', { n: agentConversations.length - index })}
+                onChange={(event) => setRenameDraft(event.target.value)}
+                onFocus={(event) => event.currentTarget.select()}
+                onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelRename(); } }}
+                onBlur={() => { void saveRename(c); }}
+                className="w-full rounded-md border border-[var(--ring)] bg-[var(--background)] px-2 py-1 text-xs outline-none"
+              />
+              <span id={`rename-hint-${c.conversation_id}`} className="sr-only">{t('nav.renameConversationHint')}</span>
+            </form>
+          );
+        }
         if (confirmDeleteId === c.conversation_id) {
           const deleting = deletingId === c.conversation_id;
           return (
@@ -381,6 +436,17 @@ const SidebarView: React.FC<SidebarProps> = ({
                 </button>
               )}
               {/* Chỉ hội thoại riêng (danh sách này không có phòng); ẩn tới khi rê chuột/focus, luôn hiện trên màn cảm ứng. */}
+              {onRenameConversation && (
+                <button
+                  type="button"
+                  className="icon-button flex-none opacity-0 focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
+                  aria-label={t('nav.renameConversationLabel', { title })}
+                  title={t('nav.renameConversation')}
+                  onClick={() => startRename(c, c.title ? title : '')}
+                >
+                  <MorphIcon icon={Pencil} size={12} />
+                </button>
+              )}
               {onDeleteConversation && (
                 <button
                   type="button"
@@ -446,6 +512,17 @@ const SidebarView: React.FC<SidebarProps> = ({
       {/* Phản hồi #17: vùng cuộn chừa đáy (pb) và thẻ người dùng không co (flex-none) để mục cuối dưới agent không bị thẻ
           người dùng che mất. */}
       <div className="flex-1 overflow-y-auto min-h-0 -mr-1 pr-1 pb-3 space-y-1 no-scrollbar">
+        {/* Spec 140 §3: tìm kiếm và lệnh (Ctrl/⌘ K) ở đầu thanh bên, như Slack, Linear. */}
+        {onOpenSearch && (
+          <button type="button" onClick={onOpenSearch} className="nav-item mb-1" data-rail-tip={t('nav.search')}
+            aria-keyshortcuts={isMacPlatform() ? 'Meta+K' : 'Control+K'}>
+            <span><MorphIcon icon={Search} size={16} /></span>
+            <span className="rail-label flex-1 text-left">{t('nav.search')}</span>
+            <kbd aria-hidden className="rail-label rounded border border-[var(--border)] px-1.5 text-[11px] font-sans text-[var(--muted-foreground)]">
+              {modKeyLabel()} K
+            </kbd>
+          </button>
+        )}
         <nav className="space-y-0.5" aria-label={t('nav.mainNav')} aria-busy={navPending || undefined}>
           {navPending ? [0, 1, 2].map((index) => (
             <span key={index} aria-hidden="true" className="block h-8 rounded-md bg-[var(--sidebar-accent)] opacity-60" />

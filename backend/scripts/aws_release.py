@@ -5,7 +5,7 @@ Chạy trong workflow GitHub Actions bằng role deploy của môi trường (OI
 
     python -m scripts.aws_release deploy --sha SHA [--skip-migrations] [--bootstrap-db] [--web-dir DIR]
     python -m scripts.aws_release rollback [--to SHA]
-    python -m scripts.aws_release run-task {admin,db-bootstrap}
+    python -m scripts.aws_release run-task {admin,db-bootstrap} [-- LỆNH ...]   # vd: run-task admin -- python -m mailer stats
     python -m scripts.aws_release restore-drill [--report FILE] [--instance-class CLASS]
     python -m scripts.aws_release smoke
 
@@ -562,6 +562,8 @@ def main(argv: list[str] | None = None) -> int:
     rollback_cmd.add_argument("--to")
     task_cmd = commands.add_parser("run-task", help="chạy task một lần với image hiện hành")
     task_cmd.add_argument("name", choices=["admin", "db-bootstrap"])
+    task_cmd.add_argument("override", nargs=argparse.REMAINDER,
+                          help="lệnh thay cho lệnh mặc định của task, sau `--`")
     drill_cmd = commands.add_parser("restore-drill", help="restore drill PITR, đo RPO/RTO")
     drill_cmd.add_argument("--report", type=Path)
     drill_cmd.add_argument("--instance-class")
@@ -585,7 +587,8 @@ def main(argv: list[str] | None = None) -> int:
             target = rollback(aws, config, args.to)
             _summary(f"Rollback {config.app_url} về `{target}`: xong.")
         elif args.command == "run-task":
-            one_off(aws, config, args.name)
+            override = [part for part in args.override if part != "--"] or None
+            one_off(aws, config, args.name, command=override)
         else:
             report = restore_drill(aws, config, instance_class=args.instance_class)
             print(json.dumps(report.as_dict(), ensure_ascii=False, indent=2))

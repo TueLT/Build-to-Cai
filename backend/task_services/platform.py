@@ -63,6 +63,7 @@ from persistence.schema import (
 from runtime_config import positive_number
 from task_services.org_context import requested_org
 from task_services.pagination import InvalidCursor, Page, decode_cursor, encode_cursor, paginate, resolve_limit
+from persistence.tenancy import system_scope
 
 
 # Notification trỏ tới task: chỉ hiện/đánh dấu đọc khi viewer vẫn đọc được task đó.
@@ -391,10 +392,18 @@ class PlatformServices:
 
     def _audit_unknown_principal(self, verified_user_id: str, org_id: str, *,
                                  reason_code: str = "principal_unknown") -> None:
-        """Danh tính không resolve được (không có/đã disable, chọn org không thuộc về) vẫn để lại dấu audit (bước 5)."""
-        PgAuditSink(self._engine).record_denial(
-            org_id=org_id, actor_id=verified_user_id, event="authorization:identity", resource_type="principal",
-            resource_id=verified_user_id, reason_code=reason_code)
+        """Danh tính không resolve được (không có/đã disable, chọn org không thuộc về) vẫn để lại dấu audit (bước 5).
+        Dòng của org giả `_unknown` không thuộc tenant nào nên ghi ở phạm vi hệ thống (Spec 110)."""
+        def record() -> None:
+            PgAuditSink(self._engine).record_denial(
+                org_id=org_id, actor_id=verified_user_id, event="authorization:identity", resource_type="principal",
+                resource_id=verified_user_id, reason_code=reason_code)
+
+        if org_id != UNKNOWN_ORG_ID:
+            record()
+            return
+        with system_scope("audit: danh tính không resolve được (org _unknown)"):
+            record()
 
     def authorize(
         self,
@@ -1093,6 +1102,55 @@ class PlatformServices:
             append_audit(conn, org_id=context.org_id, actor_id=verified_user_id, event=self.CONVERSATION_DELETED_EVENT,
                          resource_type="conversation", resource_id=conversation_id, decision="allow",
                          reason_code="soft_delete", payload_digest=digest)
+
+    CONVERSATION_RENAMED_EVENT = "conversation.renamed"
+
+    def rename_conversation(self, verified_user_id: str, *, conversation_id: str, title: str | None,
+                            expected_version: int) -> dict[str, Any]:
+        """Đặt tên hội thoại riêng (Spec 140 D18, migration 0077): `title` (gộp khoảng trắng, 1..80 ký tự) thay tên tự
+        động; `None` hoặc chuỗi rỗng = quay về tên tự động (tin nhắn đầu, Spec 020). Quyền như xóa: người tạo +
+        `conversation.write` trên người tạo, bind đúng hội thoại và tên mới. Phòng → 409 `conversation_not_renamable`
+        (tên phòng do Template đặt); lệch `expected_version` → 409 `version_conflict`. Cùng tên → trả như cũ, không ghi.
+        Audit `conversation.renamed`. Trả dòng hội thoại như `list_conversations` (có `first_message_text`)."""
+        from api.errors import ApiError
+        from persistence.audit import append_audit
+        from task_services.rooms import is_room
+
+        normalized = " ".join((title or "").split())[:80] or None
+        context = self.viewer(verified_user_id)
+        conversation = self._read_conversation(context, verified_user_id, conversation_id)
+        if is_room(conversation):
+            raise ApiError(409, "conversation_not_renamable", "Tên phòng do Template đặt, không đổi ở đây.")
+        digest = proposal_content_digest(action="conversation.rename", recipient_ref=conversation_id,
+                                         canonical_payload={"conversation_id": conversation_id, "title": normalized})
+        self.authorize(context, Action.CONVERSATION_WRITE, ResourceType.CONVERSATION, conversation["created_by"],
+                       payload_digest=digest)
+        with self._engine.begin() as conn:
+            locked = conn.execute(select(conversations.c.version, conversations.c.title).where(
+                conversations.c.org_id == context.org_id, conversations.c.conversation_id == conversation_id,
+                conversations.c.deleted_at.is_(None),
+            ).with_for_update()).first()
+            if locked is None:
+                raise NotFound(conversation_id)
+            if locked.title != normalized:
+                if locked.version != expected_version:
+                    raise ApiError(409, "version_conflict", "Hội thoại vừa được đổi ở nơi khác; tải lại rồi thử lại.")
+                conn.execute(update(conversations).where(
+                    conversations.c.org_id == context.org_id, conversations.c.conversation_id == conversation_id,
+                ).values(title=normalized, version=conversations.c.version + 1))
+                append_audit(conn, org_id=context.org_id, actor_id=verified_user_id,
+                             event=self.CONVERSATION_RENAMED_EVENT, resource_type="conversation",
+                             resource_id=conversation_id, decision="allow",
+                             reason_code="title_reset" if normalized is None else "title_set", payload_digest=digest)
+            first_text = conn.execute(select(messages.c.text).where(
+                messages.c.org_id == context.org_id, messages.c.conversation_id == conversation_id,
+                messages.c.author_ref == conversation["created_by"], messages.c.text.is_not(None),
+            ).order_by(messages.c.sequence).limit(1)).scalar()
+            row = dict(conn.execute(select(conversations).where(
+                conversations.c.org_id == context.org_id, conversations.c.conversation_id == conversation_id,
+            )).one()._mapping)
+        row["first_message_text"] = first_text
+        return row
 
     def post_message(
         self, verified_user_id: str, *, conversation_id: str, text: str, target_agent_id: str | None,

@@ -99,6 +99,9 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     # Xóa mềm hội thoại riêng (migration 0066): thành viên (chỉ người tạo) + conversation.write → người ngoài nhận 403.
     ("DELETE", f"{V1}/conversations/{{conversation_id}}"): Expectation(
         403, f"{V1}/conversations/{{conversation_id}}"),
+    ("PATCH", f"{V1}/conversations/{{conversation_id}}"): Expectation(
+        403, f"{V1}/conversations/{{conversation_id}}", {"title": "Đổi tên", "expected_version": 1}),
+    ("GET", f"{V1}/search"): Expectation(200, f"{V1}/search", reason=OWN_ITEMS, params={"q": "xin"}),
     ("GET", f"{V1}/conversations/{{conversation_id}}/requests"): Expectation(
         403, f"{V1}/conversations/{{conversation_id}}/requests"),
     # Spec 037: trao đổi giữa agent — đọc như history hội thoại (thành viên + conversation.read); gửi tin luôn bị từ
@@ -301,6 +304,14 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         403, f"{V1}/admin/template-config/skills/import/preview", {}),
     ("POST", f"{V1}/admin/template-config/skills/import"): Expectation(
         403, f"{V1}/admin/template-config/skills/import", {}),
+    # Spec 162: thư viện Template cần role.manage ở org gốc như màn Template.
+    ("GET", f"{V1}/admin/library"): Expectation(403, f"{V1}/admin/library"),
+    ("GET", f"{V1}/admin/library/catalog/{{entry_id}}"): Expectation(403, f"{V1}/admin/library/catalog/starter"),
+    ("GET", f"{V1}/admin/library/templates/{{template_id}}"): Expectation(403, f"{V1}/admin/library/templates/_sample"),
+    ("POST", f"{V1}/admin/library/catalog/{{entry_id}}/preview"): Expectation(
+        403, f"{V1}/admin/library/catalog/starter/preview", {}),
+    ("POST", f"{V1}/admin/library/catalog/{{entry_id}}/add"): Expectation(
+        403, f"{V1}/admin/library/catalog/starter/add", {"expected_digest": "sha"}),
     ("POST", f"{V1}/admin/members"): Expectation(
         403, f"{V1}/admin/members",
         {"member_id": "user-moi", "display_name": "Người mới", "expected_template_version": 1}),

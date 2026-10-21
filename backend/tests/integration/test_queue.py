@@ -6,6 +6,7 @@ from sqlalchemy import func, select, update
 
 from persistence.queue import IdempotencyConflict, TurnQueue
 from persistence.schema import outbox_events, turn_requests
+from persistence.tenancy import in_current_scope
 
 
 @pytest.fixture
@@ -102,15 +103,25 @@ def test_parallel_claims_never_exceed_cap(engine, org):
         barrier.wait()
         results.append(queue.claim_next())
 
-    threads = [threading.Thread(target=worker) for _ in range(6)]
+    threads = [threading.Thread(target=in_current_scope(worker)) for _ in range(6)]
     for thread in threads:
         thread.start()
     for thread in threads:
         thread.join()
-    with engine.connect() as conn:
-        active = conn.execute(select(func.count()).select_from(turn_requests).where(
-            turn_requests.c.org_id == org, turn_requests.c.status == "active")).scalar_one()
-    assert active == 2 and len([item for item in results if item is not None]) == 2
+
+    def active_count() -> int:
+        with engine.connect() as conn:
+            return conn.execute(select(func.count()).select_from(turn_requests).where(
+                turn_requests.c.org_id == org, turn_requests.c.status == "active")).scalar_one()
+
+    # Trần không bao giờ bị vượt dưới tranh chấp. Số claim thắng trong lượt tranh chấp phụ thuộc thời điểm (worker gặp
+    # request đầu hàng đang bị khóa bởi claim khác thì trả None và thử lại ở nhịp sau, SKIP LOCKED), nên lấp đầy bằng
+    # các lượt claim tiếp theo như vòng worker rồi kiểm đúng bằng trần.
+    claimed = [item for item in results if item is not None]
+    assert active_count() == len(claimed) <= 2
+    while (item := queue.claim_next()) is not None:
+        claimed.append(item)
+    assert active_count() == 2 and len(claimed) == 2
     close_org(engine, org)
 
 
@@ -179,7 +190,7 @@ def test_concurrent_workers_claim_a_conversation_only_once(queue):
         barrier.wait()
         results.append(queue.claim_next())
 
-    threads = [threading.Thread(target=worker) for _ in range(8)]
+    threads = [threading.Thread(target=in_current_scope(worker)) for _ in range(8)]
     for t in threads:
         t.start()
     for t in threads:

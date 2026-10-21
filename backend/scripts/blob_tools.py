@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from persistence.blobs import BlobNotFound, BlobStore, LocalBlobStore, S3BlobStore, default_blob_store, digest_of
+from persistence.tenancy import system_entry
 
 
 @dataclass
@@ -98,11 +99,13 @@ def undelete(store: S3BlobStore, client, references: Iterable[tuple[str, str]], 
 
 
 def _engine():
-    from persistence.db import create_engine_from_env
+    # Spec 110: lệnh vận hành đọc mọi org bằng vai trò quản trị (`CAI_ADMIN_DATABASE_URL`).
+    from persistence.db import create_admin_engine_from_env
 
-    return create_engine_from_env()
+    return create_admin_engine_from_env()
 
 
+@system_entry("cli: blob mà DB của mọi org trỏ tới")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Công cụ kho blob (Spec 101).")
     commands = parser.add_subparsers(dest="command", required=True)

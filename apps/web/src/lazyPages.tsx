@@ -14,6 +14,7 @@ const loaders = {
   settings: () => import('./components/settings/SettingsPage'),
   tickets: () => import('./components/workspace/TicketsView'),
   thread: () => import('./components/workspace/AgentThreadView'),
+  library: () => import('./components/workspace/library'),
 };
 
 export const MembersView = lazy(() => loaders.members().then((module) => ({ default: module.MembersView })));
@@ -23,11 +24,15 @@ export const AdminOverviewPage = lazy(() => loaders.admin().then((module) => ({ 
 export const AdminTemplatePage = lazy(() => loaders.admin().then((module) => ({ default: module.AdminTemplatePage })));
 export const SettingsView = lazy(() => loaders.settings().then((module) => ({ default: module.SettingsView })));
 export const TicketsView = lazy(() => loaders.tickets().then((module) => ({ default: module.TicketsView })));
+// Thư viện Template (Spec 162): danh mục + trang chi tiết.
+export const LibraryView = lazy(() => loaders.library().then((module) => ({ default: module.LibraryView })));
+export const LibraryCatalogDetail = lazy(() => loaders.library().then((module) => ({ default: module.LibraryCatalogDetail })));
+export const LibraryTemplateDetail = lazy(() => loaders.library().then((module) => ({ default: module.LibraryTemplateDetail })));
 export const AgentThreadView = lazy(() => loaders.thread().then((module) => ({ default: module.AgentThreadView })));
 
 const PREFETCH: Partial<Record<NavPage, () => Promise<unknown>>> = {
   members: loaders.members, admin: loaders.admin, overview: loaders.admin, template: loaders.admin,
-  settings: loaders.settings, tickets: loaders.tickets,
+  settings: loaders.settings, tickets: loaders.tickets, library: loaders.library,
 };
 
 /** Tải trước chunk của một mục điều hướng (lỗi mạng bỏ qua: lúc bấm sẽ tải lại qua `React.lazy`). */

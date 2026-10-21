@@ -43,7 +43,7 @@ from task_services.auth import (
     GoogleSigninDisabled, calendar_return, dev_personas, secure_cookies,
 )
 from task_services.signup import (
-    SignupDisabled, SignupEmailTaken, SignupLimitReached, SignupServices, SignupTicketInvalid,
+    SignupDisabled, SignupEmailTaken, SignupLimitReached, SignupServices, SignupTemplateUnavailable, SignupTicketInvalid,
 )
 from template.errors import TemplateError
 
@@ -51,7 +51,7 @@ router = APIRouter(prefix="/api/v1/auth", tags=["auth"], generate_unique_id_func
 Caller = Annotated[str, Depends(verified_user_id)]
 Services = Annotated[Any, Depends(get_services)]
 ERRORS: dict[int | str, dict[str, Any]] = {code: {"model": ErrorBody} for code in (401, 403, 404, 503)}
-SIGNUP_ERRORS: dict[int | str, dict[str, Any]] = {code: {"model": ErrorBody} for code in (401, 404, 409, 429, 503)}
+SIGNUP_ERRORS: dict[int | str, dict[str, Any]] = {code: {"model": ErrorBody} for code in (401, 404, 409, 422, 429, 503)}
 IdempotencyKey = Annotated[str, Header(alias="Idempotency-Key", min_length=1)]
 REDIRECT = {302: {"description": "Chuyển trình duyệt (Location)."}, 404: {"model": ErrorBody}, 503: {"model": ErrorBody}}
 
@@ -162,6 +162,8 @@ def _signup_error(error: Exception) -> ApiError:
         return ApiError(429, "signup_limit_reached", "Hôm nay đã đủ tổ chức mới; thử lại vào ngày mai.")
     if isinstance(error, SignupEmailTaken):
         return ApiError(409, "google_email_taken", "Tài khoản Google này đã thuộc một tổ chức.")
+    if isinstance(error, SignupTemplateUnavailable):
+        return ApiError(422, "template_not_available", "Template này không dùng được khi tạo tổ chức; chọn Template khác.")
     return ApiError(503, "signup_unavailable", "Chưa tạo được tổ chức lúc này; thử lại sau.", retryable=True)
 
 
@@ -177,13 +179,15 @@ def get_signup(request: Request, services: Services) -> SignupView:
 @router.post("/signup/orgs", response_model=SignupOrgCreated, status_code=201, responses=SIGNUP_ERRORS)
 def create_signup_org(request: Request, body: CreateSignupOrgCommand, idempotency_key: IdempotencyKey,
                       services: Services) -> Response:
-    """Công khai (cookie `cai_signup`, Spec 098 §3): tạo org mới từ Template khởi đầu, người gửi là admin; đặt phiên
+    """Công khai (cookie `cai_signup`, Spec 098 §3): tạo org mới từ Template đã chọn (Spec 162; mặc định Template khởi
+    đầu), người gửi là admin; 422 `template_not_available` khi Template không dùng được khi đăng ký; đặt phiên
     `cai_session`, xóa `cai_signup`. 429 `signup_limit_reached` khi hôm nay (giờ Việt Nam) đã đủ
     `CAI_SIGNUP_DAILY_LIMIT` org; 409 `google_email_taken` khi tài khoản Google đã thuộc một người."""
     try:
         created = SignupServices(services).create_org(request.cookies.get(SIGNUP_COOKIE), org_name=body.org_name,
-                                                      display_name=body.display_name)
-    except (SignupDisabled, SignupTicketInvalid, SignupLimitReached, SignupEmailTaken, TemplateError) as error:
+                                                      display_name=body.display_name, template=body.template)
+    except (SignupDisabled, SignupTicketInvalid, SignupLimitReached, SignupEmailTaken, SignupTemplateUnavailable,
+            TemplateError) as error:
         raise _signup_error(error) from None
     response = JSONResponse(SignupOrgCreated(org_id=created.org_id, next=created.next).model_dump(), status_code=201)
     response.set_cookie(SESSION_COOKIE, created.session_token, max_age=SESSION_TTL_SECONDS, path="/",

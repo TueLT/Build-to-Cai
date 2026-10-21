@@ -27,6 +27,7 @@ import { Modal } from '../common/Modal';
 import { MorphIcon } from '../common/MorphIcon';
 import { ConnectedAccounts, HEALTH_TONE, isMultiAccount } from './ConnectedAccounts';
 import { ConnectorTile } from './connectorLogo';
+import { relayOAuthReturn } from './connectWindow';
 import { CorporaSection } from './CorporaSection';
 
 /**
@@ -117,6 +118,11 @@ export function ConnectionsView({ devUser, navigateExternal = defaultNavigate }:
   const my = useApiResource((signal) => listMyConnectors({ devUser, signal }), [devUser]);
   const admin = useConnectionsAccess(devUser);
 
+  // Spec 137: trang mở trong cửa sổ đăng nhập của thẻ "Kết nối" ở hội thoại → kết quả về cửa sổ đó, cửa sổ này tự đóng.
+  useEffect(() => {
+    const opened = returnedOnOpen.current;
+    if (opened && relayOAuthReturn(opened)) announced.current = true;
+  }, []);
   useEffect(() => {
     if (readOAuthReturn()) clearOAuthReturn();
   }, []);

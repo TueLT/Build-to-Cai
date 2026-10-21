@@ -194,6 +194,8 @@ orgs = Table(
                          ["template_defs.owner_org_id", "template_defs.template_id", "template_defs.version"],
                          name="fk_orgs_template_defs", use_alter=True),
 )
+# Spec 110 §7: policy RLS tìm space của org gốc theo cha.
+Index("ix_orgs_parent_org_id", orgs.c.parent_org_id)
 # Định nghĩa Template theo org sở hữu (Spec 087 §2): định dạng 3, không có `org_id`; mỗi version bất biến (trigger như
 # `template_versions`).
 template_defs = Table(
@@ -205,9 +207,12 @@ template_defs = Table(
     Column("digest", Text, nullable=False),
     Column("created_by", Text, nullable=False),
     Column("note", Text),
+    # Spec 162: `catalog:<mục>@<digest nguồn>` (thêm từ thư viện), `bundle:<digest gói>` (nhập gói, Spec 161), hoặc NULL.
+    Column("source", Text),
     _created(),
     CheckConstraint("version >= 1", name="version_positive"),
     CheckConstraint("note IS NULL OR char_length(note) <= 500", name="note_length"),
+    CheckConstraint("source IS NULL OR char_length(source) <= 200", name="source_length"),
     ForeignKeyConstraint(["owner_org_id"], ["orgs.org_id"]),
 )
 # Byte file skill/artifact mà một version định nghĩa tham chiếu (kho blob của org sở hữu); GC giữ các blob này.
@@ -331,6 +336,9 @@ Index("uq_conversations_org_id_room_id", conversations.c.org_id, conversations.c
 # audit) giữ nguyên. Chỉ người tạo xóa được; phòng và hội thoại của routine không xóa.
 conversations.append_column(Column("deleted_at", TIMESTAMP(timezone=True)))
 conversations.append_column(Column("deleted_by", Text))
+# Spec 140 D18 (migration 0077): tên người dùng đặt; NULL = tên tự động từ tin nhắn đầu (Spec 020).
+conversations.append_column(Column("title", Text))
+conversations.append_constraint(CheckConstraint("title IS NULL OR char_length(title) BETWEEN 1 AND 80", name="title"))
 
 messages = Table(
     "messages",
@@ -1773,7 +1781,41 @@ artifact_data = Table(
     _same_org_fk(["principal_id"], "principals", ["principal_id"]),
 )
 
-# --- Máy tính của agent (Spec 170–172, ADR 032, migration 0076) ---
+# Outbox email (Spec 102 §4, migration 0078): ghi cùng transaction với thay đổi nghiệp vụ, worker gửi và thử lại.
+# `attempts` tăng mỗi lần claim và làm fencing token khi ghi kết quả; `locked_until` = lease của lần gửi đang chạy.
+# Thân email xóa khi `sent`/`skipped`; dòng xong việc xóa sau 30 ngày (mailer.outbox.RETENTION).
+email_outbox = Table(
+    "email_outbox", metadata,
+    Column("email_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("principal_id", Text),
+    Column("template", Text, nullable=False),
+    Column("locale", Text, nullable=False),
+    Column("to_address", Text, nullable=False),
+    Column("subject", Text, nullable=False),
+    Column("body_text", Text),
+    Column("body_html", Text),
+    Column("dedupe_key", Text),
+    Column("status", Text, nullable=False, server_default=text("'pending'")),
+    Column("attempts", Integer, nullable=False, server_default=text("0")),
+    Column("next_attempt_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now()),
+    Column("locked_until", TIMESTAMP(timezone=True)),
+    Column("last_error", Text),
+    Column("provider_message_id", Text),
+    Column("finished_at", TIMESTAMP(timezone=True)),
+    _created(),
+    _updated(),
+    CheckConstraint("status IN ('pending', 'sent', 'dead', 'skipped')", name="status"),
+    CheckConstraint("locale IN ('vi', 'en')", name="locale"),
+    CheckConstraint("attempts >= 0", name="attempts"),
+    UniqueConstraint("org_id", "dedupe_key"),
+)
+Index("ix_email_outbox_due", email_outbox.c.next_attempt_at, postgresql_where=text("status = 'pending'"))
+Index("ix_email_outbox_finished", email_outbox.c.status, email_outbox.c.finished_at,
+      postgresql_where=text("status <> 'pending'"))
+Index("ix_email_outbox_org_id_created_at", email_outbox.c.org_id, email_outbox.c.created_at)
+
+# --- Máy tính của agent (Spec 170–172, ADR 032, migration 0080) ---
 
 COMPUTER_KINDS = ("browser", "desktop")
 # `starting`: đang mở trên backend; `ready`: dùng được; `ending`: đang lưu hồ sơ rồi dừng (phiên mới của cùng khóa chờ,

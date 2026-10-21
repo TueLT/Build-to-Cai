@@ -23,6 +23,7 @@ import {
   getTask,
   createConversation,
   deleteConversation,
+  renameConversation,
   getAgentConfiguration,
   listNotifications,
   getUnreadNotificationCount,
@@ -32,6 +33,8 @@ import {
   openRoom,
   shareMessage,
   type ConversationView as ConversationResource,
+  type FileSearchHit,
+  type MessageSearchHit,
   type RoomView,
 } from './api/client';
 import { roomConversation } from './components/workspace/RoomParts';
@@ -63,9 +66,18 @@ import type { TicketDraft } from './components/workspace/TicketsView';
 import { AdminAssistantContext, type AdminAssistant } from './components/workspace/adminAssistant';
 import { AccountContext, type Account } from './components/settings/accountContext';
 import { BrowserNotifier } from './components/workspace/BrowserNotifier';
+import { CommandPalette } from './components/workspace/CommandPalette';
+import { ShortcutsDialog } from './components/workspace/ShortcutsDialog';
+import { usePaletteItems } from './components/workspace/paletteItems';
+import { useSettingsSections } from './components/settings/sections';
+import { useGlobalHotkeys, type GoTarget } from './lib/hotkeys';
+import { focusMessageWhenReady } from './lib/messageFocus';
+import { setThemePreference, useResolvedTheme } from './lib/theme';
 import { changeLanguage } from './i18n';
-import { AdminOverviewPage, AdminTemplatePage, AdminView, AgentThreadView, MembersView, PageFallback, SettingsView, TicketsView }
-  from './lazyPages';
+import {
+  AdminOverviewPage, AdminTemplatePage, AdminView, AgentThreadView, LibraryCatalogDetail, LibraryTemplateDetail, LibraryView,
+  MembersView, PageFallback, SettingsView, TicketsView,
+} from './lazyPages';
 import { Inspector } from './components/workspace/Inspector';
 import { PanelResizeHandle, usePanelWidth } from './components/common/PanelResizeHandle';
 import { NewTaskModal } from './components/workspace/NewTaskModal';
@@ -82,8 +94,8 @@ const NO_CONVERSATIONS: ConversationResource[] = [];
 
 // Inspector hiển thị chi tiết member/task — không liên quan tới nội dung của các trang này.
 // Trang Thành viên có hồ sơ ngay trong trang (Danh bạ: danh sách + hồ sơ), không cần Inspector.
-const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['conversation', 'members', 'overview', 'admin', 'template', 'settings',
-  'tickets'];
+const INSPECTOR_IRRELEVANT_PAGES: NavPage[] = ['conversation', 'members', 'overview', 'admin', 'template', 'library',
+  'settings', 'tickets'];
 
 /** Spec 065 §8: thông báo của yêu cầu sửa Template (Spec 058, UI đã tháo) ẩn theo cờ. */
 function withoutTemplateChanges(items: NotificationView[] | undefined): NotificationView[] {
@@ -116,6 +128,7 @@ function navPageFromPath(pathname: string): NavPage {
   if (pathname.startsWith('/overview')) return 'overview';
   if (pathname.startsWith('/admin')) return 'admin';
   if (pathname.startsWith('/template')) return 'template';
+  if (pathname.startsWith('/library')) return 'library';
   // Trang Kết nối nằm trong Cài đặt; `/connections` (URL quay về của OAuth connector) chuyển sang `/settings/connectors`.
   if (pathname.startsWith('/settings') || pathname.startsWith('/connections')) return 'settings';
   if (pathname.startsWith('/tickets')) return 'tickets';
@@ -124,20 +137,36 @@ function navPageFromPath(pathname: string): NavPage {
 
 /** Trang Quản trị; thông báo "có yêu cầu sửa Template" mở thẳng tab duyệt qua `state.adminTab`. "Sửa trong Template"
  * ở ma trận Policy theo actor mở trang Template ở agent đó (`state.focusAgent`). Link `cai:page/admin/<tab>` trong chữ
- * của agent (Spec 083) gửi kèm `nonce`: đang ở Quản trị vẫn chuyển sang tab đó (dựng lại view với tab mới). */
+ * của agent (Spec 083) gửi kèm `nonce`: đang ở Quản trị vẫn chuyển sang tab đó (dựng lại view với tab mới).
+ * "Mở space" ở thư viện (Spec 162) gửi `state.openSpace` để tab Spaces mở sẵn form với Template đó. */
 function AdminRoute({ devUser }: { devUser: string }) {
-  const state = useLocation().state as { adminTab?: string; nonce?: number } | null;
+  const state = useLocation().state as { adminTab?: string; openSpace?: { template_id: string; version: number }; nonce?: number } | null;
   const navigate = useNavigate();
-  return <AdminView key={state?.nonce ?? 0} devUser={devUser} initialTab={state?.adminTab}
+  return <AdminView key={state?.nonce ?? 0} devUser={devUser} initialTab={state?.adminTab} openSpace={state?.openSpace}
     onOpenTemplate={(agentId) => navigate('/template', { state: { focusAgent: agentId, nonce: Date.now() } })} />;
 }
 
-/** Trang Template của admin (mục ở thanh bên); `state.focusAgent` / `state.focusSkill` (chip skill, Spec 082) mở thẳng mục đó. */
+/** Trang Template của admin (mục ở thanh bên); `state.focusAgent` / `state.focusSkill` (chip skill, Spec 082) mở thẳng mục đó;
+ * `state.templateId` (thư viện, Spec 162) mở Template org giữ mà không chạy (null = Template org đang dùng). */
 function TemplateRoute({ devUser }: { devUser: string }) {
-  const state = useLocation().state as { focusAgent?: string; focusSkill?: string; nonce?: number } | null;
+  const state = useLocation().state as { focusAgent?: string; focusSkill?: string; templateId?: string | null; nonce?: number } | null;
   const focusId = state?.focusAgent ? `agent:${state.focusAgent}` : state?.focusSkill ? `skill:${state.focusSkill}` : null;
   const focus = useMemo(() => (focusId ? { id: focusId, nonce: state?.nonce ?? 0 } : null), [focusId, state?.nonce]);
-  return <AdminTemplatePage devUser={devUser} focus={focus} />;
+  const hasTemplate = state !== null && state.templateId !== undefined;
+  const open = useMemo(() => (hasTemplate ? { id: state?.templateId ?? null, nonce: state?.nonce ?? 0 } : null),
+    [hasTemplate, state?.templateId, state?.nonce]);
+  return <AdminTemplatePage devUser={devUser} focus={focus} openTemplate={open} />;
+}
+
+/** Thư viện Template (Spec 162): `/library`, `/library/catalog/:entryId`, `/library/templates/:templateId`. */
+function LibraryCatalogRoute({ devUser }: { devUser: string }) {
+  const { entryId = '' } = useParams();
+  return <LibraryCatalogDetail key={entryId} devUser={devUser} entryId={entryId} />;
+}
+
+function LibraryTemplateRoute({ devUser }: { devUser: string }) {
+  const { templateId = '' } = useParams();
+  return <LibraryTemplateDetail key={templateId} devUser={devUser} templateId={templateId} />;
 }
 
 /** Trang Tickets (Spec 065 §7): `/tickets/:number` mở thẳng ticket đó (deep link từ thông báo). */
@@ -166,7 +195,7 @@ const SIGNUP_PATH = '/signup';
 /** Trang chủ sau đăng nhập; `/` chỉ là điểm vào: chưa đăng nhập → /login, đã đăng nhập → đây. */
 const WORKSPACE_PATH = '/workspace';
 /** Đường dẫn người có quyền Quản trị được vào (`/template`, `/connections` tự chuyển hướng sang Quản trị, Cài đặt). */
-const ADMIN_ALLOWED_PATHS = ['/overview', '/admin', '/template', '/tickets', '/settings', '/connections', '/conversations'];
+const ADMIN_ALLOWED_PATHS = ['/overview', '/admin', '/template', '/library', '/tickets', '/settings', '/connections', '/conversations'];
 
 /** Đích sau đăng nhập từ `?next=`; chỉ nhận đường dẫn nội bộ (không "//", không quay lại /login). */
 function safeNextPath(search: string): string {
@@ -780,6 +809,71 @@ function WorkspaceApp({
     conversationsResource.reload();
   }, [devUser, activeConversationId, currentPage, startNewConversation, chat.openConversation,
     conversationsResource.reload]);
+  // Spec 140 D18: đổi tên hội thoại riêng; lỗi ném lại cho Sidebar (toast theo mã), luôn đọc lại danh sách.
+  const renameConversationItem = useCallback(async (item: ConversationResource, title: string | null) => {
+    try {
+      await renameConversation(item.conversation_id, title, item.version, { devUser });
+    } finally {
+      conversationsResource.reload();
+    }
+  }, [devUser, conversationsResource.reload]);
+
+  // --- Bảng lệnh và phím tắt (Spec 140 §3; north-star NV-1..NV-3, CV-16) ---
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const openPalette = useCallback(() => { setShortcutsOpen(false); setIsMobileSidebarOpen(false); setPaletteOpen(true); }, []);
+  const closePalette = useCallback(() => setPaletteOpen(false), []);
+  const showShortcuts = useCallback(() => { setPaletteOpen(false); setShortcutsOpen(true); }, []);
+  const settingsSections = useSettingsSections(devUser).visible;
+  const resolvedTheme = useResolvedTheme();
+  const goToPath = useCallback((path: string) => {
+    setIsInspectorOpen(false);
+    setIsMobileSidebarOpen(false);
+    navigate(path);
+  }, [navigate]);
+  const toggleLanguage = useCallback(() => {
+    const next = i18n.language.startsWith('en') ? 'vi' : 'en';
+    void changeLanguage(next);
+    if (approvalMode.loaded && approvalMode.locale !== next) void approvalMode.setLocale(next);
+  }, [i18n, approvalMode]);
+  const toggleTheme = useCallback(() => setThemePreference(resolvedTheme === 'dark' ? 'light' : 'dark'), [resolvedTheme]);
+  const openMemberFromPalette = useCallback((memberId: string) => {
+    changePage('members');
+    handleSelectMember(memberId);
+  }, [changePage, handleSelectMember]);
+  const openTaskFromPalette = useCallback((task: TaskView) => {
+    changePage('tasks');
+    handleSelectTask(task);
+  }, [changePage, handleSelectTask]);
+  const openRoomFromPalette = useCallback((room: RoomView) => { void openRoomConversation(room); }, [openRoomConversation]);
+  const newConversationFromAnywhere = useCallback(() => { if (!canViewAdmin) startNewConversation(); },
+    [canViewAdmin, startNewConversation]);
+  const palette = usePaletteItems({
+    canViewAdmin, canUseTickets, settingsSections, conversations: conversationItems, rooms: canViewAdmin ? NO_ROOMS : rooms,
+    agents: directory.agents, members: directory.members, tasks, theme: resolvedTheme, go: goToPath,
+    openConversation, openRoom: openRoomFromPalette, startConversation: startAgentConversation,
+    newConversation: newConversationFromAnywhere, openMember: openMemberFromPalette, openTask: openTaskFromPalette,
+    showShortcuts, toggleLanguage, toggleTheme, signOut: onLogout,
+  });
+  const openMessageHit = useCallback((hit: MessageSearchHit) => {
+    goToConversation(hit.conversation.conversation_id);
+    focusMessageWhenReady(hit.message_id);
+  }, [goToConversation]);
+  const openFileHit = useCallback((hit: FileSearchHit) => goToConversation(hit.conversation.conversation_id),
+    [goToConversation]);
+  const GO_PATHS: Record<GoTarget, string> = { h: WORKSPACE_PATH, t: '/tasks', m: '/members', s: '/settings' };
+  useGlobalHotkeys({
+    onPalette: () => (paletteOpen ? closePalette() : openPalette()),
+    onShortcuts: showShortcuts,
+    onFocusComposer: () => {
+      // Ô nhập đang hiện của trang (hội thoại, Trang chính); trang không có ô nhập thì mở tìm kiếm.
+      const composer = [...document.querySelectorAll<HTMLTextAreaElement>('textarea[data-composer]:not([disabled])')]
+        .find((element) => element.offsetParent !== null);
+      if (composer) composer.focus(); else openPalette();
+    },
+    onNewConversation: newConversationFromAnywhere,
+    onGo: (target) => goToPath(GO_PATHS[target]),
+  });
   // Trợ lý quản trị (Spec 065): agent bind `template_update` mà viewer chạy được; chỉ người có quyền Quản trị dùng nút "Hỏi trợ lý".
   const assistantAgent = canViewAdmin ? directory.agents.find((agent) => agent.administers_template && agent.can_execute !== false) : undefined;
   const adminAssistant = useMemo<AdminAssistant | null>(() => (assistantAgent ? {
@@ -849,6 +943,9 @@ function WorkspaceApp({
                 <CalendarChainNotice devUser={devUser} googleEmail={googleEmail} />
                 {/* Spec 140 §5: thông báo hệ thống khi người dùng không ở trên tab (kênh trình duyệt bật và đã cho phép). */}
                 <BrowserNotifier devUser={devUser} onOpen={handleOpenNotificationTarget} />
+                <CommandPalette open={paletteOpen} onClose={closePalette} devUser={devUser} items={palette.items}
+                  suggested={palette.suggested} onOpenMessage={openMessageHit} onOpenFile={openFileHit} />
+                <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
                 {stream.status === 'denied' && <div role="alert" className="fixed bottom-12 left-4 z-50 p-2 rounded border bg-[var(--background)] text-xs">{t('common.streamDenied')} <button type="button" className="underline" onClick={stream.retry}>{t('common.retry')}</button></div>}
                 <Sidebar
                   onToggleSidebar={toggleSidebar}
@@ -868,6 +965,8 @@ function WorkspaceApp({
                   onNewConversation={startNewConversation}
                   onSelectConversation={openConversation}
                   onDeleteConversation={removeConversation}
+                  onRenameConversation={renameConversationItem}
+                  onOpenSearch={openPalette}
                   isMobileOpen={isMobileSidebarOpen}
                   onCloseMobile={closeMobileSidebar}
                   showAdmin={canViewAdmin}
@@ -1073,6 +1172,9 @@ function WorkspaceApp({
                               {/* Tổng quan và Template của admin là mục riêng ở thanh bên (yêu cầu Project Lead 13/10/2026). */}
                               <Route path="/overview" element={adminAccess === 'no' ? <NoAccessPage /> : <AdminOverviewPage devUser={devUser} />} />
                               <Route path="/template" element={adminAccess === 'no' ? <NoAccessPage /> : <TemplateRoute devUser={devUser} />} />
+                              <Route path="/library" element={adminAccess === 'no' ? <NoAccessPage /> : <LibraryView devUser={devUser} />} />
+                              <Route path="/library/catalog/:entryId" element={adminAccess === 'no' ? <NoAccessPage /> : <LibraryCatalogRoute devUser={devUser} />} />
+                              <Route path="/library/templates/:templateId" element={adminAccess === 'no' ? <NoAccessPage /> : <LibraryTemplateRoute devUser={devUser} />} />
 
                               <Route path="/connections" element={<ConnectionsRedirect />} />
 
@@ -1094,7 +1196,7 @@ function WorkspaceApp({
                           vùng cuộn riêng trong các trang đó tự gắn mép. */}
                       <ScrollEdges scrollRef={mainRef} topHeight="var(--chrome-top)" bottomHeight="32px" />
                       {/* Sau <main> để Tab đi nội dung trước; viên nang nổi nên thứ tự DOM không ảnh hưởng vị trí. */}
-                      <ShellChrome onToggleSidebar={toggleSidebar} {...bellProps} />
+                      <ShellChrome onToggleSidebar={toggleSidebar} onOpenSearch={openPalette} {...bellProps} />
                     </div>
 
                     {wantInspectorOpen && (

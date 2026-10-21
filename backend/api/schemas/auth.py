@@ -2,7 +2,7 @@
 
 from typing import Annotated, Literal
 
-from pydantic import StringConstraints
+from pydantic import Field, StringConstraints
 
 from api.schemas.common import CommandModel, ContractModel, OpaqueId
 
@@ -74,20 +74,39 @@ class LogoutReceipt(ContractModel):
     signed_out: bool
 
 
+class SignupTemplateText(ContractModel):
+    vi: str
+    en: str
+
+
+class SignupTemplate(ContractModel):
+    """Template của danh mục dùng được khi tự đăng ký (Spec 162 §3)."""
+
+    entry_id: str
+    title: SignupTemplateText
+    summary: SignupTemplateText
+    category: str
+    agents: int
+    skills: int
+
+
 class SignupView(ContractModel):
     """Màn tạo tổ chức (Spec 098 §2): tài khoản Google vừa đăng nhập (chưa thuộc org nào); `available` = hôm nay còn suất
-    tự đăng ký."""
+    tự đăng ký; `templates` = Template chọn được (Spec 162), mục đầu là mặc định."""
 
     email: str
     display_name: str
     available: bool
+    templates: list[SignupTemplate]
 
 
 class CreateSignupOrgCommand(CommandModel):
-    """Tạo org mới; người gửi thành admin (`org-admin`). Không có trường chọn org có sẵn."""
+    """Tạo org mới; người gửi thành admin (`org-admin`). Không có trường chọn org có sẵn. `template`: mục danh mục
+    `signup` (Spec 162), mặc định `starter`."""
 
     org_name: SignupName
     display_name: SignupName
+    template: str | None = Field(default=None, min_length=1, max_length=63, pattern=r"^[a-z0-9_][a-z0-9_-]{0,62}$")
 
 
 class SignupOrgCreated(ContractModel):

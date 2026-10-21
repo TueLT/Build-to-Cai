@@ -424,9 +424,9 @@ describe('sidebar — danh sách hội thoại đang tải', () => {
 
 describe('người có quyền Quản trị trong sidebar', () => {
   const assistant = { agent_id: 'sample-admin-assistant', name: 'Trợ lý quản trị', description: '', can_execute: true };
-  const renderSidebar = (showAdmin: boolean, extra: { currentPage?: 'workspace' | 'template'; navPending?: boolean } = {}) => render(
+  const renderSidebar = (showAdmin: boolean, extra: { currentPage?: 'workspace' | 'template'; navPending?: boolean; orgs?: OrgMembership[] } = {}) => render(
     <MemoryRouter>
-      <Sidebar
+      <Sidebar orgs={extra.orgs}
         currentPage={extra.currentPage ?? 'workspace'} navPending={extra.navPending} onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]}
         onLogout={vi.fn()} pendingTaskCount={0} agents={[{ ...AGENT, can_execute: false }, assistant]}
         conversations={[]} conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
@@ -437,8 +437,16 @@ describe('người có quyền Quản trị trong sidebar', () => {
   );
   const navNames = () => within(screen.getByRole('navigation', { name: 'Điều hướng chính' })).getAllByRole('button').map((button) => button.textContent?.trim());
 
-  it('showAdmin: Tổng quan, Template, Quản trị, Tickets (Cài đặt ở menu tài khoản); không Trang chính, Công việc, Agent, Thành viên, Telegram', () => {
+  it('showAdmin: Tổng quan, Template, Thư viện, Quản trị, Tickets (Cài đặt ở menu tài khoản); không Trang chính, Công việc, Agent, Thành viên, Telegram', () => {
     renderSidebar(true);
+    expect(navNames()).toEqual(['Tổng quan', 'Template', 'Thư viện', 'Quản trị', 'Tickets']);
+  });
+
+  it('đang ở space (Spec 162): không có mục Thư viện', () => {
+    renderSidebar(true, { orgs: [
+      { org_id: 'org-root', name: 'Trường gốc', parent_org_id: null, current: false },
+      { org_id: 'org-space', name: 'Lớp 10A', parent_org_id: 'org-root', current: true },
+    ] });
     expect(navNames()).toEqual(['Tổng quan', 'Template', 'Quản trị', 'Tickets']);
   });
 

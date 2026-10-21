@@ -587,3 +587,108 @@ def test_routine_conversation_cannot_be_deleted(client, engine):
 
 def test_delete_unknown_conversation_is_not_found(client):
     assert delete_conversation(client, f"conv_{uuid.uuid4().hex}").status_code == 404
+
+
+# --- Spec 140 D18: đổi tên hội thoại; D4: tìm tin nhắn ---
+
+
+def rename(client, conversation_id, title, *, version, user_id=OWNER):
+    return client.patch(f"/api/v1/conversations/{conversation_id}", json={"title": title, "expected_version": version},
+                        headers=idempotent(user_id))
+
+
+def listed(client, conversation_id, user_id=OWNER):
+    items = client.get("/api/v1/conversations", params={"limit": 100}, headers=as_user(user_id)).json()["items"]
+    return next(item for item in items if item["conversation_id"] == conversation_id)
+
+
+def renamed_audits(engine, conversation_id):
+    with engine.connect() as conn:
+        return conn.execute(select(audit_events.c.actor_id, audit_events.c.reason_code).where(
+            audit_events.c.event == "conversation.renamed", audit_events.c.resource_id == conversation_id,
+        ).order_by(audit_events.c.created_seq)).all()
+
+
+def test_rename_conversation_overrides_the_automatic_title_and_can_reset(client, engine):
+    conversation_id = new_conversation(client)
+    insert_message(engine, conversation_id, 1, OWNER, text="Kiểm tra tồn kho tháng 9")
+    before = listed(client, conversation_id)
+
+    response = rename(client, conversation_id, "  Báo cáo   kho  ", version=before["version"])
+    assert response.status_code == 200, response.text
+    assert response.json()["title"] == "Báo cáo kho"
+    assert response.json()["version"] == before["version"] + 1
+    assert listed(client, conversation_id)["title"] == "Báo cáo kho"
+
+    # Cùng tên: không ghi thêm. Tên rỗng: quay về tên tự động từ tin nhắn đầu.
+    assert rename(client, conversation_id, "Báo cáo kho", version=before["version"]).status_code == 200
+    reset = rename(client, conversation_id, "   ", version=before["version"] + 1)
+    assert reset.status_code == 200 and reset.json()["title"] == before["title"]
+    assert [(audit.actor_id, audit.reason_code) for audit in renamed_audits(engine, conversation_id)] == [
+        (OWNER, "title_set"), (OWNER, "title_reset")]
+
+
+def test_rename_conversation_checks_creator_version_and_length(client, engine):
+    conversation_id = new_conversation(client)
+    version = listed(client, conversation_id)["version"]
+
+    assert rename(client, conversation_id, "Của người khác", version=version, user_id=OUTSIDER).status_code == 403
+    stale = rename(client, conversation_id, "Tên mới", version=version + 5)
+    assert stale.status_code == 409 and stale.json()["code"] == "version_conflict"
+    assert rename(client, conversation_id, "x" * 81, version=version).status_code == 422
+    assert renamed_audits(engine, conversation_id) == []
+    delete_conversation(client, conversation_id)
+    assert rename(client, conversation_id, "Đã xóa", version=version).status_code == 404
+
+
+def search(client, query, user_id=OWNER, **params):
+    response = client.get("/api/v1/search", params={"q": query, **params}, headers=as_user(user_id))
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_search_finds_own_messages_without_diacritics_newest_first(client, engine):
+    marker = uuid.uuid4().hex[:8]
+    first = new_conversation(client)
+    second = new_conversation(client)
+    insert_message(engine, first, 1, OWNER, text=f"Đơn hàng {marker} bị trễ ở kho Hà Nội")
+    insert_message(engine, second, 1, OWNER, text=f"Tổng hợp đơn hàng {marker} tuần này")
+    insert_message(engine, second, 2, AGENT, text=f"Không liên quan {marker}")
+    rename(client, second, "Đơn tuần", version=listed(client, second)["version"])
+    # OUTSIDER không có quyền tạo hội thoại trong policy của module: dựng thẳng trong DB.
+    outsider_conversation = f"conv_{uuid.uuid4().hex}"
+    with engine.begin() as conn:
+        conn.execute(insert(conversations).values(conversation_id=outsider_conversation, org_id=ORG,
+                                                  created_by=OUTSIDER, target_agent_id=AGENT))
+    insert_message(engine, outsider_conversation, 1, OUTSIDER, text=f"don hang {marker} của người khác")
+
+    result = search(client, f"DON HANG {marker}")
+    hits = result["messages"]
+    assert [hit["conversation"]["conversation_id"] for hit in hits] == [second, first]
+    assert hits[0]["conversation"] == {"conversation_id": second, "kind": "direct", "room_id": None,
+                                       "title": "Đơn tuần", "target_agent_id": AGENT}
+    assert hits[1]["snippet"] == f"Đơn hàng {marker} bị trễ ở kho Hà Nội"
+    assert hits[1]["conversation"]["title"]  # tên tự động từ tin đầu
+    assert result["files"] == []
+    # Mọi từ phải có mặt; hội thoại đã xóa không còn trong kết quả; người khác chỉ thấy của mình.
+    assert search(client, f"{marker} tre")["messages"][0]["conversation"]["conversation_id"] == first
+    delete_conversation(client, first)
+    assert [hit["conversation"]["conversation_id"] for hit in search(client, f"don hang {marker}")["messages"]] == [second]
+    assert [hit["conversation"]["conversation_id"] for hit in search(client, marker, user_id=OUTSIDER)["messages"]] == [
+        outsider_conversation]
+
+
+def test_search_snippet_is_cut_around_the_match_and_limit_applies(client, engine):
+    marker = uuid.uuid4().hex[:8]
+    conversation_id = new_conversation(client)
+    insert_message(engine, conversation_id, 1, OWNER, text=("mở đầu " * 40) + f"điểm {marker} cần tìm" + (" đuôi" * 40))
+    for sequence in range(2, 6):
+        insert_message(engine, conversation_id, sequence, OWNER, text=f"lặp {marker} {sequence}")
+
+    hit = search(client, f"diem {marker}", limit=1)["messages"]
+    assert len(hit) == 1
+    snippet = hit[0]["snippet"]
+    assert snippet.startswith("…") and snippet.endswith("…") and f"điểm {marker}" in snippet
+    assert len(snippet) <= 162
+    assert len(search(client, marker, limit=3)["messages"]) == 3
+    assert client.get("/api/v1/search", params={"q": ""}, headers=as_user(OWNER)).status_code == 422

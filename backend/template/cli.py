@@ -40,9 +40,10 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from persistence.db import create_engine_from_env
+from persistence.db import create_admin_engine_from_env
 from persistence.google_identities import normalize_email
 from persistence.schema import google_identities, orgs
+from template import catalog
 from template.errors import Issue, TemplateError
 from template.definition import PROBE_ORG, probe_values
 from template.loader import load_definition_dir, read_yaml
@@ -53,6 +54,7 @@ from template.store import (
     NoCurrentTemplate, PrincipalConflict, TemplateAlreadySeeded, TemplateInUse, TemplateManagedByParent, TemplateStore,
 )
 from template.validate import template_warnings
+from persistence.tenancy import system_entry
 
 PEOPLE_FILE_ENV = "CAI_PEOPLE_FILE"
 
@@ -85,7 +87,7 @@ def _seed_definition(args) -> int:
     definition = load_definition_dir(_path(args.directory))
     template = definition.render(args.org, probe_values(definition.slots))
     _print_warnings(template)
-    engine = create_engine_from_env()
+    engine = create_admin_engine_from_env()
     try:
         result = TemplateStore(engine).add_definition(template, definition, created_by=args.actor)
     finally:
@@ -111,7 +113,7 @@ def _seed(args) -> int:
     _print_warnings(template)
     people_path = _path(people_arg)
     profiles = bind_people(load_people_file(people_path), template, label=people_path.name)
-    engine = create_engine_from_env()
+    engine = create_admin_engine_from_env()
     try:
         result = TemplateStore(engine).seed(
             template, profiles, created_by=args.actor, force_new_version=args.force_new_version,
@@ -164,7 +166,7 @@ def _create_org(args) -> int:
     if args.admin_email and not args.admin:
         raise OrgCreateError("--admin-email đi cùng --admin")
     email = normalize_email(args.admin_email) if args.admin_email else None
-    engine = create_engine_from_env()
+    engine = create_admin_engine_from_env()
     try:
         with engine.connect() as conn:
             pin = current_pin(conn, args.org)
@@ -199,19 +201,25 @@ def _create_org(args) -> int:
 
 
 def _validate(args) -> int:
-    definition = load_definition_dir(_path(args.directory))
+    directory = _path(args.directory)
+    definition = load_definition_dir(directory)
     template = definition.render(PROBE_ORG, probe_values(definition.slots))
+    # Thư mục của danh mục (Spec 162): thẻ `library.yaml` chặt và luật của mục `signup`.
+    entry = catalog.load_entry(directory) if (directory / catalog.CATALOG_FILE).is_file() else None
     _print_warnings(template)
     manifests = ", ".join(f"{m.tool_id} → {m.remote_tool} @ {m.server_origin}" for m in template.tool_manifests)
     slots = ", ".join(f"{name} ({slot.type}{'' if slot.required else ', tùy chọn'})"
                       for name, slot in definition.slots.items())
     print(f"Template {template.template_id} hợp lệ, digest định nghĩa {definition.digest}"
           + (f"; slot: {slots}" if slots else "") + (f"; manifest tool MCP: {manifests}" if manifests else ""))
+    if entry:
+        print(f"Thẻ thư viện hợp lệ: {entry.meta.title.vi} ({entry.meta.category}"
+              + (", chọn được khi đăng ký" if entry.meta.signup else "") + ")")
     return 0
 
 
 def _export(args) -> int:
-    engine = create_engine_from_env()
+    engine = create_admin_engine_from_env()
     try:
         stored = TemplateStore(engine).export(args.org, _path(args.directory), args.template)
     finally:
@@ -223,6 +231,7 @@ def _export(args) -> int:
     return 0
 
 
+@system_entry("cli: lệnh Template/org của người vận hành trên mọi org")
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):

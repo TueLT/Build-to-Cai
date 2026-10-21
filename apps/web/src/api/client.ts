@@ -26,6 +26,9 @@ export type TaskPage = Schemas['TaskPage'];
 export type TaskStatus = Schemas['TaskStatus'];
 export type ConversationView = Schemas['ConversationView'];
 export type ConversationPage = Schemas['ConversationPage'];
+export type SearchResults = Schemas['SearchResults'];
+export type MessageSearchHit = Schemas['MessageSearchHit'];
+export type FileSearchHit = Schemas['FileSearchHit'];
 /**
  * Tin/request của một việc tiếp nối (nhắn tiếp trong luồng của việc đã xong): `follow_up_assignment_id` = assignment gốc
  * (`thread_id` của luồng) trên MỌI tin của request tiếp nối và trên request. Backend đã có field; `schema.d.ts` sinh lại
@@ -342,6 +345,23 @@ export function deleteConversation(conversationId: string, options: CallOptions)
 }
 
 /**
+ * Spec 140 D18: đặt tên hội thoại riêng (chỉ người tạo); `null` = quay về tên tự động. 409 `version_conflict` khi hội
+ * thoại vừa đổi ở nơi khác; 409 `conversation_not_renamable` với phòng.
+ */
+export function renameConversation(conversationId: string, title: string | null, expectedVersion: number,
+  options: CallOptions): Promise<ConversationView> {
+  return request<ConversationView>(`/conversations/${encodeURIComponent(conversationId)}`, {
+    ...options, method: 'PATCH', body: { title, expected_version: expectedVersion },
+  });
+}
+
+/** Spec 140 D4: tin nhắn và tệp khớp mọi từ của `q` (không dấu) trong hội thoại người xem đọc được, mới nhất trước. */
+export function searchWorkspace(q: string, options: CallOptions & { limit?: number }): Promise<SearchResults> {
+  const { limit, ...rest } = options;
+  return request<SearchResults>('/search', { ...rest, query: { q, limit } });
+}
+
+/**
  * Body của `POST /conversations/{id}/messages`. `follow_up_assignment_id` (wireframe phòng 04/10): nhắn tiếp trong luồng
  * của một việc đã xong — việc mới giao cùng agent (`target_agent_id`), tiếp nối assignment đó. Phòng (mục A): không gửi
  * `target_agent_id` (agent lấy từ `mentions`), trừ khi nhắn tiếp trong luồng; hội thoại riêng vẫn gửi. Backend đang đổi
@@ -549,6 +569,8 @@ export function getRunSandboxExecutions(runId: string, options: CallOptions): Pr
 // --- Dòng hoạt động của run (Spec 025): bước model, tool (args rút gọn), sandbox, giao việc; theo quyền đọc run ---
 export type RunActivityView = Schemas['RunActivityView'];
 export type RunActivityItem = Schemas['RunActivityItemView'];
+/** Spec 137: tài khoản connector mà lời gọi tool cần (thẻ "Kết nối" dưới câu trả lời). */
+export type ConnectionNeeded = Schemas['ConnectionNeededView'];
 export function getRunActivity(runId: string, options: CallOptions): Promise<RunActivityView> {
   return request(`/runs/${encodeURIComponent(runId)}/activity`, options);
 }
@@ -1114,6 +1136,31 @@ export const importSkillBundle = (file: File, command: SkillImportCommand, optio
   postBundle<SkillImportReceipt>('/admin/template-config/skills/import', file, file.name, { options: JSON.stringify(command) },
     { ...options, idempotent: true });
 
+// --- Thư viện Template (Spec 162): danh mục của deployment + Template org gốc giữ; cần role.manage ở org gốc ---
+export type LibraryView = Schemas['LibraryView'];
+export type CatalogCard = Schemas['CatalogCard'];
+export type OrgTemplateCard = Schemas['OrgTemplateCard'];
+export type CatalogDetail = Schemas['CatalogDetail'];
+export type OrgTemplateDetail = Schemas['OrgTemplateDetail'];
+export type LibraryAddCommand = Schemas['LibraryAddCommand'];
+export type LibraryAddReceipt = Schemas['LibraryAddReceipt'];
+export type LibraryCategory = CatalogCard['category'];
+
+export const getLibrary = (options: CallOptions) => request<LibraryView>('/admin/library', options);
+export const getCatalogEntry = (entryId: string, options: CallOptions) =>
+  request<CatalogDetail>(`/admin/library/catalog/${encodeURIComponent(entryId)}`, options);
+export const getLibraryTemplate = (templateId: string, options: CallOptions) =>
+  request<OrgTemplateDetail>(`/admin/library/templates/${encodeURIComponent(templateId)}`, options);
+/** Xem trước thêm vào org: cùng hình với xem trước nhập gói (`bundle_digest` = digest định nghĩa, gửi lại khi thêm). */
+export const previewLibraryAdd = (entryId: string, asTemplateId: string | undefined, options: CallOptions) =>
+  request<TemplateImportPreview>(`/admin/library/catalog/${encodeURIComponent(entryId)}/preview`, {
+    ...options, method: 'POST', body: asTemplateId ? { as_template_id: asTemplateId } : {},
+  });
+export const addLibraryTemplate = (entryId: string, body: LibraryAddCommand, options: CallOptions) =>
+  request<LibraryAddReceipt>(`/admin/library/catalog/${encodeURIComponent(entryId)}/add`, {
+    ...options, method: 'POST', body,
+  });
+
 // --- Spaces (Spec 087 §6): org con của org gốc; mọi route cần space.manage ở org gốc ---
 
 export type SpacesView = Schemas['SpacesView'];
@@ -1240,6 +1287,7 @@ export const logoutSession = () => request<unknown>('/auth/logout', { devUser: '
 // --- Tự đăng ký org (Spec 098): theo cookie `cai_signup` do callback Google đặt; không gửi X-Dev-User ---
 export type SignupView = Schemas['SignupView'];
 export type SignupOrgCreated = Schemas['SignupOrgCreated'];
+export type SignupTemplate = Schemas['SignupTemplate'];
 
 /** Tài khoản Google chưa thuộc org nào: email, tên gợi ý, hôm nay còn suất tạo tổ chức không. 401 = cookie hết hạn/không có. */
 export const getSignup = (signal?: AbortSignal) => request<SignupView>('/auth/signup', { devUser: '', signal });

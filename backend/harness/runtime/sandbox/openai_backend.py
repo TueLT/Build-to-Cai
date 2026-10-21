@@ -18,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from harness.runtime.sandbox import ProducedFile, RunFile, SandboxExecution, SandboxHandle
+from persistence.tenancy import in_current_scope
 
 INCLUDE_OUTPUTS = "code_interpreter_call.outputs"
 # Container của OpenAI hết hạn sau ~20 phút không hoạt động (mặc định của provider).
@@ -50,7 +51,7 @@ def _parallel(call: Callable[[Any], Any], items: Sequence[Any]) -> list[Any]:
     if len(items) <= 1:
         return [call(item) for item in items]
     with ThreadPoolExecutor(max_workers=min(MAX_PARALLEL_CALLS, len(items))) as pool:
-        return list(pool.map(call, items))
+        return list(pool.map(in_current_scope(call), items))
 
 
 class OpenAICodeInterpreterBackend:

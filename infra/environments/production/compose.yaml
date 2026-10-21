@@ -30,7 +30,10 @@ services:
     restart: unless-stopped
     env_file: ../../../.env
     environment:
-      CAI_DATABASE_URL: postgresql://cai:${CAI_DB_PASSWORD}@postgres:5432/cai
+      # Spec 110: app chạy bằng vai trò `cai_app` (không sở hữu bảng, không BYPASSRLS) — production từ chối khởi động nếu
+      # app đi qua row-level security; migration và lệnh quản trị bằng vai trò chủ bảng `cai`. deploy.sh tạo `cai_app`.
+      CAI_DATABASE_URL: postgresql://cai_app:${CAI_DB_APP_PASSWORD:?thiếu CAI_DB_APP_PASSWORD trong .env}@postgres:5432/cai
+      CAI_ADMIN_DATABASE_URL: postgresql://cai:${CAI_DB_PASSWORD}@postgres:5432/cai
       # Đặt tường minh, không lấy từ .env: production không bao giờ chạy như local (không nhận diện
       # tạm X-Dev-User; API từ chối khởi động nếu .env còn CAI_DEV_IDENTITY=1).
       CAI_ENV: production
@@ -53,7 +56,8 @@ services:
     restart: unless-stopped
     env_file: ../../../.env
     environment:
-      CAI_DATABASE_URL: postgresql://cai:${CAI_DB_PASSWORD}@postgres:5432/cai
+      CAI_DATABASE_URL: postgresql://cai_app:${CAI_DB_APP_PASSWORD:?thiếu CAI_DB_APP_PASSWORD trong .env}@postgres:5432/cai
+      CAI_ADMIN_DATABASE_URL: postgresql://cai:${CAI_DB_PASSWORD}@postgres:5432/cai
       CAI_ENV: production
       CAI_DATA_DIR: /data
     volumes:

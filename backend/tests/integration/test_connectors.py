@@ -437,6 +437,13 @@ def test_disconnect_keeps_tools_and_only_unbinds_connectors_without_account(conn
     (failed,) = [result for result in child_context.tool_results if result.error]
     assert failed.error.code == "tool_error" and "google_not_connected" in failed.error.message
     assert failed.limitations[0] == mcp_gateway.ORG_ACCOUNT_NOTE and "Kết nối lại" in failed.limitations[0]
+    # Spec 137: dòng hoạt động của lời gọi mang thẻ "Kết nối" (tài khoản của tổ chức); model chỉ thấy câu cố định.
+    assert mcp_gateway.CONNECT_CARD_NOTE in failed.limitations
+    items = client.get(f"/api/v1/runs/{processed.run_id}/activity", headers=headers(DESK_HEAD)).json()["items"]
+    (step,) = [item for item in items if item["kind"] == "tool_call" and item["tool_id"] == "drive_search"]
+    need = step["connection_needed"]
+    assert (need["connector_id"], need["account"], need["reason"]) == (GOOGLE, "org", "not_connected")
+    assert need["connector_name"]
 
 
 # --- Kết nối tài khoản của org bằng OAuth (Spec 018) ---
@@ -512,9 +519,13 @@ def test_reauth_required_keeps_run_alive_and_page_asks_to_reconnect(connectors, 
     assert failed.error.code == "tool_error" and "google_reauth_required" in failed.error.message
     # Lời giải thích của server (không tin cậy, cắt ngắn) đi trong limitations để model tự xử lý; không có token.
     # Spec 092 §1: câu cố định của cAI (admin kết nối lại, không phải thiếu quyền) đứng trước lời server.
-    note, said = failed.limitations
-    assert note == mcp_gateway.ORG_ACCOUNT_NOTE
+    # Spec 137: câu về thẻ "Kết nối" ngay sau câu của cAI.
+    note, card, said = failed.limitations
+    assert (note, card) == (mcp_gateway.ORG_ACCOUNT_NOTE, mcp_gateway.CONNECT_CARD_NOTE)
     assert said.startswith("Server báo") and "hết hạn hoặc bị thu hồi" in said
+    items = client.get(f"/api/v1/runs/{processed.run_id}/activity", headers=headers(DESK_HEAD)).json()["items"]
+    (step,) = [entry for entry in items if entry["kind"] == "tool_call" and entry["tool_id"] == "drive_search"]
+    assert step["connection_needed"]["reason"] == "reauth_required"
     listing = client.get("/api/v1/connectors", headers=headers(ADMIN_B)).json()
     account = item(listing, GOOGLE)["account"]
     assert (account["status"], account["email"]) == ("reauth_required", google_server.workspace.fake_client.email)

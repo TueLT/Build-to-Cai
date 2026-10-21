@@ -127,6 +127,19 @@ class ToolCallError(_Model):
     message: str
 
 
+class ConnectionNeeded(_Model):
+    """Spec 137: lời gọi tool thất bại vì tài khoản của connector chưa kết nối / cần kết nối lại (mã có cấu trúc của
+    server, không phải chữ server). Do gateway dựng; web hiện thẻ "Kết nối" dưới câu trả lời. Không vào view của model
+    (model đã có ghi chú cố định trong `limitations`)."""
+
+    connector_id: str
+    connector_name: str | None = None
+    # `org`: tài khoản dùng chung của tổ chức (admin kết nối); `user`: tài khoản riêng của người yêu cầu.
+    account: Literal["org", "user"]
+    # `missing_scopes`: đã kết nối nhưng chưa cấp quyền tool cần (kết nối lại để cấp thêm).
+    reason: Literal["not_connected", "reauth_required", "missing_scopes"]
+
+
 class ToolCallResult(_Model):
     """Kết quả một lần gọi tool connector qua gate `tool.execute` (Spec 012 §4).
 
@@ -153,6 +166,8 @@ class ToolCallResult(_Model):
     images: list[str] = Field(default_factory=list, exclude_if=lambda value: not value)
     # Spec 170 §5: tab và thay đổi (`tab_opened`, `download_*`) của trình duyệt sau lời gọi `browser`; None với tool khác.
     browser_state: dict[str, Any] | None = Field(default=None, exclude_if=lambda value: value is None)
+    # Spec 137: tài khoản connector cần kết nối (chỉ ở kết quả lỗi của tool MCP); None ở mọi kết quả khác.
+    connection_needed: ConnectionNeeded | None = None
 
 
 class OutlineEntry(_Model):

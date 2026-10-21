@@ -24,6 +24,7 @@ from persistence.outbox import append_event
 from persistence.schema import (
     conversations, idempotency_keys, messages, routine_occurrences, routines, turn_requests, runs,
 )
+from persistence.tenancy import system_entry
 from task_services.org_context import acting_in_org
 from task_services.pagination import paginate_authorized
 from task_services.platform import Conflict, Denied, NotFound, PlatformServices
@@ -278,6 +279,7 @@ class RoutineServices:
             self._remember(conn, context, user, operation, key, digest, result)
             return result
 
+    @system_entry("scheduler: routine đến hạn của mọi org")
     def tick(self, now=None, *, org_id=None):
         """Minute đến hạn mới submit; missed ghi skipped, không tạo request chạy bù.
 

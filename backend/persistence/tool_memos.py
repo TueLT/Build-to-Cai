@@ -14,6 +14,7 @@ from sqlalchemy import Engine, delete, select, text
 from sqlalchemy.dialects.postgresql import insert
 
 from persistence.schema import run_files, runs, tool_call_memos
+from persistence.tenancy import system_entry
 
 TERMINAL_RUN_STATUSES = ("succeeded", "failed", "cancelled")
 _ROOT_OF = text(
@@ -85,6 +86,7 @@ class PgToolMemos:
                 data_version=data_version, result=result, file_id=file_id).on_conflict_do_nothing())
 
 
+@system_entry("dọn memo tool của run đã xong ở mọi org")
 def purge_finished_memos(engine: Engine, batch: int = 500) -> int:
     """Xóa memo của cây run đã kết thúc (memo chỉ có nghĩa trong một request). Trả số dòng đã xóa."""
     finished = select(runs.c.run_id).where(runs.c.org_id == tool_call_memos.c.org_id,

@@ -9,12 +9,16 @@
 - `computer_policies`: chính sách mạng của org.
 
 Chỉ thêm bảng, không backfill. Hạ cấp xoá bảng; blob để GC dọn. SQL tường minh, không import `persistence.schema`.
-RLS theo org thêm cùng helper của bước 3 khi helper vào main.
+Mỗi bảng bật row-level security theo org (`persistence.rls`, Spec 110).
 """
 from alembic import op
 
-revision = "0076"
-down_revision = "0075"
+from persistence.rls import disable_org_rls, enable_org_rls
+
+TABLES = ("computer_sessions", "computer_profiles", "computer_actions", "computer_saved_logins", "computer_policies")
+
+revision = "0080"
+down_revision = "0079"
 branch_labels = None
 depends_on = None
 
@@ -181,9 +185,15 @@ def upgrade():
         )
         """
     )
+    for table in TABLES:
+        for statement in enable_org_rls(table):
+            op.execute(statement)
 
 
 def downgrade():
+    for table in reversed(TABLES):
+        for statement in disable_org_rls(table):
+            op.execute(statement)
     op.execute("DROP TABLE computer_policies")
     op.execute("DROP TABLE computer_saved_logins")
     op.execute("DROP TABLE computer_actions")

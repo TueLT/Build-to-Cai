@@ -69,7 +69,8 @@ class ConversationView(ContractModel):
     target_agent_id: OpaqueId
     created_at: UtcDatetime
     version: Version
-    # Spec 020: tin nhắn văn bản đầu tiên của người tạo, gộp khoảng trắng, cắt ≤ 80 ký tự; None khi chưa có.
+    # Spec 020: tin nhắn văn bản đầu tiên của người tạo, gộp khoảng trắng, cắt ≤ 80 ký tự; None khi chưa có. Spec 140 D18:
+    # tên người dùng đặt (`PATCH /conversations/{id}`) thắng tên tự động.
     title: str | None = Field(max_length=80)
     # Spec 037: số trao đổi giữa agent của hội thoại (chỉ có khi đọc qua danh sách; hội thoại vừa tạo là 0).
     thread_count: int = Field(default=0, ge=0)
@@ -112,6 +113,42 @@ class RoomView(ContractModel):
 class RoomPage(ContractModel):
     items: list[RoomView]
     next_cursor: Cursor | None = None
+
+
+class SearchConversationRef(ContractModel):
+    """Hội thoại chứa kết quả tìm (Spec 140 D4): web mở `/conversations/{conversation_id}`; `title` = tên đặt, tên tự động
+    hoặc tên phòng (None khi hội thoại riêng chưa có tên)."""
+
+    conversation_id: OpaqueId
+    kind: Literal["direct", "room"]
+    room_id: OpaqueId | None = None
+    title: str | None = Field(default=None, max_length=80)
+    target_agent_id: OpaqueId | None = None
+
+
+class MessageSearchHit(ContractModel):
+    message_id: OpaqueId
+    author_ref: OpaqueId
+    created_at: UtcDatetime
+    # Đoạn chữ ≤ 160 ký tự quanh chỗ khớp đầu tiên (gộp khoảng trắng, `…` khi bị cắt).
+    snippet: str = Field(max_length=162)
+    conversation: SearchConversationRef
+
+
+class FileSearchHit(ContractModel):
+    file_id: OpaqueId
+    name: str
+    mime_type: str
+    created_at: UtcDatetime
+    conversation: SearchConversationRef
+
+
+class SearchResults(ContractModel):
+    """`GET /search?q=` (Spec 140 D4; north-star NV-1, CV-16): tin nhắn và tệp khớp mọi từ của câu tìm (không dấu, không
+    phân biệt hoa thường) trong hội thoại người xem đọc được, mới nhất trước."""
+
+    messages: list[MessageSearchHit]
+    files: list[FileSearchHit]
 
 
 class MessageShareReceipt(ContractModel):
@@ -876,6 +913,17 @@ class SandboxExecutionsView(ContractModel):
     items: list[SandboxExecutionView]
 
 
+class ConnectionNeededView(ContractModel):
+    """Spec 137: tài khoản connector mà lời gọi tool cần nhưng chưa kết nối / cần kết nối lại / thiếu quyền. Web hiện thẻ
+    "Kết nối" dưới câu trả lời của lượt: `account: user` = người yêu cầu tự kết nối tài khoản của mình; `account: org` =
+    admin kết nối tài khoản của tổ chức (người khác chỉ thấy câu nhờ admin)."""
+
+    connector_id: str
+    connector_name: str | None = None
+    account: Literal["org", "user"]
+    reason: Literal["not_connected", "reauth_required", "missing_scopes"]
+
+
 class RunActivityItemView(ContractModel):
     """Một bước trong dòng hoạt động của run (Spec 025): lượt model, lời gọi tool, lần chạy code, việc giao cho agent con.
 
@@ -884,7 +932,8 @@ class RunActivityItemView(ContractModel):
       `reasoning_requested` (bước có xin tóm tắt suy nghĩ) và `reasoning_summary`
       (tóm tắt suy nghĩ đã lưu khi bước xong; có thể không khớp hoàn toàn hành động; không phải nguồn).
     - `tool_call`: `tool_id`, `args_preview` (args rút gọn ~200 ký tự; không có kết quả tool), `quality_flag`/
-      `business_status` nếu payload tool có, `result_chars`. `status`: ok / warning (cờ chất lượng xấu, không có dữ
+      `business_status` nếu payload tool có, `result_chars`; `connection_needed` khi lời gọi thất bại vì tài khoản của
+      connector (Spec 137). `status`: ok / warning (cờ chất lượng xấu, không có dữ
       liệu) / error / denied (thiếu quyền, corpus bị từ chối) / waiting (chờ duyệt truy xuất) / running.
     - `sandbox_exec`: `call_id`, `code_line` (dòng code đầu); code + output đầy đủ ở `GET /runs/{id}/sandbox-executions`.
     - `delegation`: `child_run_id`, `target_agent_ref`, `objective_preview`.
@@ -911,6 +960,7 @@ class RunActivityItemView(ContractModel):
     quality_flag: str | None = None
     business_status: str | None = None
     result_chars: int | None = None
+    connection_needed: ConnectionNeededView | None = None
     call_id: OpaqueId | None = None
     code_line: str | None = None
     assignment_id: OpaqueId | None = None

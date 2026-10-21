@@ -23,6 +23,7 @@ from persistence.checkpoint import postgres_checkpointer
 from persistence.model_rate_limits import PgModelRateLimiter
 from persistence.schema import assignments, messages, model_rate_buckets, model_rate_waiters, run_usage, runs, turn_requests
 from test_template_platform import ANALYST, CONFIG, MANAGER, ORCH, ORG, sample, seed  # noqa: F401
+from persistence.tenancy import in_current_scope
 
 GUIDANCE = "Chỉ xét kho-b (dữ liệu tổng hợp)"
 
@@ -341,7 +342,7 @@ def test_shared_bucket_across_threads_and_processes_never_over_grants(engine, da
         with lock:
             results.append(outcome)
 
-    threads = [threading.Thread(target=reserve, args=(index,)) for index in range(12)]
+    threads = [threading.Thread(target=in_current_scope(reserve), args=(index,)) for index in range(12)]
     for thread in threads:
         thread.start()
     for thread in threads:

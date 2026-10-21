@@ -15,7 +15,9 @@ import pytest
 from sqlalchemy.exc import OperationalError
 
 from persistence.db import normalize_url
-from tests.db_support import alembic_config_for, derived_database_url, ensure_database, migrated_engine
+from tests.db_support import (
+    alembic_config_for, app_role_engine, derived_database_url, ensure_database, migrated_engine,
+)
 
 LOCAL_COMPOSE_TEST_URL = "postgresql://cai:cai-local-only@127.0.0.1:5433/cai_test"
 
@@ -39,11 +41,23 @@ def database_url() -> str:
 
 
 @pytest.fixture(scope="session")
-def engine(database_url):
+def owner_engine(database_url):
+    """Engine của vai trò migration (chủ bảng, đi qua RLS): chỉ cho test của chính migration/RLS."""
     try:
         engine = migrated_engine(database_url)
     except OperationalError as exc:
         pytest.fail(f"Không kết nối được PostgreSQL test ({database_url}). Đã chạy docker compose chưa?\n{exc}")
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture(scope="session")
+def engine(owner_engine, database_url):
+    """Engine của app (Spec 110): vai trò `cai_app_test` dưới row-level security, đặt phạm vi tenant mỗi transaction.
+
+    Code của test (seed, kiểm kết quả) chạy trong phạm vi hệ thống (`pytest_configure` ở tests/conftest.py); request API
+    và lượt worker tự vào phạm vi tenant như ở production."""
+    engine = app_role_engine(database_url)
     yield engine
     engine.dispose()
 

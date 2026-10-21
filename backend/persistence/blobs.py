@@ -21,6 +21,7 @@ import hashlib
 import os
 import re
 import uuid
+from persistence.tenancy import system_entry
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -428,6 +429,7 @@ class BlobGarbageCollector:
     def store(self) -> BlobStore:
         return self._store or default_blob_store()
 
+    @system_entry("blob gc: tìm blob mồ côi của mọi org")
     def run_once(self, now: datetime | None = None) -> int:
         """Số blob (và file tạm sót) đã xóa trong lượt này."""
         cutoff = (now or datetime.now(UTC)) - self._grace

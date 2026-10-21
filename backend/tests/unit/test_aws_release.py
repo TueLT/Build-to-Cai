@@ -339,3 +339,16 @@ def test_cli_key_value_store_puts_with_the_current_etag():
     store.put("release", SHA_NEW)
     assert calls[-1][:7] == ["aws", "cloudfront-keyvaluestore", "put-key", "--key", "release", "--value", SHA_NEW]
     assert calls[-1][7:9] == ["--if-match", "E1"]
+
+
+def test_cli_run_task_passes_a_command_override(world, monkeypatch):
+    aws, _, _ = world
+    for name, value in ENV.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(aws_release.Aws, "connect", classmethod(lambda cls, config: aws))
+    assert aws_release.main(["run-task", "admin", "--", "python", "-m", "mailer", "stats"]) == 0
+    assert aws_release.main(["run-task", "admin"]) == 0
+    with_override, default = aws.ecs.runs
+    assert with_override["overrides"] == {"containerOverrides": [{"name": "app",
+                                                                   "command": ["python", "-m", "mailer", "stats"]}]}
+    assert default["overrides"] == {}

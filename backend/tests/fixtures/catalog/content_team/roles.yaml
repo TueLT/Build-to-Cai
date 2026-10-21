@@ -1,0 +1,13 @@
+roles:
+  - role_id: org-admin
+    title: Quản trị org
+    responsibilities: Quản trị org và đội nội dung
+    reports_to: null
+    permissions:
+      - {action: admin.view, resource: org:self}
+      - {action: role.manage, resource: org:self}
+      - {action: connector.manage, resource: org:self}
+      - {action: space.manage, resource: org:self}
+      - {action: agent.execute, resource: agent:content-editor}
+      - {action: agent.read, resource: agent:content-editor}
+      - {action: task.read, resource: agent:content-editor}

@@ -22,6 +22,7 @@ from persistence.leader import WorkerLeader
 from persistence.outbox import OutboxDispatcher, append_event
 from persistence.schema import audit_events, outbox_events, proposals, runs, turn_requests
 from task_services.platform import PlatformServices
+from persistence.tenancy import in_current_scope
 
 OWNER_ACTIONS = [
     ("conversation.read", "conversation"), ("conversation.write", "conversation"),
@@ -158,7 +159,7 @@ def test_two_workers_run_two_requests_in_parallel_without_duplicate_claims_or_ev
         except Exception as exc:  # pragma: no cover - báo lỗi thread về test
             errors.append(exc)
 
-    threads = [threading.Thread(target=work) for _ in range(2)]
+    threads = [threading.Thread(target=in_current_scope(work)) for _ in range(2)]
     for thread in threads:
         thread.start()
     for thread in threads:
@@ -194,7 +195,7 @@ def test_parallel_workers_drain_queue_fifo_per_conversation(env):
         while idle < 5:
             idle = 0 if worker.poll_once() is not None else idle + 1
 
-    threads = [threading.Thread(target=work) for _ in range(3)]
+    threads = [threading.Thread(target=in_current_scope(work)) for _ in range(3)]
     for thread in threads:
         thread.start()
     for thread in threads:
@@ -232,7 +233,7 @@ def test_concurrent_outbox_dispatch_assigns_unique_contiguous_seq(env):
                          event_type="notification.created", payload={"index": index},
                          audience={"user_ids": [e["owner"]]}, correlation_id="probe")
     dispatcher = OutboxDispatcher(e["engine"])
-    threads = [threading.Thread(target=lambda: dispatcher.drain(batch_size=7)) for _ in range(4)]
+    threads = [threading.Thread(target=in_current_scope(lambda: dispatcher.drain(batch_size=7))) for _ in range(4)]
     for thread in threads:
         thread.start()
     for thread in threads:

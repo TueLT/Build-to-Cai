@@ -16,6 +16,7 @@ from harness.coordination.worker import Worker
 from persistence.schema import conversations, idempotency_keys, messages, routine_occurrences, turn_requests
 from task_services.platform import ApprovalRequired, Conflict, Denied, PlatformServices
 from task_services.routines import RoutineServices
+from persistence.tenancy import in_current_scope
 
 
 @pytest.fixture
@@ -70,7 +71,7 @@ def test_manual_trigger_concurrent_replay_one_request_and_separate_schedule(rout
     s, owner = e["service"], e["owner"]
     routine = s.create(owner, e["body"], "create")
     with ThreadPoolExecutor(max_workers=2) as pool:
-        receipts = list(pool.map(lambda _: s.trigger(owner, routine.routine_id, "trigger"), range(2)))
+        receipts = list(pool.map(in_current_scope(lambda _: s.trigger(owner, routine.routine_id, "trigger")), range(2)))
     assert receipts[0] == receipts[1]
     assert receipts[0].conversation_id == routine.conversation_id
     with e["engine"].connect() as conn:
@@ -140,7 +141,7 @@ def test_two_scheduler_ticks_submit_only_one_occurrence(routine_env):
     s = e["service"]
     routine = s.create(e["owner"], e["body"], "create")
     with ThreadPoolExecutor(max_workers=2) as pool:
-        receipts = list(pool.map(lambda _: s.tick(routine.next_scheduled_at, org_id=e["org"]), range(2)))
+        receipts = list(pool.map(in_current_scope(lambda _: s.tick(routine.next_scheduled_at, org_id=e["org"])), range(2)))
     assert sum(len(batch) for batch in receipts) == 1
 
 

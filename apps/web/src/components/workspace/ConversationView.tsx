@@ -37,6 +37,7 @@ import { ActivityBlock, descendantRuns } from './ActivityBlock';
 import { FollowUpStatus, TaskStatus, WaitClock } from './InlineAgentThread';
 import { DelegationMessage } from './StepCards';
 import { ResultLine, RunActivitySource, RunPlanSource, TaskMessageLine, TraceGroup } from './TurnTrace';
+import { ConnectCards } from './ConnectCard';
 import {
   PinnedTaskCards, hashNote, ownTasks, parseHashMessage, waitingOnRequester, type OwnTask, type TaskCardExtras,
 } from './PinnedTasks';
@@ -627,6 +628,13 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       </div>
     );
   };
+  /* Spec 137 (AP-4): lời gọi tool của lượt (cả agent con) cần tài khoản connector → thẻ "Kết nối" dưới câu trả lời; "Làm
+     tiếp" gửi agent đã trả lời một câu nhờ làm tiếp như gõ ở ô soạn. */
+  const connectCards = (run: RunView, agentId?: string) => (
+    <ConnectCards items={activityByRun[run.run_id] ?? NO_ITEMS} devUser={currentPersona.id}
+      requester={requestIndex.byRun.get(run.run_id)?.requester_id}
+      onContinue={agentId ? (prompt) => assignFromCard(agentId, prompt) : undefined} />
+  );
   /* Kế hoạch (Spec 042): tin kế hoạch nằm theo dòng thời gian, tại chỗ tin kế hoạch (thay cho tin lặp các bước). Spec 062
      §1–2: tin chữ + thanh duyệt; có bản đã duyệt thì khối thẻ bước ngay dưới, bấm thẻ mở luồng của bước. */
   const renderPlan = (run: RunView, key: string, anchorId?: string, revision?: number) => (
@@ -1534,6 +1542,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           )}
           {parts.body}
           {turn?.current && turnExtras(turn.run)}
+          {turn?.current && connectCards(turn.run, entry.message.author_ref)}
         </MessageRow>
       );
     } else if (entry.kind === 'plan') {
@@ -1571,6 +1580,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         <MessageRow key={item.key} as="div" author={author} agent={agent} time={item.time} head={head} id={`turn-${entry.key}`}
           avatarWrap={badges}>
           {renderActivity(entry.run, entry.key, entry.window, entry.current, entry.notes, entry.endedAsking)}
+          {entry.current && connectCards(entry.run)}
         </MessageRow>
       );
     } else if (entry.kind === 'task') {

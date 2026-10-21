@@ -595,3 +595,36 @@ def test_typing_requires_room_membership_and_a_valid_body(room):
     assert client.post(f"/api/v1/conversations/{CONVERSATION}/typing", headers=h(MANAGER), json={}).status_code == 422
     assert client.post(f"/api/v1/conversations/{CONVERSATION}/typing", headers=h(MANAGER),
                        json={"typing": False}).status_code == 204
+
+
+# --- Spec 140 D4: tìm tin nhắn trong phòng theo đúng quyền đọc ---
+
+
+def search_ids(client, user, query):
+    response = client.get("/api/v1/search", params={"q": query}, headers={"X-Dev-User": user})
+    assert response.status_code == 200, response.text
+    return {hit["message_id"]: hit for hit in response.json()["messages"]}
+
+
+def test_room_search_respects_membership_and_private_answers(room, engine):
+    client, services = room
+    open_room(client)
+    marker = uuid.uuid4().hex[:8]
+    accepted = post(client, MANAGER, f"FIXTURE tồn kho {marker}?").json()
+    run_id = root_run(engine, services, accepted["request_id"], MANAGER)
+    PgRunStore(engine).update(run_id, status="succeeded", output={
+        "summary": f"FIXTURE tồn kho {marker} theo quy định", "source_refs": [POLICY_SOURCE]})
+    answer = f"msg:{run_id}:final"
+    question = accepted["message_id"]
+
+    mine = search_ids(client, MANAGER, f"ton kho {marker}")
+    assert {question, answer} <= set(mine)
+    assert mine[answer]["conversation"] == {"conversation_id": CONVERSATION, "kind": "room", "room_id": ROOM,
+                                            "title": "Phòng vận hành kho", "target_agent_id": None}
+    # Thành viên khác thấy câu hỏi trong phòng, không thấy câu trả lời "xem riêng" (kể cả đoạn trích).
+    for other in (ADMIN, REVIEWER):
+        found = search_ids(client, other, f"ton kho {marker}")
+        assert question in found and answer not in found
+    # Không phải thành viên phòng: không thấy gì của phòng.
+    assert search_ids(client, DIRECTOR, marker) == {}
+    finish(engine, accepted["request_id"])

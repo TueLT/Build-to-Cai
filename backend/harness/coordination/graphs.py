@@ -1854,9 +1854,11 @@ def build_agent_graph(
             facts = _tool_facts(state, update)
             if facts is not None:
                 status, quality, business, chars = facts
+                connection = _connection_needed(state, update)
                 safely(lambda: activity.tool_finished(
                     **base, status=status, quality_flag=quality, business_status=business, result_chars=chars,
-                    duration_ms=_elapsed_ms(started)), "tool_finished")
+                    duration_ms=_elapsed_ms(started), **({"connection_needed": connection} if connection else {})),
+                    "tool_finished")
         return update
 
     def named_files(state: AgentState, outcome: dict[str, Any]) -> dict[str, Any]:
@@ -1904,6 +1906,14 @@ def build_agent_graph(
             if field in update and len(update[field]) > len(state.get(field, [])):
                 return tool_result_facts(update[field][-1])
         return "error", None, None, None
+
+    def _connection_needed(state: AgentState, update: dict[str, Any]) -> dict[str, Any] | None:
+        """Spec 137: tài khoản connector cần kết nối của kết quả tool MCP mới (gateway dựng) → dòng hoạt động."""
+        results = update.get("tool_results") or []
+        if len(results) <= len(state.get("tool_results", [])):
+            return None
+        need = results[-1].get("connection_needed") if isinstance(results[-1], dict) else None
+        return need if isinstance(need, dict) else None
 
     def _guarded_tool(state: AgentState) -> dict[str, Any]:
         """Ranh giới tool (R-02, review 03/10/2026): exception ngoài dự kiến của một lời gọi tool (connector/MCP, file
