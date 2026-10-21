@@ -1880,6 +1880,8 @@ computer_actions = Table(
     Column("url", Text),
     Column("title", Text),
     Column("screenshot_digest", Text),
+    # Ảnh trả cho model của lời gọi (screenshot/zoom/ảnh cuối lô desktop), tham chiếu `cimg:<action_id>` (Spec 170 §7).
+    Column("image_digest", Text),
     Column("actor", Text, nullable=False),
     Column("started_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now()),
     Column("duration_ms", Integer),
@@ -1892,6 +1894,7 @@ computer_actions = Table(
     Index("ix_computer_actions_org_id_session_id_created_seq", "org_id", "session_id", "created_seq"),
     Index("ix_computer_actions_org_id_run_id", "org_id", "run_id"),
     Index("ix_computer_actions_org_id_screenshot_digest", "org_id", "screenshot_digest"),
+    Index("ix_computer_actions_org_id_image_digest", "org_id", "image_digest"),
     Index("ix_computer_actions_started_at", "started_at"),
 )
 

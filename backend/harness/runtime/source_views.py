@@ -261,8 +261,8 @@ class _Builder:
         if provider == "mcp":
             tool_id = self._tool_id(source_id)
             return self.catalog.tools.get(tool_id or "", ToolDisplay()).kind
-        if provider in {"file", "memory"} or source_id in self.catalog.corpora:
-            return "document"
+        if provider in {"file", "memory", "computer"} or source_id in self.catalog.corpora:
+            return "document"  # Spec 170: trang web agent đọc trong máy tính của nó
         return "data"
 
     def _tool_id(self, source_id: str) -> str | None:
@@ -295,6 +295,9 @@ class _Builder:
         elif provider == "memory":
             parsed = parse_memory_source_id(source_id)
             title = platform_message("source.title.memory", path=parsed[0]) if parsed else None
+        elif provider == "computer":
+            # Spec 170: tiêu đề trang (hoặc cửa sổ) lúc agent đọc; `citation_ref` do platform ghi, không do model.
+            title = str(ref.get("citation_ref") or "").strip() or None
         elif source_id in self.catalog.corpora:
             title = self.catalog.corpora[source_id]
             section = _section(origin.passages)
@@ -429,7 +432,7 @@ def fill_view_defaults(refs: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
             continue
         provider = ref.get("provider")
         kind = ("calculation" if provider == "sandbox" else "data" if provider == "mcp"
-                else "document" if provider in {"file", "memory"} else None)
+                else "document" if provider in {"file", "memory", "computer"} else None)
         derived = [item for item in _calc_inputs(ref, known) if item != ref.get("source_id")] if provider == "sandbox" else []
         out.append({**ref, "title": None, "source_kind": kind, "derived_from": derived})
     return out

@@ -218,6 +218,13 @@ def tool_args_preview(outcome: dict[str, Any]) -> tuple[str, str]:
                 args[f"{key}_chars"] = len(str(query[key]))
     elif tool == "notify":
         args = outcome.get("notify_query") or {}
+    elif tool in ("browser", "computer"):
+        # Spec 170, Spec 172 §7: member + đích; chữ gõ/giá trị điền chỉ còn số ký tự (không lộ ra dòng hoạt động).
+        query = outcome.get("computer_query") or {}
+        args = {"member": query.get("member")}
+        for key, value in (query.get("args") or {}).items():
+            args[f"{key}_chars" if key in ("text", "value", "prompt_text") else key] = (
+                len(str(value)) if key in ("text", "value", "prompt_text") else value)
     elif tool == "routine_list":
         args = {}
     elif tool == "template_request_change":

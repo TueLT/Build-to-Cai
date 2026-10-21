@@ -55,6 +55,8 @@ LOGIN_PURPOSE = "computer.login"
 TOKEN_PURPOSE = "computer.session"
 # Phiên kẹt ở `starting`/`ending` quá lâu (worker chết giữa chừng) → bộ quét dọn.
 STUCK_SECONDS = 300
+# Tham chiếu ảnh trả model trong `ToolCallResult.images` (Spec 170 §7).
+IMAGE_REF_PREFIX = "cimg:"
 _CAPACITY_LOCK = 0x63616963  # "caic": một khóa advisory cho trần phiên
 _POLL_SECONDS = 0.5
 _TRACE_BATCH = 500
@@ -601,6 +603,30 @@ class ComputerSessions:
 
     def screenshot(self, org_id: str, digest: str) -> bytes:
         return self.blobs.get(org_id, digest)
+
+    def attach_image(self, org_id: str, action_id: str, content: bytes) -> str:
+        """Ảnh trả model của một hành động (Spec 170 §7) vào kho blob; tham chiếu `cimg:<action_id>` cho transcript."""
+        digest = self.blobs.put(org_id, content)
+        with self._engine.begin() as conn:
+            conn.execute(update(computer_actions).where(computer_actions.c.org_id == org_id,
+                                                        computer_actions.c.action_id == action_id)
+                         .values(image_digest=digest))
+        return f"{IMAGE_REF_PREFIX}{action_id}"
+
+    def image(self, org_id: str, ref: str) -> bytes | None:
+        """Byte ảnh của tham chiếu `cimg:<action_id>` trong org; None khi trace đã bị dọn hoặc không thuộc org."""
+        if not ref.startswith(IMAGE_REF_PREFIX):
+            return None
+        with self._engine.connect() as conn:
+            digest = conn.execute(select(computer_actions.c.image_digest).where(
+                computer_actions.c.org_id == org_id,
+                computer_actions.c.action_id == ref[len(IMAGE_REF_PREFIX):])).scalar()
+        if not digest:
+            return None
+        try:
+            return self.blobs.get(org_id, digest)
+        except BlobNotFound:
+            return None
 
     # --- kết thúc, bộ quét ---
 

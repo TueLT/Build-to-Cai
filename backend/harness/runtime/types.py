@@ -30,7 +30,9 @@ class SourceRef(_Model):
     # "sandbox": một lần chạy code trong sandbox của model (Spec 024 §4), phân tích thăm dò trên file của run.
     # "file": file người dùng tải lên hội thoại (Spec 026), `file:<file_id>`; dữ liệu người dùng cung cấp.
     # "memory": một revision của kho memory của agent (F16), `memory:<path>@<revision>`; agent tự ghi.
-    provider: Literal["sharepoint", "google", "fixture", "mcp", "sandbox", "file", "memory"]
+    # "computer": trang/màn hình máy tính của agent lúc một hành động (Spec 170), `browser:|computer:<action_id>`;
+    # nội dung web là dữ liệu không tin cậy.
+    provider: Literal["sharepoint", "google", "fixture", "mcp", "sandbox", "file", "memory", "computer"]
     locator: str | dict[str, str]
     source_version: str
     content_hash: str
@@ -146,8 +148,8 @@ class ToolCallResult(_Model):
     # Spec 052 B2: kết quả tái dùng trong cùng request (không gọi lại server) — `call_id` của lời gọi gốc (cùng source_id,
     # content_hash); None = lời gọi thật.
     reused_from_call: str | None = None
-    # Spec 170 §7: ảnh của kết quả (tool `browser`/`computer`) dạng tham chiếu kho blob `cblob:<org>:<digest>`; port model
-    # đọc byte lúc gửi. Rỗng thì không có trong JSON (kết quả tool khác giữ nguyên byte cho prompt cache).
+    # Spec 170 §7: ảnh của kết quả (tool `browser`/`computer`) dạng tham chiếu `cimg:<action_id>` (ảnh trong kho blob của
+    # org); port model đọc byte lúc gửi. Rỗng thì không có trong JSON (kết quả tool khác giữ nguyên byte cho prompt cache).
     images: list[str] = Field(default_factory=list, exclude_if=lambda value: not value)
 
 

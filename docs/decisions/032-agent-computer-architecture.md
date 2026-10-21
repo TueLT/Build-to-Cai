@@ -153,4 +153,4 @@ flowchart LR
 - Dùng luồng duyệt bước của [Spec 054](../specs/054-approval-modes-and-live-progress.md) và kho blob của
   [Spec 064](../specs/064-storage-refactor.md); hành động hệ trọng là `step.approval` nên bộ duyệt tự động của
   [ADR 014](014-approval-classifier-auto-mode.md) không duyệt thay.
-- Bảng org mới theo RLS của bước 3 (`persistence/rls.py`) khi migration 0075 vào main.
+- Bảng org mới theo RLS của bước 3 (`persistence/rls.py`) khi helper đó vào main.

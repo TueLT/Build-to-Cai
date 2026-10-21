@@ -4,7 +4,7 @@
   của run đang lái, người đang điều khiển, trang hiện tại, ghi chú cho agent. Mỗi khóa tối đa một phiên sống
   (`starting`/`ready`/`ending`, unique index riêng).
 - `computer_profiles`: hồ sơ đã lưu (digest blob đã mã hoá hoặc id profile AgentCore) theo khóa phiên.
-- `computer_actions`: trace hành động (args đã che, lớp, quyết định, ảnh chụp trong kho blob).
+- `computer_actions`: trace hành động (args đã che, lớp, quyết định, ảnh chụp trace và ảnh trả model trong kho blob).
 - `computer_saved_logins`: mật khẩu đã lưu, envelope purpose `computer.login`.
 - `computer_policies`: chính sách mạng của org.
 
@@ -117,6 +117,7 @@ def upgrade():
             url TEXT,
             title TEXT,
             screenshot_digest TEXT,
+            image_digest TEXT,
             actor TEXT NOT NULL,
             started_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
             duration_ms INTEGER,
@@ -138,6 +139,7 @@ def upgrade():
         CREATE INDEX ix_computer_actions_org_id_screenshot_digest ON computer_actions (org_id, screenshot_digest)
         """
     )
+    op.execute("CREATE INDEX ix_computer_actions_org_id_image_digest ON computer_actions (org_id, image_digest)")
     op.execute(
         """
         CREATE INDEX ix_computer_actions_org_id_session_id_created_seq ON computer_actions (org_id, session_id, created_seq)

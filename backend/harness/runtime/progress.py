@@ -20,6 +20,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlsplit
 
 from harness.runtime.activity import truncate
 from harness.runtime.messages import platform_message
@@ -178,6 +179,31 @@ def _skill_detail(outcome: Mapping[str, Any], names: Mapping[str, str]) -> Any:
     return f"{name} · {query['path']}" if query.get("path") else name
 
 
+_COMPUTER_ACTIVITY = {
+    "navigate": "navigate", "new_tab": "navigate", "read_page": "read", "find": "read", "get_page_text": "read",
+    "screenshot": "look", "zoom": "look", "cursor_position": "look", "left_click": "click", "right_click": "click",
+    "middle_click": "click", "double_click": "click", "triple_click": "click", "hover": "click", "mouse_move": "click",
+    "left_click_drag": "click", "left_mouse_down": "click", "left_mouse_up": "click", "form_input": "type",
+    "type": "type", "key": "key", "hold_key": "key", "scroll": "scroll", "scroll_to": "scroll", "wait": "wait",
+    "list_tabs": "tabs", "switch_tab": "tabs", "close_tab": "tabs", "handle_dialog": "click",
+    "file_upload": "upload", "request_sign_in": "sign_in", "handoff": "handoff", "export_file": "files",
+    "import_file": "files",
+}
+
+
+def _computer_detail(outcome: Mapping[str, Any], _names: Mapping[str, str]) -> Any:
+    """Spec 170: việc của member (mở <host>, bấm, nhập chữ…) — không bao giờ chữ model gõ hay URL đầy đủ."""
+    query = outcome.get("computer_query") or {}
+    member = str(query.get("member") or "")
+    key = _COMPUTER_ACTIVITY.get(member, "other")
+    if key == "navigate":
+        url = str((query.get("args") or {}).get("url") or "")
+        host = urlsplit(url if "://" in url else f"https://{url}").hostname or url
+        return platform_message("progress.computer.navigate", host=host[:80]) if url else platform_message(
+            "progress.computer.read")
+    return platform_message(f"progress.computer.{key}")
+
+
 # Phần args chính trong nhãn của từng tool built-in (khóa = tool_id = khóa nhãn `progress.tool.<tool_id>`, Spec 063).
 _BUILTIN_DETAIL: dict[str, Callable[[Mapping[str, Any], Mapping[str, str]], Any]] = {
     METRICS_TOOL_ID: lambda outcome, _: (outcome.get("metric_query") or {}).get("metric_id") or "",
@@ -195,6 +221,8 @@ _BUILTIN_DETAIL: dict[str, Callable[[Mapping[str, Any], Mapping[str, str]], Any]
     TEMPLATE_CHANGE_TOOL_ID: lambda outcome, _: "",
     "routine_list": lambda outcome, _: "",
     "notify": lambda outcome, _: "",
+    "browser": _computer_detail,
+    "computer": _computer_detail,
     # Spec 065.
     "ticket_create": lambda outcome, _: (outcome.get("platform_query") or {}).get("title") or "",
     "ticket_list": lambda outcome, _: "",

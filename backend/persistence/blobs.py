@@ -399,8 +399,9 @@ def blob_references() -> tuple[tuple[Table, str, str], ...]:
     return ((run_files, "org_id", "digest"), (conversation_files, "org_id", "sha256"),
             (template_blobs, "org_id", "digest"), (artifact_versions, "org_id", "html_sha256"),
             (template_def_blobs, "owner_org_id", "digest"),
-            # Spec 170 §4, Spec 172 §7: hồ sơ máy tính đã mã hoá và ảnh chụp trace.
-            (computer_profiles, "org_id", "digest"), (computer_actions, "org_id", "screenshot_digest"))
+            # Spec 170 §4, §7, Spec 172 §7: hồ sơ máy tính đã mã hoá, ảnh chụp trace và ảnh trả model.
+            (computer_profiles, "org_id", "digest"), (computer_actions, "org_id", "screenshot_digest"),
+            (computer_actions, "org_id", "image_digest"))
 
 
 def referenced_digests(conn, org_id: str, digests: Iterable[str]) -> set[str]:
