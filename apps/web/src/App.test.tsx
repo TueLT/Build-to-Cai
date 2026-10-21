@@ -117,7 +117,7 @@ describe('App — mục Phòng ở sidebar', () => {
     expect(await screen.findByTestId('sidebar-rooms')).toHaveTextContent('Phong mau');
   });
 
-  it('admin (có admin.view): không có phòng chat; thanh bên Tổng quan, Template, Quản trị; hội thoại ở lại', async () => {
+  it('admin (có admin.view): không có phòng chat; thanh bên Tổng quan, Template, Thư viện, Quản trị; hội thoại ở lại', async () => {
     const stub = stubApi({ rooms: [ROOM], admin: true });
     await openConversationA();
     await waitFor(() => expect(stub.callsTo('/api/v1/admin/overview').length).toBeGreaterThan(0));
@@ -125,7 +125,7 @@ describe('App — mục Phòng ở sidebar', () => {
     expect(window.location.pathname).toBe('/conversations/conv-a');
     expect(screen.queryByTestId('sidebar-rooms')).toBeNull();
     const nav = screen.getByRole('navigation', { name: 'Điều hướng chính' });
-    expect(within(nav).getAllByRole('button').map((button) => button.textContent?.trim())).toEqual(['Tổng quan', 'Template', 'Quản trị']);
+    expect(within(nav).getAllByRole('button').map((button) => button.textContent?.trim())).toEqual(['Tổng quan', 'Template', 'Thư viện', 'Quản trị']);
     // Một chuông chung ngoài sidebar cho cả desktop và mobile.
     expect(screen.getByRole('button', { name: 'Thông báo' })).toBeInTheDocument();
     expect(within(document.querySelector('aside.sidebar')! as HTMLElement).queryByRole('button', { name: 'Thông báo' })).toBeNull();

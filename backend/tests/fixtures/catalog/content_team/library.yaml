@@ -1,0 +1,11 @@
+# Mục danh mục chỉ cho test (Spec 162): Template thứ hai dùng được khi tự đăng ký, không có tool MCP (không cần mạng).
+title:
+  vi: Đội nội dung (test)
+  en: Content team (test)
+summary:
+  vi: Một biên tập viên AI lên dàn ý và viết nháp bài đăng; bản nháp chờ bạn duyệt.
+  en: An AI editor outlines and drafts posts; drafts wait for your approval.
+category: marketing
+publisher: cAI test
+signup: true
+order: 20

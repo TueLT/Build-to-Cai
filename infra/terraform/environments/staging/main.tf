@@ -38,6 +38,7 @@ module "platform" {
     memory    = 2048
     min_count = 1
     max_count = 1
+    processes = 4
     capacity_provider_strategy = [
       { capacity_provider = "FARGATE_SPOT", weight = 1, base = 0 },
     ]

@@ -70,6 +70,8 @@ interface AdminViewProps {
   initialTab?: string;
   /** Ma trận Policy theo actor → "Sửa trong Template": mở trang Template ở agent đó. Không có thì ẩn link. */
   onOpenTemplate?: (agentId: string) => void;
+  /** "Mở space" ở thư viện (Spec 162): tab Spaces mở sẵn form với Template + version này. */
+  openSpace?: { template_id: string; version: number };
 }
 
 interface Paged<T> {
@@ -1247,11 +1249,15 @@ export function AdminOverviewPage({ devUser }: { devUser: string }) {
  * Trang Template của admin (mục riêng ở thanh bên, `/template`): màn sửa Template (Spec 061/062, cần `role.manage`,
  * server trả 403 cho người khác). `focus` mở thẳng một mục (vd. agent từ ma trận Policy).
  */
-export function AdminTemplatePage({ devUser, focus }: { devUser: string; focus?: { id: string; nonce: number } | null }) {
+export function AdminTemplatePage({ devUser, focus, openTemplate }: {
+  devUser: string;
+  focus?: { id: string; nonce: number } | null;
+  openTemplate?: { id: string | null; nonce: number } | null;
+}) {
   const { t } = useTranslation();
   return (
     <section className="h-full min-h-[480px]" aria-label={t('nav.template')}>
-      <TemplateEditorView devUser={devUser} focus={focus} />
+      <TemplateEditorView devUser={devUser} focus={focus} openTemplate={openTemplate} />
     </section>
   );
 }
@@ -1259,7 +1265,7 @@ export function AdminTemplatePage({ devUser, focus }: { devUser: string; focus?:
 /** Trang Quản trị (Spec 013, Spec 056, Spec 058): chỉ đọc cho người có `admin.view`; tab Role & quyền cho sửa
  * role khi có `role.manage` (mỗi lần lưu tạo Template version mới) hoặc gửi yêu cầu khi chỉ có `template.propose`;
  * tab Yêu cầu sửa Template để admin duyệt/từ chối. */
-export const AdminView: React.FC<AdminViewProps> = ({ devUser, initialTab, onOpenTemplate }) => {
+export const AdminView: React.FC<AdminViewProps> = ({ devUser, initialTab, onOpenTemplate, openSpace }) => {
   const { t } = useTranslation();
   const onTabKeys = useTablistKeys();
   const [tab, setTab] = useState<Tab>(() => TABS.find((item) => item === initialTab) ?? TABS[0]);
@@ -1291,7 +1297,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ devUser, initialTab, onOpe
       <TabPanel active={tab === 'approvals'}><ApprovalsTab devUser={devUser} /></TabPanel>
       <TabPanel active={tab === 'connectors'}><ConnectorsTab devUser={devUser} /></TabPanel>
       <TabPanel active={tab === 'roles'}><RolesTab devUser={devUser} onEditAgent={onOpenTemplate} /></TabPanel>
-      <TabPanel active={tab === 'spaces'}><SpacesTab devUser={devUser} /></TabPanel>
+      <TabPanel active={tab === 'spaces'}><SpacesTab devUser={devUser} openFor={openSpace} /></TabPanel>
       {TEMPLATE_CHANGE_REQUESTS_UI && <TabPanel active={tab === 'changes'}><TemplateChangesTab devUser={devUser} /></TabPanel>}
       <TabPanel active={tab === 'audit'}><AuditTab devUser={devUser} /></TabPanel>
     </section>

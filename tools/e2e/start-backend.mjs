@@ -62,6 +62,8 @@ const env = {
   // People file của Template fixture test (người mẫu E2E đăng nhập; web E2E bật VITE_CAI_TEST_PERSONAS).
   CAI_PEOPLE_FILE: resolve(repoRoot, 'backend', 'tests', 'fixtures', 'people', 'people.yaml'),
   CAI_ORG_ID: '',
+  // Thư viện Template (Spec 162): danh mục test thêm mục `content_team` (không tool MCP, `signup: true`) để thêm vào org.
+  CAI_TEMPLATE_CATALOG_DIRS: resolve(repoRoot, 'backend', 'tests', 'fixtures', 'catalog'),
   // Worker poll ngắn để test không chờ lâu; lease vẫn phải lớn hơn nhịp poll.
   CAI_WORKER_POLL_SECONDS: process.env.CAI_E2E_WORKER_POLL_SECONDS ?? '0.2',
   // Fixture MCP server của E2E (Spec 012): URL cho binding `env:MCP_SERVICEDESK_URL`; allowlist là danh mục

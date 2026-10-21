@@ -5085,6 +5085,237 @@
         "title": "CancelTaskCommand",
         "type": "object"
       },
+      "CatalogCard": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "enum": [
+              "general",
+              "marketing",
+              "sales",
+              "operations",
+              "support"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/LibraryCounts"
+          },
+          "entry_id": {
+            "title": "Entry Id",
+            "type": "string"
+          },
+          "in_org": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CatalogCopy"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bản org đã thêm từ mục này (gần nhất), null = chưa thêm"
+          },
+          "publisher": {
+            "title": "Publisher",
+            "type": "string"
+          },
+          "sample": {
+            "description": "Mẫu: dữ liệu và connector demo",
+            "title": "Sample",
+            "type": "boolean"
+          },
+          "signup": {
+            "description": "Dùng được khi tự đăng ký org",
+            "title": "Signup",
+            "type": "boolean"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/LocalizedText"
+          },
+          "template_id": {
+            "title": "Template Id",
+            "type": "string"
+          },
+          "title": {
+            "$ref": "#/components/schemas/LocalizedText"
+          }
+        },
+        "required": [
+          "entry_id",
+          "template_id",
+          "title",
+          "summary",
+          "category",
+          "publisher",
+          "signup",
+          "sample",
+          "counts",
+          "in_org"
+        ],
+        "title": "CatalogCard",
+        "type": "object"
+      },
+      "CatalogCopy": {
+        "additionalProperties": false,
+        "properties": {
+          "current": {
+            "description": "Bản thêm gần nhất trùng nội dung danh mục hiện tại; false = danh mục có bản mới hơn",
+            "title": "Current",
+            "type": "boolean"
+          },
+          "template_id": {
+            "title": "Template Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "template_id",
+          "version",
+          "current"
+        ],
+        "title": "CatalogCopy",
+        "type": "object"
+      },
+      "CatalogDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "apps": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryApp"
+            },
+            "title": "Apps",
+            "type": "array"
+          },
+          "category": {
+            "enum": [
+              "general",
+              "marketing",
+              "sales",
+              "operations",
+              "support"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/LibraryCounts"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "entry_id": {
+            "title": "Entry Id",
+            "type": "string"
+          },
+          "in_org": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CatalogCopy"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bản org đã thêm từ mục này (gần nhất), null = chưa thêm"
+          },
+          "knowledge": {
+            "$ref": "#/components/schemas/LibraryKnowledge"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "publisher": {
+            "title": "Publisher",
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryRole"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "routines": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryRoutine"
+            },
+            "title": "Routines",
+            "type": "array"
+          },
+          "sample": {
+            "description": "Mẫu: dữ liệu và connector demo",
+            "title": "Sample",
+            "type": "boolean"
+          },
+          "signup": {
+            "description": "Dùng được khi tự đăng ký org",
+            "title": "Signup",
+            "type": "boolean"
+          },
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/LibrarySkill"
+            },
+            "title": "Skills",
+            "type": "array"
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/LibrarySlot"
+            },
+            "title": "Slots",
+            "type": "array"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/LocalizedText"
+          },
+          "team": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryAgent"
+            },
+            "title": "Team",
+            "type": "array"
+          },
+          "template_id": {
+            "title": "Template Id",
+            "type": "string"
+          },
+          "title": {
+            "$ref": "#/components/schemas/LocalizedText"
+          }
+        },
+        "required": [
+          "team",
+          "knowledge",
+          "skills",
+          "routines",
+          "apps",
+          "roles",
+          "slots",
+          "entry_id",
+          "template_id",
+          "title",
+          "summary",
+          "category",
+          "publisher",
+          "signup",
+          "sample",
+          "counts",
+          "in_org",
+          "name",
+          "description"
+        ],
+        "title": "CatalogDetail",
+        "type": "object"
+      },
       "ChoiceAnswerCommand": {
         "additionalProperties": false,
         "description": "Câu trả lời cho một câu của thẻ trắc nghiệm (Spec 086 §3); server kiểm theo đúng câu đã hỏi.",
@@ -7725,7 +7956,7 @@
       },
       "CreateSignupOrgCommand": {
         "additionalProperties": false,
-        "description": "Tạo org mới; người gửi thành admin (`org-admin`). Không có trường chọn org có sẵn.",
+        "description": "Tạo org mới; người gửi thành admin (`org-admin`). Không có trường chọn org có sẵn. `template`: mục danh mục\n`signup` (Spec 162), mặc định `starter`.",
         "properties": {
           "display_name": {
             "maxLength": 80,
@@ -7738,6 +7969,20 @@
             "minLength": 1,
             "title": "Org Name",
             "type": "string"
+          },
+          "template": {
+            "anyOf": [
+              {
+                "maxLength": 63,
+                "minLength": 1,
+                "pattern": "^[a-z0-9_][a-z0-9_-]{0,62}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template"
           }
         },
         "required": [
@@ -8866,6 +9111,41 @@
         "title": "ErrorBody",
         "type": "object"
       },
+      "FileSearchHit": {
+        "additionalProperties": false,
+        "properties": {
+          "conversation": {
+            "$ref": "#/components/schemas/SearchConversationRef"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "file_id": {
+            "minLength": 1,
+            "title": "File Id",
+            "type": "string"
+          },
+          "mime_type": {
+            "title": "Mime Type",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file_id",
+          "name",
+          "mime_type",
+          "created_at",
+          "conversation"
+        ],
+        "title": "FileSearchHit",
+        "type": "object"
+      },
       "FileSheetView": {
         "additionalProperties": false,
         "properties": {
@@ -9146,6 +9426,461 @@
           "h"
         ],
         "title": "LayoutItem",
+        "type": "object"
+      },
+      "LibraryAddCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "as_template_id": {
+            "anyOf": [
+              {
+                "maxLength": 63,
+                "minLength": 1,
+                "pattern": "^[a-z0-9_][a-z0-9_-]{0,62}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Template Id"
+          },
+          "expected_digest": {
+            "description": "`bundle_digest` của bản xem trước",
+            "minLength": 1,
+            "title": "Expected Digest",
+            "type": "string"
+          },
+          "expected_version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Version mới nhất lúc xem trước; null = mới",
+            "title": "Expected Version"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "required": [
+          "expected_digest"
+        ],
+        "title": "LibraryAddCommand",
+        "type": "object"
+      },
+      "LibraryAddPreviewCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "as_template_id": {
+            "anyOf": [
+              {
+                "maxLength": 63,
+                "minLength": 1,
+                "pattern": "^[a-z0-9_][a-z0-9_-]{0,62}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Template Id"
+          }
+        },
+        "title": "LibraryAddPreviewCommand",
+        "type": "object"
+      },
+      "LibraryAddReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "created": {
+            "title": "Created",
+            "type": "boolean"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "template_id": {
+            "title": "Template Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "template_id",
+          "name",
+          "version",
+          "created",
+          "digest"
+        ],
+        "title": "LibraryAddReceipt",
+        "type": "object"
+      },
+      "LibraryAgent": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "disabled": {
+            "title": "Disabled",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "string"
+          },
+          "reports_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reports To"
+          },
+          "responsibilities": {
+            "title": "Responsibilities",
+            "type": "string"
+          },
+          "skills": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Skills",
+            "type": "array"
+          }
+        },
+        "required": [
+          "agent_id",
+          "name",
+          "position",
+          "responsibilities",
+          "skills",
+          "disabled"
+        ],
+        "title": "LibraryAgent",
+        "type": "object"
+      },
+      "LibraryApp": {
+        "additionalProperties": false,
+        "properties": {
+          "app_id": {
+            "title": "App Id",
+            "type": "string"
+          },
+          "available": {
+            "description": "Connector có trong deployment này",
+            "title": "Available",
+            "type": "boolean"
+          },
+          "kind": {
+            "description": "`mcp` hoặc tên connector khác",
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tools",
+            "type": "array"
+          },
+          "writes": {
+            "description": "Số tool ghi hoặc có thể ghi (mọi lời gọi ghi luôn qua duyệt)",
+            "title": "Writes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "app_id",
+          "name",
+          "kind",
+          "tools",
+          "writes",
+          "available"
+        ],
+        "title": "LibraryApp",
+        "type": "object"
+      },
+      "LibraryCorpus": {
+        "additionalProperties": false,
+        "properties": {
+          "corpus_id": {
+            "title": "Corpus Id",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "source": {
+            "description": "Connector nguồn của corpus",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "corpus_id",
+          "description",
+          "source"
+        ],
+        "title": "LibraryCorpus",
+        "type": "object"
+      },
+      "LibraryCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "agents": {
+            "title": "Agents",
+            "type": "integer"
+          },
+          "apps": {
+            "title": "Apps",
+            "type": "integer"
+          },
+          "routines": {
+            "title": "Routines",
+            "type": "integer"
+          },
+          "skills": {
+            "title": "Skills",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agents",
+          "skills",
+          "routines",
+          "apps"
+        ],
+        "title": "LibraryCounts",
+        "type": "object"
+      },
+      "LibraryKnowledge": {
+        "additionalProperties": false,
+        "properties": {
+          "conventions": {
+            "description": "Quy ước chung (AGENTS.md), rút gọn",
+            "title": "Conventions",
+            "type": "string"
+          },
+          "corpora": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryCorpus"
+            },
+            "title": "Corpora",
+            "type": "array"
+          }
+        },
+        "required": [
+          "conventions",
+          "corpora"
+        ],
+        "title": "LibraryKnowledge",
+        "type": "object"
+      },
+      "LibraryRole": {
+        "additionalProperties": false,
+        "properties": {
+          "responsibilities": {
+            "title": "Responsibilities",
+            "type": "string"
+          },
+          "role_id": {
+            "title": "Role Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role_id",
+          "title",
+          "responsibilities"
+        ],
+        "title": "LibraryRole",
+        "type": "object"
+      },
+      "LibraryRoutine": {
+        "additionalProperties": false,
+        "properties": {
+          "routine_id": {
+            "title": "Routine Id",
+            "type": "string"
+          },
+          "schedule": {
+            "description": "HH:MM hằng ngày",
+            "title": "Schedule",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          },
+          "target_name": {
+            "title": "Target Name",
+            "type": "string"
+          },
+          "task": {
+            "description": "Nội dung việc, rút gọn",
+            "title": "Task",
+            "type": "string"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "routine_id",
+          "schedule",
+          "timezone",
+          "target",
+          "target_name",
+          "task"
+        ],
+        "title": "LibraryRoutine",
+        "type": "object"
+      },
+      "LibrarySkill": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "required_tools": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Required Tools",
+            "type": "array"
+          },
+          "skill_id": {
+            "title": "Skill Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "skill_id",
+          "name",
+          "description",
+          "required_tools"
+        ],
+        "title": "LibrarySkill",
+        "type": "object"
+      },
+      "LibrarySlot": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "required",
+          "description"
+        ],
+        "title": "LibrarySlot",
+        "type": "object"
+      },
+      "LibraryView": {
+        "additionalProperties": false,
+        "properties": {
+          "catalog": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogCard"
+            },
+            "title": "Catalog",
+            "type": "array"
+          },
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/OrgTemplateCard"
+            },
+            "title": "Templates",
+            "type": "array"
+          }
+        },
+        "required": [
+          "catalog",
+          "templates"
+        ],
+        "title": "LibraryView",
+        "type": "object"
+      },
+      "LocalizedText": {
+        "additionalProperties": false,
+        "properties": {
+          "en": {
+            "title": "En",
+            "type": "string"
+          },
+          "vi": {
+            "title": "Vi",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vi",
+          "en"
+        ],
+        "title": "LocalizedText",
         "type": "object"
       },
       "LogoutReceipt": {
@@ -10127,6 +10862,43 @@
           }
         },
         "title": "MessageReportView",
+        "type": "object"
+      },
+      "MessageSearchHit": {
+        "additionalProperties": false,
+        "properties": {
+          "author_ref": {
+            "minLength": 1,
+            "title": "Author Ref",
+            "type": "string"
+          },
+          "conversation": {
+            "$ref": "#/components/schemas/SearchConversationRef"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "message_id": {
+            "minLength": 1,
+            "title": "Message Id",
+            "type": "string"
+          },
+          "snippet": {
+            "maxLength": 162,
+            "title": "Snippet",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message_id",
+          "author_ref",
+          "created_at",
+          "snippet",
+          "conversation"
+        ],
+        "title": "MessageSearchHit",
         "type": "object"
       },
       "MessageShareReceipt": {
@@ -11259,6 +12031,160 @@
         "title": "OrgMembershipView",
         "type": "object"
       },
+      "OrgTemplateCard": {
+        "additionalProperties": false,
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/LibraryCounts"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "in_use": {
+            "description": "Org gốc đang chạy Template này",
+            "title": "In Use",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "origin": {
+            "description": "`catalog:<mục>` (thêm từ thư viện), `import` (nhập gói) hoặc `org`",
+            "title": "Origin",
+            "type": "string"
+          },
+          "spaces": {
+            "description": "Số space đang hoạt động ghim Template này",
+            "title": "Spaces",
+            "type": "integer"
+          },
+          "template_id": {
+            "title": "Template Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "template_id",
+          "name",
+          "description",
+          "version",
+          "in_use",
+          "spaces",
+          "origin",
+          "counts"
+        ],
+        "title": "OrgTemplateCard",
+        "type": "object"
+      },
+      "OrgTemplateDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "apps": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryApp"
+            },
+            "title": "Apps",
+            "type": "array"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/LibraryCounts"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "in_use": {
+            "description": "Org gốc đang chạy Template này",
+            "title": "In Use",
+            "type": "boolean"
+          },
+          "knowledge": {
+            "$ref": "#/components/schemas/LibraryKnowledge"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "origin": {
+            "description": "`catalog:<mục>` (thêm từ thư viện), `import` (nhập gói) hoặc `org`",
+            "title": "Origin",
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryRole"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "routines": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryRoutine"
+            },
+            "title": "Routines",
+            "type": "array"
+          },
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/LibrarySkill"
+            },
+            "title": "Skills",
+            "type": "array"
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/LibrarySlot"
+            },
+            "title": "Slots",
+            "type": "array"
+          },
+          "spaces": {
+            "description": "Số space đang hoạt động ghim Template này",
+            "title": "Spaces",
+            "type": "integer"
+          },
+          "team": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryAgent"
+            },
+            "title": "Team",
+            "type": "array"
+          },
+          "template_id": {
+            "title": "Template Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "team",
+          "knowledge",
+          "skills",
+          "routines",
+          "apps",
+          "roles",
+          "slots",
+          "template_id",
+          "name",
+          "description",
+          "version",
+          "in_use",
+          "spaces",
+          "origin",
+          "counts"
+        ],
+        "title": "OrgTemplateDetail",
+        "type": "object"
+      },
       "PatchArtifactCommand": {
         "additionalProperties": false,
         "properties": {
@@ -12086,6 +13012,35 @@
           "retry_after"
         ],
         "title": "RefreshTooSoonBody",
+        "type": "object"
+      },
+      "RenameConversationCommand": {
+        "additionalProperties": false,
+        "description": "Spec 140 D18: đặt tên hội thoại riêng; `null` hoặc chuỗi chỉ có khoảng trắng = quay về tên tự động.",
+        "properties": {
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "title",
+          "expected_version"
+        ],
+        "title": "RenameConversationCommand",
         "type": "object"
       },
       "ReplyReceipt": {
@@ -14098,6 +15053,93 @@
         "title": "SaveTemplateConfigCommand",
         "type": "object"
       },
+      "SearchConversationRef": {
+        "additionalProperties": false,
+        "description": "Hội thoại chứa kết quả tìm (Spec 140 D4): web mở `/conversations/{conversation_id}`; `title` = tên đặt, tên tự động\nhoặc tên phòng (None khi hội thoại riêng chưa có tên).",
+        "properties": {
+          "conversation_id": {
+            "minLength": 1,
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "direct",
+              "room"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "room_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Room Id"
+          },
+          "target_agent_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Agent Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "conversation_id",
+          "kind"
+        ],
+        "title": "SearchConversationRef",
+        "type": "object"
+      },
+      "SearchResults": {
+        "additionalProperties": false,
+        "description": "`GET /search?q=` (Spec 140 D4; north-star NV-1, CV-16): tin nhắn và tệp khớp mọi từ của câu tìm (không dấu, không\nphân biệt hoa thường) trong hội thoại người xem đọc được, mới nhất trước.",
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/FileSearchHit"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/MessageSearchHit"
+            },
+            "title": "Messages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "messages",
+          "files"
+        ],
+        "title": "SearchResults",
+        "type": "object"
+      },
       "SetAgentStatusCommand": {
         "additionalProperties": false,
         "properties": {
@@ -14213,9 +15255,66 @@
         "title": "SignupOrgCreated",
         "type": "object"
       },
+      "SignupTemplate": {
+        "additionalProperties": false,
+        "description": "Template của danh mục dùng được khi tự đăng ký (Spec 162 §3).",
+        "properties": {
+          "agents": {
+            "title": "Agents",
+            "type": "integer"
+          },
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "entry_id": {
+            "title": "Entry Id",
+            "type": "string"
+          },
+          "skills": {
+            "title": "Skills",
+            "type": "integer"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/SignupTemplateText"
+          },
+          "title": {
+            "$ref": "#/components/schemas/SignupTemplateText"
+          }
+        },
+        "required": [
+          "entry_id",
+          "title",
+          "summary",
+          "category",
+          "agents",
+          "skills"
+        ],
+        "title": "SignupTemplate",
+        "type": "object"
+      },
+      "SignupTemplateText": {
+        "additionalProperties": false,
+        "properties": {
+          "en": {
+            "title": "En",
+            "type": "string"
+          },
+          "vi": {
+            "title": "Vi",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vi",
+          "en"
+        ],
+        "title": "SignupTemplateText",
+        "type": "object"
+      },
       "SignupView": {
         "additionalProperties": false,
-        "description": "Màn tạo tổ chức (Spec 098 §2): tài khoản Google vừa đăng nhập (chưa thuộc org nào); `available` = hôm nay còn suất\ntự đăng ký.",
+        "description": "Màn tạo tổ chức (Spec 098 §2): tài khoản Google vừa đăng nhập (chưa thuộc org nào); `available` = hôm nay còn suất\ntự đăng ký; `templates` = Template chọn được (Spec 162), mục đầu là mặc định.",
         "properties": {
           "available": {
             "title": "Available",
@@ -14228,12 +15327,20 @@
           "email": {
             "title": "Email",
             "type": "string"
+          },
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/SignupTemplate"
+            },
+            "title": "Templates",
+            "type": "array"
           }
         },
         "required": [
           "email",
           "display_name",
-          "available"
+          "available",
+          "templates"
         ],
         "title": "SignupView",
         "type": "object"
@@ -19810,6 +20917,583 @@
           }
         },
         "summary": "Get Admin Feedback Metrics",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/library": {
+      "get": {
+        "description": "Danh mục của deployment và Template org gốc đang giữ (không gọi mạng).",
+        "operationId": "get_library",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Library",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/library/catalog/{entry_id}": {
+      "get": {
+        "description": "Trang chi tiết một mục danh mục: đội agent, điều nó biết, kỹ năng, việc tự chạy, ứng dụng, role, slot.",
+        "operationId": "get_catalog_entry",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "minLength": 1,
+              "pattern": "^[a-z0-9_][a-z0-9_-]{0,62}$",
+              "title": "Entry Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Catalog Entry",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/library/catalog/{entry_id}/add": {
+      "post": {
+        "description": "Chép mục danh mục thành định nghĩa org gốc sở hữu; audit `template.added_from_library`.",
+        "operationId": "add_library_template",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "minLength": 1,
+              "pattern": "^[a-z0-9_][a-z0-9_-]{0,62}$",
+              "title": "Entry Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibraryAddCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryAddReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Add Library Template",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/library/catalog/{entry_id}/preview": {
+      "post": {
+        "description": "Xem trước thêm vào org (không ghi gì): mới, version mới (kèm diff), không đổi, hoặc org đang chạy.",
+        "operationId": "preview_library_add",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "minLength": 1,
+              "pattern": "^[a-z0-9_][a-z0-9_-]{0,62}$",
+              "title": "Entry Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibraryAddPreviewCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateImportPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Preview Library Add",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/library/templates/{template_id}": {
+      "get": {
+        "description": "Trang chi tiết Template org gốc giữ (version mới nhất).",
+        "operationId": "get_library_template",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "template_id",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Template Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgTemplateDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Library Template",
         "tags": [
           "admin"
         ]
@@ -26762,6 +28446,16 @@
             },
             "description": "Conflict"
           },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
           "429": {
             "content": {
               "application/json": {
@@ -26791,7 +28485,7 @@
     },
     "/api/v1/auth/signup/orgs": {
       "post": {
-        "description": "Công khai (cookie `cai_signup`, Spec 098 §3): tạo org mới từ Template khởi đầu, người gửi là admin; đặt phiên\n`cai_session`, xóa `cai_signup`. 429 `signup_limit_reached` khi hôm nay (giờ Việt Nam) đã đủ\n`CAI_SIGNUP_DAILY_LIMIT` org; 409 `google_email_taken` khi tài khoản Google đã thuộc một người.",
+        "description": "Công khai (cookie `cai_signup`, Spec 098 §3): tạo org mới từ Template đã chọn (Spec 162; mặc định Template khởi\nđầu), người gửi là admin; 422 `template_not_available` khi Template không dùng được khi đăng ký; đặt phiên\n`cai_session`, xóa `cai_signup`. 429 `signup_limit_reached` khi hôm nay (giờ Việt Nam) đã đủ\n`CAI_SIGNUP_DAILY_LIMIT` org; 409 `google_email_taken` khi tài khoản Google đã thuộc một người.",
         "operationId": "create_signup_org",
         "parameters": [
           {
@@ -26860,11 +28554,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Unprocessable Entity"
           },
           "429": {
             "content": {
@@ -29047,6 +30741,134 @@
           }
         },
         "summary": "Delete Conversation",
+        "tags": [
+          "conversations"
+        ]
+      },
+      "patch": {
+        "description": "Spec 140 D18: đặt tên hội thoại riêng (chỉ người tạo); `title = null` hoặc chỉ khoảng trắng → quay về tên tự động.\nPhòng → 409 `conversation_not_renamable`; lệch `expected_version` → 409 `version_conflict`. Gọi lại cùng tên không\nghi thêm. Audit `conversation.renamed`.",
+        "operationId": "rename_conversation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameConversationCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Rename Conversation",
         "tags": [
           "conversations"
         ]
@@ -35425,6 +37247,125 @@
         "summary": "Stop Run",
         "tags": [
           "runs"
+        ]
+      }
+    },
+    "/api/v1/search": {
+      "get": {
+        "description": "Spec 140 D4 (north-star NV-1, CV-16): tin nhắn và tệp khớp mọi từ của `q` (không dấu, không phân biệt hoa\nthường) trong hội thoại riêng của người xem và phòng họ là thành viên, mới nhất trước. Tin \"xem riêng\" của người khác\nvà tin/tệp dựa trên nguồn người xem không đọc được không có trong kết quả.",
+        "operationId": "search_workspace",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 50,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResults"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Search Workspace",
+        "tags": [
+          "conversations"
         ]
       }
     },

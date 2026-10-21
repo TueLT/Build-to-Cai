@@ -301,9 +301,11 @@ module "worker" {
   cpu_architecture = var.cpu_architecture
   cpu              = var.worker.cpu
   memory           = var.worker.memory
-  command          = ["python", "-m", "harness.coordination.runner"]
+  # Supervisor chạy `processes` runner, chuyển SIGTERM cho runner và khởi động lại runner chết/treo (Spec 104 §6).
+  command = ["python", "-m", "harness.coordination.supervisor"]
   environment = merge(local.app_environment, {
     OTEL_SERVICE_NAME          = "cai-worker"
+    CAI_WORKER_PROCESSES       = tostring(var.worker.processes)
     CAI_WORKER_HEARTBEAT_FILE  = "/tmp/cai-worker-heartbeat"
     CAI_WORKER_METRICS_ENABLED = "true"
   })
@@ -312,19 +314,25 @@ module "worker" {
   health_check_command              = ["CMD", "python", "-m", "observability.heartbeat", "check"]
   health_check_start_period_seconds = 120
   # Fargate cho tối đa 120 giây sau SIGTERM: worker dừng nhận việc mới, lượt đang chạy xong hoặc được nhả lease.
-  stop_timeout_seconds          = 120
-  otel_sidecar                  = true
-  task_policies                 = local.worker_policies
-  log_retention_days            = var.log_retention_days
-  ops_kms_key_arn               = module.kms.ops_key_arn
-  vpc_id                        = module.network.vpc_id
-  subnet_ids                    = module.network.app_subnet_ids
-  egress_cidrs                  = var.app_egress
-  cluster_arn                   = module.cluster.cluster_arn
-  cluster_name                  = module.cluster.cluster_name
-  desired_count                 = var.worker.min_count
-  min_count                     = var.worker.min_count
-  max_count                     = var.worker.max_count
+  stop_timeout_seconds = 120
+  otel_sidecar         = true
+  task_policies        = local.worker_policies
+  log_retention_days   = var.log_retention_days
+  ops_kms_key_arn      = module.kms.ops_key_arn
+  vpc_id               = module.network.vpc_id
+  subnet_ids           = module.network.app_subnet_ids
+  egress_cidrs         = var.app_egress
+  cluster_arn          = module.cluster.cluster_arn
+  cluster_name         = module.cluster.cluster_name
+  desired_count        = var.worker.min_count
+  min_count            = var.worker.min_count
+  max_count            = var.worker.max_count
+  queue_scaling = {
+    namespace         = "cAI"
+    dimensions        = { Environment = var.environment }
+    busy_metrics      = ["ActiveRequests", "ClaimableRequests"]
+    capacity_per_task = var.worker.processes
+  }
   capacity_provider_strategy    = var.worker.capacity_provider_strategy
   enable_execute_command        = var.enable_execute_command
   service_connect_namespace_arn = module.cluster.service_connect_namespace_arn

@@ -166,7 +166,7 @@ class _FakeConn:
         return False
 
     def execute(self, *_):
-        return _FakeResult(type("Row", (), {"queued": 4, "oldest_seconds": 42.0})())
+        return _FakeResult(type("Row", (), {"queued": 4, "oldest_seconds": 42.0, "active": 6, "claimable": 3})())
 
 
 class _FakeEngine:
@@ -191,6 +191,7 @@ def test_worker_vitals_stall_detection_and_metrics(tmp_path):
     assert vitals.emit_metrics_if_due(stream=out) is False  # chưa tới phút kế
     document = json.loads(out.getvalue().splitlines()[0])
     assert document["QueuedRequests"] == 4.0 and document["OldestQueuedRequestAgeSeconds"] == 42.0
+    assert document["ActiveRequests"] == 6.0 and document["ClaimableRequests"] == 3.0
     assert document["EmailOutboxPending"] == 2.0
     off = WorkerVitals(_FakeEngine(), threading.Event(), environ={}, clock=lambda: now[0])
     assert off.emit_metrics_if_due() is False

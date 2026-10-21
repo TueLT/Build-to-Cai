@@ -1,0 +1,11 @@
+# Thẻ của Template trong thư viện (Spec 162). Không thuộc nội dung Template: sửa Template của org không đổi thẻ này.
+title:
+  vi: Khởi đầu với trợ lý quản trị
+  en: Start with an admin assistant
+summary:
+  vi: Trợ lý quản trị cùng bạn dựng role, người, agent và kỹ năng bằng trò chuyện; mọi thay đổi chờ bạn duyệt.
+  en: An admin assistant sets up roles, people, agents and skills with you in chat; every change waits for your approval.
+category: general
+publisher: cAI
+signup: true
+order: 10

@@ -25,7 +25,9 @@ Blue/green bằng CodeDeploy, canary theo phần trăm, hạ schema tự động
 `Dockerfile.backend`, `Dockerfile.web-bundle`, `.github/workflows/{images,aws-delivery,aws-deploy,aws-rollback,
 aws-restore-drill}.yml`, `.github/actions/aws-release-env/`, `backend/scripts/aws_release.py`,
 `backend/scripts/restore_smoke.py`, `infra/terraform/env-up.sh`, `configs/environments/aws/mcp-directory.yaml`,
-`docs/deployment/aws/`, readiness trong `backend/api/health.py`, tham số SSM `deploy-config` trong Terraform.
+`docs/deployment/aws/`, readiness trong `backend/api/health.py`, tham số SSM `deploy-config` trong Terraform;
+`backend/harness/coordination/supervisor.py`, metric hàng đợi trong `backend/observability/worker_vitals.py`, autoscaling
+worker trong `infra/terraform/modules/ecs_app` (§7).
 
 ## 1. Luồng
 
@@ -115,6 +117,43 @@ role/extension/database connector trước migrate). Chạy lại trên môi tr�
 - Job deploy VPS trong `cd.yml` chỉ chạy khi `VPS_DEPLOY_ENABLED = 'true'`: VPS đóng băng cho tới khi chuyển xong sang
   AWS, và bật lại GitHub Actions không được vô tình deploy lên VPS.
 
+## 7. Sức chứa worker
+
+Một runner (`python -m harness.coordination.runner`) chạy một request tới điểm dừng đầu tiên rồi mới claim request khác;
+phần lớn thời gian là chờ model, nên CPU của task thấp ngay cả khi mọi runner đều bận. Một task worker vì vậy chạy nhiều
+runner và autoscale theo tải hàng đợi, không theo CPU (phát hiện ở check tải A7 của bước 9).
+
+```mermaid
+flowchart LR
+  ECS["ECS: SIGTERM, health check"] --> SUP["supervisor<br/>CAI_WORKER_PROCESSES = N"]
+  SUP -->|"chạy, chuyển SIGTERM,<br/>khởi động lại khi chết/treo"| R["runner 0..N-1<br/>heartbeat riêng"]
+  R -->|"claim/lease"| DB[("turn_requests")]
+  L["runner giữ leader lock"] -->|"EMF mỗi phút"| CW["CloudWatch: ActiveRequests,<br/>ClaimableRequests"]
+  CW --> AS["target tracking:<br/>100 x (Active + Claimable) / (task x N)"]
+  AS -->|"số task"| ECS
+```
+
+- `python -m harness.coordination.supervisor` (lệnh của service worker trên AWS) chạy `CAI_WORKER_PROCESSES` runner
+  (mặc định 1). Mỗi runner có `CAI_WORKER_INDEX` và file heartbeat riêng `<CAI_WORKER_HEARTBEAT_FILE>.<i>`; supervisor ghi
+  file heartbeat chính mà health check của ECS đọc. Runner chết thì khởi động lại sau 1, 2, 5, 10, 30 giây; runner treo
+  (heartbeat cũ hơn `CAI_WORKER_HEARTBEAT_MAX_AGE_SECONDS`) bị kill rồi khởi động lại, lease của nó hết hạn và request
+  được claim lại (Spec 029). Runner chết 5 lần trong 5 phút (thường là cấu hình sai) thì supervisor dừng mọi runner và
+  thoát mã 1: ECS thay task, deploy mới thì circuit breaker quay lui. SIGTERM được chuyển cho mọi runner; runner làm nốt
+  lượt đang chạy, quá `CAI_WORKER_STOP_GRACE_SECONDS` (110) thì bị kill.
+- Local không đổi: `npm run dev:worker` vẫn chạy một runner.
+- Metric mới của leader: `ActiveRequests` (request đang chạy) và `ClaimableRequests` (request worker rảnh claim được ngay:
+  đầu hàng của requester còn dưới trần active, cùng điều kiện với `TurnQueue.claim_next`). Request chờ trần của chính
+  requester không làm tăng số task.
+- Autoscaling (production): target tracking giữ `100 × (ActiveRequests + ClaimableRequests) / (RunningTaskCount × N)`
+  quanh 70 %; scale out sau 1 phút, scale in sau 10 phút. Số task chạy lấy từ Container Insights (đã bật `enhanced`).
+  Staging một task cố định.
+- Cỡ: production 8 runner trong task 2 vCPU / 4 GB (một runner khoảng 170 MB sau khi nạp, vài trăm MB khi chạy), 2–4 task
+  = 16–32 lượt chạy cùng lúc; staging 4 runner trong task 1 vCPU / 2 GB.
+- Kết nối DB: mỗi runner có pool SQLAlchemy (mặc định tối đa 15) và pool checkpoint; thực tế mỗi runner dùng vài kết nối.
+  Cảnh báo `db-connections` báo khi gần trần; khi cần nhiều worker hơn thì thêm RDS Proxy hoặc hạ pool theo process.
+- Không dùng task scale-in protection: ECS chờ hết protection cả khi deploy, làm deploy chậm tới cả giờ; lượt bị cắt khi
+  scale in được resume từ checkpoint như khi worker chết.
+
 ## Quyết định (vòng 1, dưới phê duyệt thường trực của owner)
 
 | Quyết định | Chọn | Lý do ngắn |
@@ -124,6 +163,7 @@ role/extension/database connector trước migrate). Chạy lại trên môi tr�
 | Cấu hình workflow | Tham số SSM do Terraform ghi | GitHub chỉ giữ role ARN; không lệch giữa Terraform và workflow |
 | Schema khi rollback | Không hạ; expand/contract | Hạ schema dễ mất dữ liệu; readiness chấp nhận DB mới hơn |
 | KeyValueStore | Gọi qua AWS CLI | API ký SigV4A; boto3 cần thêm awscrt, CLI v2 có sẵn trên runner |
+| Sức chứa worker | Nhiều runner mỗi task (supervisor), scale theo việc đang chạy + claim được | Runner chờ model nên CPU không phản ánh tải; process riêng tránh GIL và cô lập lỗi; supervisor tự viết nhỏ, không thêm phụ thuộc |
 
 ## Acceptance criteria
 
@@ -135,6 +175,8 @@ role/extension/database connector trước migrate). Chạy lại trên môi tr�
 4. Readiness: ready ở head và khi DB mới hơn image; not_ready khi DB cũ hơn hoặc trống.
 5. Workflow qua actionlint; mọi job AWS có điều kiện `AWS_DEPLOY_ENABLED`.
 6. Phần cần tài khoản AWS (deploy thật, drill thật) ghi trong `/mnt/project-files/plans/owner-actions/step-2.md`.
+7. Supervisor: mỗi runner có chỉ số và heartbeat riêng, SIGTERM dừng êm, runner chết/treo được khởi động lại, chết liên
+   tục thì thoát mã 1, runner không dừng sau thời gian chờ bị kill; `ClaimableRequests` khớp điều kiện claim trên DB thật.
 
 ## Verification
 
@@ -151,3 +193,7 @@ vào PostgreSQL cục bộ; chạy thử `env-up.sh` với công cụ giả.
 - GitHub OIDC với AWS: https://docs.github.com/en/actions/security-for-github-actions/security-hardening-your-deployments/configuring-openid-connect-in-amazon-web-services
 - GitHub environment và người duyệt: https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-deployments/managing-environments-for-deployment
 - Parallel change (expand/contract): https://martinfowler.com/bliki/ParallelChange.html
+- Target tracking với metric math: https://docs.aws.amazon.com/autoscaling/application/userguide/application-auto-scaling-target-tracking-metric-math.html
+- Scale theo backlog mỗi instance (mẫu hàng đợi): https://docs.aws.amazon.com/autoscaling/ec2/userguide/as-using-sqs-queue.html
+- Metric Container Insights của ECS (`RunningTaskCount`): https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Container-Insights-metrics-enhanced-ECS.html
+- Task scale-in protection và deploy: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task-scale-in-protection.html
