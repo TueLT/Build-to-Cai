@@ -26,8 +26,9 @@ from computer.settings import computer_settings
 from computer.signin import PageFields, fill, read_fields, saved_values
 from governance import crypto
 from governance.auth.actions import Action, ResourceType
+from harness.runtime.types import SourceRef
 from task_services.org_context import acting_in_org
-from task_services.platform import Denied
+from task_services.platform import Conflict, Denied, NotFound
 
 LIVE_TICKET_PURPOSE = "computer.live"
 LIVE_TICKET_SECONDS = 60
@@ -164,6 +165,22 @@ class ComputerServices:
             raise ApiError(404, "computer_screenshot_not_found", "Không có ảnh chụp này.")
         self._owned_or_admin(caller, row["session_id"], f"computer.screenshot:{action_id}")
         return self.sessions.screenshot(context.org_id, row["screenshot_digest"])
+
+    def source(self, context: Any, source_id: str, parsed: tuple[str, str], expected_hash: str) -> dict[str, Any]:
+        """Nguồn `browser:`/`computer:<action_id>` của citation (caller đã authorize `source.read` trên nguồn này)."""
+        tool, action_id = parsed
+        stored = self.sessions.evidence(context.org_id, action_id)
+        if stored is None:
+            raise NotFound("Không tìm thấy trang đã đọc cho citation này (trace có thể đã được dọn).")
+        if stored["hash"] != expected_hash:
+            raise Conflict("Nguồn đã đổi phiên bản; không trình bày dữ liệu mới như citation cũ.")
+        ref = SourceRef(source_id=source_id, connection_ref=f"computer:{tool}", provider="computer",
+                        locator=stored["url"] or f"{tool}://{stored['session_id']}", source_version=f"action:{action_id}",
+                        content_hash=stored["hash"], citation_ref=(stored["title"] or stored["url"] or source_id)[:300],
+                        synthetic=False, access_ref=f"tool:{tool}")
+        return {"source_ref": ref.model_dump(mode="json"), "kind": "tool",
+                "title": stored["title"] or stored["url"] or tool, "body": stored["text"], "rows": [],
+                "passage_locator": stored["url"]}
 
     # --- live view (Spec 171 §2) ---
 

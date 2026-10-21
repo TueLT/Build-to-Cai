@@ -86,6 +86,9 @@ AUDIT_COMPUTER_RESET = "computer.reset"
 AUDIT_SIGN_IN = "computer.sign_in"
 
 
+EVIDENCE_MAX_CHARS = 50_000
+
+
 class ComputerError(Exception):
     """Lỗi có mã cho model và UI (Spec 170 §10). `message` là câu cho model; UI dịch theo `code`."""
 
@@ -649,6 +652,22 @@ class ComputerSessions:
                                                         computer_actions.c.action_id == action_id)
                          .values(image_digest=digest))
         return f"{IMAGE_REF_PREFIX}{action_id}"
+
+    def attach_evidence(self, org_id: str, action_id: str, text: str, content_hash: str) -> None:
+        """Nội dung nguồn của lời gọi đọc (đã trả model) cho source viewer của citation; dọn cùng trace."""
+        with self._engine.begin() as conn:
+            conn.execute(update(computer_actions).where(computer_actions.c.org_id == org_id,
+                                                        computer_actions.c.action_id == action_id)
+                         .values(evidence_text=text[:EVIDENCE_MAX_CHARS], evidence_hash=content_hash))
+
+    def evidence(self, org_id: str, action_id: str) -> dict[str, Any] | None:
+        with self._engine.connect() as conn:
+            row = conn.execute(select(computer_actions).where(computer_actions.c.org_id == org_id,
+                                                              computer_actions.c.action_id == action_id)).first()
+        if row is None or not row.evidence_hash:
+            return None
+        return {"text": row.evidence_text or "", "hash": row.evidence_hash, "url": row.url, "title": row.title,
+                "session_id": row.session_id}
 
     def image(self, ref: str, *, org_id: str | None = None) -> bytes | None:
         """Byte ảnh của tham chiếu `cimg:<action_id>` (chỉ trong org khi truyền `org_id`); None khi trace đã bị dọn.

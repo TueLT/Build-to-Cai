@@ -1924,6 +1924,9 @@ computer_actions = Table(
     Column("screenshot_digest", Text),
     # Ảnh trả cho model của lời gọi (screenshot/zoom/ảnh cuối lô desktop), tham chiếu `cimg:<action_id>` (Spec 170 §7).
     Column("image_digest", Text),
+    # Nội dung đã trả model của lời gọi đọc (nguồn `browser:`/`computer:<action_id>`), cho source viewer của citation.
+    Column("evidence_text", Text),
+    Column("evidence_hash", Text),
     Column("actor", Text, nullable=False),
     Column("started_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now()),
     Column("duration_ms", Integer),

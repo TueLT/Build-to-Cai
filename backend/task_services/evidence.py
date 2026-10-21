@@ -21,7 +21,12 @@ from pydantic import ValidationError
 from sqlalchemy import and_, select
 
 from domain.canonical import content_digest
-from domain.sources import parse_file_source_id, parse_mcp_source_id, parse_sandbox_source_id
+from domain.sources import (
+    parse_computer_source_id,
+    parse_file_source_id,
+    parse_mcp_source_id,
+    parse_sandbox_source_id,
+)
 from domain.uploads import describe_for_model
 from governance.auth.actions import Action, ResourceType
 from harness.runtime.types import EffectPayload, SourceRef
@@ -151,6 +156,12 @@ class EvidenceServices:
             mcp = parse_mcp_source_id(source_id)
             if mcp is not None:
                 return self._tool_result_source(conn, viewer.org_id, template, source_id, mcp, expected_hash)
+        computer = parse_computer_source_id(source_id)
+        if computer is not None:
+            # Trang/màn hình agent đã đọc trên máy tính của nó (Spec 170 §7): nội dung đã trả model, lưu cùng trace.
+            from task_services.computer import ComputerServices
+
+            return ComputerServices(self.services).source(viewer, source_id, computer, expected_hash)
         sandbox_call = parse_sandbox_source_id(source_id)
         if sandbox_call is not None:
             # Lần chạy code trong sandbox (Spec 024 §4): dựng lại từ bản ghi đã audit, kiểm cả nguồn của file đầu vào.

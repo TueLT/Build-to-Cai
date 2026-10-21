@@ -17,6 +17,7 @@ import socket
 import threading
 import time
 import uuid
+from types import SimpleNamespace
 
 import pytest
 import uvicorn
@@ -32,7 +33,8 @@ from computer.cdp import CDPConnection
 from computer.service import ComputerSessions, SessionKey
 from computer.settings import computer_settings
 from persistence.schema import audit_events, computer_actions, computer_saved_logins
-from task_services.platform import PlatformServices
+from task_services.computer import ComputerServices
+from task_services.platform import Conflict, NotFound, PlatformServices
 from template.repository import policy_repository
 from tests.computer_support import (  # noqa: F401
     computer_env,
@@ -322,3 +324,24 @@ def test_network_policy_is_versioned_and_resets_end_sessions(world):
     admin = client.post(f"{V1}/admin/reset", headers=who(ADMIN), json={"agent_id": ORCH, "principal_id": MANAGER})
     assert admin.status_code == 200 and admin.json()["sessions"] == 1 and admin.json()["profiles"] >= 1
     assert client.post(f"{V1}/admin/reset", headers=who(MANAGER), json={"agent_id": ORCH}).status_code == 403
+
+
+def test_citation_of_a_read_page_opens_the_stored_text(world):
+    """Nguồn `browser:<action_id>` của citation (Spec 170 §7): source viewer trình bày đúng nội dung đã trả model."""
+    session_id = world.open()
+    action_id = world.sessions.record_action(
+        world.leases[session_id], run_id=None, call_id="call-read", member="read_page", args={}, classification="read",
+        reason=None, decision="allowed", outcome="ok", url=world.site.url + "/", title="Cửa hàng", screenshot=None)
+    world.sessions.attach_evidence(ORG, action_id, "Giá áo: 120.000đ", "sha256:abc")
+    computer = ComputerServices(world.client.app.state.services)
+    viewer = SimpleNamespace(org_id=ORG)
+    source = computer.source(viewer, f"browser:{action_id}", ("browser", action_id), "sha256:abc")
+    assert source["body"] == "Giá áo: 120.000đ" and source["title"] == "Cửa hàng" and source["kind"] == "tool"
+    assert source["source_ref"]["source_id"] == f"browser:{action_id}" and source["source_ref"]["provider"] == "computer"
+    with pytest.raises(Conflict):
+        computer.source(viewer, f"browser:{action_id}", ("browser", action_id), "sha256:other")
+    with pytest.raises(NotFound):
+        computer.source(viewer, "browser:ca_" + "0" * 32, ("browser", "ca_" + "0" * 32), "sha256:abc")
+    with pytest.raises(NotFound):  # org khác không thấy
+        computer.source(SimpleNamespace(org_id="org-other"), f"browser:{action_id}", ("browser", action_id),
+                        "sha256:abc")

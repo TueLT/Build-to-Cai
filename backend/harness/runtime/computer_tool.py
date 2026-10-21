@@ -144,7 +144,7 @@ class ComputerToolPort:
             return
         try:
             self._executor.decline(row.org_id, str(approval["action_id"]), reason=reason)
-        except Exception:  # noqa: BLE001 — ghi trace hỏng không chặn lượt model sau
+        except Exception:  # ghi trace hỏng không chặn lượt model sau
             logger.warning("computer: không ghi được từ chối của %s", approval.get("action_id"), exc_info=True)
 
     def image(self, ref: str) -> bytes | None:
@@ -182,7 +182,7 @@ class ComputerToolPort:
         if outcome.images and outcome.action_id:
             try:
                 images = [self.sessions.attach_image(org_id, outcome.action_id, outcome.images[-1])]
-            except Exception:  # noqa: BLE001 — kho blob lỗi: model vẫn nhận chữ, báo thiếu ảnh
+            except Exception:  # kho blob lỗi: model vẫn nhận chữ, báo thiếu ảnh
                 logger.warning("computer: không lưu được ảnh của %s", outcome.action_id, exc_info=True)
         text = _with_state(outcome)
         state = ({"tabs": outcome.tabs[:100], "state_changes": outcome.state_changes[:200]}
@@ -200,6 +200,10 @@ class ComputerToolPort:
                     citation_ref=(outcome.title or outcome.url or source_id)[:300], synthetic=False,
                     access_ref=f"tool:{tool}"),
                 passage_locator=outcome.url or member, excerpt=excerpt, retrieved_at=self._clock())
+            try:
+                self.sessions.attach_evidence(org_id, outcome.action_id, excerpt, evidence.source_ref.content_hash)
+            except Exception:  # citation vẫn có trong câu trả lời; source viewer báo không tìm thấy
+                logger.warning("computer: không lưu được nguồn của %s", outcome.action_id, exc_info=True)
             return ToolCallResult(tool_id=tool, call_id=call_id, status="ok", args=args, evidence=[evidence],
                                   limitations=[DATA_NOTE], images=images, browser_state=state)
         return ToolCallResult(tool_id=tool, call_id=call_id, status="ok", args=args, limitations=[text] if text else [],

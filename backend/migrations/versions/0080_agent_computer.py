@@ -122,6 +122,8 @@ def upgrade():
             title TEXT,
             screenshot_digest TEXT,
             image_digest TEXT,
+            evidence_text TEXT,
+            evidence_hash TEXT,
             actor TEXT NOT NULL,
             started_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
             duration_ms INTEGER,
