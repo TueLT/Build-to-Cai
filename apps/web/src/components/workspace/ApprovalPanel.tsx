@@ -31,6 +31,7 @@ import { useDirectory } from '../../api/useDirectory';
 import { MessageSources } from './MessageSources';
 import { CalendarErrorNotice, MeetingEffectCard, calendarAction, calendarErrorCode } from './MeetingEffectCard';
 import { TemplateUpdateCard } from './TemplateUpdateCard';
+import { ComputerStepCard, computerChoiceKey, computerChoices } from './computer/ComputerStepCard';
 import {
   effectStatusLabel,
   HANDOFF_STATUS_TONE,
@@ -449,6 +450,11 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
   const canDecide = Boolean(view) && !decided && view?.status === 'pending' && !expired;
 
   const kind: ApprovalKind = view?.kind ?? 'effect';
+  // Bước máy tính (Spec 171 §3/§5, Spec 172 §3): thẻ riêng và nhãn lựa chọn theo loại bước (duyệt/xong, từ chối/bỏ qua).
+  const computerStep = kind === 'step' ? view?.step?.computer ?? null : null;
+  const choices = computerStep ? computerChoices(computerStep) : CHOICES;
+  const choiceText = (value: string, part: 'label' | 'hint') =>
+    t(computerStep ? computerChoiceKey(computerStep, value, part) : `approval.choice.${value}.${part}`);
   const payload = (view?.canonical_payload ?? {}) as unknown as EffectPayload;
   const observations = payload.observations ?? [];
   const hypotheses = payload.hypotheses ?? [];
@@ -511,7 +517,9 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
         {view && (
           <div className="grid min-h-0 flex-1 overflow-y-auto text-xs md:grid-cols-[minmax(0,1fr)_320px] md:overflow-hidden">
             <div aria-label={t('approval.panel.content')} className="min-w-0 space-y-4 p-5 md:overflow-y-auto">
-              {kind === 'step' && view.step ? (
+              {computerStep && view.step ? (
+                <ComputerStepCard step={computerStep} agentRef={view.step.agent_ref} devUser={devUser} pending={canDecide} />
+              ) : kind === 'step' && view.step ? (
                 <StepDetails step={view.step} />
               ) : kind === 'plan' && view.plan ? (
                 <PlanDetails plan={view.plan} />
@@ -637,7 +645,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
               {canDecide && (
                 <fieldset className="space-y-2">
                   <legend className={sideHeading}>{t('approval.panel.decision')}</legend>
-                  {CHOICES.map((value) => (
+                  {choices.map((value) => (
                     <label
                       key={value}
                       className={`block rounded-lg border p-2.5 cursor-pointer transition-colors ${
@@ -654,10 +662,10 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                           checked={choice === value}
                           onChange={() => setChoice(value)}
                         />
-                        {t(`approval.choice.${value}.label`)}
+                        {choiceText(value, 'label')}
                       </span>
                       <span className="mt-1 block text-xs text-[var(--muted-foreground)]">
-                        {t(`approval.choice.${value}.hint`)}
+                        {choiceText(value, 'hint')}
                       </span>
                     </label>
                   ))}
@@ -698,7 +706,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                   <p className="font-medium">
                     <Trans
                       i18nKey="approval.panel.received"
-                      values={{ choice: t(`approval.choice.${receipt.choice}.label`), revision: receipt.proposal_revision }}
+                      values={{ choice: choiceText(receipt.choice, 'label'), revision: receipt.proposal_revision }}
                       components={{ b: <span className="font-semibold" /> }}
                     />
                   </p>
@@ -786,7 +794,9 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                 disabled={submitting || !choice}
                 className="btn decide text-xs"
               >
-                {submitting ? t('approval.panel.submitting') : t(choice ? `approval.panel.submitChoice.${choice}` : 'approval.panel.submitPick')}
+                {submitting ? t('approval.panel.submitting')
+                  : !choice ? t('approval.panel.submitPick')
+                  : t(computerStep ? computerChoiceKey(computerStep, choice, 'submit') : `approval.panel.submitChoice.${choice}`)}
               </button>
             )}
           </footer>

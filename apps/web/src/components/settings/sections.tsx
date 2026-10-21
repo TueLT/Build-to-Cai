@@ -1,10 +1,12 @@
 import type { ReactNode } from 'react';
-import { Bell, Cpu, ListChecks, MessageSquare, Plug, SlidersHorizontal, UserRound, type IconNode } from 'lucide';
+import { Bell, Cpu, Globe, ListChecks, MessageSquare, Monitor, Plug, SlidersHorizontal, UserRound, type IconNode } from 'lucide';
 import { ApprovalModeSettings, ChatAppearanceSettings, ModelSettingsPanel, useModelSettingsAccess } from '../workspace/SettingsView';
 import { ConnectionsView } from '../workspace/ConnectionsView';
 import { ProfileSettings } from './ProfileSettings';
 import { PreferencesSettings } from './PreferencesSettings';
 import { NotificationSettings } from './NotificationSettings';
+import { ComputerSettings } from './ComputerSettings';
+import { ComputerPolicySettings, useComputerPolicyAccess } from './ComputerPolicySettings';
 
 export type SettingsGroup = 'personal' | 'org';
 
@@ -32,11 +34,17 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   // Kết nối luôn hiện (Spec 032: phần "Tài khoản của bạn" cho mọi member; phần quản trị tự ẩn khi GET /connectors 403).
   { id: 'connectors', path: 'connectors', group: 'personal', icon: Plug,
     render: ({ devUser }) => <ConnectionsView devUser={devUser} /> },
+  // Spec 171 §4: máy tính của agent của chính người dùng — máy đang chạy, mật khẩu đã lưu, đặt lại.
+  { id: 'computer', path: 'computer', group: 'personal', icon: Monitor,
+    render: ({ devUser }) => <ComputerSettings devUser={devUser} /> },
   { id: 'approval', path: 'approval', group: 'personal', icon: ListChecks, render: () => <ApprovalModeSettings /> },
   { id: 'appearance', path: 'appearance', group: 'personal', icon: MessageSquare, render: () => <ChatAppearanceSettings /> },
   // Spec 033: thiết lập model của org, chỉ khi GET /settings/model trả 200 (`agent.configure` trên mọi agent).
   { id: 'model', path: 'model', group: 'org', icon: Cpu, render: ({ devUser }) => <ModelSettingsPanel devUser={devUser} />,
     useVisible: useModelSettingsAccess },
+  // Spec 172 §4: chính sách mạng và quản lý máy tính của agent trong org, chỉ khi GET /computer/policy trả 200 (admin).
+  { id: 'computerPolicy', path: 'computer-network', group: 'org', icon: Globe,
+    render: ({ devUser }) => <ComputerPolicySettings devUser={devUser} />, useVisible: useComputerPolicyAccess },
 ];
 
 export const SETTINGS_GROUPS: readonly SettingsGroup[] = ['personal', 'org'];

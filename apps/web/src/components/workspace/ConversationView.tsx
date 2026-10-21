@@ -62,6 +62,8 @@ import { Skeleton } from '../common/Loading';
 import { ConversationComposer, type ConversationComposerHandle } from './ConversationComposer';
 import { ConversationScrollChrome } from './ConversationScrollChrome';
 import { ConversationRightPane, RoomHeader, type RightPane } from './ConversationPanes';
+import { ComputerPanel } from './computer/ComputerPanel';
+import { ComputerStripLine, useConversationComputers } from './computer/ComputerStripLine';
 import { OpenAgentProfileProvider } from './agentProfileLink';
 import { EntityChipsScope, ProposedChip, ProposedEntityPanel, TaskChip, useProposedEntities, type ProposalRef } from './EntityChips';
 import type { EntityToken } from '../common/entityTokens';
@@ -537,6 +539,12 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const agentIds = React.useMemo(() => new Set([...agentOptions.map((agent) => agent.agent_id),
     ...Object.values(runs).map((run) => run.agent_ref)]), [agentOptions, runs]);
   const isAgent = useIsAgent(agentIds);
+  // Agent của chính hội thoại này (không phải mọi agent trong danh bạ): agent đích/của phòng và agent đã chạy ở đây.
+  const conversationAgents = React.useMemo(() => [
+    ...(room ? [room.lead_agent_id, ...room.agent_ids] : [targetAgentId]),
+    ...Object.values(runs).map((run) => run.agent_ref),
+  ].filter(Boolean), [room, targetAgentId, runs]);
+  const computers = useConversationComputers(currentPersona.id, conversationAgents, Boolean(conversation));
   const steerTarget = (target: SteerTarget, text: string, sourceMessageId?: string) =>
     onSteerRun?.(target.request, target.run, text, sourceMessageId);
   /* Spec 055 §3–4: dòng lượt agent gốc không có Điều hướng/Dừng (user bỏ 06/10; dừng bằng nút Tạm dừng ở khung soạn);
@@ -1675,6 +1683,12 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       ) }];
     }),
   ];
+  // Spec 171 §1: agent của hội thoại đang dùng máy tính → một dòng "Xem" mở live view ở khung bên phải.
+  for (const session of computers) {
+    stripLines.push({ key: `computer-${session.session_id}`, node: (
+      <ComputerStripLine session={session} onOpen={(id) => setRightPane({ kind: 'computer', id })} />
+    ) });
+  }
   const liveStrip = stripLines.length > 0 ? (
     <section aria-label={t('live.region')} data-testid="live-strip" className="live-strip chat-column">
       {(stripAll ? stripLines : stripLines.slice(0, LIVE_STRIP_MAX)).map((line) => <div key={line.key}>{line.node}</div>)}
@@ -1868,6 +1882,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           onClose={() => setRightPane(null)} onSelectAgent={openAgentProfile}
           onSelectTask={(task) => onOpenTask?.(task)} onStartConversation={onStartAgentConversation}
           onConfigureAgent={onConfigureAgent} onOpenConversation={onOpenConversationById} />
+      )}
+      renderComputer={(sessionId) => (
+        <ComputerPanel key={sessionId} sessionId={sessionId} devUser={currentPersona.id} onClose={() => setRightPane(null)} />
       )}
       renderProposed={(ref) => {
         const entity = proposedByRef.get(ref);

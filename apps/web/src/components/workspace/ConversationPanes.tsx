@@ -13,9 +13,11 @@ import type { SentMessage } from './ConversationView';
 /**
  * Khung bên phải của màn hội thoại: mỗi lúc chỉ một thứ — hồ sơ và cấu hình một agent (bấm agent trong chat, như sơ đồ
  * agent ở Workspace), agent chỉ có trong một đề xuất Template chưa duyệt (chip viền đứt, Spec 082; `ref` =
- * `proposed:agents:<id>`), hoặc một luồng việc. Bảng Tiến độ đã bỏ (20/10/2026).
+ * `proposed:agents:<id>`), một luồng việc, hoặc máy tính của agent (`id` = phiên, Spec 171 §1). Bảng Tiến độ đã bỏ
+ * (20/10/2026).
  */
-export type RightPane = null | { kind: 'thread'; id: string } | { kind: 'agent'; id: string } | { kind: 'proposed'; ref: string };
+export type RightPane = null | { kind: 'thread'; id: string } | { kind: 'agent'; id: string } | { kind: 'proposed'; ref: string }
+  | { kind: 'computer'; id: string };
 
 /** Spec 055 §3: khung bên phải (Tiến độ hoặc một luồng) nằm cạnh chat từ độ rộng này; hẹp hơn (điện thoại) thì toàn trang. */
 const TASK_PANEL_SIDE_QUERY = '(min-width: 1024px)';
@@ -23,7 +25,7 @@ const TASK_PANEL_SIDE_QUERY = '(min-width: 1024px)';
 /** Khung bên phải: hồ sơ agent, agent đang đề xuất hoặc luồng của một việc. Từ 1024px nằm cạnh chat (400px); hẹp hơn
  * thì toàn trang. */
 export function ConversationRightPane({ pane, onChangePane, conversationId, runs, threads, viewerId, palette, steerFor, onFollowUpTask, sending, followUpsOf, pendingFollowUpsOf, onReply,
-  onOpenNested, onOpenFull, renderAgentProfile, renderProposed }: {
+  onOpenNested, onOpenFull, renderAgentProfile, renderProposed, renderComputer }: {
   pane: RightPane;
   onChangePane: (pane: RightPane) => void;
   conversationId: string | null;
@@ -44,13 +46,16 @@ export function ConversationRightPane({ pane, onChangePane, conversationId, runs
   renderAgentProfile: (agentId: string) => React.ReactNode;
   /** Agent đang đề xuất (`pane.kind = 'proposed'`); null khi đề xuất không còn (đã duyệt/từ chối) → không mở khung. */
   renderProposed: (ref: string) => React.ReactNode | null;
+  /** Máy tính của agent (`pane.kind = 'computer'`, id phiên): live view, tiếp quản, hoạt động. */
+  renderComputer: (sessionId: string) => React.ReactNode;
 }) {
   const { t } = useTranslation();
   const side = useMediaQuery(TASK_PANEL_SIDE_QUERY);
   const openTaskId = pane?.kind === 'thread' ? pane.id : null;
   const agentId = pane?.kind === 'agent' ? pane.id : null;
   const proposed = pane?.kind === 'proposed' ? renderProposed(pane.ref) : null;
-  if (!agentId && !proposed && !(conversationId && openTaskId)) return null;
+  const computerId = pane?.kind === 'computer' ? pane.id : null;
+  if (!agentId && !proposed && !computerId && !(conversationId && openTaskId)) return null;
 
   const frame = side
     ? 'flex max-h-full w-[min(400px,40%)] flex-none self-stretch overflow-hidden border-l border-[var(--border)] bg-[var(--card)]'
@@ -58,6 +63,16 @@ export function ConversationRightPane({ pane, onChangePane, conversationId, runs
   // Hồ sơ agent tự là một <aside> có nhãn "Hồ sơ <tên>"; khung chỉ là vỏ.
   if (agentId) return <div className={frame} data-testid="agent-profile-pane">{renderAgentProfile(agentId)}</div>;
   if (proposed) return <div className={frame}>{proposed}</div>;
+  // Khung hình cần rộng hơn hồ sơ/luồng; vẫn là cột cạnh chat từ 1024px, nhỏ hơn thì toàn trang.
+  if (computerId) {
+    return (
+      <div data-testid="computer-pane" className={side
+        ? 'flex max-h-full w-[min(520px,45%)] flex-none self-stretch overflow-hidden border-l border-[var(--border)] bg-[var(--card)]'
+        : frame}>
+        {renderComputer(computerId)}
+      </div>
+    );
+  }
 
   return (
     <aside aria-label={t('taskPanel.region')} className={frame}>

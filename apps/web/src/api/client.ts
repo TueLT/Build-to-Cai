@@ -1359,3 +1359,96 @@ export async function fetchArtifactContent(ref: string, options: CallOptions): P
   if (!response.ok) throw await errorFromResponse(response);
   return response.text();
 }
+
+// --- Máy tính của agent (Spec 171, Spec 172): phiên, live view, đăng nhập riêng, mật khẩu đã lưu, chính sách mạng ---
+export type ComputerSessionView = Schemas['ComputerSessionView'];
+export type ComputerActionView = Schemas['ComputerActionView'];
+export type ComputerStepView = Schemas['ComputerStepView'];
+export type LiveTicketView = Schemas['LiveTicketView'];
+export type SignInFieldsView = Schemas['SignInFieldsView'];
+export type SignInFieldView = Schemas['SignInFieldView'];
+export type SavedLoginView = Schemas['SavedLoginView'];
+export type SignInReceipt = Schemas['SignInReceipt'];
+export type ResetReceipt = Schemas['ResetReceipt'];
+export type NetworkPolicyView = Schemas['NetworkPolicyView'];
+export type NetworkPolicyCommand = Schemas['NetworkPolicyCommand'];
+/** `values` là map `field_id` (`f_<số>`) → giá trị; openapi-typescript 6.7 không đọc `patternProperties` (sinh ra
+ * `Record<string, never>`), nên khai lại kiểu của riêng field này. Server vẫn kiểm mẫu khoá và độ dài. */
+export type SignInCommand = Omit<Schemas['SignInCommand'], 'values'> & { values: Record<string, string> };
+
+const COMPUTER = '/computer';
+const computerSession = (sessionId: string) => `${COMPUTER}/sessions/${encodeURIComponent(sessionId)}`;
+
+/** Phiên đang sống: của chính mình (`mine`), hoặc của cả org (`org`, admin; 403 với người khác). */
+export const listComputerSessions = (options: CallOptions & { scope?: 'mine' | 'org' }) =>
+  request<Schemas['ComputerSessionsView']>(`${COMPUTER}/sessions`, { ...options, query: { scope: options.scope } });
+
+export const getComputerSession = (sessionId: string, options: CallOptions) =>
+  request<ComputerSessionView>(computerSession(sessionId), options);
+
+/** Tiếp quản (`take`) hoặc trả quyền (`return`); gọi lại khi đã ở trạng thái đó không đổi gì. */
+export const controlComputerSession = (sessionId: string, action: 'take' | 'return', options: CallOptions) =>
+  request<ComputerSessionView>(`${computerSession(sessionId)}/control`, { ...options, method: 'POST', body: { action } });
+
+/** Kết thúc phiên: hồ sơ (cookie, đăng nhập của trang) được giữ cho lần sau. */
+export const endComputerSession = (sessionId: string, options: CallOptions) =>
+  request<Schemas['EndSessionReceipt']>(`${computerSession(sessionId)}/end`, { ...options, method: 'POST', body: {} });
+
+/** Trace của phiên theo `seq` tăng dần; `afterSeq` để đọc tiếp phần mới. */
+export const listComputerActions = (sessionId: string, options: CallOptions & { afterSeq?: number; limit?: number }) =>
+  request<Schemas['ComputerActionsView']>(`${computerSession(sessionId)}/actions`,
+    { ...options, query: { after_seq: options.afterSeq, limit: options.limit } });
+
+/** Ảnh chụp sau một bước của trace (JPEG; ô mật khẩu đã che). */
+export async function fetchComputerScreenshot(actionId: string, options: CallOptions): Promise<Blob> {
+  let response: Response;
+  try {
+    response = await fetch(buildUrl(`${COMPUTER}/actions/${encodeURIComponent(actionId)}/screenshot`), {
+      headers: identityHeaders(options.devUser),
+      signal: options.signal,
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
+    throw new ApiError(0, { code: 'network_error', message: 'Không gọi được API.', retryable: true });
+  }
+  if (!response.ok) throw await errorFromResponse(response);
+  return response.blob();
+}
+
+/** Vé một phút cho websocket live view (`path?ticket=`); websocket không mang header danh tính nên quyền nằm ở vé. */
+export const createComputerLiveTicket = (sessionId: string, options: CallOptions) =>
+  request<LiveTicketView>(`${computerSession(sessionId)}/live-ticket`, { ...options, method: 'POST', body: {} });
+
+/** Ô đăng nhập trên trang đang mở (nhãn + loại, không có giá trị) và mật khẩu đã lưu cho đúng origin. */
+export const readComputerSignInFields = (sessionId: string, options: CallOptions) =>
+  request<SignInFieldsView>(`${computerSession(sessionId)}/sign-in/fields`, { ...options, method: 'POST', body: {} });
+
+/** Gõ giá trị vào từng ô của trang (không qua model). Trang đã sang origin khác → 409 `page_changed`, không gõ gì. */
+export const submitComputerSignIn = (sessionId: string, body: SignInCommand, options: CallOptions) =>
+  request<SignInReceipt>(`${computerSession(sessionId)}/sign-in`, { ...options, method: 'POST', body });
+
+/** Dùng mật khẩu đã lưu mà người vừa chọn (cùng agent, cùng origin với trang). */
+export const signInWithSavedLogin = (sessionId: string, body: Schemas['SavedSignInCommand'], options: CallOptions) =>
+  request<SignInReceipt>(`${computerSession(sessionId)}/sign-in/saved`, { ...options, method: 'POST', body });
+
+export const listComputerSavedLogins = (options: CallOptions) =>
+  request<Schemas['SavedLoginsView']>(`${COMPUTER}/saved-logins`, options);
+
+export const deleteComputerSavedLogin = (loginId: string, options: CallOptions) =>
+  request<Schemas['DeletedReceipt']>(`${COMPUTER}/saved-logins/${encodeURIComponent(loginId)}`,
+    { ...options, method: 'DELETE' });
+
+/** Đặt lại máy tính của một agent cho chính mình: kết thúc phiên, xoá hồ sơ; `logins` xoá cả mật khẩu đã lưu. */
+export const resetComputer = (agentId: string, body: Schemas['ResetCommand'], options: CallOptions) =>
+  request<ResetReceipt>(`${COMPUTER}/agents/${encodeURIComponent(agentId)}/reset`, { ...options, method: 'POST', body });
+
+/** Chính sách mạng của org (admin; 403 với người khác — mục Cài đặt dùng làm probe quyền). */
+export const getComputerPolicy = (options: CallOptions) => request<NetworkPolicyView>(`${COMPUTER}/policy`, options);
+
+/** Ghi đè chính sách; lệch `expected_version` → 409 `version_conflict`, mẫu sai → 422 `invalid_policy`. */
+export const saveComputerPolicy = (body: NetworkPolicyCommand, options: CallOptions) =>
+  request<NetworkPolicyView>(`${COMPUTER}/policy`, { ...options, method: 'PUT', body });
+
+/** Admin đặt lại máy tính của một agent: một người (`principal_id`) hoặc mọi người dùng agent đó trong org. */
+export const adminResetComputer = (body: Schemas['AdminResetCommand'], options: CallOptions) =>
+  request<ResetReceipt>(`${COMPUTER}/admin/reset`, { ...options, method: 'POST', body });
