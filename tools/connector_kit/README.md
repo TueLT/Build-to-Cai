@@ -1,0 +1,78 @@
+# Connector kit
+
+Bộ khung chung cho MCP server connector của cAI. Chuẩn và quyết định: [Spec 130](../../docs/specs/130-connector-standard.md),
+[ADR 024](../../docs/decisions/024-connector-standard.md). Ví dụ đầy đủ chạy được: connector "Sổ ghi chú" trong
+`backend/tests/unit/test_connector_kit.py`.
+
+## Viết một connector
+
+```python
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # thư mục tools/
+
+from mcp.server.mcpserver import Context
+
+from connector_kit.accounts import AccountManager, ProductConfig
+from connector_kit.app import (PUBLISH, READ_ONLY, AccountArg, ConnectorApp, check_bind_host, check_runtime,
+                               required_env, sealer_from_env)
+from connector_kit.http import HttpRequest, ProviderClient
+from connector_kit.oauth2 import OAuth2Config, StandardOAuth2Provider
+from connector_kit.vault import vault_from_env
+
+PRODUCT = ProductConfig("acme", "Acme", ("acme",), required_scopes=("read",), write_scopes=("write",))
+
+client = ProviderClient()                      # backoff + retry theo Spec 130 §5
+provider = StandardOAuth2Provider(OAuth2Config(...), client, identify)
+manager = AccountManager(PRODUCT, provider, vault_from_env("acme", ...), sealer_from_env())
+connector = ConnectorApp(name="cai-acme", version="1.0.0", products={"acme": manager},
+                         token=required_env("CAI_ACME_MCP_TOKEN", "..."), return_url="...")
+
+
+@connector.server.tool(name="acme_list", description="...", annotations=READ_ONLY)
+def acme_list(ctx: Context, account: AccountArg = ""):
+    return connector.read(ctx, "acme", account, lambda session: {...})
+
+
+@connector.server.tool(name="acme_publish", description="...", annotations=PUBLISH)
+def acme_publish(ctx: Context, text: str, account: AccountArg = ""):
+    def action(session):
+        response = client.send(HttpRequest.json_body("POST", "...", {...}, write=True))
+        ...
+        return {"post": ...}
+
+    return connector.write(ctx, "acme", account, "acme_publish", {"text": text}, action)
+
+
+connector.register_list_accounts("acme_list_accounts", "acme")
+connector.register_preview("acme_preview_write", {"acme_publish": ("acme", build_preview)})
+```
+
+Chạy: `check_runtime(fake=...)`, `check_bind_host(host)`, rồi `uvicorn.run(connector.asgi(), host=..., port=...)`.
+
+## Quy tắc
+
+- Mọi lời gọi tới nhà cung cấp đi qua `ProviderClient`; request ghi đặt `write=True` (chỉ `retry_safe=True` khi nhà
+  cung cấp tự chống trùng).
+- Lỗi trả bằng `ConnectorError(code, message)` với mã ở `errors`; không đưa token, secret hay dữ liệu người dùng vào
+  thông điệp lỗi hoặc log.
+- Tool ghi khai annotation đúng (quyết định người duyệt hay bộ duyệt tự động, ADR 017) và có bản xem trước trong
+  `register_preview`.
+- Chế độ fake: simulator kế thừa `simulator.SimulatedApi`, truyền `fake=SimConsent(api)` và `ProviderClient(api)`. Không
+  bao giờ bật ở production (`check_runtime`).
+- Test hợp đồng: `cassette.CassetteTransport` với response của tài liệu nhà cung cấp; round 2 ghi lại bằng
+  `RecordingTransport` trên tài khoản test.
+- Smoke sống: `smoke.SmokePlan` với một bước đọc và một bước ghi an toàn trên tài sản test.
+
+## Biến môi trường
+
+| Biến | Ý nghĩa |
+| --- | --- |
+| `CAI_ENV` | `production` từ chối chế độ fake, kho file, thiếu khóa state |
+| `CAI_CONNECTOR_VAULT` | `file` (mặc định, máy dev), `aws` (Secrets Manager), `memory` (test) |
+| `CAI_CONNECTOR_VAULT_PREFIX` | tiền tố tên secret, mặc định `cai/local/connectors/` |
+| `CAI_CONNECTOR_VAULT_KMS_KEY_ID` | KMS key cho secret (tùy chọn) |
+| `CAI_CONNECTOR_STATE_KEY` | khóa Fernet ký state OAuth, chung mọi replica |
+| `CAI_CONNECTOR_LEDGER_DSN` | PostgreSQL cho sổ chống ghi trùng dùng chung giữa replica (tùy chọn) |
+| `CAI_MCP_ALLOWED_HOSTS` | danh sách `host:port` hợp lệ; cho phép nghe ngoài loopback và bật chống DNS rebinding |

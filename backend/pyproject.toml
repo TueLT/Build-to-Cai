@@ -5,6 +5,7 @@ description = "Backend scaffold cho nền tảng cAI"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic==1.20.0",
+    "boto3==1.43.116",
     "fastapi==0.141.1",
     "langgraph==1.2.11",
     "langgraph-checkpoint-postgres==3.1.2",
@@ -31,6 +32,7 @@ addopts = "-q"
 [dependency-groups]
 dev = [
     "httpx==0.28.1",
+    "moto[secretsmanager]==5.2.4",
     "pytest==9.1.1",
     "pytest-xdist==3.8.0",
 ]
