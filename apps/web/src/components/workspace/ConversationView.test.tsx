@@ -2083,6 +2083,48 @@ describe('ConversationView — phòng vòng 2 (mục B, D, E, F, G)', () => {
     expect(screen.queryByRole('region', { name: 'Việc đang làm' })).toBeNull();
   });
 
+  it('Spec 137 (AP-4): lời gọi tool của agent con cần tài khoản riêng → thẻ Kết nối dưới câu trả lời, chỉ người yêu cầu thấy; "Làm tiếp" gửi agent', async () => {
+    let linked = false;
+    stubFetch((url, init) => {
+      if (url.includes('/runs/run-1/activity')) return jsonResponse({ run_id: 'run-1', root_run_id: 'run-1', items: [
+        { step_id: 'run-c:tool:1', run_id: 'run-c', agent_ref: 'kb-researcher', kind: 'tool_call', status: 'error', step_no: 1,
+          tool_id: 'drive_search', activity_label: 'tìm file Drive', outcome_kind: null, reasoning_requested: false,
+          reasoning_summary: null, started_at: clock(7, 40, 1), finished_at: clock(7, 40, 2),
+          connection_needed: { connector_id: 'google-personal', connector_name: 'Google Drive của bạn', account: 'user',
+            reason: 'not_connected' } }] });
+      if (url.endsWith('/connectors/my/google-personal/accounts')) return jsonResponse({ connector_id: 'google-personal',
+        accounts: linked ? [{ account_id: null, label: 'me@example.test', default: true, status: 'connected', health: 'ok',
+          legacy: true }] : [], health: linked ? 'ok' : null });
+      if (url.endsWith('/connectors/my/google-personal/account-link') && init?.method === 'POST') {
+        return jsonResponse({ connector_id: 'google-personal', authorization_url: 'https://accounts.example.test/o' });
+      }
+      return undefined;
+    });
+    vi.spyOn(window, 'open').mockReturnValue({ closed: false } as Window);
+    const ask = message({ message_id: 'msg-ask', text: 'Tìm báo cáo tuần trong Drive của tôi', created_at: clock(7, 40) });
+    const reply = message({ message_id: 'msg:run-1:final', author_ref: AGENT, kind: 'result', sequence: 2, run_id: 'run-1',
+      text: 'Bạn cần kết nối Google Drive trước.', created_at: clock(7, 40, 5) });
+    const onSendMessage = vi.fn();
+    const initial = { history: [ask, reply], requests: [{ ...REQUEST, status: 'finished' } as RequestView],
+      runs: { 'run-1': run({ status: 'succeeded' }) }, onSendMessage };
+    const { update } = view(initial);
+    const card = await screen.findByRole('region', { name: 'Cần kết nối Google Drive của bạn để làm tiếp' });
+    expect(follows(screen.getByText('Bạn cần kết nối Google Drive trước.'), card)).toBe(true);
+    fireEvent.click(within(card).getByRole('button', { name: 'Kết nối' }));
+    await within(card).findByText('Đang chờ bạn đăng nhập ở cửa sổ mới…');
+    linked = true;
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', { origin: window.location.origin,
+        data: { type: 'cai:oauth-return', connector: 'google-personal', result: 'connected', reason: null } }));
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Làm tiếp' }));
+    expect(onSendMessage).toHaveBeenCalledWith('Mình đã kết nối Google Drive của bạn, làm tiếp việc vừa rồi nhé.',
+      [`agent:${AGENT}`]);
+    // Người khác xem cùng hội thoại không thấy thẻ tài khoản riêng của người yêu cầu.
+    update({ ...initial, currentPersona: DEV_PERSONAS['user-fleet-manager'] });
+    await waitFor(() => expect(screen.queryByTestId('connect-card')).toBeNull());
+  });
+
   it('G: dải "đang làm" — mỗi lượt đang chạy một dòng, tối đa 3 + "và N việc khác"', () => {
     stubFetch(() => undefined);
     const requests = [1, 2, 3, 4].map((n) => ({ ...REQUEST, request_id: `req-${n}`, run_id: `run-${n}`, enqueue_sequence: n,

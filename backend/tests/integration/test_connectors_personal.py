@@ -253,6 +253,11 @@ def test_personal_tool_fails_closed_without_linked_requester_account(personal, e
     assert "google_not_connected" not in error.message
     # Spec 092: câu "admin kết nối lại" chỉ dành cho tài khoản của tổ chức.
     assert mcp_gateway.ORG_ACCOUNT_NOTE not in failed.limitations
+    # Spec 137: thẻ "Kết nối" cho tài khoản riêng của người yêu cầu.
+    assert failed.limitations[:2] == [mcp_gateway.USER_ACCOUNT_NOTE, mcp_gateway.CONNECT_CARD_NOTE]
+    items = client.get(f"/api/v1/runs/{processed.run_id}/activity", headers=headers(DESK_HEAD)).json()["items"]
+    (step,) = [item for item in items if item["kind"] == "tool_call" and item["run_id"] == child_id]
+    assert step["connection_needed"]["account"] == "user" and step["connection_needed"]["reason"] == "not_connected"
 
 
 def test_personal_tool_runs_with_linked_requester_account(personal, engine):

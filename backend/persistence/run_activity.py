@@ -235,14 +235,16 @@ class PgRunActivity:
 
     def tool_finished(self, *, run_id: str, agent_id: str, step_no: int, tool_id: str, status: str,
                       quality_flag: str | None, business_status: str | None, result_chars: int | None,
-                      duration_ms: int, call_index: int = 0) -> None:
+                      duration_ms: int, call_index: int = 0, connection_needed: dict[str, Any] | None = None) -> None:
         step_id = tool_step_id(run_id, step_no, call_index)
 
         def write(conn: Connection, meta: RunMeta) -> None:
             facts = {"quality_flag": quality_flag, "business_status": business_status, "result_chars": result_chars}
+            # Spec 137: thẻ "Kết nối" chỉ ở detail (đọc qua GET /runs/{id}/activity); event chỉ báo có thay đổi.
+            need = {"connection_needed": connection_needed} if connection_needed else {}
             current = conn.execute(select(run_steps.c.detail).where(run_steps.c.step_id == step_id)).scalar()
             finished = self._finish(conn, step_id, status=status, duration_ms=duration_ms,
-                                    detail={**(current or {}), **facts})
+                                    detail={**(current or {}), **facts, **need})
             if finished is None:
                 return
             self._event(conn, meta, step_id=step_id, version=finished[0], event_type="tool.call_finished",
