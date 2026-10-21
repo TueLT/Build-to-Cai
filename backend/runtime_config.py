@@ -705,6 +705,49 @@ def signup_daily_limit() -> int:
     return value
 
 
+# --- Phiên và lớp chặn request (Spec 112) ---
+
+SESSION_IDLE_ENV = "CAI_SESSION_IDLE_SECONDS"
+DEFAULT_SESSION_IDLE_SECONDS = 86400
+SESSION_IDLE_RANGE = (900, SESSION_TTL_SECONDS)
+# `last_seen_at` ghi tối đa một lần mỗi ngần này giây mỗi phiên (không biến mỗi request thành một lần ghi).
+SESSION_TOUCH_SECONDS = 300
+TRUSTED_PROXY_HOPS_ENV = "CAI_TRUSTED_PROXY_HOPS"
+TRUSTED_PROXY_HOPS_CEILING = 5
+ALLOWED_ORIGINS_ENV = "CAI_ALLOWED_ORIGINS"
+_ORIGIN = re.compile(r"^https?://[a-z0-9.-]+(:[0-9]{1,5})?$")
+
+
+def session_idle_seconds() -> int:
+    """`CAI_SESSION_IDLE_SECONDS` (mặc định 86400 = 24 giờ, 900–604800): phiên không dùng quá ngần này giây thì hết hạn,
+    ngoài hạn tuyệt đối 7 ngày. Sai → từ chối khởi động (ADR 007)."""
+    value = _non_negative_int(SESSION_IDLE_ENV, DEFAULT_SESSION_IDLE_SECONDS)
+    low, high = SESSION_IDLE_RANGE
+    if not low <= value <= high:
+        raise ConfigurationError(f"{SESSION_IDLE_ENV} phải trong khoảng {low}–{high}")
+    return value
+
+
+def trusted_proxy_hops() -> int:
+    """`CAI_TRUSTED_PROXY_HOPS` (mặc định 0, 0–5): số proxy tin cậy nối thêm vào `X-Forwarded-For` (CloudFront + ALB
+    = 2). 0 = dùng địa chỉ uvicorn đã xử lý (`request.client.host`)."""
+    value = _non_negative_int(TRUSTED_PROXY_HOPS_ENV, 0)
+    if value > TRUSTED_PROXY_HOPS_CEILING:
+        raise ConfigurationError(f"{TRUSTED_PROXY_HOPS_ENV} không được vượt {TRUSTED_PROXY_HOPS_CEILING}")
+    return value
+
+
+def allowed_origins() -> frozenset[str]:
+    """`CAI_ALLOWED_ORIGINS`: origin tin cậy khác origin của chính API (phân cách bằng dấu phẩy, ví dụ
+    `https://app.example.com`), cho deployment tách domain web và API. Mặc định rỗng: chỉ cùng origin."""
+    raw = os.environ.get(ALLOWED_ORIGINS_ENV, "")
+    origins = frozenset(item.strip().lower().rstrip("/") for item in raw.split(",") if item.strip())
+    for origin in origins:
+        if not _ORIGIN.match(origin):
+            raise ConfigurationError(f"{ALLOWED_ORIGINS_ENV} chỉ nhận origin dạng https://host[:port]")
+    return origins
+
+
 # --- Tìm giờ họp (Spec 057 §4): cấu hình org mặc định, không hardcode trong code nghiệp vụ ---
 
 MEETING_TIMEZONE_ENV = "CAI_MEETING_TIMEZONE"

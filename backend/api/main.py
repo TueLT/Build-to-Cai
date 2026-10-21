@@ -20,8 +20,10 @@ from api.connectors import router as connectors_router
 from api.corpora import router as corpora_router
 from api.evidence import router as evidence_router
 from api.health import router as health_router
+from api.me_sessions import router as me_sessions_router
 from api.dev_identity import assert_dev_identity_is_safe
 from api.org_context import OrgContextMiddleware
+from api.request_guard import RequestGuardMiddleware
 from api.roles import policy_router as role_connector_policy_router
 from api.roles import router as roles_router
 from api.template_changes import router as template_changes_router
@@ -34,8 +36,9 @@ from api.workspace import router as workspace_router
 from observability.logs import configure_logging, json_logging_enabled
 from observability.otel import instrument_app, setup_tracing
 from runtime_config import (
-    answer_streaming_enabled, apply_tracing_policy, data_dir, deployment_environment, google_signin_settings,
-    meeting_settings, provider_retry_settings, signup_daily_limit, support_links,
+    allowed_origins, answer_streaming_enabled, apply_tracing_policy, data_dir, deployment_environment,
+    google_signin_settings, meeting_settings, provider_retry_settings, session_idle_seconds, signup_daily_limit,
+    support_links, trusted_proxy_hops,
 )
 
 
@@ -57,6 +60,8 @@ def build_app() -> FastAPI:
     app.include_router(health_router)
     v1.install(app)
     app.include_router(auth_router)
+    # Spec 112 §3: phiên đăng nhập của chính người gọi.
+    app.include_router(me_sessions_router)
     app.include_router(evidence_router)
     app.include_router(admin_router)
     app.include_router(roles_router)
@@ -76,6 +81,8 @@ def build_app() -> FastAPI:
     app.include_router(artifacts_router)
     # Spec 087 §7: org mà request chọn (header `X-CAI-Org`) cho người thuộc nhiều org.
     app.add_middleware(OrgContextMiddleware)
+    # Spec 112 §5–§6: thêm sau cùng = lớp ngoài cùng, chặn CSRF trước mọi xử lý khác và gắn header bảo mật.
+    app.add_middleware(RequestGuardMiddleware)
     return app
 
 
@@ -96,6 +103,10 @@ def create_app() -> FastAPI:
     signup_daily_limit()
     # Spec 140 §7: link trang trạng thái và trung tâm trợ giúp.
     support_links()
+    # Spec 112: hạn phiên khi không dùng, proxy tin cậy, origin tin cậy.
+    session_idle_seconds()
+    trusted_proxy_hops()
+    allowed_origins()
     # Spec 064: gốc kho file (`CAI_DATA_DIR`) sai thì từ chối khởi động.
     data_dir()
     # Spec 103: log JSON (trace_id, che secret) khi CAI_LOG_FORMAT=json; span OpenTelemetry khi CAI_OTEL_ENABLED=true.

@@ -56,6 +56,8 @@ const appDatabaseUrl = (() => {
   return url.toString();
 })();
 
+const sessionSecret = `e2e-${randomBytes(24).toString('hex')}`;
+
 const env = {
   ...process.env,
   ...envExample(),
@@ -85,6 +87,9 @@ const env = {
   CAI_GOOGLE_MCP_RETURN_URL: `http://127.0.0.1:${webPort}/connections`,
   // Spec 121: khóa chủ mã hóa phong bì cho khóa API riêng của org (local, mỗi lần chạy một khóa mới).
   CAI_LOCAL_ENVELOPE_KEY: randomBytes(32).toString('base64'),
+  // Spec 112 §4: khóa ký phiên cookie, mỗi lần chạy một khóa mới; test phiên Google (ST-5) chèn phiên bằng
+  // tools/e2e/seed_session.py đọc khóa này ở .local/e2e/session-secret (không có đăng nhập Google thật trong E2E).
+  CAI_SESSION_SECRET: sessionSecret,
   PYTHONUNBUFFERED: '1',
   PYTHONIOENCODING: 'utf-8',
 };
@@ -105,6 +110,7 @@ const uv = (args) => ['uv', ['run', '--directory', 'backend', ...args]];
 const logDir = resolve(repoRoot, '.local', 'e2e');
 mkdirSync(logDir, { recursive: true });
 const logPath = resolve(logDir, 'backend.log');
+writeFileSync(resolve(logDir, 'session-secret'), sessionSecret, { mode: 0o600 });
 // Danh mục connector của E2E: các mục như local nhưng theo cổng E2E.
 const directoryPath = resolve(logDir, 'mcp-directory.yaml');
 writeFileSync(directoryPath, [

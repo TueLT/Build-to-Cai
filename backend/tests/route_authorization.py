@@ -171,6 +171,13 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     # của cookie chính request gửi (không có cookie → 200, signed_out false), không đụng phiên của người khác.
     ("GET", f"{V1}/auth/me"): Expectation(200, f"{V1}/auth/me", reason=(
         "200: owner rule S2 — chỉ trả danh tính của chính viewer (identity.read trên principal của mình).")),
+    # Spec 112 §3: phiên đăng nhập của chính viewer (identity.read / identity.link trên chính mình, owner rule S2).
+    ("GET", f"{V1}/me/sessions"): Expectation(200, f"{V1}/me/sessions", reason=(
+        "200: owner rule S2 — chỉ phiên của chính viewer; người mẫu không có phiên → danh sách rỗng.")),
+    ("DELETE", f"{V1}/me/sessions/{{session_id}}"): Expectation(404, f"{V1}/me/sessions/{{session_id}}", reason=(
+        "404: phiên của người khác → session_not_found như phiên không tồn tại (không dò được ID); không đổi gì.")),
+    ("POST", f"{V1}/me/sessions/revoke-others"): Expectation(409, f"{V1}/me/sessions/revoke-others", {}, reason=(
+        "409: chỉ đụng phiên của chính viewer; đi bằng người mẫu (không có phiên hiện tại) → no_current_session.")),
     # Spec 087 §7: org của chính viewer cho bộ chuyển org, cùng quyền như /auth/me.
     ("GET", f"{V1}/auth/memberships"): Expectation(200, f"{V1}/auth/memberships", reason=(
         "200: org của chính viewer (identity.read trên principal của mình, owner rule S2); luôn có org hiện tại.")),

@@ -50,8 +50,9 @@ from persistence.schema import (
     google_signin_states, member_profiles, orgs, principals, role_memberships, template_current, user_sessions,
 )
 from runtime_config import (
-    SESSION_TTL_SECONDS, SIGNIN_STATE_TTL_SECONDS, SIGNUP_TICKET_TTL_SECONDS, GoogleSigninSettings,
-    deployment_environment, google_signin_settings, session_secret, signup_daily_limit,
+    SESSION_TOUCH_SECONDS, SESSION_TTL_SECONDS, SIGNIN_STATE_TTL_SECONDS, SIGNUP_TICKET_TTL_SECONDS,
+    GoogleSigninSettings, deployment_environment, google_signin_settings, session_idle_seconds, session_secret,
+    signup_daily_limit,
 )
 from task_services.connectors import ConnectorServices
 from task_services.org_context import requested_org, reset_requested_org, set_requested_org
@@ -110,6 +111,14 @@ class SignupTicket:
     email: str
     name: str | None
     expires_at: int
+
+
+@dataclass(frozen=True)
+class Device:
+    """Thiết bị mở phiên (Spec 112 §2): User-Agent đã cắt 256 ký tự, IP rút gọn (/24, /48). Chỉ để hiển thị."""
+
+    user_agent: str | None = None
+    ip_hint: str | None = None
 
 
 @dataclass(frozen=True)
@@ -208,11 +217,13 @@ def calendar_return(next_path: str | None, *, oauth: str | None, reason: str | N
 
 
 def resolve_session(engine, token: str) -> ResolvedSession | None:
-    """Phiên còn hiệu lực của cookie: chưa thu hồi, chưa hết hạn, principal user active. Thiếu `CAI_SESSION_SECRET` → None
-    (không chấp nhận phiên nào)."""
+    """Phiên còn hiệu lực của cookie: chưa thu hồi, chưa hết hạn tuyệt đối, chưa quá hạn không dùng
+    (`CAI_SESSION_IDLE_SECONDS`, Spec 112 §1), principal user active. Thiếu `CAI_SESSION_SECRET` → None (không chấp nhận
+    phiên nào). Phiên hợp lệ thì kéo `last_seen_at`, tối đa một lần ghi mỗi `SESSION_TOUCH_SECONDS`."""
     secret = session_secret()
     if secret is None or not token or len(token) > 256:
         return None
+    idle = timedelta(seconds=session_idle_seconds())
     with engine.connect() as conn:
         row = conn.execute(
             select(user_sessions.c.session_id, user_sessions.c.org_id, user_sessions.c.principal_id)
@@ -220,10 +231,19 @@ def resolve_session(engine, token: str) -> ResolvedSession | None:
                   & (principals.c.principal_id == user_sessions.c.principal_id))
             .where(user_sessions.c.token_hash == session_token_hash(secret, token),
                    user_sessions.c.revoked_at.is_(None), user_sessions.c.expires_at > func.now(),
+                   user_sessions.c.last_seen_at > func.now() - idle,
                    principals.c.status == "active", principals.c.kind == "user")
         ).one_or_none()
-    if row is None:
-        return None
+        if row is None:
+            return None
+        touched = conn.execute(
+            update(user_sessions)
+            .where(user_sessions.c.session_id == row.session_id,
+                   user_sessions.c.last_seen_at < func.now() - timedelta(seconds=SESSION_TOUCH_SECONDS))
+            .values(last_seen_at=func.now())
+        ).rowcount
+        if touched:
+            conn.commit()
     return ResolvedSession(session_id=row.session_id, org_id=row.org_id, principal_id=row.principal_id)
 
 
@@ -272,10 +292,12 @@ def dev_personas(engine) -> list[dict[str, Any]]:
 
 
 class AuthServices:
-    def __init__(self, services: PlatformServices, *, client: GoogleSigninClient | None = None) -> None:
+    def __init__(self, services: PlatformServices, *, client: GoogleSigninClient | None = None,
+                 device: Device | None = None) -> None:
         self.services = services
         self.engine = services.engine
         self._client = client
+        self._device = device or Device()
 
     @property
     def client(self) -> GoogleSigninClient:
@@ -382,7 +404,8 @@ class AuthServices:
             conn.execute(insert(user_sessions).values(
                 session_id=session_id, token_hash=session_token_hash(secret, token), org_id=org_id,
                 principal_id=principal_id, auth_method="google",
-                expires_at=now + timedelta(seconds=SESSION_TTL_SECONDS)))
+                expires_at=now + timedelta(seconds=SESSION_TTL_SECONDS), last_seen_at=now,
+                user_agent=self._device.user_agent, ip_hint=self._device.ip_hint))
             append_audit(conn, org_id=org_id, actor_id=principal_id, event="auth.signed_in", resource_type="session",
                          resource_id=session_id, decision="allow", reason_code="google")
         return token
