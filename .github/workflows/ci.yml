@@ -69,6 +69,10 @@ jobs:
         env:
           PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/.local/goal/playwright.json
         run: npx playwright test --reporter=list,json
+      - name: Diễn tập dự phòng provider trên trình duyệt (E2E failover, Spec 120 §6)
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/.local/goal/playwright-failover.json
+        run: npx playwright test -c playwright.failover.config.ts --reporter=list,json
       - name: Scorecard goal check
         if: ${{ !cancelled() }}
         run: |
