@@ -100,6 +100,28 @@ def create_app() -> FastAPI:
     if json_logging_enabled():
         configure_logging("api")
     setup_tracing("cai-api")
+    # Spec 110: ở production vai trò DB của API không được đi qua row-level security.
+    if deployment_environment() == "production":
+        _require_rls_role()
     app = build_app()
     instrument_app(app)
     return app
+
+
+def _require_rls_role() -> None:
+    from sqlalchemy.exc import OperationalError
+
+    from persistence.db import DatabaseNotConfigured, create_engine_from_env, require_rls_role
+
+    try:
+        engine = create_engine_from_env()
+    except DatabaseNotConfigured:
+        return  # route nghiệp vụ trả 503 như trước
+    try:
+        require_rls_role(engine, "production")
+    except OperationalError:
+        import logging
+
+        logging.getLogger(__name__).warning("chưa kết nối được DB lúc khởi động; bỏ qua kiểm vai trò RLS lần này")
+    finally:
+        engine.dispose()

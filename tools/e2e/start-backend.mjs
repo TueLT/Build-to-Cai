@@ -52,6 +52,8 @@ const env = {
   CAI_ENV: 'test',
   CAI_DEV_IDENTITY: '1',
   CAI_DATABASE_URL: process.env.CAI_E2E_DATABASE_URL ?? DEFAULT_DATABASE_URL,
+  // Spec 110: lệnh quản trị (seed, checkpoint) cũng vào DB E2E, không bao giờ vào DB dev của .env.example.
+  CAI_ADMIN_DATABASE_URL: process.env.CAI_E2E_DATABASE_URL ?? DEFAULT_DATABASE_URL,
   CAI_MODEL_PROVIDER: 'scripted',
   CAI_MODEL_SCRIPT: resolve(repoRoot, 'tests', 'e2e', 'model-scripts'),
   // People file của Template fixture test (người mẫu E2E đăng nhập; web E2E bật VITE_CAI_TEST_PERSONAS).

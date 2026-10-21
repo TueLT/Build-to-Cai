@@ -72,6 +72,7 @@ from persistence.schema import (
     assignments, decisions, messages, notifications, proposals, runs, run_config_snapshots, run_replies,
     routine_occurrences, routines, tasks, turn_requests,
 )
+from persistence.tenancy import in_current_scope, system_entry
 from domain.canonical import proposal_content_digest
 from task_services.org_context import acting_in_org
 from task_services.platform import Denied, PlatformServices, reply_payload
@@ -120,7 +121,8 @@ class LeaseHeartbeat:
         self.lost = False
 
     def __enter__(self) -> "LeaseHeartbeat":
-        self._thread = threading.Thread(target=self._loop, name="cai-lease-heartbeat", daemon=True)
+        # Thread mới không mang context: gia hạn chạy ở phạm vi DB của lượt (Spec 110).
+        self._thread = threading.Thread(target=in_current_scope(self._loop), name="cai-lease-heartbeat", daemon=True)
         self._thread.start()
         return self
 
@@ -182,6 +184,7 @@ class Worker:
 
     # --- Vòng lặp chính ---
 
+    @system_entry("worker: nhận request kế tiếp của mọi org")
     def poll_once(self) -> Processed | None:
         """Claim một request và chạy tới điểm dừng đầu tiên (kết thúc hoặc chờ human).
 
@@ -204,6 +207,7 @@ class Worker:
         self._queue.end_pass(claimed.request_id, token)
         return processed
 
+    @system_entry("worker: thu hồi lease hết hạn của mọi org")
     def reclaim_expired(self) -> list[Processed]:
         """Xử lý request có lease hết hạn (worker chết giữa lượt); lỗi của một item không chặn item khác."""
         results = []
@@ -492,6 +496,7 @@ class Worker:
     # Trần số bước resume trong một lượt (mỗi bước chạy một run dở hoặc một dispatch dở tới điểm dừng).
     _MAX_RESUME_STEPS = 1000
 
+    @system_entry("worker: tìm lượt bị gián đoạn của mọi org")
     def resume_interrupted_runs(self) -> list[Processed]:
         """Resume cây run bị gián đoạn (C-1): request `active` không ai giữ lease, đã qua backoff, mà cây run của nó còn
         run `running` hoặc assignment dispatch dở — lượt trước lỗi/worker chết giữa chừng (`_recover_locked`).
@@ -560,6 +565,7 @@ class Worker:
         logger.info("request %s: đã resume cây run %s từ checkpoint -> %s", request_id, root_run_id, status)
         return Processed(request_id=request_id, run_id=root_run_id, status=status, reason=RESUME_FROM_CHECKPOINT)
 
+    @system_entry("worker: tìm run có quyết định duyệt của mọi org")
     def resume_decided_runs(self) -> list[Processed]:
         """Resume run đang chờ approval mà human đã quyết định (decision lưu trước wakeup)."""
         processed: list[Processed] = []
@@ -588,6 +594,7 @@ class Worker:
                 processed.append(result)
         return processed
 
+    @system_entry("worker: tìm thay đổi Template đã duyệt của mọi org")
     def apply_template_changes(self) -> list[Processed]:
         """Spec 058 §5: yêu cầu sửa Template đã có decision → áp bằng quyền người duyệt (approve) hoặc đóng run (reject /
         revise). Run nền tảng không có graph nên không đi qua `resume_decided_runs`."""
@@ -598,6 +605,7 @@ class Worker:
 
     # --- Proposal hết hạn ---
 
+    @system_entry("worker: tìm đề xuất hết hạn của mọi org")
     def expire_approvals(self) -> list[Processed]:
         """Đóng run chờ duyệt mà proposal (đúng revision đang chờ) đã quá hạn và chưa có decision.
 
@@ -683,6 +691,7 @@ class Worker:
 
     # --- Phiên bản graph đã ngừng dùng (Spec 015 §3) ---
 
+    @system_entry("worker: tìm run pin graph cũ của mọi org")
     def retire_graph_versions(self) -> list[Processed]:
         """Kết thúc cây run gốc còn mở mà snapshot pin phiên bản graph khác phiên bản hiện hành.
 
@@ -748,6 +757,7 @@ class Worker:
         logger.warning("run %s pin phiên bản graph cũ, đã đóng cây run", run_id)
         return Processed(request_id=root.request_id or run_id, run_id=root.run_id, status="failed", reason=code)
 
+    @system_entry("worker: tìm run có câu trả lời của mọi org")
     def resume_replied_runs(self) -> list[Processed]:
         statement = select(run_replies, messages.c.text, messages.c.attachment_refs).select_from(
             run_replies.join(runs, and_(
@@ -803,6 +813,7 @@ class Worker:
         self._release_request(resumed.run_id, status)
         return Processed(request_id=run["request_id"], run_id=resumed.run_id, status=status)
 
+    @system_entry("worker: tìm run được tiếp tục của mọi org")
     def resume_paused_runs(self) -> list[Processed]:
         """Tiếp tục run đã tạm dừng (Spec 045) khi requester đã gọi resume (cờ tạm dừng của request đã xóa).
 
@@ -844,6 +855,7 @@ class Worker:
         self._release_request(resumed.run_id, status)
         return Processed(request_id=paused.request_id, run_id=resumed.run_id, status=status, reason="resume_paused")
 
+    @system_entry("worker: tìm run hết thời gian chờ provider của mọi org")
     def resume_backoff_runs(self) -> list[Processed]:
         """Chạy tiếp run đã chờ provider (Spec 051 §3) khi tới `resume_after`.
 
@@ -886,6 +898,7 @@ class Worker:
         return Processed(request_id=waiting.request_id, run_id=resumed.run_id, status=status,
                          reason="resume_provider_backoff")
 
+    @system_entry("worker: tìm run chờ bị dừng của mọi org")
     def stop_waiting_runs(self) -> list[Processed]:
         """Spec 055 §4: run có cờ Dừng (của chính nó hoặc run tổ tiên được bấm Dừng) đang chờ người/chờ provider/tạm dừng
         — không có điểm an toàn nào tới — được đóng với kết quả một phần `stopped_by_user`; run con giao kết quả cho cha
@@ -921,6 +934,7 @@ class Worker:
         return Processed(request_id=stopped.request_id, run_id=ended.run_id, status=ended.status,
                          reason="stopped_by_user")
 
+    @system_entry("worker: tìm kết quả task của người ở mọi org")
     def resume_human_results(self) -> list[Processed]:
         """Đưa kết quả human task (người nhận gửi hoặc requester hủy, S4) vào run cha.
 
@@ -974,6 +988,7 @@ class Worker:
     # commit be59f0411e8fffa1e6f48425f7885c5c6badb705, Copyright (c) 2025 Nous Research, MIT License
     # (toàn văn trong docs/implementation/hermes-harness-provenance.md). Khác Hermes: PostgreSQL là nguồn
     # sự thật, claim bằng lease request gốc + CAS trạng thái run cha, không có hàng đợi trong process.
+    @system_entry("worker: tìm assignment đã xong của mọi org")
     def resume_completed_assignments(self) -> list[Processed]:
         """Resume run cha `waiting_children` mà mọi assignment đã có kết quả bền (Spec 017 mục 1).
 
@@ -1156,6 +1171,7 @@ class Worker:
         except Exception:  # noqa: BLE001
             logger.exception("request %s: không xếp được tóm tắt hội thoại", request_id)
 
+    @system_entry("worker: nhận job tóm tắt hội thoại của mọi org")
     def run_summary_jobs(self) -> int:
         """Vòng nền: chạy job tóm tắt tới giờ (0 khi tắt tóm tắt)."""
         return self._compaction.run_jobs() if self._compaction is not None else 0

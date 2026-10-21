@@ -131,8 +131,9 @@ def wait_tree(api: Api, run_id: str, deadline: float, poll: float) -> list[dict[
 
 
 def db_details(run_ids: list[str], root_id: str, since: datetime) -> dict[str, Any]:
-    """Chi tiết chỉ có trong DB (đọc, không ghi). Thiếu CAI_DATABASE_URL hoặc lỗi → trả ghi chú."""
-    url = os.environ.get("CAI_DATABASE_URL", "").strip()
+    """Chi tiết chỉ có trong DB (đọc, không ghi). Thiếu CAI_DATABASE_URL hoặc lỗi → trả ghi chú. Đọc nhiều org nên dùng vai
+    trò quản trị (`CAI_ADMIN_DATABASE_URL`) khi có: vai trò app chỉ thấy dữ liệu dưới phạm vi tenant (Spec 110)."""
+    url = (os.environ.get("CAI_ADMIN_DATABASE_URL", "") or os.environ.get("CAI_DATABASE_URL", "")).strip()
     if not url:
         return {"note": "không có CAI_DATABASE_URL: bỏ qua chi tiết DB"}
     try:

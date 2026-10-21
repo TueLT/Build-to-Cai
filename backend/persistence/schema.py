@@ -194,6 +194,8 @@ orgs = Table(
                          ["template_defs.owner_org_id", "template_defs.template_id", "template_defs.version"],
                          name="fk_orgs_template_defs", use_alter=True),
 )
+# Spec 110 §7: policy RLS tìm space của org gốc theo cha.
+Index("ix_orgs_parent_org_id", orgs.c.parent_org_id)
 # Định nghĩa Template theo org sở hữu (Spec 087 §2): định dạng 3, không có `org_id`; mỗi version bất biến (trigger như
 # `template_versions`).
 template_defs = Table(

@@ -63,6 +63,7 @@ from persistence.schema import (
 from runtime_config import positive_number
 from task_services.org_context import requested_org
 from task_services.pagination import InvalidCursor, Page, decode_cursor, encode_cursor, paginate, resolve_limit
+from persistence.tenancy import system_scope
 
 
 # Notification trỏ tới task: chỉ hiện/đánh dấu đọc khi viewer vẫn đọc được task đó.
@@ -391,10 +392,18 @@ class PlatformServices:
 
     def _audit_unknown_principal(self, verified_user_id: str, org_id: str, *,
                                  reason_code: str = "principal_unknown") -> None:
-        """Danh tính không resolve được (không có/đã disable, chọn org không thuộc về) vẫn để lại dấu audit (bước 5)."""
-        PgAuditSink(self._engine).record_denial(
-            org_id=org_id, actor_id=verified_user_id, event="authorization:identity", resource_type="principal",
-            resource_id=verified_user_id, reason_code=reason_code)
+        """Danh tính không resolve được (không có/đã disable, chọn org không thuộc về) vẫn để lại dấu audit (bước 5).
+        Dòng của org giả `_unknown` không thuộc tenant nào nên ghi ở phạm vi hệ thống (Spec 110)."""
+        def record() -> None:
+            PgAuditSink(self._engine).record_denial(
+                org_id=org_id, actor_id=verified_user_id, event="authorization:identity", resource_type="principal",
+                resource_id=verified_user_id, reason_code=reason_code)
+
+        if org_id != UNKNOWN_ORG_ID:
+            record()
+            return
+        with system_scope("audit: danh tính không resolve được (org _unknown)"):
+            record()
 
     def authorize(
         self,

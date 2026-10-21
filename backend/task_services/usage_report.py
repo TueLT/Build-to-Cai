@@ -29,6 +29,7 @@ from typing import Any
 from sqlalchemy import text
 
 from harness.runtime.budget import weighted_tokens
+from persistence.tenancy import system_entry
 
 SUGGEST_FACTOR = 1.5
 
@@ -227,6 +228,7 @@ def _pct(value: float) -> str:
     return f"{value * 100:.0f}%"
 
 
+@system_entry("cli: báo cáo dùng model của một org")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="usage:report", description="Báo cáo usage run/cây để đặt ngân sách.")
     parser.add_argument("--org", required=True, help="org_id")
@@ -234,12 +236,12 @@ def main(argv: list[str] | None = None) -> int:
                         help="chỉ tính run tạo từ ngày này (YYYY-MM-DD, UTC)")
     parser.add_argument("--json", action="store_true", help="in JSON thay vì bảng")
     args = parser.parse_args(argv)
-    from persistence.db import create_engine_from_env
+    from persistence.db import create_admin_engine_from_env
 
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")  # console Windows mặc định cp1252 không in được tiếng Việt
 
-    engine = create_engine_from_env()
+    engine = create_admin_engine_from_env()
     try:
         with engine.connect() as conn:
             report = load(conn, args.org, datetime.combine(args.since, time.min, tzinfo=timezone.utc))

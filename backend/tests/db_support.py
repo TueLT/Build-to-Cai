@@ -1,6 +1,10 @@
 """Trợ giúp database cho test integration (Spec 030): database theo worker pytest-xdist, dựng schema bằng migration.
 
 Mọi database do test tạo đều suy ra từ `CAI_TEST_DATABASE_URL` (thêm hậu tố), không đụng database khác trên server.
+
+Spec 110: migration chạy bằng vai trò của URL (chủ bảng); app trong test (engine của fixture `engine`) chạy bằng vai trò
+đăng nhập `cai_app_test` (thành viên `cai_app_rw`, không superuser, không BYPASSRLS) như vai trò của app ở production, nên
+mọi test DB chạy dưới row-level security.
 """
 
 import uuid
@@ -12,6 +16,10 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.engine import make_url
+
+from persistence.db import app_engine
+from persistence.rls import APP_ROLE
+from persistence.app_role import ensure_app_role
 
 BACKEND = Path(__file__).resolve().parents[1]
 
@@ -44,14 +52,30 @@ def alembic_config_for(url: str) -> Config:
     return config
 
 
+TEST_APP_ROLE = "cai_app_test"
+TEST_APP_PASSWORD = "cai-app-test-only"
+
+
 def migrated_engine(url: str) -> Engine:
-    """Xóa và dựng lại schema public của database bằng migration tới head; trả engine của database đó."""
+    """Xóa và dựng lại schema public của database bằng migration tới head; trả engine (vai trò chủ bảng) của database đó."""
     engine = create_engine(url)
     with engine.begin() as conn:
         conn.execute(text("DROP SCHEMA public CASCADE"))
         conn.execute(text("CREATE SCHEMA public"))
     command.upgrade(alembic_config_for(url), "head")
     return engine
+
+
+def app_role_url(url: str) -> str:
+    """URL cùng database bằng vai trò đăng nhập của app trong test (cùng lệnh tạo vai trò như deploy, Spec 110 §3)."""
+    app_url = make_url(url).set(username=TEST_APP_ROLE, password=TEST_APP_PASSWORD).render_as_string(hide_password=False)
+    ensure_app_role(url, app_url)
+    return app_url
+
+
+def app_role_engine(url: str) -> Engine:
+    """Engine của app trong test: vai trò không đi qua RLS, đặt phạm vi tenant mỗi transaction."""
+    return app_engine(app_role_url(url))
 
 
 @contextmanager

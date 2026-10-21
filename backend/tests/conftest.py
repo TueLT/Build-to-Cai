@@ -68,6 +68,15 @@ def pytest_xdist_auto_num_workers(config):
     return max(1, min(os.cpu_count() or 1, 4 if integration else 8))
 
 
+def pytest_configure(config):
+    """Spec 110: code của test (seed, kiểm kết quả, gọi service trực tiếp) chạy trong phạm vi hệ thống của engine app.
+    Request API (middleware) và lượt worker (`acting_in_org`) tự vào phạm vi tenant như ở production; thread test tự tạo
+    không mang phạm vi (đóng khi thiếu) trừ khi bọc bằng `persistence.tenancy.in_current_scope`."""
+    from persistence.tenancy import _scope, DbScope
+
+    _scope.set(DbScope(system="test: code của test"))
+
+
 def pytest_unconfigure(config):
     MCP_FIXTURE.stop()
     GOOGLE_FAKE.stop()

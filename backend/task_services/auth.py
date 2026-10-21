@@ -56,6 +56,7 @@ from runtime_config import (
 from task_services.connectors import ConnectorServices
 from task_services.org_context import requested_org, reset_requested_org, set_requested_org
 from task_services.platform import PlatformServices, utcnow
+from persistence.tenancy import bind_request_org, system_scope
 
 SESSION_COOKIE = "cai_session"
 STATE_COOKIE = "cai_signin_state"
@@ -234,7 +235,7 @@ def dev_personas(engine) -> list[dict[str, Any]]:
     from template.repository import load_template
 
     out: list[dict[str, Any]] = []
-    with engine.connect() as conn:
+    with system_scope("dev identity: người mẫu của mọi org gốc (chỉ local/test/demo)"), engine.connect() as conn:
         roots = conn.execute(
             select(orgs.c.org_id, orgs.c.name, template_current.c.version)
             .outerjoin(template_current, template_current.c.org_id == orgs.c.org_id)
@@ -323,10 +324,12 @@ class AuthServices:
             id_token = self.client.exchange_code(settings, code=code, state=state)
             profile = self.client.verify_id_token(id_token, client_id=settings.client_id, nonce_hash=row.nonce_hash)
         except SigninError as failure:
-            self._denied(UNKNOWN_ORG_ID, "google", failure.code)
+            with system_scope("auth: audit đăng nhập bị từ chối trước khi biết org"):
+                self._denied(UNKNOWN_ORG_ID, "google", failure.code)
             return SigninResult(login_redirect(ERROR_NOT_LINKED if failure.code == "email_unverified"
                                                else ERROR_FAILED))
-        principal = self._match(profile.sub, profile.email)
+        with system_scope("auth: tìm người theo tài khoản Google trước khi biết org"):
+            principal = self._match(profile.sub, profile.email)
         if isinstance(principal, str):
             if principal == "google_account_not_linked" and signup_daily_limit() > 0:
                 # Spec 098 §1: chưa thuộc org nào → form tạo tổ chức; chưa tạo phiên, chưa mời kết nối Calendar.
@@ -335,6 +338,8 @@ class AuthServices:
                 return SigninResult(SIGNUP_PATH, signup_ticket=ticket)
             return SigninResult(login_redirect(ERROR_NOT_LINKED))
         org_id, principal_id = principal
+        # Spec 110: danh tính đã xác minh → phần còn lại của request (phiên, mời kết nối Calendar) trong tenant của nó.
+        bind_request_org(org_id)
         token = self.new_session(org_id, principal_id)
         # Sửa 06/10/2026: mời kết nối Calendar bằng cùng tài khoản vừa đăng nhập; không đủ điều kiện → về `next`.
         chained = ConnectorServices(self.services).chain_link_after_signin(
@@ -421,7 +426,8 @@ class AuthServices:
         finally:
             reset_requested_org(token)
         self.services.authorize(context, Action.IDENTITY_READ, ResourceType.IDENTITY, context.initiator_user_id)
-        with self.engine.connect() as conn:
+        # Một người có thể thuộc nhiều org gốc (Spec 087 §7): danh sách org của chính người đó, đi qua mọi tenant.
+        with system_scope("auth: org mà người đã xác minh là thành viên (mọi tenant)"), self.engine.connect() as conn:
             rows = working_orgs(user_memberships(conn, context.initiator_user_id))
         return {"items": [{"org_id": row.org_id, "name": row.name or row.org_id, "parent_org_id": row.parent_org_id,
                            "current": row.org_id == (requested or context.org_id)} for row in rows]}
@@ -430,9 +436,11 @@ class AuthServices:
         """Thu hồi phiên của cookie (nếu còn hiệu lực); True = có phiên bị thu hồi."""
         if not token:
             return False
-        resolved = resolve_session(self.engine, token)
+        with system_scope("auth: tra phiên đăng nhập theo cookie trước khi biết org"):
+            resolved = resolve_session(self.engine, token)
         if resolved is None:
             return False
+        bind_request_org(resolved.org_id)
         context = self.services.viewer(resolved.principal_id, resolved.org_id)
         digest = content_digest({"operation": "auth.logout", "session_id": resolved.session_id,
                                  "requester": resolved.principal_id})
