@@ -213,6 +213,15 @@ describe('SpacesTab', () => {
     expect(within(open).getByRole('button', { name: 'Mở space' })).toBeEnabled();
   });
 
+  it('Spec 162: "Mở space" ở thư viện mở sẵn form với Template + version đó', async () => {
+    stubFetch(handler);
+    renderWithToaster(<SpacesTab devUser={ADMIN} openFor={{ template_id: '_sample', version: 1 }} />);
+    const dialog = await screen.findByRole('dialog', { name: 'Mở space mới' });
+    expect(within(dialog).getByLabelText('Tên space')).toHaveValue('');
+    expect(within(dialog).getByPlaceholderText('Thư mục gốc')).toHaveValue('');
+    expect(within(dialog).getByRole('button', { name: 'Mở space' })).toBeDisabled();
+  });
+
   it('Spec 161: xuất space mở hộp chọn kèm slot/người', async () => {
     stubFetch(handler);
     renderWithToaster(<SpacesTab devUser={ADMIN} />);

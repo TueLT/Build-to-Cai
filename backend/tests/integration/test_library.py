@@ -24,7 +24,7 @@ LIBRARY = "/api/v1/admin/library"
 
 
 @pytest.fixture
-def library(world, monkeypatch, tmp_path):
+def library(world, monkeypatch, tmp_path):  # noqa: F811
     """Danh mục test chép ra thư mục tạm để test sửa được file của mục."""
     root = tmp_path / "catalog"
     shutil.copytree(FIXTURE_CATALOG, root)

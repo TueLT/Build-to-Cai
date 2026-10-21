@@ -179,7 +179,8 @@ Tất cả dưới `/api/v1/admin/library`, quyền theo Quyết định 6, có 
   mở bản trong org; của tổ chức → **Sửa trong Template**, **Mở space** (có `space.manage`, mở form của tab Spaces với Template
   đã chọn), **Xuất gói**.
 - Màn đăng ký: thẻ chọn Template (radio group có nhãn) khi có từ hai Template `signup`.
-- Mọi chuỗi vi + en; lưới thẻ một cột ở 375 px; thẻ là `article` có tiêu đề, bàn phím đi được.
+- Mọi chuỗi vi + en; lưới thẻ một cột ở 375 px; mỗi thẻ là một nút trong mục danh sách có nhãn (tên Template), bàn phím đi
+  được.
 
 ## Tiêu chí chấp nhận
 
@@ -188,11 +189,14 @@ Tất cả dưới `/api/v1/admin/library`, quyền theo Quyết định 6, có 
    library_root_only`.
 3. Trang chi tiết GSM liệt kê 6 agent, skill, routine, connector `fleet-db`/Google với trạng thái có trong deployment, slot thư
    mục Drive; không có người hay giá trị slot.
-4. Thêm `green_sm_fleet` vào org: định nghĩa v1, audit một dòng, gửi lại cùng key trả receipt cũ; thêm lần nữa → "đã có";
-   danh mục đổi digest → thẻ báo có bản mới, thêm → v2; Template đang chạy → chỉ thêm được thành bản sao.
+4. Thêm một mục vào org (test dùng `content_team` vì không cần mạng): định nghĩa v1, audit một dòng, gửi lại cùng key trả
+   receipt cũ; thêm lần nữa → "không đổi"; danh mục đổi digest → thẻ báo có bản mới, thêm → v2; Template đang chạy → chỉ
+   thêm được thành bản sao. `green_sm_fleet` thêm được khi deployment có connector `fleet-db` và `google-personal`; thiếu
+   thì xem trước báo lỗi (lỗi trùng gộp một dòng) và nút thêm khóa.
 5. Đăng ký với `template` = mục `signup` thứ hai → org mới chạy Template đó; mục không `signup` → 422.
 6. Browser: duyệt, lọc, mở chi tiết, thêm, mở trong Template, mở space; đăng ký chọn Template (J1); 375 px không cuộn ngang.
-   Test Playwright gắn `@ns:TP-2`, `@ns:ON-6`.
+   Test Playwright `tests/e2e/library.spec.ts` gắn `@ns:TP-2`, `@ns:ON-6`. Màn `/signup` chỉ mở sau đăng nhập Google thật nên
+   test đăng ký giả API tự đăng ký ở trình duyệt; phía server có test DB (`test_self_signup.py`).
 
 ## Phạm vi file/module
 

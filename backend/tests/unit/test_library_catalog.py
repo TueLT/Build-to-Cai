@@ -33,7 +33,7 @@ def test_deployment_catalog_is_clean_and_has_starter_and_gsm(monkeypatch):
     assert {"starter", "green_sm_fleet"} <= set(entries)
     assert entries["starter"].meta.signup and not entries["starter"].meta.sample
     assert entries["green_sm_fleet"].meta.sample and not entries["green_sm_fleet"].meta.signup
-    assert [entry.entry_id for entry in catalog.load_catalog()][0] == "starter"  # order 10
+    assert next(entry.entry_id for entry in catalog.load_catalog()) == "starter"  # order 10
 
 
 def test_catalog_dirs_env_only_counts_in_test(monkeypatch):
@@ -111,3 +111,14 @@ def test_cache_reloads_when_a_file_changes(tmp_path, monkeypatch):
     assert catalog.get_entry("content_team") is first
     (directory / "library.yaml").write_text((directory / "library.yaml").read_text().replace("order: 20", "order: 5"))
     assert catalog.get_entry("content_team").meta.order == 5
+
+
+def test_validate_cli_checks_the_library_card(tmp_path, capsys):
+    from template import cli
+
+    directory = copy_entry(tmp_path)
+    assert cli.main(["validate", str(directory)]) == 0
+    assert "Thẻ thư viện hợp lệ: Đội nội dung (test) (marketing, chọn được khi đăng ký)" in capsys.readouterr().out
+    (directory / "library.yaml").write_text("title: {vi: A, en: B}\nsummary: {vi: A, en: B}\ncategory: games\n")
+    assert cli.main(["validate", str(directory)]) == 1
+    assert "library.yaml" in capsys.readouterr().err

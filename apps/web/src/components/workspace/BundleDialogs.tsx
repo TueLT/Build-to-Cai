@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Upload } from 'lucide';
 import {
@@ -69,13 +69,34 @@ function FilePicker({ file, accept, label, onPick, disabled }: {
   );
 }
 
-function Issues({ title, issues }: { title: string; issues: { file: string; path: string; message: string }[] }) {
+type Issue = { file: string; path: string; message: string };
+
+/** Lỗi cùng file + cùng nội dung (vd 13 tool cùng thiếu một connector) gộp một dòng, kèm các vị trí. */
+function groupIssues(issues: Issue[]): { file: string; paths: string[]; message: string }[] {
+  const groups = new Map<string, { file: string; paths: string[]; message: string }>();
+  for (const issue of issues) {
+    const key = `${issue.file}\u0000${issue.message}`;
+    const group = groups.get(key) ?? { file: issue.file, paths: [], message: issue.message };
+    if (issue.path) group.paths.push(issue.path);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
+
+function Issues({ title, issues }: { title: string; issues: Issue[] }) {
+  const { t } = useTranslation();
   return (
     <div role="alert" className="space-y-1 rounded-[var(--radius-md)] border border-[color-mix(in_srgb,var(--red)_30%,transparent)] bg-[var(--red-soft)] px-3 py-2 text-xs">
       <div className="font-medium text-[var(--red)]">{title}</div>
-      <ul className="space-y-0.5">
-        {issues.slice(0, 30).map((issue, index) => (
-          <li key={index}><span className="mono">{issue.file}{issue.path ? ` · ${issue.path}` : ''}</span>: {issue.message}</li>
+      <ul className="space-y-1">
+        {groupIssues(issues).slice(0, 30).map((issue, index) => (
+          <li key={index} className="[overflow-wrap:anywhere]">
+            {issue.message}
+            <span className="mono block text-[var(--muted-foreground)]">
+              {issue.file}{issue.paths.length ? ` · ${issue.paths.slice(0, 3).join(', ')}` : ''}
+              {issue.paths.length > 3 ? ` ${t('admin.bundles.morePlaces', { count: issue.paths.length - 3 })}` : ''}
+            </span>
+          </li>
         ))}
       </ul>
     </div>
@@ -175,6 +196,86 @@ function TemplatePreviewBody({ preview }: { preview: TemplateImportPreview }) {
   );
 }
 
+/** Bản xem trước nhập thành bản sao (id khác id gốc): id của bản sao, để lệnh áp gửi lại đúng id đó. */
+export function planCopyId(preview: TemplateImportPreview): string | undefined {
+  return preview.source_template_id && preview.template_id !== preview.source_template_id ? preview.template_id : undefined;
+}
+
+/** Áp được: không lỗi và là Template mới hoặc version mới (không "không đổi", không "org đang chạy"). */
+export function planApplicable(preview: TemplateImportPreview): boolean {
+  return preview.issues.length === 0 && (preview.mode === 'new' || preview.mode === 'new_version');
+}
+
+/**
+ * Phần xem trước dùng chung của nhập gói Template/space (Spec 161) và thêm từ thư viện (Spec 162): tên + trạng thái
+ * (mới, version mới, không đổi, org đang chạy, lỗi), lỗi kiểm tra, ô nhập thành bản sao, tóm tắt + khác biệt, ghi chú.
+ * `onCheckCopy` xem trước lại với id bản sao; ô bản sao giữ trạng thái riêng nên đổi nguồn thì đổi `key`.
+ */
+export function TemplatePlanView({ preview, disabled, onCheckCopy, note, onNoteChange, copyLabel, issuesTitle }: {
+  preview: TemplateImportPreview;
+  disabled: boolean;
+  onCheckCopy: (asTemplateId: string) => void;
+  note: string;
+  onNoteChange: (note: string) => void;
+  /** Nhãn nút mở ô bản sao; mặc định "Nhập thành bản sao". */
+  copyLabel?: string;
+  /** Tiêu đề khung lỗi theo số lỗi; mặc định "Gói chưa nhập được". */
+  issuesTitle?: (count: number) => string;
+}) {
+  const { t } = useTranslation();
+  const copyInput = useId();
+  const noteInput = useId();
+  const [copyId, setCopyId] = useState('');
+  const [copyOpen, setCopyOpen] = useState(false);
+  const copyValid = TEMPLATE_ID.test(copyId);
+  const appliedCopy = planCopyId(preview);
+  const modeTone = preview.mode === 'invalid' ? 'text-[var(--red)]' : preview.mode === 'in_use' || preview.mode === 'unchanged'
+    ? 'text-[var(--amber)]' : 'text-[var(--green)]';
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-baseline gap-2">
+        <h3 className="text-base font-semibold">{preview.name}</h3>
+        <span className="mono text-xs text-[var(--muted-foreground)]">{preview.template_id}</span>
+        <span className={`text-xs font-medium ${modeTone}`}>{t(`admin.bundles.mode.${preview.mode}`, { version: preview.next_version ?? '' })}</span>
+        {appliedCopy ? <span className="text-xs text-[var(--muted-foreground)]">{t('admin.bundles.fromTemplate', { id: preview.source_template_id })}</span> : null}
+      </div>
+      {preview.description ? <p className="text-xs text-[var(--muted-foreground)]">{preview.description}</p> : null}
+      {preview.mode === 'in_use' ? <InlineAlert severity="warning" live="status">{t('admin.bundles.inUse', { id: preview.template_id })}</InlineAlert> : null}
+      {preview.mode === 'unchanged' ? <InlineAlert severity="info" live="status">{t('admin.bundles.unchanged', { version: preview.current_version ?? '' })}</InlineAlert> : null}
+      {preview.mode === 'new_version' ? <InlineAlert severity="info">{t('admin.bundles.newVersion', { current: preview.current_version ?? '', next: preview.next_version ?? '' })}</InlineAlert> : null}
+      {preview.mode === 'new' && !preview.issues.length ? <InlineAlert severity="info">{t('admin.bundles.newTemplate')}</InlineAlert> : null}
+      {preview.issues.length ? (
+        <Issues title={issuesTitle?.(preview.issues.length) ?? t('admin.bundles.issues', { count: preview.issues.length })} issues={preview.issues} />
+      ) : null}
+      {preview.mode === 'in_use' || copyOpen || appliedCopy ? (
+        <div className="flex flex-col gap-1 text-xs">
+          <label htmlFor={copyInput}>{t('admin.bundles.copyId')}</label>
+          <div className="flex flex-wrap gap-2">
+            <input id={copyInput} className="control mono min-w-48 flex-1" value={copyId} maxLength={63}
+              placeholder={`${preview.source_template_id ?? preview.template_id}-copy`} aria-describedby={`${copyInput}-hint`}
+              aria-invalid={copyId !== '' && !copyValid} onChange={(event) => setCopyId(event.target.value.trim())} />
+            <button type="button" className="btn" disabled={disabled || !copyValid}
+              onClick={() => onCheckCopy(copyId)}>{t('admin.bundles.copyCheck')}</button>
+          </div>
+          <span id={`${copyInput}-hint`} className={copyId !== '' && !copyValid ? 'text-[var(--red)]' : 'text-[var(--muted-foreground)]'}>
+            {t('admin.bundles.copyIdHint')}
+          </span>
+        </div>
+      ) : (
+        <button type="button" className="btn ghost !px-2 text-xs" onClick={() => setCopyOpen(true)}>{copyLabel ?? t('admin.bundles.copy')}</button>
+      )}
+      <TemplatePreviewBody preview={preview} />
+      {planApplicable(preview) ? (
+        <label className="flex flex-col gap-1 text-xs" htmlFor={noteInput}>
+          {t('admin.bundles.note')}
+          <input id={noteInput} className="control w-full" value={note} maxLength={500}
+            placeholder={t('admin.bundles.notePlaceholder')} onChange={(event) => onNoteChange(event.target.value)} />
+        </label>
+      ) : null}
+    </div>
+  );
+}
+
 /**
  * Nhập Template hoặc space (Spec 161). `kind="space"` chỉ đổi tiêu đề; gói Template hay space đều nhập thành định nghĩa
  * tổ chức sở hữu. `onImported` nhận biên nhận (có `space` khi là gói space để mở sẵn form Mở space).
@@ -188,8 +289,6 @@ export function TemplateImportDialog({ devUser, kind = 'template', onClose, onIm
   const { t } = useTranslation();
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<TemplateImportPreview | null>(null);
-  const [copyId, setCopyId] = useState('');
-  const [copyOpen, setCopyOpen] = useState(false);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState<'reading' | 'importing' | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
@@ -208,14 +307,11 @@ export function TemplateImportDialog({ devUser, kind = 'template', onClose, onIm
   };
   const pick = (picked: File) => {
     setFile(picked);
-    setCopyId('');
-    setCopyOpen(false);
+    setPreview(null);
     void check(picked);
   };
-  const copyValid = TEMPLATE_ID.test(copyId);
-  const appliedCopy = preview && preview.source_template_id && preview.template_id !== preview.source_template_id
-    ? preview.template_id : undefined;
-  const importable = preview !== null && preview.issues.length === 0 && (preview.mode === 'new' || preview.mode === 'new_version');
+  const appliedCopy = preview ? planCopyId(preview) : undefined;
+  const importable = preview !== null && planApplicable(preview);
 
   const submit = async () => {
     if (!file || !preview || !importable) return;
@@ -237,8 +333,6 @@ export function TemplateImportDialog({ devUser, kind = 'template', onClose, onIm
     }
   };
 
-  const modeTone = preview?.mode === 'invalid' ? 'text-[var(--red)]' : preview?.mode === 'in_use' || preview?.mode === 'unchanged'
-    ? 'text-[var(--amber)]' : 'text-[var(--green)]';
   return (
     <Modal isOpen onClose={() => { if (busy !== 'importing') onClose(); }} size="lg"
       title={kind === 'space' ? t('admin.bundles.titleSpace') : t('admin.bundles.titleTemplate')}
@@ -254,46 +348,9 @@ export function TemplateImportDialog({ devUser, kind = 'template', onClose, onIm
         <FilePicker file={file} accept=".zip,application/zip" label={t('admin.bundles.pick')} onPick={pick} disabled={busy !== null} />
         {busy === 'reading' ? <p role="status" className="text-xs text-[var(--muted-foreground)]">{t('admin.bundles.reading')}</p> : null}
         {error ? <ApiErrorBanner error={error} /> : null}
-        {preview && busy !== 'reading' ? (
-          <>
-            <div className="flex flex-wrap items-baseline gap-2">
-              <h3 className="text-base font-semibold">{preview.name}</h3>
-              <span className="mono text-xs text-[var(--muted-foreground)]">{preview.template_id}</span>
-              <span className={`text-xs font-medium ${modeTone}`}>{t(`admin.bundles.mode.${preview.mode}`, { version: preview.next_version ?? '' })}</span>
-              {appliedCopy ? <span className="text-xs text-[var(--muted-foreground)]">{t('admin.bundles.fromTemplate', { id: preview.source_template_id })}</span> : null}
-            </div>
-            {preview.description ? <p className="text-xs text-[var(--muted-foreground)]">{preview.description}</p> : null}
-            {preview.mode === 'in_use' ? <InlineAlert severity="warning" live="status">{t('admin.bundles.inUse', { id: preview.template_id })}</InlineAlert> : null}
-            {preview.mode === 'unchanged' ? <InlineAlert severity="info" live="status">{t('admin.bundles.unchanged', { version: preview.current_version ?? '' })}</InlineAlert> : null}
-            {preview.mode === 'new_version' ? <InlineAlert severity="info">{t('admin.bundles.newVersion', { current: preview.current_version ?? '', next: preview.next_version ?? '' })}</InlineAlert> : null}
-            {preview.mode === 'new' && !preview.issues.length ? <InlineAlert severity="info">{t('admin.bundles.newTemplate')}</InlineAlert> : null}
-            {preview.issues.length ? <Issues title={t('admin.bundles.issues', { count: preview.issues.length })} issues={preview.issues} /> : null}
-            {preview.mode === 'in_use' || copyOpen || appliedCopy ? (
-              <div className="flex flex-col gap-1 text-xs">
-                <label htmlFor="cai-bundle-copy-id">{t('admin.bundles.copyId')}</label>
-                <div className="flex flex-wrap gap-2">
-                  <input id="cai-bundle-copy-id" className="control mono min-w-48 flex-1" value={copyId} maxLength={63}
-                    placeholder={`${preview.source_template_id ?? preview.template_id}-copy`} aria-describedby="cai-bundle-copy-hint"
-                    aria-invalid={copyId !== '' && !copyValid} onChange={(event) => setCopyId(event.target.value.trim())} />
-                  <button type="button" className="btn" disabled={!file || !copyValid || busy !== null}
-                    onClick={() => file && void check(file, copyId)}>{t('admin.bundles.copyCheck')}</button>
-                </div>
-                <span id="cai-bundle-copy-hint" className={copyId !== '' && !copyValid ? 'text-[var(--red)]' : 'text-[var(--muted-foreground)]'}>
-                  {t('admin.bundles.copyIdHint')}
-                </span>
-              </div>
-            ) : (
-              <button type="button" className="btn ghost !px-2 text-xs" onClick={() => setCopyOpen(true)}>{t('admin.bundles.copy')}</button>
-            )}
-            <TemplatePreviewBody preview={preview} />
-            {importable ? (
-              <label className="flex flex-col gap-1 text-xs" htmlFor="cai-bundle-note">
-                {t('admin.bundles.note')}
-                <input id="cai-bundle-note" className="control w-full" value={note} maxLength={500}
-                  placeholder={t('admin.bundles.notePlaceholder')} onChange={(event) => setNote(event.target.value)} />
-              </label>
-            ) : null}
-          </>
+        {preview ? (
+          <TemplatePlanView key={file?.name} preview={preview} disabled={!file || busy !== null}
+            onCheckCopy={(asId) => file && void check(file, asId)} note={note} onNoteChange={setNote} />
         ) : null}
       </div>
     </Modal>

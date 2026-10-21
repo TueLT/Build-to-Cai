@@ -94,6 +94,16 @@ Skill (F17, Project Lead chốt 25/09/2026 — [ADR 009, bổ sung 25/09](../dec
   `scripts/`/`assets/` chỉ cho skill đang nhập, byte vào kho blob org trước). Idempotency của lệnh áp lưu theo thao tác
   `template.import` / `skill.import` nên gửi lại trả đúng biên nhận cũ. Route ở `api/bundles.py` kiểm `role.manage` trước khi đọc
   body; trần gói `CAI_BUNDLE_MAX_BYTES` (mặc định 25 MB).
+- Thư viện Template (Spec 162): danh mục = mọi `templates/*/library.yaml` của deployment (`template/catalog.py`; không bảng
+  DB; cache theo mtime; test thêm thư mục qua `CAI_TEMPLATE_CATALOG_DIRS` khi `CAI_ENV=test`). Thẻ và trang chi tiết đọc
+  định nghĩa không discover (`load_definition_dir(check=False)`), thêm vào org thì discover đủ như seed rồi đi chung
+  `plan_definition`/`apply_plan` với nhập gói; định nghĩa thêm từ danh mục ghi `template_defs.source =
+  catalog:<mục>@<digest nguồn 16 ký tự>` (migration 0076; nhập gói ghi `bundle:<digest>`), nên thẻ biết org đã thêm và
+  danh mục có bản mới chưa (digest nguồn không tính `library.yaml`). Route `api/library.py` (`/api/v1/admin/library`):
+  `role.manage` ở org gốc (space → `403 library_root_only`), thêm có Idempotency-Key (`template.library_add`, danh mục đổi
+  giữa xem trước và thêm → `409 catalog_changed`), audit `template.added_from_library`. Tự đăng ký chọn mục `signup: true`
+  (`SignupView.templates`, `CreateSignupOrgCommand.template`; mục bị gỡ → `422 template_not_available`). FE `/library`,
+  `/library/catalog/:entry`, `/library/templates/:id` (chunk riêng), mục "Thư viện" ở thanh bên của admin org gốc.
 - Người được gắn vào role bằng **people file** theo môi trường: local là `configs/environments/local/people-green-sm.yaml` (org-green-sm, Template thật); Template fixture test dùng `backend/tests/fixtures/people/people.yaml` (người mẫu không kịch bản); môi trường thật dùng file ngoài git qua `--people` hoặc `CAI_PEOPLE_FILE`. Người giám sát agent là người duy nhất giữ `supervisor_role`; role có nhiều người thì phải chỉ định trong `supervisors` của people file, thiếu là lỗi (S3).
 - `GET /members`, `GET /members/{id}`: trường danh bạ (tên, vị trí, trách nhiệm, role, tuyến báo cáo, người giám sát, khả dụng) cho mọi member của org; chi tiết agent (instructions, model, tools, corpora, effects, delegation) chỉ khi viewer có `agent.read`. `GET /templates/current`: role, agent, `investigate_gate`; corpus/effect/chi tiết agent lọc theo quyền.
 - Context Builder (`backend/harness/runtime/member_context.py`) chỉ đưa vào context profile danh bạ của requester (cũng là người duyệt), delegate, ứng viên người nhận effect và người agent được giao việc (`task_candidate`), theo Template version run đã pin. Instructions/model/tools của agent khác không bao giờ vào context.

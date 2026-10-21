@@ -37,6 +37,15 @@ def _short(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
+def _excerpt(text: str, limit: int) -> str:
+    """Markdown rút gọn giữ xuống dòng (danh sách, đoạn); cắt ở cuối dòng gần trần nhất."""
+    text = text.strip()
+    if len(text) <= limit:
+        return text
+    cut = text.rfind("\n", 0, limit)
+    return text[: cut if cut > limit // 2 else limit - 1].rstrip() + "\n…"
+
+
 def _app_name(ref: str, directory) -> str:
     if ref.startswith(DIRECTORY_REF_PREFIX) and directory is not None:
         entry = directory.get(ref.removeprefix(DIRECTORY_REF_PREFIX))
@@ -93,7 +102,7 @@ def _detail(template: Template, definition: TemplateDefinition) -> dict[str, Any
                   "responsibilities": agent.responsibilities, "skills": list(agent.skills),
                   "reports_to": agent.reports_to, "disabled": agent.disabled} for agent in template.agents],
         "knowledge": {
-            "conventions": _short(template.shared_instructions, CONVENTIONS_MAX_CHARS) if template.shared_instructions else "",
+            "conventions": _excerpt(template.shared_instructions, CONVENTIONS_MAX_CHARS) if template.shared_instructions else "",
             "corpora": [{"corpus_id": corpus.corpus_id, "description": corpus.description,
                          "source": corpus.source.connector} for corpus in template.corpora],
         },
