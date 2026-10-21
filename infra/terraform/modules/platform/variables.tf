@@ -158,18 +158,28 @@ variable "api" {
 }
 
 variable "worker" {
-  description = "Cỡ service worker."
+  description = <<-EOT
+    Cỡ service worker. `processes` = số runner trong một task (CAI_WORKER_PROCESSES, Spec 104 §6): mỗi runner chạy một
+    request tới điểm dừng đầu tiên, phần lớn thời gian chờ model, nên một task chạy nhiều runner; autoscale theo số việc
+    đang chạy và claim được ngay so với task × processes.
+  EOT
   type = object({
     cpu       = number
     memory    = number
     min_count = number
     max_count = number
+    processes = optional(number, 1)
     capacity_provider_strategy = list(object({
       capacity_provider = string
       weight            = number
       base              = number
     }))
   })
+
+  validation {
+    condition     = var.worker.processes >= 1 && var.worker.processes <= 64 && floor(var.worker.processes) == var.worker.processes
+    error_message = "worker.processes phải là số nguyên từ 1 tới 64."
+  }
 }
 
 variable "connectors" {
