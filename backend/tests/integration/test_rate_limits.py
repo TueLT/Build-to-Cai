@@ -28,6 +28,8 @@ from test_google_sign_in import START, signin  # noqa: F401 (fixture)
 from test_routines import routine_env  # noqa: F401 (fixture)
 from test_self_signup import CREATE, SIGNUP, signup, ticket, unique, with_ticket  # noqa: F401 (fixture)
 
+pytestmark = pytest.mark.goal("B7")  # Spec 112 §7: giới hạn tần suất và giới hạn theo tenant
+
 
 def _ip() -> str:
     """Một mạng /24 riêng cho mỗi test (bucket không trùng giữa các test)."""

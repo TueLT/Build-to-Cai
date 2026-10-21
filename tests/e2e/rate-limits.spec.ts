@@ -19,7 +19,7 @@ async function expectNoAxeViolations(page: Page) {
   expect(scan.violations.map((violation) => violation.id)).toEqual([]);
 }
 
-test('giao việc khi tổ chức hết suất trong giờ: báo rõ và nói bao lâu nữa thử lại', async ({ page }, testInfo) => {
+test('giao việc khi tổ chức hết suất trong giờ: báo rõ và nói bao lâu nữa thử lại', { tag: ['@goal:B7'] }, async ({ page }, testInfo) => {
   await signIn(page, 'user-sample-manager');
   await page.route(/\/api\/v1\/conversations\/[^/]+\/messages$/, (route) => (
     route.request().method() === 'POST' ? tooMany('org_request_limit_reached', 754)(route) : route.continue()));
@@ -36,7 +36,7 @@ test('giao việc khi tổ chức hết suất trong giờ: báo rõ và nói ba
   await page.screenshot({ path: testInfo.outputPath('home-org-limit.png'), fullPage: true });
 });
 
-test('màn đăng nhập sau khi bị chặn vì quá nhiều lần đăng nhập', async ({ page }, testInfo) => {
+test('màn đăng nhập sau khi bị chặn vì quá nhiều lần đăng nhập', { tag: ['@goal:B7'] }, async ({ page }, testInfo) => {
   await page.addInitScript(() => {
     if (!window.localStorage.getItem('cai-language')) window.localStorage.setItem('cai-language', 'vi');
   });
@@ -52,7 +52,7 @@ test('màn đăng nhập sau khi bị chặn vì quá nhiều lần đăng nhậ
     'Too many sign-in attempts from this network. Wait about 10 minutes and try again.');
 });
 
-test('tạo tổ chức khi mạng này đã tạo đủ hôm nay: khóa form và nói đúng lý do', async ({ page }, testInfo) => {
+test('tạo tổ chức khi mạng này đã tạo đủ hôm nay: khóa form và nói đúng lý do', { tag: ['@goal:B7'] }, async ({ page }, testInfo) => {
   await page.addInitScript(() => {
     if (!window.localStorage.getItem('cai-language')) window.localStorage.setItem('cai-language', 'vi');
   });

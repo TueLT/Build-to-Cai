@@ -22,6 +22,8 @@ from persistence.tenancy import bypasses_rls, no_scope, system_scope, tenant_sco
 from persistence.app_role import ensure_app_role
 from persistence.rls import APP_ROLE
 
+pytestmark = pytest.mark.goal("B1")  # Spec 110: cô lập tenant bằng RLS
+
 ORG_COLUMNS = ("org_id", "owner_org_id")
 # Bảng không có cột org (không bật RLS) và lý do; thêm bảng như vậy phải khai ở đây.
 RLS_EXEMPT_TABLES = {
