@@ -1,4 +1,4 @@
-"""Test integration trên PostgreSQL thật; không chạy trong CI (Project Lead 19/09).
+"""Test integration trên PostgreSQL thật; chạy trong CI từ Hướng 21/10/2026 (CI là cổng merge, AGENTS.md).
 
 Chạy: `docker compose -f infra/environments/local/compose.yaml up -d --wait` rồi `npm run test:db`.
 URL mặc định trỏ database `cai_test` của compose local; đặt CAI_TEST_DATABASE_URL để đổi.
@@ -71,6 +71,19 @@ def fleet_test_db(database_url):
             lp.drop_database(admin, built["name"])
     except lp.FleetDbError:
         pass  # còn kết nối (server test chưa đóng hẳn): để phiên sau dựng lại
+
+
+@pytest.fixture(scope="module", autouse=True)
+def no_leftover_requests_between_modules(engine):
+    """Mỗi worker xdist dùng chung một database cho mọi file nó nhận (`--dist loadfile` chia file theo thời gian chạy,
+    nên file nào đi cùng file nào đổi mỗi lần). Request còn `queued`/`active` của file trước bị worker của file sau claim
+    trước (`claim_next` theo `created_seq` toàn database) hoặc chặn migration lùi/tiến: test đúng khi chạy riêng nhưng
+    hỏng ngẫu nhiên khi chạy song song. Trước mỗi file, hủy các request đó để file bắt đầu như trên database mới."""
+    from persistence.schema import turn_requests
+
+    with engine.begin() as conn:
+        conn.execute(turn_requests.update().where(turn_requests.c.status.in_(["queued", "active"]))
+                     .values(status="cancelled", lease_expires_at=None))
 
 
 @pytest.fixture(autouse=True)
