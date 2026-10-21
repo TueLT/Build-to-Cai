@@ -8,7 +8,8 @@ Quy đổi input (item của transcript Spec 046):
   → `cache_control` (tối đa 2), cộng cache tự động ở cấp request cho phần đuôi đang dài ra — đủ 4 breakpoint;
 - message `developer` (chỉ dẫn bước) → message `role: system` giữa hội thoại khi hợp lệ (ngay sau user, cuối mảng hoặc
   trước assistant), không thì text `<system-reminder>` trong lượt user;
-- `function_call` → `tool_use`, `function_call_output` → `tool_result` (đứng đầu message user kế tiếp);
+- `function_call` → `tool_use`, `function_call_output` → `tool_result` (đứng đầu message user kế tiếp; output dạng danh
+  sách chữ + ảnh của tool máy tính, Spec 170 §7 → block text/image trong `tool_result`);
 - item mang block gốc của Anthropic (`cai_replay`: thinking có chữ ký, text, tool_use) → gửi lại nguyên văn;
   `item_reference` và item reasoning của OpenAI bị bỏ (transcript dựng lại khi đổi model, nên thực tế không gặp).
 
@@ -157,10 +158,15 @@ def _segments(items: list[Mapping[str, Any]], image_input: bool) -> list[dict[st
             continue
         if kind == "function_call_output":
             output = item.get("output")
-            text = output if isinstance(output, str) else json.dumps(output, ensure_ascii=False, default=str)
+            if isinstance(output, list):  # Spec 170 §7: chữ + ảnh chụp → block text/image trong tool_result
+                content: Any = [{key: value for key, value in block.items() if key != "cache_control"}
+                                for block in _parts(output, image_input)] or "{}"
+            else:
+                text = output if isinstance(output, str) else json.dumps(output, ensure_ascii=False, default=str)
+                content = text or "{}"
             out.append({"role": "user", "blocks": [{"type": "tool_result",
                                                     "tool_use_id": tool_call_id(str(item.get("call_id") or "")),
-                                                    "content": text or "{}"}]})
+                                                    "content": content}]})
             continue
         if role == "developer" or role == "system":
             text = "\n".join(block["text"] for block in _parts(item.get("content"), False) if block["type"] == "text")

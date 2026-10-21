@@ -28,6 +28,10 @@ không tool có `phase: finalize` (kịch bản không khai rule cho phase này 
 
 Tranh luận (Spec 019): `debate_round` (tùy chọn) khớp số vòng đã xong của tranh luận trong context.
 
+Nhiều bước tool (Spec 170): `tool_results_count` (tùy chọn) khớp đúng số kết quả tool trong context, để kịch bản đi từng
+bước (mở trang → đọc → điền → gửi). Trong chuỗi, `$ref:<regex>` → `ref_N` của dòng đầu tiên khớp regex trong kết quả
+`browser`/`computer` ok có nội dung (đọc trang, tìm), mới trước cũ sau, như model đọc cây trang rồi chọn phần tử.
+
 Kế hoạch (Spec 042): outcome `plan_proposal` đi qua như outcome khác; `when`/`unless` nhận `plan` (run đã có kế hoạch),
 phase `plan_decided` là lượt sau khi người duyệt quyết định kế hoạch (hoặc platform chặn vì cần kế hoạch).
 
@@ -71,7 +75,7 @@ from harness.runtime.skills import requested_skill
 from harness.runtime.source_handles import resolve_outcome
 from harness.runtime.transcript import begin_turn, check_transcript, finish_turn, publish_transcript, source_ids
 from harness.runtime.types import (
-    BUILTIN_TOOL_IDS, LOAD_SKILL_TOOL_ID, MODEL_OUTPUT_INVALID, OUTCOME_ADAPTER, FailureOutcome, ModelContext, ModelProtocol, Outcome,
+    BUILTIN_TOOL_IDS, COMPUTER_TOOL_IDS, LOAD_SKILL_TOOL_ID, MODEL_OUTPUT_INVALID, OUTCOME_ADAPTER, FailureOutcome, ModelContext, ModelProtocol, Outcome,
 )
 
 SCRIPTED_MODEL = "scripted"
@@ -90,6 +94,8 @@ class ScriptRule(BaseModel):
     phase: str | list[str] | None = None
     objective_contains: str | None = Field(default=None, min_length=1)
     debate_round: int | None = Field(default=None, ge=0)
+    # Spec 170: số kết quả tool đã có trong context (kịch bản nhiều bước tool).
+    tool_results_count: int | None = Field(default=None, ge=0)
     stream_delay_ms: int = Field(default=0, ge=0, le=2000)
     reasoning_summary: str | None = Field(default=None, min_length=1, max_length=4000)
     # Spec 036: token giả của lượt (`{"input_tokens": n, "output_tokens": m}`) báo vào ngân sách như usage thật.
@@ -289,6 +295,8 @@ def _matches(rule: ScriptRule, context: ModelContext) -> bool:
         return False
     if rule.debate_round is not None and (context.debate is None or context.debate.rounds_completed != rule.debate_round):
         return False
+    if rule.tool_results_count is not None and len(context.tool_results) != rule.tool_results_count:
+        return False
     return (all(getattr(context, name) for name in rule.when)
             and not any(getattr(context, name) for name in rule.unless))
 
@@ -347,7 +355,25 @@ def _resolve(value: Any, context: ModelContext, values: dict[str, str]) -> Any:
         return _debate_source_ids(context)
     if value == "$attachment_source_ids":
         return [item.source_id for item in context.attachments]
+    if value.startswith("$ref:"):
+        return _page_ref(context, value[len("$ref:"):])
     return _TOKEN.sub(lambda match: values[match.group(1)], value)
+
+
+_REF = re.compile(r"\[(ref_\d+)\]")
+
+
+def _page_ref(context: ModelContext, pattern: str) -> str:
+    """`ref_N` của dòng đầu tiên khớp `pattern` trong nội dung trang của kết quả máy tính ok, mới trước cũ sau."""
+    matcher = re.compile(pattern)
+    for result in reversed(context.tool_results):
+        if result.tool_id not in COMPUTER_TOOL_IDS or result.status != "ok" or not result.evidence:
+            continue
+        for line in result.evidence[0].excerpt.splitlines():
+            found = _REF.search(line)
+            if found and matcher.search(line):
+                return found.group(1)
+    raise ScriptError(f"nội dung trang trong context không có phần tử khớp {pattern!r}")
 
 
 def _fill_defaults(outcome: dict[str, Any], context: ModelContext) -> dict[str, Any]:
