@@ -41,3 +41,25 @@ test('mất mạng có dải báo, có mạng lại thì ẩn', { tag: ['@goal:E
   await context.setOffline(false);
   await expect(banner).toBeHidden();
 });
+
+test('Trang chính: danh bạ agent chưa về thì chưa giao việc được, về rồi thì gửi được', { tag: ['@goal:E1', '@ns:ER-1'] }, async ({ page }) => {
+  // Giữ GET /agents cho tới khi test thả ra, như mạng chậm lúc mở trang.
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(/\/api\/v1\/agents(\?.*)?$/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await signIn(page, 'user-sample-manager');
+  const composer = page.getByRole('region', { name: 'Giao việc' });
+  await composer.getByPlaceholder('Mô tả công việc cần giao').fill('Rà soát tồn kho A');
+  await expect(composer.getByRole('status')).toHaveText('Đang tải danh sách agent…');
+  await expect(composer.getByRole('button', { name: 'Giao việc' })).toBeDisabled();
+  await composer.getByPlaceholder('Mô tả công việc cần giao').press('Enter');
+  await expect(page).toHaveURL(/\/workspace$/);
+  await expect(page.getByText('Thông tin gửi lên chưa hợp lệ')).toHaveCount(0);
+
+  release();
+  await expect(composer.getByRole('status')).toHaveCount(0);
+  await expect(composer.getByRole('button', { name: 'Giao việc' })).toBeEnabled();
+});

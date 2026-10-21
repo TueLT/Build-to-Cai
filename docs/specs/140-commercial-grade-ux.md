@@ -303,3 +303,7 @@ Cập nhật theo từng PR.
   `scrollable-region-focusable` của danh sách phím tắt ở màn 1280×720). Browser test `tests/e2e/ux-help.spec.ts`
   (`@goal:E6`, `@ns:ER-2`, `@ns:ER-3`); cổng axe thêm `/help`, hộp thoại góp ý và tab Góp ý. Ảnh:
   `/mnt/project-files/reviews/step-8/pr5-help/`.
+- PR 5b (D11, ER-1): ô "Giao việc" ở Trang chính (cả bản widget) và ô soạn của hội thoại mới giữ nút gửi khi chưa biết agent
+  nhận việc (danh bạ agent chưa về, hoặc org chưa có agent), kèm dòng "Đang tải danh sách agent…" hoặc "Tổ chức chưa có
+  agent nào để giao việc."; `no_target_agent` có câu riêng thay cho câu 422 chung. Browser test thêm ở
+  `tests/e2e/ux-errors.spec.ts`. Ảnh: `/mnt/project-files/reviews/step-8/pr5b-home-send/`.
