@@ -806,9 +806,30 @@ export const previewConnectorTools = (id: string, options: CallOptions) =>
   request<ConnectorPreviewView>(`/connectors/${encodeURIComponent(id)}/tools`, options);
 export type ConnectorAccountView = Schemas['ConnectorAccountView'];
 export type ConnectorAccountLinkView = Schemas['ConnectorAccountLinkView'];
-/** Spec 018: server tạo phiên đăng nhập tài khoản của org, trả authorization URL (state một lần, PKCE). */
-export const startConnectorAccountLink = (id: string, options: CallOptions) =>
-  request<ConnectorAccountLinkView>(`/connectors/${encodeURIComponent(id)}/account-link`, { ...options, method: 'POST' });
+/** Spec 018: server tạo phiên đăng nhập tài khoản của org, trả authorization URL (state một lần, PKCE). Spec 130:
+ * `accountId` = kết nối lại đúng tài khoản đó (server từ chối danh tính khác); bỏ trống = thêm tài khoản. */
+export const startConnectorAccountLink = (id: string, options: CallOptions, accountId?: string) =>
+  request<ConnectorAccountLinkView>(`/connectors/${encodeURIComponent(id)}/account-link`,
+    { ...options, method: 'POST', body: accountId ? { account_id: accountId } : undefined });
+// Spec 130 §9.2: nhiều tài khoản mỗi connector, sức khỏe từng tài khoản, tài khoản mặc định, tài sản.
+export type ConnectedAccountView = Schemas['ConnectedAccountView'];
+export type ConnectorAccountsView = Schemas['ConnectorAccountsView'];
+export type AccountUnlinkOneReceipt = Schemas['AccountUnlinkOneReceipt'];
+export type AccountHealth = ConnectedAccountView['health'];
+export type ConnectorAssetsView = Schemas['ConnectorAssetsView'];
+const accountPath = (scope: 'org' | 'my', id: string, accountId?: string) =>
+  `/connectors/${scope === 'my' ? 'my/' : ''}${encodeURIComponent(id)}/accounts${accountId ? `/${encodeURIComponent(accountId)}` : ''}`;
+export const listConnectorAccounts = (scope: 'org' | 'my', id: string, options: CallOptions) =>
+  request<ConnectorAccountsView>(accountPath(scope, id), options);
+/** Tài khoản mặc định: tool không chỉ định `account` dùng tài khoản này. */
+export const setDefaultConnectorAccount = (scope: 'org' | 'my', id: string, accountId: string, options: CallOptions) =>
+  request<ConnectorAccountsView>(`${accountPath(scope, id, accountId)}/default`, { ...options, method: 'POST' });
+/** Ngắt một tài khoản: server thu hồi token với nhà cung cấp rồi xóa; tool của agent giữ nguyên. */
+export const unlinkConnectorAccount = (scope: 'org' | 'my', id: string, accountId: string, options: CallOptions) =>
+  request<AccountUnlinkOneReceipt>(accountPath(scope, id, accountId), { ...options, method: 'DELETE' });
+export const listConnectorAssets = (id: string, options: CallOptions & { accountId?: string; kind?: string }) =>
+  request<ConnectorAssetsView>(`/connectors/${encodeURIComponent(id)}/assets`,
+    { ...options, query: { account_id: options.accountId, kind: options.kind } });
 export const enableConnector = (id: string, body: Schemas['EnableConnectorCommand'], options: CallOptions) =>
   request<ConnectorReceipt>(`/connectors/${encodeURIComponent(id)}/enable`, { ...options, method: 'POST', body });
 export const disableConnector = (id: string, body: Schemas['DisableConnectorCommand'], options: CallOptions) =>
@@ -842,8 +863,9 @@ export type MyAccountUnlinkReceipt = Schemas['MyAccountUnlinkReceipt'];
 /** Mục connector cá nhân (user_oauth) + trạng thái tài khoản Google của chính caller. */
 export const listMyConnectors = (options: CallOptions) => request<MyConnectorsView>('/connectors/my', options);
 /** Server tạo phiên đăng nhập tài khoản cá nhân (subject = caller), trả authorization URL. */
-export const startMyAccountLink = (id: string, options: CallOptions) =>
-  request<MyAccountLinkView>(`/connectors/my/${encodeURIComponent(id)}/account-link`, { ...options, method: 'POST' });
+export const startMyAccountLink = (id: string, options: CallOptions, accountId?: string) =>
+  request<MyAccountLinkView>(`/connectors/my/${encodeURIComponent(id)}/account-link`,
+    { ...options, method: 'POST', body: accountId ? { account_id: accountId } : undefined });
 /** Ngắt tài khoản cá nhân của chính mình: server thu hồi token với Google rồi xóa bản ghi. */
 export const deleteMyAccount = (id: string, options: CallOptions) =>
   request<MyAccountUnlinkReceipt>(`/connectors/my/${encodeURIComponent(id)}/account`, { ...options, method: 'DELETE' });

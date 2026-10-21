@@ -18,6 +18,7 @@ connectors:
     auth_ref: env:MCP_GOOGLE_TOKEN        # tùy chọn: bearer token, giá trị đọc từ env lúc gọi
     risk_tier: RX                         # tier ghi vào binding khi bật (R | RX, mặc định RX)
     org_oauth: true                       # tùy chọn (Spec 018): server có luồng kết nối tài khoản theo org
+    internal: false                       # tùy chọn (Spec 130 §9): endpoint trong mạng riêng của deployment
     allow_write: false                    # tùy chọn (Spec 022): cho Template bind tool ghi W/X (mặc định false)
     preview_tool: sheets_preview_write    # tùy chọn (Spec 032): tool xem trước (dry-run) cho thẻ duyệt tool ghi
     max_output_chars: 20000               # tùy chọn (Spec 022 §3): giới hạn riêng của connector
@@ -57,6 +58,11 @@ Binding `server_ref: env:NAME` không có mục danh mục nên không bao giờ
 Giới hạn theo connector (Spec 022 §3) không được vượt trần cứng của platform: `CAI_MCP_MAX_OUTPUT_CHARS_CEILING`,
 `CAI_MCP_MAX_RESPONSE_BYTES_CEILING`, `CAI_MCP_TIMEOUT_SECONDS_CEILING` (số dương, validate như ADR 007); vượt trần
 → lỗi lúc load danh mục.
+
+`internal: true` (Spec 130 §9.7): server chạy trong mạng riêng của deployment (ECS Service Connect, ví dụ
+`http://mcp-google:8766/mcp`): mục này được trỏ tới địa chỉ nội bộ và dùng `http` ở mọi môi trường. Mục khác vẫn theo
+egress guard (HTTPS, chặn địa chỉ nội bộ ngoài local/test). Chỉ người vận hành viết danh mục nên cờ không mở SSRF cho
+dữ liệu người dùng; đừng bật cho server bên ngoài.
 
 `org_oauth: true` (Spec 018) khai server hỗ trợ kết nối tài khoản của org qua OAuth, theo giao thức quản trị
 `integrations.mcp_account` (`/admin/oauth/start|status|disconnect` cùng origin với `url`, bearer `auth_ref` + header
@@ -138,6 +144,8 @@ class DirectoryEntry(BaseModel):
     user_oauth: bool = False
     # Spec 022: trần ghi của deployment; Template không vượt được.
     allow_write: bool = False
+    # Spec 130 §9.7: endpoint trong mạng riêng của deployment (bỏ chặn địa chỉ nội bộ và cho http với riêng mục này).
+    internal: bool = False
     # Spec 032 §3: tool chỉ đọc của server trả bản xem trước (dry-run) của một lời gọi tool ghi, đối số
     # `{tool: <tên tool ghi>, args: <chuỗi JSON>}`; cAI gọi lúc tạo đề xuất effect `kind: tool` để thẻ duyệt có diff.
     preview_tool: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.-]{1,128}$")] | None = None
@@ -199,6 +207,11 @@ class McpDirectory(BaseModel):
 
     def origins(self) -> frozenset[str]:
         return frozenset(entry.origin for entry in self.connectors)
+
+    def internal_origins(self) -> frozenset[str]:
+        """Origin chỉ của mục `internal: true` (một origin vừa có mục internal vừa có mục thường thì không tính)."""
+        public = {entry.origin for entry in self.connectors if not entry.internal}
+        return frozenset(entry.origin for entry in self.connectors if entry.internal and entry.origin not in public)
 
 
 EMPTY = McpDirectory()

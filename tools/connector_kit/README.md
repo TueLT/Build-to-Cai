@@ -2,7 +2,7 @@
 
 Bộ khung chung cho MCP server connector của cAI. Chuẩn và quyết định: [Spec 130](../../docs/specs/130-connector-standard.md),
 [ADR 024](../../docs/decisions/024-connector-standard.md). Ví dụ đầy đủ chạy được: connector "Sổ ghi chú" trong
-`backend/tests/unit/test_connector_kit.py`.
+`backend/tests/notes_connector.py` (dùng bởi `test_connector_kit.py`, test phía nền tảng và API).
 
 ## Viết một connector
 

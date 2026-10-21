@@ -25,13 +25,14 @@ import { toast } from '../common/Toaster';
 import { LoadingRegion } from '../common/Loading';
 import { Modal } from '../common/Modal';
 import { MorphIcon } from '../common/MorphIcon';
+import { ConnectedAccounts, HEALTH_TONE, isMultiAccount } from './ConnectedAccounts';
 import { ConnectorTile } from './connectorLogo';
 import { CorporaSection } from './CorporaSection';
 
 /**
  * Mục "Kết nối" trong Cài đặt (`/settings/connectors`; Spec 016 §5, Spec 018 §5, Spec 032): hai phần.
  *
- * - **Tài khoản Google của bạn** (Spec 032): mọi member đều thấy — kết nối/ngắt tài khoản Google cá nhân của
+ * - **Tài khoản của bạn** (Spec 032): mọi member đều thấy — kết nối/ngắt tài khoản cá nhân (Google…) của
  *   chính mình cho connector `user_oauth` (route `/connectors/my`, owner rule S2 trên principal của mình).
  * - **Quản lý connector** (Spec 016): chỉ hiện khi `GET /connectors` trả 200 (`connector.manage`) — danh mục
  *   connector MCP dạng lưới thẻ với hai tab "Của org" / "Khám phá" và ô tìm kiếm; thẻ có ＋ để Kết nối (xem trước
@@ -46,6 +47,10 @@ import { CorporaSection } from './CorporaSection';
  * Spec 092: connector **đang được dùng** (Template này có binding, hoặc định nghĩa khác của org dùng nó —
  * `used_elsewhere`) thì Kết nối / Kết nối lại chỉ đăng nhập (giữ binding), Ngắt kết nối chỉ ngắt tài khoản (agent giữ
  * tool), và hộp thoại chọn tool là nút riêng "Thêm tool vào Template này" khi Template này chưa bind.
+ *
+ * Spec 130 §9.2: server theo chuẩn connector có nhiều tài khoản mỗi connector — chi tiết connector và thẻ cá nhân liệt
+ * kê từng tài khoản với trạng thái sức khỏe, Kết nối lại đúng tài khoản, Đặt làm mặc định, Ngắt một tài khoản, Thêm tài
+ * khoản (`ConnectedAccounts`). Server cũ (một tài khoản) giữ giao diện một dòng như trước.
  */
 
 interface ConnectionsViewProps {
@@ -92,7 +97,7 @@ function readOAuthReturn(): OAuthReturn | null {
 /** Xóa tham số kết quả khỏi thanh địa chỉ để tải lại trang không lặp thông báo. */
 function clearOAuthReturn() {
   const params = new URLSearchParams(window.location.search);
-  for (const key of ['oauth', 'connector', 'reason']) params.delete(key);
+  for (const key of ['oauth', 'connector', 'reason', 'account']) params.delete(key);
   const query = params.toString();
   window.history.replaceState(window.history.state, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
 }
@@ -121,7 +126,14 @@ export function ConnectionsView({ devUser, navigateExternal = defaultNavigate }:
     const result = returnNotice(opened, t);
     if (result.mismatch && !my.data) return;
     announced.current = true;
-    if (result.mismatch) toast(t('connections.account.returnMismatch', { email: my.data?.expected_email ?? '—' }), { severity: 'warning' });
+    if (result.mismatch) {
+      // Tài khoản cá nhân Google phải đúng email đã liên kết (Spec 057); còn lại là kết nối lại đúng một tài khoản
+      // (Spec 130) bằng danh tính khác — server giữ nguyên tài khoản cũ.
+      const personal = my.data?.items.some((entry) => entry.connector_id === opened.connector);
+      toast(personal && my.data?.expected_email
+        ? t('connections.account.returnMismatch', { email: my.data.expected_email })
+        : t('connections.account.returnWrongAccount'), { severity: 'warning' });
+    }
     else toast(result.text, { severity: result.tone === 'ok' ? 'success' : 'error' });
   }, [my.data, t]);
   // Kết quả một thao tác connector: ok → xanh lá, còn lại (không gỡ được tài khoản…) → đỏ.
@@ -160,7 +172,7 @@ function returnNotice(returned: OAuthReturn, t: (key: string, options?: Record<s
 
 
 
-// --- Tài khoản Google của bạn (Spec 032) ---
+// --- Tài khoản của bạn (Spec 032) ---
 
 type MyConnectorsData = { template_version: number; subject: string; items: MyConnectorView[]; expected_email?: string | null };
 
@@ -171,7 +183,7 @@ function MyAccountsSection({ devUser, resource, navigate, onNotice }: {
   onNotice: (notice: Notice) => void;
 }) {
   const { t } = useTranslation();
-  const [linking, setLinking] = useState<MyConnectorView | null>(null);
+  const [linking, setLinking] = useState<{ connector: MyConnectorView; accountId?: string } | null>(null);
   const [unlinking, setUnlinking] = useState<MyConnectorView | null>(null);
   const data = resource.data;
   if (resource.error) return <ApiErrorBanner error={resource.error} onRetry={resource.reload} />;
@@ -187,9 +199,10 @@ function MyAccountsSection({ devUser, resource, navigate, onNotice }: {
           <ul className="divide-y divide-[var(--border)]">
             {data.items.map((item) => (
               <li key={item.connector_id}>
-                <MyConnectorCard item={item} showName={data.items.length > 1}
-                  onLink={() => setLinking(item)}
-                  onUnlink={() => setUnlinking(item)} />
+                <MyConnectorCard item={item} showName={data.items.length > 1} devUser={devUser}
+                  onLink={(accountId) => setLinking({ connector: item, accountId })}
+                  onUnlink={() => setUnlinking(item)}
+                  onAccountsChanged={(message) => { onNotice({ tone: 'ok', text: message }); resource.reload(); }} />
               </li>
             ))}
           </ul>
@@ -197,8 +210,8 @@ function MyAccountsSection({ devUser, resource, navigate, onNotice }: {
         <FreebusyToggle />
       </div>
       {linking && (
-        <MyLinkDialog devUser={devUser} connector={linking} expectedEmail={data.expected_email ?? null}
-          onClose={() => setLinking(null)} navigate={navigate} />
+        <MyLinkDialog devUser={devUser} connector={linking.connector} accountId={linking.accountId}
+          expectedEmail={data.expected_email ?? null} onClose={() => setLinking(null)} navigate={navigate} />
       )}
       {unlinking && (
         <MyUnlinkDialog devUser={devUser} connector={unlinking} onClose={() => setUnlinking(null)}
@@ -239,12 +252,15 @@ function FreebusyToggle() {
   );
 }
 
-function MyConnectorCard({ item, showName, onLink, onUnlink }: {
-  item: MyConnectorView; showName: boolean; onLink: () => void; onUnlink: () => void;
+function MyConnectorCard({ item, showName, devUser, onLink, onUnlink, onAccountsChanged }: {
+  item: MyConnectorView; showName: boolean; devUser: string; onLink: (accountId?: string) => void; onUnlink: () => void;
+  onAccountsChanged: (message: string) => void;
 }) {
   const { t } = useTranslation();
   const account = item.account;
-  const writeMissing = item.allow_write && account.status === 'connected' && account.write_access === false;
+  // Spec 130: server nhiều tài khoản — danh sách tài khoản thay cho dòng trạng thái và hai nút của server cũ.
+  const multi = isMultiAccount(account.accounts);
+  const writeMissing = !multi && item.allow_write && account.status === 'connected' && account.write_access === false;
   // Phần của chính người dùng: không lặp tên connector và cấu hình của admin (đã bật, mức rủi ro, cho phép ghi) —
   // tên chỉ hiện khi có nhiều connector cá nhân; "Chưa bật" vẫn hiện vì giải thích vì sao agent chưa dùng được.
   return (
@@ -254,13 +270,17 @@ function MyConnectorCard({ item, showName, onLink, onUnlink }: {
         <div className="min-w-0 flex-1 space-y-1">
           {showName && <h3 className="text-sm font-semibold">{item.name}</h3>}
           <p className="text-xs flex flex-wrap items-center gap-2">
-            <span className="text-[var(--muted-foreground)]">{t('connections.account.label')}:</span>
-            <span className={`badge ${ACCOUNT_TONE[account.status] ?? ''}`}>
-              {account.status === 'connected' && account.email
-                ? t('connections.account.connectedAs', { email: account.email })
-                : t(`connections.account.status.${account.status}`)}
-            </span>
-            {!item.enabled && <span className="badge">{t('connections.notEnabled')}</span>}
+            {!multi && (
+              <>
+                <span className="text-[var(--muted-foreground)]">{t('connections.account.label')}:</span>
+                <span className={`badge ${ACCOUNT_TONE[account.status] ?? ''}`}>
+                  {account.status === 'connected' && account.email
+                    ? t('connections.account.connectedAs', { email: account.email })
+                    : t(`connections.account.status.${account.status}`)}
+                </span>
+              </>
+            )}
+            {!item.enabled && <span className="badge">{t('connections.my.disabledByAdmin')}</span>}
           </p>
         </div>
       </div>
@@ -273,22 +293,27 @@ function MyConnectorCard({ item, showName, onLink, onUnlink }: {
           </ul>
         </div>
       )}
-      <div className="flex justify-end gap-2">
-        {account.status !== 'not_connected' && (
-          <button type="button" className="btn" onClick={onUnlink}>{t('connections.disconnect')}</button>
-        )}
-        <button type="button" className="btn primary" onClick={onLink}>
-          {account.status === 'reauth_required' ? t('connections.account.reconnect')
-            : writeMissing ? t('connections.account.reconnectForWrite') : t('connections.connect')}
-        </button>
-      </div>
+      {multi ? (
+        <ConnectedAccounts scope="my" connectorId={item.connector_id} connectorName={item.name}
+          accounts={account.accounts ?? []} devUser={devUser} onLink={onLink} onChanged={onAccountsChanged} />
+      ) : (
+        <div className="flex justify-end gap-2">
+          {account.status !== 'not_connected' && (
+            <button type="button" className="btn" onClick={onUnlink}>{t('connections.disconnect')}</button>
+          )}
+          <button type="button" className="btn primary" onClick={() => onLink()}>
+            {account.status === 'reauth_required' ? t('connections.account.reconnect')
+              : writeMissing ? t('connections.account.reconnectForWrite') : t('connections.connect')}
+          </button>
+        </div>
+      )}
     </section>
   );
 }
 
 /** Cảnh báo rồi chuyển trình duyệt tới màn đăng nhập của nhà cung cấp cho tài khoản cá nhân (Spec 032). */
-function MyLinkDialog({ devUser, connector, expectedEmail, onClose, navigate }: {
-  devUser: string; connector: MyConnectorView; expectedEmail: string | null; onClose: () => void;
+function MyLinkDialog({ devUser, connector, accountId, expectedEmail, onClose, navigate }: {
+  devUser: string; connector: MyConnectorView; accountId?: string; expectedEmail: string | null; onClose: () => void;
   navigate: (url: string) => void;
 }) {
   const { t } = useTranslation();
@@ -298,7 +323,7 @@ function MyLinkDialog({ devUser, connector, expectedEmail, onClose, navigate }: 
     setBusy(true);
     setError(null);
     try {
-      const link = await startMyAccountLink(connector.connector_id, { devUser });
+      const link = await startMyAccountLink(connector.connector_id, { devUser }, accountId);
       navigate(link.authorization_url);
     } catch (cause) {
       setError(asApiError(cause));
@@ -371,7 +396,7 @@ function AdminConnectorsSection({ devUser, navigate, onNotice, autoConnectId, on
   const [query, setQuery] = useState('');
   const [detail, setDetail] = useState<string | null>(null);
   const [connecting, setConnecting] = useState<ConnectorView | null>(null);
-  const [linking, setLinking] = useState<ConnectorView | null>(null);
+  const [linking, setLinking] = useState<{ connector: ConnectorView; accountId?: string } | null>(null);
   const [disconnecting, setDisconnecting] = useState<ConnectorView | null>(null);
 
   // Quay về từ màn đăng nhập của org (autoConnectId do trang truyền vì connector không thuộc phần cá nhân):
@@ -406,10 +431,10 @@ function AdminConnectorsSection({ devUser, navigate, onNotice, autoConnectId, on
   const connect = (item: ConnectorView) => {
     setDetail(null);
     // Connector user_oauth (Spec 032) không có tài khoản org: "bật" là chọn tool, không qua OAuth org.
-    if (item.account?.kind !== 'user' && item.account && item.account.status !== 'connected') setLinking(item);
+    if (item.account?.kind !== 'user' && item.account && item.account.status !== 'connected') setLinking({ connector: item });
     else setConnecting(item);
   };
-  const reconnect = (item: ConnectorView) => { setDetail(null); setLinking(item); };
+  const reconnect = (item: ConnectorView, accountId?: string) => { setDetail(null); setLinking({ connector: item, accountId }); };
   const addTools = (item: ConnectorView) => { setDetail(null); setConnecting(item); };
   const disconnect = (item: ConnectorView) => { setDetail(null); setDisconnecting(item); };
 
@@ -449,13 +474,15 @@ function AdminConnectorsSection({ devUser, navigate, onNotice, autoConnectId, on
         </ul>
       )}
       {detailItem && (
-        <ConnectorDetailDialog item={detailItem} onClose={() => setDetail(null)} onConnect={() => connect(detailItem)}
-          onReconnect={() => reconnect(detailItem)} onAddTools={() => addTools(detailItem)}
-          onDisconnect={() => disconnect(detailItem)} />
+        <ConnectorDetailDialog item={detailItem} devUser={devUser} onClose={() => setDetail(null)}
+          onConnect={() => connect(detailItem)} onReconnect={(accountId) => reconnect(detailItem, accountId)}
+          onAddTools={() => addTools(detailItem)} onDisconnect={() => disconnect(detailItem)}
+          onAccountsChanged={(message) => { onNotice({ tone: 'ok', text: message }); listing.reload(); }} />
       )}
       <CorporaSection devUser={devUser} />
       {linking && (
-        <AccountLinkDialog devUser={devUser} connector={linking} onClose={() => setLinking(null)} navigate={navigate} />
+        <AccountLinkDialog devUser={devUser} connector={linking.connector} accountId={linking.accountId}
+          onClose={() => setLinking(null)} navigate={navigate} />
       )}
       {connecting && (
         <ConnectDialog devUser={devUser} connector={connecting} onClose={() => setConnecting(null)}
@@ -488,6 +515,10 @@ function ConnectorSummary({ item, onOpen, onConnect }: { item: ConnectorView; on
   const connectLabel = reauth ? t('connections.account.reconnect')
     : userAccount ? t('connections.enableTools') : t('connections.connect');
   const attention = item.reachability !== 'reachable' || reauth;
+  // Spec 130 §9.2: sức khỏe gộp (xấu nhất) của các tài khoản org khi máy chủ vẫn truy cập được — một tài khoản cần đăng
+  // nhập lại cũng hiện trên thẻ; số tài khoản khi có nhiều.
+  const health = !userAccount && !attention ? item.account?.health ?? null : null;
+  const accountCount = userAccount ? 0 : (item.account?.accounts ?? []).length;
   return (
     <section aria-label={item.name}
       className="relative flex h-full items-start gap-4 rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 transition-[border-color,box-shadow] hover:border-[var(--muted-foreground)] hover:shadow-[0_2px_12px_rgb(0_0_0/0.06)]">
@@ -509,6 +540,10 @@ function ConnectorSummary({ item, onOpen, onConnect }: { item: ConnectorView; on
               {reauth ? t('connections.account.status.reauth_required') : t(`connections.reachability.${item.reachability}`)}
             </span>
           )}
+          {health && health !== 'ok' && (
+            <span className={`badge ${HEALTH_TONE[health] ?? ''}`}>{t(`connections.accounts.health.${health}`)}</span>
+          )}
+          {accountCount > 1 && <span className="badge">{t('connections.accounts.count', { count: accountCount })}</span>}
         </p>
       </div>
       {inUse(item) ? (
@@ -524,40 +559,49 @@ function ConnectorSummary({ item, onOpen, onConnect }: { item: ConnectorView; on
 }
 
 /** Chi tiết connector (hộp thoại): trạng thái, máy chủ, giới hạn, tài khoản, nơi đang dùng và các thao tác. */
-function ConnectorDetailDialog({ item, onClose, onConnect, onReconnect, onAddTools, onDisconnect }: {
-  item: ConnectorView; onClose: () => void; onConnect: () => void; onReconnect: () => void; onAddTools: () => void;
-  onDisconnect: () => void;
+function ConnectorDetailDialog({ item, devUser, onClose, onConnect, onReconnect, onAddTools, onDisconnect, onAccountsChanged }: {
+  item: ConnectorView; devUser: string; onClose: () => void; onConnect: () => void;
+  onReconnect: (accountId?: string) => void; onAddTools: () => void; onDisconnect: () => void;
+  onAccountsChanged: (message: string) => void;
 }) {
   const { t } = useTranslation();
   const account = item.account ?? null;
   const used = inUse(item);
   const accountOnly = !item.enabled && (account?.status === 'connected' || account?.status === 'reauth_required');
-  // Spec 023: connector cho ghi nhưng tài khoản đã kết nối chưa cấp quyền ghi (kết nối trước đó / bỏ chọn quyền ghi).
-  const writeMissing = item.allow_write && account?.status === 'connected' && account.write_access === false;
   // Connector user_oauth (Spec 032): không có tài khoản org — chỉ đếm account cá nhân đã liên kết.
   const userAccount = account?.kind === 'user';
+  // Spec 130: tài khoản org trên server nhiều tài khoản — thao tác theo từng tài khoản nằm trong danh sách.
+  const multi = Boolean(account) && !userAccount && isMultiAccount(account?.accounts);
+  // Spec 023: connector cho ghi nhưng tài khoản đã kết nối chưa cấp quyền ghi (kết nối trước đó / bỏ chọn quyền ghi).
+  const writeMissing = !multi && item.allow_write && account?.status === 'connected' && account.write_access === false;
   // Lần kiểm tra gần nhất thấy máy chủ không dùng được: nút bật đổi thành "Thử kết nối lại" (bật sẽ kiểm tra lại máy chủ)
   // kèm một dòng giải thích, thay vì hai nút "Kết nối" / "Ngắt kết nối" như lúc máy chủ bình thường.
   const serverDown = UNUSABLE_REACHABILITY.includes(item.reachability);
   const thisAgents = boundAgents(item);
   const usages = item.used_elsewhere ?? [];
-  const disconnectButton = <button type="button" className="btn" onClick={onDisconnect}>{t('connections.disconnect')}</button>;
+  // Spec 130: ngắt ở chân hộp thoại ngắt mọi tài khoản; từng tài khoản ngắt trong danh sách.
+  const accountCount = multi ? (account?.accounts ?? []).length : 0;
+  const disconnectButton = (
+    <button type="button" className="btn" onClick={onDisconnect}>
+      {accountCount > 1 ? t('connections.accounts.disconnectAll') : t('connections.disconnect')}
+    </button>
+  );
   let actions;
   if (account && !userAccount && used) {
     // Spec 092: tài khoản org của connector đang được dùng — Kết nối / Kết nối lại chỉ đăng nhập, giữ binding.
     const connected = account.status === 'connected';
     actions = (
       <>
-        {connected && (
-          <button type="button" className="btn" onClick={onReconnect}>
+        {connected && !multi && (
+          <button type="button" className="btn" onClick={() => onReconnect()}>
             {t(writeMissing ? 'connections.account.reconnectForWrite' : 'connections.account.reconnect')}
           </button>
         )}
         {(connected || account.status === 'reauth_required') && disconnectButton}
         {connected ? (!item.enabled && (
           <button type="button" className="btn primary" onClick={onAddTools}>{t('connections.addTools')}</button>
-        )) : (
-          <button type="button" className="btn primary" onClick={onReconnect}>
+        )) : !multi && (
+          <button type="button" className="btn primary" onClick={() => onReconnect()}>
             {t(account.status === 'not_connected' ? 'connections.connect' : 'connections.account.reconnect')}
           </button>
         )}
@@ -567,7 +611,7 @@ function ConnectorDetailDialog({ item, onClose, onConnect, onReconnect, onAddToo
     actions = (
       <>
         {writeMissing && (
-          <button type="button" className="btn" onClick={onReconnect}>{t('connections.account.reconnectForWrite')}</button>
+          <button type="button" className="btn" onClick={() => onReconnect()}>{t('connections.account.reconnectForWrite')}</button>
         )}
         {accountOnly && disconnectButton}
         {serverDown && <p className="mr-auto text-xs text-[var(--muted-foreground)]">{t('connections.serverDownHint')}</p>}
@@ -625,7 +669,14 @@ function ConnectorDetailDialog({ item, onClose, onConnect, onReconnect, onAddToo
             </span>
           </p>
         )}
-        {account && !userAccount && (
+        {multi && account && (
+          <div className="space-y-1.5">
+            <p className="text-xs text-[var(--muted-foreground)]">{t('connections.account.label')}</p>
+            <ConnectedAccounts scope="org" connectorId={item.connector_id} connectorName={item.name}
+              accounts={account.accounts ?? []} devUser={devUser} onLink={onReconnect} onChanged={onAccountsChanged} />
+          </div>
+        )}
+        {account && !userAccount && !multi && (
           <p className="text-xs flex flex-wrap items-center gap-2">
             <span className="text-[var(--muted-foreground)]">{t('connections.account.label')}:</span>
             <span className={`badge ${ACCOUNT_TONE[account.status ?? 'not_connected'] ?? ''}`}>
@@ -712,8 +763,8 @@ function UsageList({ thisAgents, usages }: { thisAgents: string[] | null; usages
 }
 
 /** Cảnh báo tài khoản dùng chung (Spec 018 Q3) rồi chuyển trình duyệt tới màn đăng nhập của nhà cung cấp. */
-function AccountLinkDialog({ devUser, connector, onClose, navigate }: {
-  devUser: string; connector: ConnectorView; onClose: () => void; navigate: (url: string) => void;
+function AccountLinkDialog({ devUser, connector, accountId, onClose, navigate }: {
+  devUser: string; connector: ConnectorView; accountId?: string; onClose: () => void; navigate: (url: string) => void;
 }) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
@@ -722,7 +773,7 @@ function AccountLinkDialog({ devUser, connector, onClose, navigate }: {
     setBusy(true);
     setError(null);
     try {
-      const link = await startConnectorAccountLink(connector.connector_id, { devUser });
+      const link = await startConnectorAccountLink(connector.connector_id, { devUser }, accountId);
       navigate(link.authorization_url);
     } catch (cause) {
       setError(asApiError(cause));
@@ -901,7 +952,9 @@ function DisconnectDialog({ devUser, connector, templateVersion, onClose, onDone
             <p>{t('connections.my.disconnectAllBody', { count: account.linked_accounts ?? 0 })}</p>
           )}
           {account.kind !== 'user' && account.status !== 'not_connected' && (
-            <p>{t('connections.account.disconnectBody', { email: account.email ?? '—' })}</p>
+            <p>{(account.accounts ?? []).length > 1
+              ? t('connections.accounts.disconnectAllBody', { count: (account.accounts ?? []).length })
+              : t('connections.account.disconnectBody', { email: account.email ?? account.accounts?.[0]?.label ?? '—' })}</p>
           )}
           {inUse(connector) && (
             <div className="text-xs space-y-1" aria-label={t('connections.usedIn.title')}>

@@ -3,7 +3,7 @@
 Không trả URL đầy đủ hay credential: chỉ origin đã chuẩn hóa của mục danh mục.
 """
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import Field
 
@@ -20,6 +20,10 @@ AccountState = Literal["not_connected", "connected", "reauth_required", "unavail
 # `write_tool` (Spec 091 §4): tool ghi trên mục danh mục không `allow_write: true`. `destructive_hint` không còn sinh ra
 # (tool phá dữ liệu nay là tool ghi tier X), giữ trong enum cho tương thích.
 UnbindableReason = Literal["destructive_hint", "write_tool", "unsupported_schema", "tool_id_invalid", "tool_id_conflict"]
+# Sức khỏe tài khoản (Spec 130 §4) và hành động gợi ý cho trang Kết nối.
+AccountHealth = Literal["ok", "expiring", "reauth_required", "missing_scopes", "rate_limited", "degraded"]
+AccountAction = Literal["reconnect", "grant_write"]
+AccountId = Annotated[str, Field(pattern=r"^[a-f0-9]{16}$")]
 
 
 class ConnectorToolView(ContractModel):
@@ -51,6 +55,70 @@ class ConnectorLimitsView(ContractModel):
     custom: list[LimitName] = []
 
 
+class ConnectedAccountView(ContractModel):
+    """Một tài khoản đã kết nối của connector (Spec 130 §9.2): nhãn (email/tên), mặc định, sức khỏe; không bao giờ có
+    token. `account_id` None + `legacy`: server cũ chỉ có một tài khoản (ngắt/kết nối lại theo connector)."""
+
+    account_id: AccountId | None = None
+    label: str | None = None
+    default: bool = False
+    status: Literal["connected", "reauth_required"]
+    health: AccountHealth
+    problems: list[str] = []
+    action: AccountAction | None = None
+    write_access: bool | None = None
+    missing_scopes: list[str] = []
+    connected_at: UtcDatetime | None = None
+    last_ok_at: UtcDatetime | None = None
+    last_error_code: str | None = None
+    last_error_at: UtcDatetime | None = None
+    # Refresh token / token dài hạn hết hạn lúc này (người dùng phải kết nối lại); None = không hết hạn hoặc không biết.
+    expires_at: UtcDatetime | None = None
+    rate_limited_until: UtcDatetime | None = None
+    assets_count: int | None = None
+    legacy: bool = False
+
+
+class ConnectorAccountsView(ContractModel):
+    """Danh sách tài khoản của connector (org, hoặc của chính người gọi với connector cá nhân) và sức khỏe gộp (xấu
+    nhất); None = chưa có tài khoản."""
+
+    connector_id: OpaqueId
+    accounts: list[ConnectedAccountView]
+    health: AccountHealth | None = None
+
+
+class AccountUnlinkOneReceipt(ConnectorAccountsView):
+    """Kết quả ngắt một tài khoản: server đã thu hồi token với nhà cung cấp chưa, cùng danh sách tài khoản còn lại."""
+
+    revoked: bool
+
+
+class AccountLinkCommand(CommandModel):
+    """Body tùy chọn của account-link (Spec 130 §2): `account_id` = kết nối lại đúng tài khoản đó; bỏ trống = thêm
+    tài khoản mới."""
+
+    account_id: AccountId | None = None
+
+
+class ConnectorAssetView(ContractModel):
+    """Tài sản của một tài khoản (Page, tài khoản Instagram, ad account, kênh YouTube, property GA4…)."""
+
+    id: str
+    name: str | None = None
+    kind: str | None = None
+    currency: str | None = None
+    timezone: str | None = None
+    status: str | None = None
+    url: str | None = None
+
+
+class ConnectorAssetsView(ContractModel):
+    connector_id: OpaqueId
+    account_id: AccountId | None = None
+    assets: list[ConnectorAssetView]
+
+
 class ConnectorAccountView(ContractModel):
     """Tài khoản của connector ở server có luồng OAuth: chỉ trạng thái và email, không bao giờ có token.
 
@@ -67,6 +135,9 @@ class ConnectorAccountView(ContractModel):
     # báo (server cũ / không hỏi được).
     write_access: bool | None = None
     linked_accounts: int | None = None
+    # Spec 130 §9.2 (`kind: org`): mọi tài khoản đã kết nối và sức khỏe gộp; `status`/`email` là của tài khoản mặc định.
+    accounts: list[ConnectedAccountView] = []
+    health: AccountHealth | None = None
 
 
 class ConnectorUsageAgent(ContractModel):
@@ -198,6 +269,8 @@ class MyAccountView(ContractModel):
     email: str | None = None
     error_code: str | None = None
     write_access: bool | None = None
+    accounts: list[ConnectedAccountView] = []
+    health: AccountHealth | None = None
 
 
 class MyConnectorView(ContractModel):

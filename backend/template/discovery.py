@@ -60,6 +60,26 @@ def manifest_from_tool(tool_id: str, origin: str, remote: Any) -> ToolManifest:
     )
 
 
+def schema_compatible(manifest: ToolManifest, live: Any) -> bool:
+    """inputSchema hiện tại của server còn khớp manifest đã pin (Spec 012 §4.3)?
+
+    Spec 130 §9.5: server **thêm** thuộc tính tùy chọn (ví dụ đối số `account` của connector nhiều tài khoản) không phải
+    drift: lời gọi vẫn validate theo schema đã pin nên thuộc tính mới chưa dùng được cho tới khi admin pin lại. Đổi, xóa
+    thuộc tính, đổi `required` hay mọi khóa khác vẫn là drift."""
+    if not isinstance(live, dict):
+        return False
+    if content_digest(live) == manifest.input_schema_digest:
+        return True
+    pinned = manifest.input_schema
+    if {key: value for key, value in pinned.items() if key != "properties"} != \
+            {key: value for key, value in live.items() if key != "properties"}:
+        return False
+    old, new = pinned.get("properties") or {}, live.get("properties") or {}
+    if not isinstance(old, dict) or not isinstance(new, dict):
+        return False
+    return all(new.get(name) == schema for name, schema in old.items())
+
+
 def discover_tool_manifests(template: Template, *, environment: str | None = None,
                             settings: McpSettings | None = None) -> tuple[Template, list[Issue]]:
     """Template kèm manifest mới discover cho mọi binding `mcp`, cùng danh sách lỗi (file + trường)."""

@@ -196,6 +196,14 @@ def allowed_origins() -> frozenset[str]:
         raise McpCallError("config_error", str(error)) from None
 
 
+def internal_origins() -> frozenset[str]:
+    """Origin của mục danh mục `internal: true` (Spec 130 §9.7)."""
+    try:
+        return load_directory().internal_origins()
+    except DirectoryError as error:
+        raise McpCallError("config_error", str(error)) from None
+
+
 def _server_url(server_ref: str) -> tuple[str, str]:
     """(URL, nhãn dùng trong lỗi) của `server_ref`; không bao giờ đưa URL vào lỗi."""
     if server_ref.startswith(DIRECTORY_REF_PREFIX):
@@ -264,10 +272,12 @@ def resolve_server(params: McpParams, *, environment: str | None = None, with_cr
         raise McpCallError("config_error", f"{name} không phải URL http(s) hợp lệ") from None
     host = (parts.hostname or "").lower()
     scheme = parts.scheme.lower()
-    if scheme != "https" and not (environment in LOCAL_ENVIRONMENTS and host in LOOPBACK_HOSTS):
-        raise McpCallError("not_allowed", "MCP server phải dùng HTTPS (http chỉ cho localhost ở CAI_ENV=local|test)")
     if origin not in allowed_origins():
         raise McpCallError("not_allowed", f"origin {origin} không nằm trong danh mục connector ({DIRECTORY_FILE_ENV})")
+    if scheme != "https" and not (environment in LOCAL_ENVIRONMENTS and host in LOOPBACK_HOSTS) \
+            and origin not in internal_origins():
+        raise McpCallError("not_allowed", "MCP server phải dùng HTTPS (http chỉ cho localhost ở CAI_ENV=local|test "
+                                          "hoặc mục danh mục internal: true)")
     headers: dict[str, str] = {}
     if with_credentials and params.auth_ref is not None:
         token_name = _env_name(params.auth_ref)
@@ -300,13 +310,15 @@ def check_egress(target: McpTarget, *, environment: str | None = None,
     environment = environment or deployment_environment()
     if environment in LOCAL_ENVIRONMENTS:
         return
+    internal = target.origin in internal_origins()
     try:
         addresses = (resolver or _resolve)(target.host, target.port)
     except OSError:
         raise McpCallError("unavailable", f"không resolve được host của {target.origin}") from None
     if not addresses:
         raise McpCallError("unavailable", f"không resolve được host của {target.origin}")
-    if any(_blocked_address(address) for address in addresses):
+    # Spec 130 §9.7: mục `internal: true` của danh mục chạy trong mạng riêng của deployment.
+    if not internal and any(_blocked_address(address) for address in addresses):
         raise McpCallError("egress_blocked", f"{target.origin} trỏ tới địa chỉ nội bộ; bị chặn (SSRF)")
 
 

@@ -57,6 +57,7 @@ from task_services.connectors import owned_tool_ids, tool_users
 from task_services.corpora import drive_statuses, last_error
 from task_services.platform import NotFound, PlatformServices
 from template.connectors import DIRECTORY_REF_PREFIX, McpParams
+from template.discovery import schema_compatible
 from template.errors import TemplateNotConfigured
 from template.loader import SECTION_FILES, TEMPLATE_FILE, template_from_content
 from template.model import Template, TemplateMeta
@@ -847,7 +848,7 @@ def _drift(manifest, params: McpParams, result: ProbeResult) -> tuple[str, str |
     if live is None:
         return "drift", "tool_missing"
     schema, annotations = live
-    if not isinstance(schema, dict) or content_digest(schema) != manifest.input_schema_digest:
+    if not schema_compatible(manifest, schema):
         return "drift", "schema_changed"
     if destructive_hint(annotations) and not params.writes:
         return "drift", "destructive_hint"  # tool ghi (W/X, Spec 022) được phép khai destructiveHint

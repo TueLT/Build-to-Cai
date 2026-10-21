@@ -1,8 +1,9 @@
 """Route trang "Kết nối" `/api/v1/connectors` (Spec 016 §3, Spec 032).
 
-Mục quản trị (danh sách, xem trước, bật/tắt, account-link của org) cần `connector.manage` trên org của người gọi
-(qua `PlatformServices.authorize`, có audit) và chỉ chạy ở `local`/`test`/`demo`. Chỉ bật được server có trong danh
-mục connector của deployment. Mục `org_oauth` có thêm bước kết nối tài khoản của org (Spec 018).
+Mục quản trị (danh sách, xem trước, bật/tắt, tài khoản của org) cần `connector.manage` trên org của người gọi
+(qua `PlatformServices.authorize`, có audit). Bật/tắt (ghi Template version) chỉ chạy ở `local`/`test`/`demo`; thao tác
+tài khoản chạy ở mọi môi trường (Spec 130 §9.3). Chỉ bật được server có trong danh mục connector của deployment. Mục
+`org_oauth` có thêm bước kết nối tài khoản của org (Spec 018), nhiều tài khoản mỗi connector (Spec 130).
 
 Route tự phục vụ (`/my`, Spec 032) dành cho **mọi member**: xem trạng thái và kết nối/ngắt tài khoản Google cá nhân
 của chính mình trên mục danh mục `user_oauth` — authorized bằng `identity.read`/`identity.link` trên principal của
@@ -11,13 +12,17 @@ chính caller (owner rule S2, như Telegram).
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Header, Path
+from fastapi import APIRouter, Body, Depends, Header, Path, Query
 
 from api.deps import get_services
 from api.dev_identity import verified_user_id
 from api.schemas.common import ErrorBody
 from api.schemas.connectors import (
+    AccountLinkCommand,
+    AccountUnlinkOneReceipt,
     ConnectorAccountLinkView,
+    ConnectorAccountsView,
+    ConnectorAssetsView,
     ConnectorDirectoryView,
     ConnectorPreviewView,
     ConnectorReceipt,
@@ -35,6 +40,8 @@ Caller = Annotated[str, Depends(verified_user_id)]
 Services = Annotated[Any, Depends(get_services)]
 IdempotencyKey = Annotated[str, Header(alias="Idempotency-Key", min_length=1)]
 ConnectorId = Annotated[str, Path(min_length=1, max_length=63, pattern=r"^[a-z][a-z0-9-]{0,62}$")]
+AccountIdPath = Annotated[str, Path(pattern=r"^[a-f0-9]{16}$")]
+LinkBody = Annotated[AccountLinkCommand | None, Body()]
 ERRORS: dict[int | str, dict[str, Any]] = {code: {"model": ErrorBody} for code in (401, 403, 404, 409, 422, 503)}
 
 
@@ -45,10 +52,35 @@ def list_my_connectors(caller: Caller, services: Services) -> MyConnectorsView:
 
 
 @router.post("/my/{connector_id}/account-link", response_model=MyAccountLinkView, responses=ERRORS)
-def start_my_account_link(connector_id: ConnectorId, caller: Caller, services: Services) -> MyAccountLinkView:
-    """Kết nối tài khoản Google **cá nhân của chính mình** (Spec 032): server tạo phiên đăng nhập (state một lần,
-    PKCE, subject = caller) và trả authorization URL; FE chuyển trình duyệt tới đó."""
-    return MyAccountLinkView.model_validate(ConnectorServices(services).link_my_account(caller, connector_id))
+def start_my_account_link(connector_id: ConnectorId, caller: Caller, services: Services,
+                          body: LinkBody = None) -> MyAccountLinkView:
+    """Kết nối tài khoản **cá nhân của chính mình** (Spec 032): server tạo phiên đăng nhập (state một lần, PKCE,
+    subject = caller) và trả authorization URL; FE chuyển trình duyệt tới đó. `account_id` = kết nối lại đúng tài khoản
+    đó (Spec 130 §2)."""
+    return MyAccountLinkView.model_validate(ConnectorServices(services).link_my_account(
+        caller, connector_id, body.account_id if body else None))
+
+
+@router.get("/my/{connector_id}/accounts", response_model=ConnectorAccountsView, responses=ERRORS)
+def list_my_accounts(connector_id: ConnectorId, caller: Caller, services: Services) -> ConnectorAccountsView:
+    """Các tài khoản cá nhân của chính mình ở connector `user_oauth`, kèm sức khỏe (Spec 130 §9.2)."""
+    return ConnectorAccountsView.model_validate(ConnectorServices(services).my_accounts(caller, connector_id))
+
+
+@router.post("/my/{connector_id}/accounts/{account_id}/default", response_model=ConnectorAccountsView, responses=ERRORS)
+def set_my_default_account(connector_id: ConnectorId, account_id: AccountIdPath, caller: Caller,
+                           services: Services) -> ConnectorAccountsView:
+    """Chọn tài khoản cá nhân mặc định của chính mình (tool không chỉ định tài khoản dùng tài khoản này)."""
+    return ConnectorAccountsView.model_validate(
+        ConnectorServices(services).my_set_default_account(caller, connector_id, account_id))
+
+
+@router.delete("/my/{connector_id}/accounts/{account_id}", response_model=AccountUnlinkOneReceipt, responses=ERRORS)
+def unlink_my_account_one(connector_id: ConnectorId, account_id: AccountIdPath, caller: Caller,
+                          services: Services) -> AccountUnlinkOneReceipt:
+    """Ngắt một tài khoản cá nhân của chính mình: server thu hồi token với nhà cung cấp rồi xóa."""
+    return AccountUnlinkOneReceipt.model_validate(
+        ConnectorServices(services).my_unlink_one(caller, connector_id, account_id))
 
 
 @router.delete("/my/{connector_id}/account", response_model=MyAccountUnlinkReceipt, responses=ERRORS)
@@ -72,10 +104,46 @@ def preview_connector_tools(connector_id: ConnectorId, caller: Caller, services:
 
 
 @router.post("/{connector_id}/account-link", response_model=ConnectorAccountLinkView, responses=ERRORS)
-def start_connector_account_link(connector_id: ConnectorId, caller: Caller, services: Services) -> ConnectorAccountLinkView:
+def start_connector_account_link(connector_id: ConnectorId, caller: Caller, services: Services,
+                                 body: LinkBody = None) -> ConnectorAccountLinkView:
     """Kết nối tài khoản của org (Spec 018, mục `org_oauth`): server tạo phiên đăng nhập (state một lần, PKCE) và
-    trả authorization URL; FE chuyển trình duyệt tới đó, server nhận token ở callback rồi đưa về trang Kết nối."""
-    return ConnectorAccountLinkView.model_validate(ConnectorServices(services).link(caller, connector_id))
+    trả authorization URL; FE chuyển trình duyệt tới đó, server nhận token ở callback rồi đưa về trang Kết nối.
+    Body `{account_id}` = kết nối lại đúng tài khoản đó; không có body = thêm tài khoản (Spec 130 §2)."""
+    return ConnectorAccountLinkView.model_validate(ConnectorServices(services).link(
+        caller, connector_id, body.account_id if body else None))
+
+
+@router.get("/{connector_id}/accounts", response_model=ConnectorAccountsView, responses=ERRORS)
+def list_connector_accounts(connector_id: ConnectorId, caller: Caller, services: Services) -> ConnectorAccountsView:
+    """Các tài khoản org của connector kèm sức khỏe và hành động gợi ý (Spec 130 §9.2)."""
+    return ConnectorAccountsView.model_validate(ConnectorServices(services).accounts(caller, connector_id))
+
+
+@router.post("/{connector_id}/accounts/{account_id}/default", response_model=ConnectorAccountsView, responses=ERRORS)
+def set_connector_default_account(connector_id: ConnectorId, account_id: AccountIdPath, caller: Caller,
+                                  services: Services) -> ConnectorAccountsView:
+    """Chọn tài khoản org mặc định; audit `connector.account_default`."""
+    return ConnectorAccountsView.model_validate(
+        ConnectorServices(services).set_default_account(caller, connector_id, account_id))
+
+
+@router.delete("/{connector_id}/accounts/{account_id}", response_model=AccountUnlinkOneReceipt, responses=ERRORS)
+def unlink_connector_account(connector_id: ConnectorId, account_id: AccountIdPath, caller: Caller,
+                             services: Services) -> AccountUnlinkOneReceipt:
+    """Ngắt một tài khoản org: server thu hồi token với nhà cung cấp rồi xóa; binding và tool của agent giữ nguyên.
+    Audit `connector.account_unlinked`."""
+    return AccountUnlinkOneReceipt.model_validate(
+        ConnectorServices(services).unlink_account(caller, connector_id, account_id))
+
+
+@router.get("/{connector_id}/assets", response_model=ConnectorAssetsView, responses=ERRORS)
+def list_connector_assets(connector_id: ConnectorId, caller: Caller, services: Services,
+                          account_id: Annotated[str | None, Query(pattern=r"^[a-f0-9]{16}$")] = None,
+                          kind: Annotated[str | None, Query(pattern=r"^[a-z][a-z0-9_]{0,31}$")] = None,
+                          ) -> ConnectorAssetsView:
+    """Tài sản của một tài khoản org (Page, ad account kèm tiền tệ, kênh…); bỏ `account_id` = tài khoản mặc định."""
+    return ConnectorAssetsView.model_validate(
+        ConnectorServices(services).assets(caller, connector_id, account_id, kind))
 
 
 @router.post("/{connector_id}/enable", response_model=ConnectorReceipt, responses=ERRORS)

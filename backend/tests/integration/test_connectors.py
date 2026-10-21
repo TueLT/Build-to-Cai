@@ -313,12 +313,24 @@ def test_enable_rejects_changed_manifest_stale_version_and_unbindable(connectors
     use_directory(monkeypatch, tmp_path, {"servicedesk": mcp_fixture_server.url, GOOGLE: google_server.url})
 
 
-def test_production_refuses_connector_routes(connectors, monkeypatch):
+def test_production_allows_account_routes_but_not_template_writes(connectors, monkeypatch):
+    """Spec 130 §9.8: ở production admin xem trang Kết nối và quản lý tài khoản; bật/tắt connector (ghi Template
+    version) vẫn chỉ ở môi trường demo."""
     client, headers, _ = connectors
+    body = {"expected_template_version": 1, "manifest_digest": "sha256:" + "0" * 64, "tools": ["drive_search"]}
     with monkeypatch.context() as patch:
         patch.setenv("CAI_ENV", "production")
-        response = client.get("/api/v1/connectors", headers=headers(ADMIN_B))
-    assert response.status_code == 403 and "demo_configuration_only" in response.json()["message"]
+        listing = client.get("/api/v1/connectors", headers=headers(ADMIN_B))
+        accounts = client.get(f"/api/v1/connectors/{GOOGLE}/accounts", headers=headers(ADMIN_B))
+        enabled = client.post(f"/api/v1/connectors/{GOOGLE}/enable", json=body, headers=headers(ADMIN_B))
+        disabled = client.post(f"/api/v1/connectors/{GOOGLE}/disable", json={"expected_template_version": 1},
+                               headers=headers(ADMIN_B))
+    assert listing.status_code == 200
+    # Server fixture chạy http trên loopback: production không gọi được, trang báo "không hỏi được" thay vì lỗi 500.
+    assert item(listing.json(), GOOGLE)["account"]["status"] == "unavailable"
+    assert accounts.status_code == 422 and accounts.json()["code"] == "connector_not_allowed"
+    for refused in (enabled, disabled):
+        assert refused.status_code == 403 and "demo_configuration_only" in refused.json()["message"]
 
 
 # --- Dùng tool, server tắt, tắt connector (acceptance 4–6) ---
@@ -447,7 +459,8 @@ def test_account_link_is_admin_only_and_enable_needs_connected_account(connector
     assert item(listing, "servicedesk")["account"] is None
     # Spec 032: account có `kind` (org/user); `linked_accounts` chỉ dùng cho mục `user_oauth`.
     assert item(listing, GOOGLE)["account"] == {"kind": "org", "status": "not_connected", "email": None,
-                                                "error_code": None, "write_access": False, "linked_accounts": None}
+                                                "error_code": None, "write_access": False, "linked_accounts": None,
+                                                "accounts": [], "health": None}
     # Chưa kết nối tài khoản: xem trước được (chỉ tools/list), bật bị từ chối.
     not_linked = enable(client, headers)
     assert not_linked.status_code == 409 and not_linked.json()["code"] == "connector_account_not_connected"
@@ -460,8 +473,12 @@ def test_account_link_is_admin_only_and_enable_needs_connected_account(connector
     assert back.headers["location"] == "http://127.0.0.1:5999/connections?connector=google-workspace&oauth=connected"
     email = google_server.workspace.fake_client.email
     listing = client.get("/api/v1/connectors", headers=headers(ADMIN_B)).json()
-    assert item(listing, GOOGLE)["account"] == {"kind": "org", "status": "connected", "email": email,
-                                                "error_code": None, "write_access": True, "linked_accounts": None}
+    account = item(listing, GOOGLE)["account"]
+    assert {key: account[key] for key in ("kind", "status", "email", "error_code", "write_access", "health")} == {
+        "kind": "org", "status": "connected", "email": email, "error_code": None, "write_access": True, "health": "ok"}
+    # Server Google chưa theo Spec 130: một tài khoản dựng từ giao thức cũ (không có account_id).
+    (only,) = account["accounts"]
+    assert (only["account_id"], only["label"], only["default"], only["legacy"]) == (None, email, True, True)
     assert item(listing, GOOGLE)["enabled"] is False
 
     enabled = enable(client, headers)
