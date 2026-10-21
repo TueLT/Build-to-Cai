@@ -1,0 +1,10 @@
+# Cấu hình backend S3 dùng chung cho stack shared và các môi trường (Spec 100 §4). Sao chép thành backend.hcl
+# (không commit) sau khi apply bootstrap, điền từ output của bootstrap, rồi:
+#   terraform init -backend-config=../backend.hcl -backend-config="key=shared/terraform.tfstate"            (shared)
+#   terraform init -backend-config=../../backend.hcl -backend-config="key=staging/terraform.tfstate"        (staging)
+#   terraform init -backend-config=../../backend.hcl -backend-config="key=production/terraform.tfstate"     (production)
+bucket       = "cai-tfstate-123456789012"                                       # output state_bucket
+region       = "ap-southeast-1"
+encrypt      = true
+kms_key_id   = "arn:aws:kms:ap-southeast-1:123456789012:key/00000000-0000-0000-0000-000000000000" # output state_kms_key_arn
+use_lockfile = true # khóa state bằng file .tflock trong S3 (Terraform >= 1.10), không cần DynamoDB

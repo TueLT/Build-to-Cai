@@ -1,0 +1,8 @@
+# Sao chép thành terraform.tfvars (không commit) và điền. Xem docs/deployment/aws/bootstrap.md.
+domain_name              = "staging.example.com"
+route53_zone_id          = null # hoặc "Z0123456789ABCDEFGHIJ" nếu domain ở Route 53
+wait_for_certificate     = false # true sau khi thêm bản ghi xác thực ACM
+github_oidc_provider_arn = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"
+initial_release          = "0000000" # git sha của image đầu tiên đã đẩy lên ECR
+email_sending_domain     = "example.com"
+alert_emails             = ["owner@example.com"]
