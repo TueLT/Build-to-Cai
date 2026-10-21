@@ -148,7 +148,7 @@ export function AgentConfigPanel({ agentId, devUser, agents, onSaved, onDirtyCha
           <div className="grid gap-4 md:grid-cols-2">
             <div className={fieldClass}>
               <span className="block">{t('agents.model')}</span>
-              <ModelSelect catalog={view.model_catalog} labels={view.model_labels} value={draft.model_ref}
+              <ModelSelect catalog={view.model_catalog} labels={view.model_labels} unavailable={view.model_unavailable} value={draft.model_ref}
                 onChange={v => set('model_ref', v)} />
             </div>
             <ReasoningEffortField effort={draft.reasoning_effort ?? null} modelDefault={view.model_reasoning_efforts?.[draft.model_ref]}

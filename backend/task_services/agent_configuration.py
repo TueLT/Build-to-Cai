@@ -40,6 +40,7 @@ from persistence.schema import agent_config_revisions
 from runtime_config import demo_features_allowed
 from task_services.pagination import paginate_authorized
 from task_services.platform import Conflict, Denied, NotFound
+from task_services.provider_keys import catalog_unavailable
 from template.errors import TemplateError
 from template.loader import check_template
 from integrations.tool_scopes import scoped_connectors
@@ -189,6 +190,7 @@ class AgentConfigurationServices:
         return self._fields(agent) | dict(connector_scopes=scope_views(member),
             scope_options=scope_options(registry.template, member),
             model_catalog=sorted(models), model_labels={key: value["model"] for key, value in models.items()},
+            model_unavailable=catalog_unavailable(self.engine, context.org_id, self.config_dir, models),
             model_reasoning_efforts={key: value["reasoning_effort"] for key, value in models.items()
                                      if value.get("reasoning_effort")},
             skill_catalog=[item["skill_id"] for item in skills], skill_options=skills, tool_catalog=registry.tool_catalog,

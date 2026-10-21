@@ -20,6 +20,8 @@ from api.schemas.common import (
 )
 from template.model import MascotColor
 
+ModelUnavailableReason = Literal["provider_key_invalid", "provider_not_configured"]
+
 
 class AgentSummary(ContractModel):
     agent_id: OpaqueId
@@ -115,6 +117,8 @@ class AgentConfigurationView(ContractModel):
     delegate_agent_ids: list[OpaqueId]
     model_catalog: list[OpaqueId]
     model_labels: dict[str, str] = Field(default_factory=dict)
+    # Spec 121 §5: mục catalog org chưa gọi được → lý do (`provider_key_invalid`, `provider_not_configured`).
+    model_unavailable: dict[str, ModelUnavailableReason] = Field(default_factory=dict)
     skill_catalog: list[OpaqueId]
     # Chi tiết của skill_catalog (cùng thứ tự) để UI hiển thị lựa chọn.
     skill_options: list[SkillOption] = Field(default_factory=list)
@@ -235,6 +239,8 @@ class AgentCreationOptions(ContractModel):
     supervisor_roles: list[OpaqueId]
     model_catalog: list[OpaqueId]
     model_labels: dict[str, str] = Field(default_factory=dict)
+    # Spec 121 §5: mục catalog org chưa gọi được → lý do (`provider_key_invalid`, `provider_not_configured`).
+    model_unavailable: dict[str, ModelUnavailableReason] = Field(default_factory=dict)
     default_model_ref: OpaqueId
     tool_options: list[ToolOptionView]
     corpus_options: list[CorpusOptionView]
@@ -466,6 +472,8 @@ class ModelSettingsView(ModelSettingsRevisionView):
     reasoning_summary_available: bool
     model_catalog: list[OpaqueId]
     model_labels: dict[str, str] = Field(default_factory=dict)
+    # Spec 121 §5: mục catalog org chưa gọi được → lý do (`provider_key_invalid`, `provider_not_configured`).
+    model_unavailable: dict[str, ModelUnavailableReason] = Field(default_factory=dict)
 
 
 class UpdateModelSettingsCommand(CommandModel):
@@ -653,3 +661,37 @@ class UpdateAgentPinsCommand(CommandModel):
         if len(set(value)) != len(value):
             raise ValueError("agent_ids không được trùng")
         return value
+
+
+# --- Khóa API riêng của org (BYOK, Spec 121 §3) ---
+
+ByokProvider = Literal["openai", "anthropic"]
+
+
+class ProviderKeyView(ContractModel):
+    """Một provider: khóa riêng của org (chỉ 4 ký tự cuối) hoặc chưa đặt. `platform_key`: deployment có khóa của
+    provider này (org chưa đặt khóa thì dùng khóa đó); `last_error`: lý do provider từ chối khóa lúc chạy."""
+
+    provider: ByokProvider
+    label: str
+    configured: bool
+    status: Literal["active", "invalid", "not_configured"]
+    last4: str | None = None
+    validated_at: UtcDatetime | None = None
+    last_error: str | None = None
+    updated_by: str | None = None
+    updated_at: UtcDatetime | None = None
+    platform_key: bool
+
+
+class ProviderKeysView(ContractModel):
+    """Khóa của org gốc theo provider (Spec 121); cần `connector.manage`, chỉ ở org gốc."""
+
+    items: list[ProviderKeyView]
+
+
+class SaveProviderKeyCommand(CommandModel):
+    """PUT: khóa API mới (kiểm với provider trước khi lưu, không bao giờ trả lại). Độ dài/ký tự kiểm ở server để lỗi
+    validate không in lại khóa."""
+
+    api_key: str = Field(json_schema_extra={"format": "password", "writeOnly": True})

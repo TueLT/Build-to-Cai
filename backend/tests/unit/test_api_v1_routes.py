@@ -119,6 +119,8 @@ READ_ROUTES = [
     ("get", "/api/v1/settings/model"),
     ("get", "/api/v1/settings/model/revisions"),
     ("put", "/api/v1/settings/model"),
+    # Khóa API riêng của org (Spec 121): đọc; PUT/DELETE trong MUTATIONS.
+    ("get", "/api/v1/settings/provider-keys"),
     # Corpus nguồn Drive (Spec 032): trạng thái + làm mới (làm mới lặp lại an toàn, không cần Idempotency-Key).
     ("get", "/api/v1/corpora"),
     ("post", "/api/v1/corpora/{corpus_id}/refresh"),
@@ -306,6 +308,10 @@ MUTATIONS = [
     ("put", "/api/v1/members/{member_id}/google-identity", "/api/v1/members/m1/google-identity",
      {"email": "an@example.test"}),
     ("delete", "/api/v1/members/{member_id}/google-identity", "/api/v1/members/m1/google-identity", None),
+    # Spec 121: khóa API riêng của org (`connector.manage`, org gốc).
+    ("put", "/api/v1/settings/provider-keys/{provider}", "/api/v1/settings/provider-keys/openai",
+     {"api_key": "sk-route-test-0000000000000000"}),
+    ("delete", "/api/v1/settings/provider-keys/{provider}", "/api/v1/settings/provider-keys/openai", None),
 ]
 
 # Spec 057 §1: route đăng nhập. config/google/start/google/callback công khai (không cần danh tính), logout chỉ thu hồi
@@ -439,6 +445,9 @@ IMPLEMENTED = {
     ("get", "/api/v1/me/artifacts/{ref}/data"),
     ("post", "/api/v1/me/artifacts"),
     ("post", "/api/v1/me/artifacts/{artifact_id}/versions"),
+    ("get", "/api/v1/settings/provider-keys"),
+    ("put", "/api/v1/settings/provider-keys/{provider}"),
+    ("delete", "/api/v1/settings/provider-keys/{provider}"),
 }
 
 # (template, request path)
