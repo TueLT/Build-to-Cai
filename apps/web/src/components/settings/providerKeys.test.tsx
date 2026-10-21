@@ -102,7 +102,7 @@ describe('ModelSelect (Spec 121 §5)', () => {
     renderWithToaster(<ModelSelect catalog={['model-specialist', 'model-claude-sonnet']} value="model-specialist"
       labels={{ 'model-specialist': 'gpt-5.6-luna', 'model-claude-sonnet': 'claude-sonnet-5-5' }}
       unavailable={{ 'model-claude-sonnet': 'provider_not_configured' }} onChange={onChange} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Model' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Model/ }));
     const option = await screen.findByRole('option', { name: /claude-sonnet-5-5/ });
     expect(option.getAttribute('aria-disabled')).toBe('true');
     expect(within(option).getByText('Cần khóa API (Cài đặt › Nhà cung cấp model)')).toBeTruthy();
