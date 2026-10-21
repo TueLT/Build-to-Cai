@@ -3163,7 +3163,7 @@ export interface components {
     /** ConnectorPreviewTool */
     ConnectorPreviewTool: {
       /** Approval */
-      approval?: ("auto" | "human") | null;
+      approval?: ("human" | "auto") | null;
       /** Bindable */
       bindable: boolean;
       /** Description */

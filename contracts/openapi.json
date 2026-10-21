@@ -5434,8 +5434,8 @@
             "anyOf": [
               {
                 "enum": [
-                  "auto",
-                  "human"
+                  "human",
+                  "auto"
                 ],
                 "type": "string"
               },
