@@ -1301,7 +1301,7 @@ conversation_files = Table(
 # Thiết lập model của org (Spec 033, migration 0029): append-only, revision lớn nhất là hiện hành. Cột NULL = không ghi
 # đè: env (CAI_MODEL_MAX_OUTPUT_TOKENS, CAI_RUN_MAX_MODEL_STEPS, CAI_RUN_TREE_MAX_MODEL_STEPS, CAI_REASONING_SUMMARY) hoặc
 # model của từng agent. Run mới pin giá trị hiệu lực vào snapshot.
-# Spec 121 (migration 0080): khóa API riêng của org gốc (BYOK) cho một provider model. Space dùng khóa của org gốc. Khóa
+# Spec 121 (migration 0081): khóa API riêng của org gốc (BYOK) cho một provider model. Space dùng khóa của org gốc. Khóa
 # mã hóa phong bì (`governance/crypto.py`, ngữ cảnh {cai:org, cai:purpose=provider-key:<provider>}); không lưu bản rõ.
 # `key_last4` để hiển thị, `key_fingerprint` (12 ký tự hex đầu của SHA-256 khóa) làm id của mạch và bucket TPM.
 # `status` = `invalid` khi provider từ chối khóa lúc chạy (admin thấy ở Cài đặt; worker không dùng khóa đó nữa).
