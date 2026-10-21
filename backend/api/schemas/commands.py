@@ -22,6 +22,18 @@ class RenameConversationCommand(CommandModel):
     expected_version: Annotated[int, Field(ge=0)]
 
 
+FeedbackCategory = Literal["bug", "idea", "other"]
+
+
+class SubmitFeedbackCommand(CommandModel):
+    """Spec 140 §7: góp ý gửi admin. Web gửi kèm đường dẫn trang (không query) và phiên bản web; server lấy user agent."""
+
+    category: FeedbackCategory
+    message: Annotated[str, Field(min_length=1, max_length=4000)]
+    page_path: Annotated[str, Field(max_length=500)] | None = None
+    app_version: Annotated[str, Field(max_length=100)] | None = None
+
+
 class SetTypingCommand(CommandModel):
     """Spec 060: báo đang nhập (`true`, FE gửi lại định kỳ khi còn gõ) hoặc thôi nhập (`false`)."""
 

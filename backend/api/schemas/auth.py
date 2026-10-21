@@ -16,6 +16,9 @@ class AuthConfigView(ContractModel):
     google_enabled: bool
     # Bộ chọn người mẫu (`X-Dev-User`) chỉ khi `CAI_DEV_IDENTITY=1` ở local/test/demo (Q1).
     dev_identity_enabled: bool
+    # Spec 140 §7: trang Trợ giúp hiện link trang trạng thái / trung tâm trợ giúp ngoài khi deployment cấu hình.
+    status_page_url: str | None = None
+    help_center_url: str | None = None
 
 
 class AuthMeView(ContractModel):

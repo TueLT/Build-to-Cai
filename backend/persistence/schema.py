@@ -1492,6 +1492,35 @@ ticket_comments = Table(
     Index("ix_ticket_comments_org_ticket_seq", "org_id", "ticket_id", "created_seq"),
 )
 
+FEEDBACK_CATEGORIES = ("bug", "idea", "other")
+FEEDBACK_MESSAGE_MAX = 4000
+
+# Góp ý trong app (Spec 140 §7, migration 0078): lời nhắn người dùng gửi admin, kèm trang và phiên bản web lúc gửi. Như
+# ticket (Spec 087 §9): góp ý gửi trong space lưu ở org gốc (`org_id`) và ghi space ở `source_org_id` (NULL = org gốc),
+# để admin của org gốc đọc ở một chỗ. Không FK tới principals: người gửi trong space là principal của space.
+feedback = Table(
+    "feedback", metadata,
+    Column("feedback_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("source_org_id", Text),
+    Column("principal_id", Text, nullable=False),
+    Column("category", Text, nullable=False),
+    Column("message", Text, nullable=False),
+    Column("page_path", Text),
+    Column("app_version", Text),
+    Column("user_agent", Text),
+    _created(),
+    _created_seq(),
+    UniqueConstraint("org_id", "feedback_id"),
+    Index("ix_feedback_org_id_created_seq", "org_id", "created_seq"),
+    Index("ix_feedback_org_id_principal_id_created_at", "org_id", "principal_id", "created_at"),
+    CheckConstraint(_in("category", FEEDBACK_CATEGORIES), name="category"),
+    CheckConstraint(f"char_length(message) BETWEEN 1 AND {FEEDBACK_MESSAGE_MAX}", name="message_length"),
+    CheckConstraint("page_path IS NULL OR char_length(page_path) <= 500", name="page_path_length"),
+    CheckConstraint("app_version IS NULL OR char_length(app_version) <= 100", name="app_version_length"),
+    CheckConstraint("user_agent IS NULL OR char_length(user_agent) <= 300", name="user_agent_length"),
+)
+
 SESSION_AUTH_METHODS = ("google",)
 
 # Phiên đăng nhập cookie `cai_session` (Q9): chỉ lưu HMAC của token (khóa `CAI_SESSION_SECRET`), không lưu token.

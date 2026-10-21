@@ -38,6 +38,9 @@ class ResourceType(StrEnum):
     TICKET = "ticket"
     # Org con (space) của một org gốc (Spec 087 §6): resource_id = org_id của org cha; Template khai `org:self`.
     SPACE = "space"
+    # Góp ý trong app của một principal (Spec 140 §7): resource_id = principal_id người gửi; owner rule S2 cấp cho chính
+    # mình, Template không khai action này.
+    FEEDBACK = "feedback"
 
 
 class ActionKind(StrEnum):
@@ -103,6 +106,8 @@ class Action(StrEnum):
     # Mở và quản lý org con (space) từ màn Spaces của org cha (Spec 087 §6): chỉ số đếm, không đọc nội dung org con.
     # resource_id = org_id của org cha, Template khai `org:self`.
     SPACE_MANAGE = "space.manage"
+    # Gửi góp ý trong app (Spec 140 §7): resource_id = principal_id của chính mình (owner rule S2).
+    FEEDBACK_SUBMIT = "feedback.submit"
 
 
 @dataclass(frozen=True)
@@ -166,6 +171,8 @@ ACTION_REGISTRY: dict[Action, ActionSpec] = {
     Action.TICKET_MANAGE: ActionSpec(ResourceType.TICKET, _EXECUTION),
     # Spaces (Spec 087 §6): mỗi thao tác ghi bind digest; xem danh sách cũng kiểm action này (chỉ người quản lý space).
     Action.SPACE_MANAGE: ActionSpec(ResourceType.SPACE, _EFFECT),
+    # Góp ý (Spec 140 §7): chỉ là lời nhắn gửi admin, không đổi gì nên không bind digest, như tạo ticket.
+    Action.FEEDBACK_SUBMIT: ActionSpec(ResourceType.FEEDBACK, _EXECUTION),
 }
 
 

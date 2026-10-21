@@ -386,6 +386,27 @@ class AdminAuditPage(ContractModel):
     next_cursor: Cursor | None = None
 
 
+class AdminFeedbackView(ContractModel):
+    """Một góp ý (Spec 140 §7): `space_id`/`space_name` khi gửi từ một space của org gốc."""
+
+    feedback_id: OpaqueId
+    category: Literal["bug", "idea", "other"]
+    message: str
+    page_path: str | None = None
+    app_version: str | None = None
+    user_agent: str | None = None
+    author_id: str
+    author_name: str
+    space_id: str | None = None
+    space_name: str | None = None
+    created_at: UtcDatetime
+
+
+class AdminFeedbackPage(ContractModel):
+    items: list[AdminFeedbackView]
+    next_cursor: Cursor | None = None
+
+
 class AdminTemplateVersionView(ContractModel):
     version: int = Field(ge=1)
     template_id: str
