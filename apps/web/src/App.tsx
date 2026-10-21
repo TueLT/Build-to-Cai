@@ -60,6 +60,7 @@ import { EntityChipsProvider } from './components/workspace/EntityChips';
 import { OpenAgentProfileProvider } from './components/workspace/agentProfileLink';
 import type { TicketDraft } from './components/workspace/TicketsView';
 import { AdminAssistantContext, type AdminAssistant } from './components/workspace/adminAssistant';
+import { AccountContext, type Account } from './components/settings/accountContext';
 import { AdminOverviewPage, AdminTemplatePage, AdminView, AgentThreadView, MembersView, PageFallback, SettingsView, TicketsView }
   from './lazyPages';
 import { Inspector } from './components/workspace/Inspector';
@@ -810,11 +811,16 @@ function WorkspaceApp({
     viewAllLabel: canViewAdmin ? t('notifications.viewAllTickets') : undefined,
   };
 
+  // Spec 140 §4: người đang dùng cho Hồ sơ (Cài đặt), bảng lệnh và menu Trợ giúp.
+  const account = useMemo<Account>(() => ({ devUser, persona, authMethod, googleEmail, orgs, onLogout }),
+    [devUser, persona, authMethod, googleEmail, orgs, onLogout]);
+
   const pendingTaskCount = tasks.filter(
     (task) => task.assignee_ref === devUser && (task.status === 'open' || task.status === 'waiting')
   ).length;
 
   return (
+    <AccountContext.Provider value={account}>
     <AdminAssistantContext.Provider value={adminAssistant}>
       <DirectoryContext.Provider value={directory}>
         <PinnedAgentsContext.Provider value={pinnedAgents}>
@@ -1152,5 +1158,6 @@ function WorkspaceApp({
         </PinnedAgentsContext.Provider>
       </DirectoryContext.Provider>
     </AdminAssistantContext.Provider>
+    </AccountContext.Provider>
   );
 }

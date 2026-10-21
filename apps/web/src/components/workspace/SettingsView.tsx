@@ -2,8 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { sameJson } from '../../api/sameData';
 import { useTranslation } from 'react-i18next';
 import { formatDateTime } from '../../lib/locale';
-import { Navigate, NavLink, Route, Routes } from 'react-router-dom';
-import { Cpu, ListChecks, MessageSquare, Plug } from 'lucide';
 import {
   asApiError,
   ApiError,
@@ -15,8 +13,6 @@ import {
   type ApprovalMode,
   type ReasoningSummaryMode,
 } from '../../api/client';
-import { THEME_PREFERENCES, setThemePreference, useThemePreference } from '../../lib/theme';
-import { changeLanguage } from '../../i18n';
 import { useApprovalMode } from '../../api/useApprovalMode';
 import { CHAT_LAYOUTS, setChatLayout, useChatLayout, type ChatLayout } from '../../lib/chatLayout';
 import { CHAT_STYLES, setChatStyle, useChatStyle, type ChatStyle } from '../../lib/chatStyle';
@@ -25,8 +21,6 @@ import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { toast, toastApiError, toastSuccess } from '../common/Toaster';
 import { LoadingRegion } from '../common/Loading';
 import { Dropdown } from '../common/Dropdown';
-import { MorphIcon } from '../common/MorphIcon';
-import { ConnectionsView } from './ConnectionsView';
 import { fieldClass, sectionClass, sectionHeadingClass } from './AgentFormParts';
 import { useRefDisplay } from './identityDisplay';
 
@@ -38,16 +32,14 @@ function LastUpdated({ user, time }: { user: string; time: string }) {
 }
 
 /**
- * Trang "Cài đặt": menu con bên trái, mỗi mục một route.
- * - Model (`/settings`, Spec 033): thiết lập model của org — trần token mỗi lượt, model áp cho mọi agent, budget lượt
+ * Các mục của "Cài đặt" (khung trang và registry ở `components/settings/`, Spec 140 §4):
+ * - Model (`/settings/model`, Spec 033): thiết lập model của org — trần token mỗi lượt, model áp cho mọi agent, budget lượt
  *   model của một run và cả cây run, budget token một run/cả cây và thời gian chạy của cây (Spec 036), chế độ tóm tắt
- *   suy nghĩ — kèm lịch sử để dùng lại bản cũ. Hiện khi
- *   `GET /settings/model` trả 200 (`agent.configure` trên mọi agent).
- * - Kết nối (`/settings/connectors`, Spec 016/018): danh mục connector của deployment. Hiện khi `GET /connectors` trả
- *   200 (`connector.manage`).
+ *   suy nghĩ — kèm lịch sử để dùng lại bản cũ. Hiện khi `GET /settings/model` trả 200 (`agent.configure` trên mọi agent).
  * - Chế độ duyệt (`/settings/approval`, Spec 054 §1): chế độ của chính người dùng (`/me/preferences`), luôn hiện. Công tắc
  *   tắt `auto` cho cả org nằm ở mục Model (thiết lập org của Spec 033).
- * Menu chỉ ẩn/hiện theo các probe đó; mọi quyền và giới hạn vẫn kiểm ở server (mở thẳng URL thiếu quyền thì báo lỗi).
+ * - Giao diện chat (`/settings/appearance`): bố cục và style hội thoại của riêng trình duyệt này.
+ * Menu chỉ ẩn/hiện theo probe; mọi quyền và giới hạn vẫn kiểm ở server (mở thẳng URL thiếu quyền thì báo lỗi).
  */
 
 /** Giá trị Dropdown cho "không ghi đè"; không trùng model_ref/chế độ vì các giá trị đó không rỗng. */
@@ -102,44 +94,6 @@ export function useModelSettingsAccess(devUser: string): boolean | null {
   const probe = useApiResource((signal) => getModelSettings({ devUser, signal }).then(() => true), [devUser]);
   if (probe.data === true) return true;
   return probe.loading ? null : false;
-}
-
-export function SettingsView({ devUser }: { devUser: string }) {
-  const canEditModel = useModelSettingsAccess(devUser);
-  const { t } = useTranslation();
-  // Mục Kết nối luôn hiện (Spec 032: phần "Tài khoản của bạn" dành cho mọi member; phần quản trị trong trang
-  // tự ẩn khi GET /connectors trả 403). Mục Model chỉ hiện khi có quyền xem cấu hình model.
-  const sections = [
-    ...(canEditModel === true ? [{ to: '/settings', end: true, label: t('settings.nav.model'), icon: Cpu }] : []),
-    { to: '/settings/connectors', end: false, label: t('settings.nav.connectors'), icon: Plug },
-    { to: '/settings/approval', end: false, label: t('settings.nav.approval'), icon: ListChecks },
-    { to: '/settings/appearance', end: false, label: t('settings.nav.appearance'), icon: MessageSquare },
-  ];
-  return (
-    <div className="flex flex-col gap-6 md:flex-row md:items-start">
-      <nav aria-label={t('settings.navLabel')} className="flex gap-1 overflow-x-auto md:w-48 md:flex-none md:flex-col">
-        {sections.map((section) => (
-          <NavLink key={section.to} to={section.to} end={section.end}
-            className={({ isActive }) => `nav-item whitespace-nowrap ${isActive ? 'active' : ''}`}>
-            <MorphIcon icon={section.icon} size={16} />
-            <span className="flex-1 text-left">{section.label}</span>
-          </NavLink>
-        ))}
-      </nav>
-      <div className="min-w-0 flex-1">
-        <Routes>
-          {/* Có quyền Model thì vào thẳng mục đó; không thì vào Kết nối (luôn xem được phần của mình). Chờ probe
-              trả về rồi mới chọn — chuyển hướng lúc đang probe sẽ đẩy cả người có quyền Model sang Kết nối. */}
-          <Route index element={canEditModel === null ? <LoadingRegion loading label={t('settings.loading')} />
-            : canEditModel ? <ModelSettingsPanel devUser={devUser} /> : <Navigate to="/settings/connectors" replace />} />
-          <Route path="connectors" element={<ConnectionsView devUser={devUser} />} />
-          <Route path="approval" element={<ApprovalModeSettings />} />
-          <Route path="appearance" element={<ChatAppearanceSettings />} />
-          <Route path="*" element={<Navigate to="/settings" replace />} />
-        </Routes>
-      </div>
-    </div>
-  );
 }
 
 export function ModelSettingsPanel({ devUser }: { devUser: string }) {
@@ -452,54 +406,6 @@ function LayoutPreview({ layout }: { layout: ChatLayout }) {
   );
 }
 
-/** Giao diện sáng/tối của riêng trình duyệt này (`lib/theme`): theo hệ thống, sáng hoặc tối. */
-function ThemeSettings() {
-  const { t } = useTranslation();
-  const preference = useThemePreference();
-  return (
-    <section className={sectionClass} aria-label={t('settings.theme.title')}>
-      <h3 className={sectionHeadingClass}>{t('settings.theme.title')}</h3>
-      <p className="text-xs text-[var(--muted-foreground)]">{t('settings.theme.intro')}</p>
-      <div role="radiogroup" aria-label={t('settings.theme.title')} className="space-y-2">
-        {THEME_PREFERENCES.map((value) => (
-          <label key={value} className={`flex cursor-pointer items-start gap-2 rounded-lg border p-3 text-sm transition-colors ${
-            preference === value ? 'border-[var(--selected)] bg-[var(--selected-soft)]' : 'border-[var(--border)] hover:bg-[var(--secondary)]'}`}>
-            <input type="radio" name="theme" className="mt-0.5" value={value} checked={preference === value}
-              onChange={() => setThemePreference(value)} />
-            <span>
-              <span className="block font-medium">{t(`settings.theme.options.${value}.label`)}</span>
-              <span className="block text-xs text-[var(--muted-foreground)]">{t(`settings.theme.options.${value}.description`)}</span>
-            </span>
-          </label>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-/** Ngôn ngữ giao diện (vi/en) của riêng trình duyệt này (`i18n`): áp dụng ngay, không toast (như Chủ đề). */
-const LANGUAGES = ['vi', 'en'] as const;
-function LanguageSettings() {
-  const { t, i18n } = useTranslation();
-  const current = i18n.language.startsWith('vi') ? 'vi' : 'en';
-  return (
-    <section className={sectionClass} aria-label={t('settings.language.title')}>
-      <h3 className={sectionHeadingClass}>{t('settings.language.title')}</h3>
-      <p className="text-xs text-[var(--muted-foreground)]">{t('settings.language.intro')}</p>
-      <div role="radiogroup" aria-label={t('settings.language.title')} className="space-y-2">
-        {LANGUAGES.map((value) => (
-          <label key={value} className={`flex cursor-pointer items-start gap-2 rounded-lg border p-3 text-sm transition-colors ${
-            current === value ? 'border-[var(--selected)] bg-[var(--selected-soft)]' : 'border-[var(--border)] hover:bg-[var(--secondary)]'}`}>
-            <input type="radio" name="language" className="mt-0.5" value={value} checked={current === value}
-              onChange={() => changeLanguage(value)} />
-            <span className="block font-medium">{t(`settings.language.options.${value}.label`)}</span>
-          </label>
-        ))}
-      </div>
-    </section>
-  );
-}
-
 /** Kiểu bố cục hội thoại của riêng trình duyệt này (`lib/chatLayout`): Slack cột giữa, Slack sát trái hoặc hai phía (Messenger). */
 /** Thẻ lựa chọn (radio) của Cài đặt: nền luôn là nền trang, chỉ viền đổi màu khi rê chuột và khi được chọn. */
 function choiceCardClass(selected: boolean) {
@@ -512,8 +418,6 @@ export function ChatAppearanceSettings() {
   const layout = useChatLayout();
   return (
     <div className="max-w-2xl space-y-8">
-    <ThemeSettings />
-    <LanguageSettings />
     <section className={sectionClass} aria-label={t('settings.appearance.title')}>
       <h3 className={sectionHeadingClass}>{t('settings.appearance.title')}</h3>
       <p className="text-xs text-[var(--muted-foreground)]">{t('settings.appearance.intro')}</p>

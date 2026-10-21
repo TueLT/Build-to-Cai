@@ -2,7 +2,9 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { renderWithToaster } from '../../test/renderWithToaster';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ChatAppearanceSettings, ModelSettingsPanel, SettingsView } from './SettingsView';
+import { ChatAppearanceSettings, ModelSettingsPanel } from './SettingsView';
+import { SettingsView } from '../settings/SettingsPage';
+import { PreferencesSettings } from '../settings/PreferencesSettings';
 import { CHAT_LAYOUT_KEY, setChatLayout } from '../../lib/chatLayout';
 import { CHAT_STYLE_KEY, setChatStyle } from '../../lib/chatStyle';
 import { Sidebar } from './Sidebar';
@@ -179,25 +181,28 @@ describe('SettingsView (Spec 033)', () => {
       && !call.url.includes('revisions'))).toHaveLength(2));
   });
 
-  it('menu con: Model theo quyền probe, Kết nối luôn có; không có quyền Model thì vào thẳng mục Kết nối', async () => {
-    // Có quyền Model: hai mục con, mặc định mở Model.
+  it('menu hai nhóm (Spec 140 §4): Model theo quyền probe ở nhóm Tổ chức; /settings mở mục đầu tiên', async () => {
+    // Có quyền Model: năm mục Cá nhân + Model ở nhóm Tổ chức.
     stubFetch((url, init) => url.endsWith('/api/v1/connectors')
       ? jsonResponse({ template_version: 1, items: [] })
       : url.endsWith('/api/v1/connectors/my')
         ? jsonResponse({ template_version: 1, subject: MANAGER, items: [] }) : settingsHandler(VIEW)(url, init));
     const { unmount } = render(
-      <MemoryRouter initialEntries={['/settings']}>
+      <MemoryRouter initialEntries={['/settings/model']}>
         <Routes><Route path="/settings/*" element={<SettingsView devUser={MANAGER} />} /></Routes>
       </MemoryRouter>);
     const nav = screen.getByRole('navigation', { name: 'Mục cài đặt' });
-    // Mục Model hiện sau khi probe quyền trả về (bất đồng bộ).
-    await waitFor(() => expect(within(nav).getAllByRole('link').map((link) => link.textContent)).toEqual(['Model', 'Kết nối', 'Chế độ duyệt', 'Giao diện']));
+    // Mục Model hiện sau khi probe quyền trả về (bất đồng bộ); mở thẳng URL lúc đang probe không bị đẩy đi.
+    await waitFor(() => expect(within(nav).getAllByRole('link').map((link) => link.textContent))
+      .toEqual(['Hồ sơ', 'Tùy chọn', 'Kết nối', 'Chế độ duyệt', 'Giao diện chat', 'Model']));
+    expect(within(within(nav).getByRole('group', { name: 'Tổ chức' })).getAllByRole('link').map((link) => link.textContent))
+      .toEqual(['Model']);
     expect(await screen.findByRole('spinbutton', { name: /token đầu ra/ })).toBeInTheDocument();
     fireEvent.click(within(nav).getByRole('link', { name: 'Kết nối' }));
     expect(await screen.findByRole('heading', { name: 'Tài khoản Google của bạn' })).toBeInTheDocument();
     unmount();
 
-    // Không có quyền Model: chỉ còn mục Kết nối (phần "Tài khoản của bạn" của Spec 032 ai cũng xem được).
+    // Không có quyền Model: không có nhóm Tổ chức; /settings mở Hồ sơ; URL Model chuyển về trang đầu.
     stubFetch((url) => url.endsWith('/api/v1/connectors')
       ? jsonResponse({ template_version: 1, items: [] })
       : url.endsWith('/api/v1/connectors/my')
@@ -205,12 +210,14 @@ describe('SettingsView (Spec 033)', () => {
         : url.endsWith('/api/v1/settings/model/revisions')
           ? jsonResponse(HISTORY) : errorResponse(403, 'forbidden', 'Không có quyền'));
     render(
-      <MemoryRouter initialEntries={['/settings']}>
+      <MemoryRouter initialEntries={['/settings/model']}>
         <Routes><Route path="/settings/*" element={<SettingsView devUser={MANAGER} />} /></Routes>
       </MemoryRouter>);
-    expect(within(screen.getByRole('navigation', { name: 'Mục cài đặt' })).getAllByRole('link').map((link) => link.textContent))
-      .toEqual(['Kết nối', 'Chế độ duyệt', 'Giao diện']);
-    expect(await screen.findByRole('heading', { name: 'Tài khoản Google của bạn' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Hồ sơ' })).toHaveAttribute('aria-current', 'page'));
+    const navWithout = screen.getByRole('navigation', { name: 'Mục cài đặt' });
+    expect(within(navWithout).getAllByRole('link').map((link) => link.textContent))
+      .toEqual(['Hồ sơ', 'Tùy chọn', 'Kết nối', 'Chế độ duyệt', 'Giao diện chat']);
+    expect(within(navWithout).queryByRole('group', { name: 'Tổ chức' })).not.toBeInTheDocument();
     expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
   });
 
@@ -307,11 +314,15 @@ describe('ChatAppearanceSettings', () => {
         <Routes><Route path="/settings/*" element={<SettingsView devUser={MANAGER} />} /></Routes>
       </MemoryRouter>);
     expect(await screen.findByRole('radiogroup', { name: 'Giao diện chat' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Giao diện' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Giao diện chat' })).toHaveAttribute('aria-current', 'page');
   });
 
+});
+
+
+describe('PreferencesSettings (Spec 140 D7)', () => {
   it('chọn English đổi ngôn ngữ ngay, rồi trả về Tiếng Việt', async () => {
-    renderWithToaster(<ChatAppearanceSettings />);
+    renderWithToaster(<PreferencesSettings />);
     try {
       fireEvent.click(screen.getByRole('radio', { name: 'English' }));
       expect(await screen.findByRole('radiogroup', { name: 'Language' })).toBeInTheDocument();
@@ -320,5 +331,15 @@ describe('ChatAppearanceSettings', () => {
       fireEvent.click(screen.getByRole('radio', { name: 'Tiếng Việt' }));
     }
     expect(await screen.findByRole('radiogroup', { name: 'Ngôn ngữ' })).toBeInTheDocument();
+  });
+
+  it('chọn giao diện tối lưu trên trình duyệt', () => {
+    renderWithToaster(<PreferencesSettings />);
+    try {
+      fireEvent.click(screen.getByRole('radio', { name: /^Tối/ }));
+      expect(window.localStorage.getItem('cai-theme')).toBe('dark');
+    } finally {
+      fireEvent.click(screen.getByRole('radio', { name: /^Theo hệ thống/ }));
+    }
   });
 });

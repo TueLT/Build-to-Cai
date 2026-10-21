@@ -11,7 +11,7 @@ import { Skeleton, SkeletonList } from './components/common/Loading';
 const loaders = {
   members: () => import('./components/workspace/MembersView'),
   admin: () => import('./components/workspace/AdminView'),
-  settings: () => import('./components/workspace/SettingsView'),
+  settings: () => import('./components/settings/SettingsPage'),
   tickets: () => import('./components/workspace/TicketsView'),
   thread: () => import('./components/workspace/AgentThreadView'),
 };

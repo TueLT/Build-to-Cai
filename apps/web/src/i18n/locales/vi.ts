@@ -1359,7 +1359,26 @@ export const vi = {
   },
   settings: {
     navLabel: 'Mục cài đặt',
-    nav: { model: 'Model', connectors: 'Kết nối', approval: 'Chế độ duyệt', appearance: 'Giao diện' },
+    nav: {
+      profile: 'Hồ sơ', preferences: 'Tùy chọn', connectors: 'Kết nối', approval: 'Chế độ duyệt', appearance: 'Giao diện chat',
+      model: 'Model',
+    },
+    // Spec 140 §4: hai nhóm mục của Cài đặt.
+    groups: { personal: 'Cá nhân', org: 'Tổ chức' },
+    backToList: 'Cài đặt',
+    profile: {
+      title: 'Hồ sơ',
+      email: 'Email',
+      noEmail: 'Chưa có email',
+      signIn: 'Đăng nhập bằng',
+      methods: { google: 'Tài khoản Google', dev: 'Người dùng mẫu (môi trường thử)' },
+      org: 'Tổ chức',
+      position: 'Vị trí',
+      reportsTo: 'Báo cáo cho',
+      managedByAdmin: 'Tên, vị trí và tuyến báo cáo do quản trị viên của tổ chức quản lý.',
+      signOutTitle: 'Đăng xuất',
+      signOutIntro: 'Đăng xuất khỏi cAI trên trình duyệt này.',
+    },
     intro: 'Thiết lập model cho mọi agent của org. Giá trị của deployment là mặc định và là trần: org chỉ hạ xuống, không nâng lên. Lượt chạy mới dùng thiết lập đã lưu; lượt chạy đang diễn ra giữ thiết lập lúc bắt đầu.',
     loading: 'Đang tải cài đặt…',
     sections: {

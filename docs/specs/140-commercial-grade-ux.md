@@ -1,0 +1,251 @@
+# SPEC 140 — UX mức thương mại (bước 8 của kế hoạch production)
+
+- Trạng thái: **Approved** 21/10/2026, quyết định theo phê duyệt thường trực của owner ngày 21/10 cho vòng 1 ("Approve
+  everything for me while executing the plan"; Q&A của rule 6 được miễn cho kế hoạch này).
+- Issue/PR: các PR của bước 8 (bảng ở §12).
+- Owner và nhóm phối hợp: FE (chủ), BE (feedback, preference thông báo); phối hợp bước 3 (phiên, dữ liệu), bước 4 (usage,
+  BYOK), bước 5 (máy tính của agent), bước 7 (lịch chạy, hoạt động, gửi email/web push).
+- Người/ngày phê duyệt: owner (Project Lead), phê duyệt thường trực 21/10/2026.
+- Nghiên cứu: audit UX `/mnt/project-files/reviews/ux-gap-audit/README.md` (28 gap, ảnh chụp, quét axe); north-star map
+  của bước 1 `/mnt/project-files/research/north-star/` (bổ sung khi có).
+- Kế hoạch: `/mnt/project-files/plans/cai-production-plan.md` §4 (check E1–E6, H2) và §7 (bước 8).
+
+## Bối cảnh
+
+Owner (21/10/2026): "Other than the pieces that need my attention, i want everything else to be production grade
+especially the FE UX", lấy Grok Bot (xAI) và dots (OpenAI) làm north star về tính năng và UX nhưng **giữ phong cách hình
+ảnh hiện tại** (style Ink, PR #241). Mục tiêu bước 8: chủ một doanh nghiệp nhỏ tự dùng được cAI không cần ai hướng dẫn,
+trên máy tính và điện thoại, bằng tiếng Việt hoặc tiếng Anh.
+
+Audit ngày 21/10 trên `main` `5e0a2f1` cho thấy luồng hội thoại, style và layout điện thoại đã tốt; thiếu các lớp mà một
+SaaS thương mại luôn có: lần chạy đầu, lỗi thân thiện và trạng thái mất mạng, bảng lệnh và phím tắt, trung tâm tài khoản,
+hộp việc cần duyệt, trợ giúp và góp ý, và các check tự động về accessibility, tốc độ, i18n.
+
+## Mục tiêu
+
+1. Người mới vào thấy agent giới thiệu mình và gợi ý việc đầu tiên; có danh sách "Bắt đầu" tới khi xong các bước đầu.
+2. Lỗi, mất mạng, không có quyền, trang không tồn tại đều có màn thân thiện kèm đường quay lại; không còn chữ kỹ thuật
+   ("danh tính", "Technical details") trước mắt người dùng nghiệp vụ.
+3. Tìm và đi tới mọi thứ bằng bảng lệnh (Ctrl/⌘ K) và phím tắt; `?` mở danh sách phím tắt.
+4. Cài đặt là trung tâm tài khoản: hồ sơ, tùy chọn (ngôn ngữ, giao diện), thông báo, kết nối, chế độ duyệt, phiên đăng
+   nhập, usage, và phần của org (model, khóa provider, dữ liệu).
+5. Một hộp "Cần bạn xử lý" gom mọi duyệt, câu hỏi và lựa chọn đang chờ người xem.
+6. Trợ giúp, góp ý trong app và link trang trạng thái (E6).
+7. Check tự động: axe không có lỗi serious/critical trên trang hành trình (E4), Core Web Vitals và ngân sách bundle (E5),
+   key i18n và chữ chưa dịch (i18n).
+8. Hành trình J1–J8 chạy được ở vi và en, desktop và mobile (E2, cùng bước 0).
+
+## Ngoài phạm vi
+
+- Không đổi phong cách hình ảnh (màu, font theo ADR 015, logo, mascot, bố cục sidebar + nội dung).
+- Không làm backend của phiên, xuất/xóa dữ liệu (bước 3), usage/BYOK (bước 4), lịch chạy, hoạt động nền, gửi email/web
+  push (bước 7), máy tính của agent (bước 5). Bước 8 làm UI cuối trên API của các bước đó (§9).
+- Không làm app di động native; web responsive là đích cho điện thoại (dots chỉ hỗ trợ app, Grok Bot có app; cAI dùng
+  web, có thể đóng gói PWA ở vòng sau).
+- Không làm gọi thoại hai chiều với agent (dots có "call"); chỉ đọc chính tả vào ô nhập (§8).
+
+## Quyết định (phê duyệt thường trực 21/10)
+
+| # | Quyết định | Lý do và nguồn |
+|---|---|---|
+| D1 | Agent tự giới thiệu và gợi ý việc đầu tiên ngay trong hội thoại trống, không dùng tour nhiều bước | dots: "Hi, I'm your dot…", gợi ý cách giúp từ ngữ cảnh. Tour dạng tooltip bị bỏ qua nhiều (NN/g "Onboarding tutorials vs contextual help"); gợi ý ngay chỗ làm việc có hiệu quả hơn |
+| D2 | Gợi ý lấy từ Template (`starters` của agent, tùy chọn) rồi tới skill đã bind (tên + mô tả), cuối cùng là mô tả agent; không gọi model để sinh gợi ý | Platform-first: Template quyết định nội dung, core không chứa chữ của kịch bản; không tốn token, không trễ |
+| D3 | Danh sách "Bắt đầu" (checklist) trên Trang chính, tính từ dữ liệu thật (đã kết nối tài khoản, đã giao việc, đã có kết quả, đã chọn chế độ duyệt), ẩn được, tự ẩn khi xong | Mẫu checklist của Linear, Slack, Notion; Grok Bot: "Create a Bot, describe the job, and grant access as it asks" |
+| D4 | Bảng lệnh Ctrl/⌘ K: đi tới trang, hội thoại, agent, thành viên, việc; thao tác (hội thoại mới, đổi ngôn ngữ/giao diện, trợ giúp, góp ý, đăng xuất). Tìm trên dữ liệu đã tải, khớp không dấu | Chuẩn của Linear, Slack, GitHub, Vercel; tiếng Việt cần khớp không dấu ("tong quan" khớp "Tổng quan") |
+| D5 | Phím tắt: Ctrl/⌘ K bảng lệnh, `?` danh sách phím tắt, `/` focus ô nhập, `g` rồi `h`/`t`/`m`/`s`/`i` đi tới Trang chính/Công việc/Thành viên/Cài đặt/Cần xử lý, `n` hội thoại mới. Phím một chữ chỉ chạy khi không gõ trong ô nhập | Kiểu "g then x" của GitHub, Linear, Gmail; WCAG 2.1.4 (phím một ký tự phải tắt được hoặc chỉ chạy khi focus đúng chỗ) |
+| D6 | Cài đặt thành trung tâm tài khoản với registry các mục (§4), chia "Cá nhân" và "Tổ chức"; mục nào API chưa có (hoặc 403/404) thì không hiện | Bước 3, 4, 7 thêm mục bằng một dòng registry; không có đường code giả trong build production |
+| D7 | Ngôn ngữ và giao diện sáng/tối chuyển sang mục "Tùy chọn"; ngôn ngữ lưu cả ở server (`locale` trong preference) để email và thông báo gửi đúng ngôn ngữ | Người mới tìm ngôn ngữ ở tài khoản, không ở "Giao diện chat"; email của bước 7 cần ngôn ngữ người nhận |
+| D8 | Preference thông báo lưu ở server theo người (kênh email, trình duyệt; theo nhóm: duyệt, câu hỏi, kết quả, nhắc tên, ticket, lịch chạy). Trong app luôn bật, và duyệt/câu hỏi không tắt được ở trong app | Nguyên tắc sản phẩm 2: chỗ con người quyết định phải nổi rõ; Slack/Linear cho tắt từng kênh nhưng giữ inbox |
+| D9 | Thông báo trình duyệt (Notification API) khi tab ẩn và có thông báo mới qua SSE; xin quyền chỉ khi người dùng bật trong Cài đặt | Grok Bot "comes back when something needs your approval"; xin quyền theo ngữ cảnh (web.dev permission UX) |
+| D10 | Hộp "Cần bạn xử lý" là trang `/inbox`: duyệt, câu hỏi, lựa chọn, ticket được trả lời; mục điều hướng có số đếm | dots: Activity gồm "requests for input"; gom một chỗ thay vì chuông + widget + từng hội thoại |
+| D11 | Lỗi: error boundary cho từng vùng trang và toàn app (thử lại, về Trang chính, gửi góp ý kèm mã lỗi); banner mất mạng; trang 404; trang "không có quyền" thay banner đỏ thô cho người không có quyền | Mẫu của GitHub, Linear; NN/g "Error message guidelines" (nói chuyện gì xảy ra, làm gì tiếp, không đổ lỗi) |
+| D12 | Góp ý trong app: hộp thoại (loại: lỗi, ý tưởng, khác; nội dung; đính kèm đường dẫn trang và phiên bản app), lưu DB, admin xem ở Quản trị; không gửi ra ngoài | E6; dữ liệu ở lại trong org (PDPL), không cần dịch vụ ngoài |
+| D13 | Trợ giúp: menu "Trợ giúp" ở chân sidebar: trung tâm trợ giúp (URL cấu hình `VITE_CAI_HELP_URL`, mặc định trang hướng dẫn trong app), phím tắt, góp ý, trang trạng thái (`VITE_CAI_STATUS_URL`, ẩn khi chưa cấu hình), điều khoản và quyền riêng tư (trang `/legal/*` của bước 3) | Trang trạng thái là dịch vụ ngoài (owner chọn, ghi ở owner-actions) |
+| D14 | Đọc chính tả trong ô nhập bằng Web Speech API của trình duyệt (vi-VN / en-US theo ngôn ngữ giao diện), nút micro chỉ hiện khi trình duyệt hỗ trợ; âm thanh do trình duyệt xử lý, cAI không lưu | Grok Bot: "Type, dictate, or start a voice chat"; không cần backend; nói rõ trong tooltip là trình duyệt xử lý giọng nói |
+| D15 | Accessibility: axe-core trong Playwright trên trang hành trình, 0 lỗi serious/critical là cổng merge; sửa lỗi hiện có (2.5.3 Label in Name, tương phản) | E4, WCAG 2.1 AA |
+| D16 | Tốc độ: đo LCP, CLS, INP bằng `web-vitals` trên build production (vite preview) với CPU chậm 4× trong Playwright; ngân sách JS ban đầu ≤ 300 KB gzip, mỗi chunk tải muộn ≤ 120 KB gzip, test fail khi vượt | E5; ngưỡng "good" của web.dev (LCP ≤ 2,5 s, INP ≤ 200 ms, CLS ≤ 0,1) |
+| D17 | i18n: test fail khi thiếu key ở vi hoặc en, khi chuỗi en còn chữ tiếng Việt, khi `t(key, 'mặc định')` có fallback tiếng Việt, và khi JSX có chữ tiếng Việt viết cứng | Bắt lỗi trước người dùng; review chữ tiếng Việt theo `docs/ux/i18n-glossary.md` |
+| D18 | Đổi tên hội thoại (PATCH title) và tìm hội thoại qua bảng lệnh | Audit G15; Claude/ChatGPT đều có |
+
+## 1. Lần chạy đầu (D1–D3)
+
+- **Giới thiệu của agent.** Hội thoại trống với một agent hiện thẻ giới thiệu: mascot, tên, vị trí, một câu "Tôi là …,
+  tôi có thể giúp …" (mô tả của agent trong Template; thiếu thì câu chung), và tối đa 4 gợi ý dạng nút. Bấm gợi ý điền vào ô
+  nhập (không gửi ngay) để người dùng sửa trước khi gửi.
+- **Nguồn gợi ý** theo thứ tự: `starters` (danh sách chuỗi, tối đa 6, mỗi chuỗi ≤ 200 ký tự) khai trong agent của
+  Template; skill đã bind của agent (`Dùng skill {tên}: {mô tả ngắn}`); không có gì thì không hiện gợi ý. API: thêm
+  `starters: list[str]` vào cấu hình agent (`GET /agents/{id}/configuration`), validate ở template loader.
+- **"Bắt đầu" trên Trang chính** (widget hệ thống, đầu trang, cho người mới): các bước, mỗi bước có nút đi tới chỗ làm:
+  1. Giao việc đầu tiên cho agent (có hội thoại nào chưa).
+  2. Kết nối tài khoản (có connector cá nhân trong danh mục thì: đã kết nối ít nhất một).
+  3. Chọn chế độ duyệt (đã lưu preference).
+  4. Xem một kết quả (có task hoàn tất).
+  Ẩn bằng nút "Ẩn" (lưu ở `localStorage` theo người, vì chỉ là tiện ích hiển thị); xong cả bốn thì tự ẩn.
+
+## 2. Lỗi, mất mạng, không có quyền (D11)
+
+- `ErrorBoundary` (component chung) bọc nội dung trang (theo `location.key`, đổi trang thì reset) và toàn app. Màn lỗi:
+  tiêu đề, một câu, nút "Thử lại", "Về Trang chính", "Gửi góp ý" (điền sẵn mã lỗi); chi tiết kỹ thuật chỉ ở `console`.
+- Banner mất mạng: theo `navigator.onLine` và lỗi mạng của `fetch`; "Bạn đang ngoại tuyến. cAI sẽ tự kết nối lại." Có
+  mạng lại thì banner đổi sang "Đã kết nối lại" rồi ẩn, dữ liệu đọc lại một lần. Ô nhập vẫn gõ được; nút gửi tắt và nói lý
+  do.
+- Trang 404 cho đường dẫn không tồn tại (thay chuyển hướng im lặng).
+- Không có quyền: route `/admin`, `/overview`, `/template`, `/tickets` khi probe trả 403 hiện trang "Bạn không có quyền
+  xem trang này" kèm người có thể cấp quyền (admin của org) và nút quay lại; không hiện các bảng lỗi đỏ.
+- `ApiStateBanner`: chữ thân thiện theo mã lỗi; "Chi tiết kỹ thuật" chỉ hiện cho người có `admin.view`.
+
+## 3. Bảng lệnh và phím tắt (D4, D5)
+
+- Component `CommandPalette` (dialog, `role="dialog"` + combobox + listbox theo mẫu ARIA APG), mở bằng Ctrl/⌘ K, nút tìm ở
+  sidebar và mục trong menu Trợ giúp. Nhóm kết quả: Đi tới, Hội thoại, Agent, Thành viên, Công việc, Thao tác. Khớp
+  không dấu, không phân biệt hoa thường, ưu tiên khớp đầu từ. Mũi tên chọn, Enter mở, Esc đóng và trả focus.
+- Dữ liệu: danh sách đã tải (danh bạ, hội thoại, task trang đầu); không thêm API tìm kiếm ở vòng này.
+- `ShortcutsDialog` liệt kê phím tắt theo hệ điều hành (⌘ trên macOS, Ctrl nơi khác).
+- Hook `useHotkeys` chung: bỏ qua khi đang gõ (`input`, `textarea`, `contenteditable`), khi đang mở dialog, và khi có
+  phím bổ trợ không khớp.
+
+## 4. Trung tâm tài khoản (D6–D9)
+
+Registry `apps/web/src/components/settings/sections.tsx`: mỗi mục `{ id, path, group: 'personal' | 'org', labelKey, icon,
+element, useVisible? }`. `useVisible` là hook probe quyền/API (trả `null` khi đang probe, `false` thì ẩn). Thứ tự hiện:
+
+| Nhóm | Mục | Đường dẫn | Ai thấy | Nguồn |
+|---|---|---|---|---|
+| Cá nhân | Hồ sơ | `/settings/profile` | mọi người | `GET /auth/me`, danh bạ; sửa tên hiển thị không có ở vòng này (do admin) |
+| Cá nhân | Tùy chọn | `/settings/preferences` | mọi người | ngôn ngữ (server + trình duyệt), giao diện sáng/tối |
+| Cá nhân | Thông báo | `/settings/notifications` | mọi người | §5 |
+| Cá nhân | Kết nối | `/settings/connectors` | mọi người | có sẵn (Spec 016, 032) |
+| Cá nhân | Chế độ duyệt | `/settings/approval` | mọi người | có sẵn (Spec 054) |
+| Cá nhân | Giao diện chat | `/settings/appearance` | mọi người | có sẵn (bố cục, kiểu chat) |
+| Cá nhân | Phiên đăng nhập | `/settings/sessions` | đăng nhập Google | bước 3 (§9) |
+| Cá nhân | Usage | `/settings/usage` | mọi người | bước 4 (§9) |
+| Tổ chức | Model | `/settings` (index, như cũ) | có quyền model | có sẵn (Spec 033) |
+| Tổ chức | Khóa provider | `/settings/providers` | admin | bước 4 (§9) |
+| Tổ chức | Dữ liệu | `/settings/data` | admin org gốc | bước 3 (§9) |
+
+Trên điện thoại, danh sách mục là trang đầu của `/settings` (như iOS Settings); chọn mục thì vào trang của mục, có nút
+quay lại.
+
+## 5. Preference thông báo (D8, D9)
+
+- Mở rộng `user_preferences` (migration mới): cột `locale` (`vi` | `en`, mặc định null = theo trình duyệt) và
+  `notification_preferences` (JSONB, mặc định `{}` = mặc định của platform).
+- `GET /api/v1/me/preferences` trả thêm `locale` và `notification_preferences`:
+  `{ channels: { in_app: true, email: bool, browser: bool }, categories: { approvals|questions|task_results|mentions|tickets|routines: { email: bool, browser: bool } } }`.
+  Mặc định: email bật cho approvals, questions, tickets; tắt cho task_results, mentions, routines; browser tắt hết tới khi
+  người dùng bật.
+- `PUT /api/v1/me/preferences`: `approval_mode` thành tùy chọn (thiếu = giữ nguyên); thêm `locale`,
+  `notification_preferences` (tùy chọn). Cùng `preference.write`, `expected_version`, Idempotency-Key, audit
+  `preference.updated` với `reason_code` theo trường đổi.
+- Helper backend `notification_preferences.allows(conn, org_id, principal_id, kind, channel) -> bool` cho sender email
+  và web push của bước 7; `in_app` luôn `True`. Map `kind` → nhóm: `approval.*` → approvals, `room.question`,
+  `request.question*` → questions, `task.*`/`effect.*` → task_results, `room.mention` → mentions, `ticket.*` → tickets,
+  `routine.*` → routines; kind lạ → approvals (an toàn: vẫn báo).
+- FE: mục "Thông báo" bật/tắt từng kênh × nhóm; bật "trình duyệt" thì xin `Notification.requestPermission()`; bị từ chối
+  thì nói cách mở lại trong trình duyệt. Khi tab ẩn và SSE báo thông báo mới thuộc nhóm đã bật, hiện thông báo hệ thống;
+  bấm vào thì mở đúng chỗ.
+
+## 6. Hộp "Cần bạn xử lý" (D10)
+
+- Trang `/inbox`, mục điều hướng "Cần bạn xử lý" có số đếm (số thông báo chưa đọc thuộc approvals + questions + tickets).
+- Nội dung: thông báo chưa đọc của viewer nhóm theo loại (Chờ duyệt, Agent hỏi, Ticket), mỗi dòng: agent/người, tóm tắt
+  một dòng (Spec 097), thời gian tương đối, nút mở đúng hội thoại/thẻ duyệt. Có tab "Đã xử lý" (đã đọc, 30 ngày).
+- Dùng API thông báo có sẵn (`GET /notifications`), không thêm bảng.
+
+## 7. Trợ giúp và góp ý (D12, D13)
+
+- Menu "Trợ giúp" ở chân sidebar (cạnh thẻ tài khoản): Trung tâm trợ giúp, Phím tắt, Gửi góp ý, Trạng thái hệ thống
+  (khi cấu hình), Điều khoản, Quyền riêng tư.
+- Trung tâm trợ giúp trong app: trang `/help` với các bài ngắn (bắt đầu, giao việc, duyệt, kết nối tài khoản, thông báo,
+  phím tắt), vi và en, tìm được từ bảng lệnh. `VITE_CAI_HELP_URL` thay bằng trang ngoài khi owner có.
+- Góp ý: bảng `feedback` (org_id, feedback_id, principal_id, category `bug|idea|other`, message ≤ 4000 ký tự, page_path,
+  app_version, user_agent rút gọn, created_at). `POST /api/v1/feedback` (owner rule S2 `feedback.submit`, resource_id =
+  chính mình, Idempotency-Key, audit `feedback.submitted`); `GET /api/v1/admin/feedback` (`admin.view`, phân trang). Tab
+  "Góp ý" trong Quản trị. Giới hạn: 20 góp ý mỗi người mỗi ngày (429 `feedback_rate_limited`).
+
+## 8. Đọc chính tả (D14)
+
+Nút micro trong `ChatComposer` khi `window.SpeechRecognition || window.webkitSpeechRecognition` có; bấm để bắt đầu/dừng,
+chữ tạm hiện mờ rồi chèn vào vị trí con trỏ; `lang` theo ngôn ngữ giao diện; lỗi quyền micro thì toast hướng dẫn.
+
+## 9. Hợp đồng với các bước khác (đã thống nhất 21/10)
+
+- **Bước 3 (phiên, dữ liệu):** `GET /api/v1/me/sessions` → `{items:[{session_id, current, auth_method, created_at,
+  last_seen_at?, expires_at, user_agent?, ip_hint?}]}`; `DELETE /api/v1/me/sessions/{id}` → 204 (404
+  `session_not_found`; xóa phiên hiện tại thì xóa cookie); `POST /api/v1/me/sessions/revoke-others` → `{revoked}`.
+  Đăng nhập người mẫu không có dòng phiên. `POST /api/v1/org/exports` (`org.export`) → 202 `{export_id, status}`, 409
+  `export_in_progress`; `GET /api/v1/org/exports` → `{items:[{export_id, status, requested_by, created_at, finished_at,
+  size_bytes, download_url, expires_at, error_code}]}`; thông báo `org.export_ready`. `GET /api/v1/org/deletion` →
+  `{status: none|scheduled, scheduled_for, requested_by, requested_at}`; `POST {confirm_org_name}` → 202 (30 ngày ân hạn),
+  422 `confirm_name_mismatch`, 409 `deletion_scheduled`; `DELETE` → 204, 409 `no_deletion_scheduled`. Trang công khai
+  `/legal/terms`, `/legal/privacy`, `/legal/data-deletion` (`?lang=en`).
+- **Bước 4 (usage, BYOK):** `GET /api/v1/usage/summary` → `{period_start, period_end, resets_at, spent_usd, cap_usd|null,
+  state: ok|warning|capped, warning_ratio, currency}` cho mọi member (space dùng chung cap của org gốc);
+  `GET /api/v1/usage/breakdown?period=YYYY-MM` (admin). Chạm cap: HTTP 402 `usage_cap_reached` kèm `resets_at`,
+  `cap_usd`; cùng mã trong `error_code` của run. BYOK: `GET|PUT|DELETE /api/v1/org/provider-keys/{provider}` →
+  `{provider, configured, last4, validated_at, status}`. UI: đồng hồ usage ở sidebar, thông báo cap trong ô nhập, mục
+  Usage và Khóa provider.
+- **Bước 7:** lịch chạy ở tab `/tasks/scheduled`, hoạt động theo agent ở hồ sơ agent; sender email/web push gọi
+  `notification_preferences.allows`. Bước 8 làm giới thiệu agent + gợi ý (§1) và `/inbox` (§6).
+- **Bước 5:** live view, "Điều khiển" / "Trả quyền điều khiển" trong hội thoại; bước 8 làm lớp hoàn thiện cuối khi API có.
+
+## 10. Accessibility, tốc độ, i18n (D15–D17)
+
+- `tests/e2e/a11y.spec.ts`: đăng nhập từng persona, mở trang hành trình (Trang chính, hội thoại có câu trả lời, Công việc,
+  Thành viên, Cài đặt từng mục, Cần xử lý, Trợ giúp, bảng lệnh mở, Quản trị cho admin), chạy axe (`wcag2a`, `wcag2aa`,
+  `wcag21a`, `wcag21aa`), fail khi có `serious`/`critical`; cả 1440×900 và 390×844, cả vi và en.
+- `tests/e2e/web-vitals.spec.ts` chạy trên build production (`vite preview`) với CPU chậm 4× (CDP): LCP ≤ 2500 ms,
+  CLS ≤ 0,1 trên Trang chính và hội thoại; INP ≤ 200 ms cho mở bảng lệnh, gõ trong ô nhập, đổi trang.
+- `apps/web/scripts/check-bundle.mjs` (`npm run check:bundle`, chạy sau `npm run build`): JS ban đầu (index + chunk
+  import tĩnh) ≤ 300 KB gzip, chunk khác ≤ 120 KB gzip; in bảng và fail khi vượt.
+- `apps/web/src/i18n/strings.test.ts`: key en/vi trùng nhau (lá), chuỗi en không có dấu tiếng Việt (trừ danh sách cho
+  phép: tên riêng, ví dụ), không có `t('…', '…')` fallback, JSX không có chữ tiếng Việt viết cứng.
+
+## Acceptance criteria
+
+1. Người mới (không hội thoại nào) mở hội thoại với agent thấy thẻ giới thiệu và gợi ý; bấm gợi ý điền vào ô nhập.
+2. Trang chính có "Bắt đầu" với 4 bước tính từ dữ liệu thật; ẩn được; tự ẩn khi xong.
+3. Lỗi render ở một trang không làm trắng app; mất mạng hiện banner, có lại thì tự đọc lại; URL lạ hiện 404; người không
+   có quyền vào `/admin` thấy trang "không có quyền", không thấy banner đỏ.
+4. Ctrl/⌘ K mở bảng lệnh tìm được trang, hội thoại, agent, thành viên, việc (không dấu); `?` mở phím tắt; phím một chữ
+   không chạy khi đang gõ.
+5. Cài đặt có hai nhóm Cá nhân/Tổ chức theo registry; Hồ sơ, Tùy chọn, Thông báo dùng được; ngôn ngữ lưu ở server;
+   preference thông báo lưu được với `expected_version`, có audit, có test route authorization.
+6. `/inbox` liệt kê việc chờ người xem, mở đúng chỗ, số đếm khớp chuông.
+7. Góp ý gửi được từ mọi trang, admin xem được; route có dòng trong `route_authorization.py`; giới hạn mỗi ngày.
+8. axe: 0 serious/critical trên trang hành trình ở vi/en, desktop/mobile. Web vitals và ngân sách bundle đạt (§10).
+9. Test i18n (§10) xanh; review chữ tiếng Việt xong.
+10. Mọi tính năng trên chạy ở 390×844 không tràn ngang.
+
+## Verification
+
+Theo rule 8 và rule 18: test đích khi làm; trước merge chạy `npm run build`, `npm run check:bundle`, `npm test`,
+`npm run test:api`, `npm run test:db`, Playwright pass (a11y, web vitals, luồng của PR) với ảnh chụp trong
+`/mnt/project-files/reviews/step-8/`. Kết quả từng PR ghi ở §12 và `/mnt/project-files/plans/status/step-8.md`.
+
+## 11. Gap của audit và quyết định
+
+| Gap | Quyết định | Mục |
+|---|---|---|
+| G1, G2 | must, vòng 1 | §1 |
+| G3–G6 | must (G6 should, làm cùng) | §2 |
+| G7, G8 | must | §3 |
+| G9, G10 | must (mục bước 3/4 khi API có) | §4 |
+| G11 | must, khi bước 4 xong | §9 |
+| G12 | must | §6 |
+| G13 | should, cùng bước 7 | §9 |
+| G14 | must | §7 |
+| G15 | should, vòng 1 | D18 |
+| G16 | should, vòng 1 | §8 |
+| G17, G18 | should, vòng 1 | §10 (kiểm 390×844) |
+| G19 | could: bỏ nhãn "Platform" khỏi header widget với người không phải admin | — |
+| G20–G23 | must | §10 |
+| G24 | should: review chữ cùng §10 | §10 |
+| G25 | should: giữ quyết định org gốc chỉ cho admin (19/10); xem lại sau usability test E3 | — |
+| G26 | must khi bước 5 có API | §9 |
+| G27 | could | — |
+| G28 | must (preference) / bước 7 (gửi) | §5 |
+
+## 12. Kết quả triển khai
+
+Cập nhật theo từng PR.
