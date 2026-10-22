@@ -31,7 +31,7 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 from api.client_ip import device_of
 from api.deps import get_services
 from api.dev_identity import dev_identity_enabled, verified_user_id
-from api.errors import ApiError
+from api.errors import ApiError, rate_limited
 from api.schemas.auth import (
     AuthConfigView, AuthMembershipsView, AuthMeView, CreateSignupOrgCommand, DevPersonasView, LogoutReceipt,
     SignupOrgCreated, SignupView,
@@ -44,8 +44,10 @@ from task_services.auth import (
     SESSION_COOKIE, SIGNUP_COOKIE, SIGNUP_COOKIE_PATH, STATE_COOKIE, STATE_COOKIE_PATH, AuthServices,
     GoogleSigninDisabled, calendar_return, dev_personas, secure_cookies,
 )
+from persistence.rate_limits import RateLimited
 from task_services.signup import (
-    SignupDisabled, SignupEmailTaken, SignupLimitReached, SignupServices, SignupTemplateUnavailable, SignupTicketInvalid,
+    SignupDisabled, SignupEmailTaken, SignupLimitReached, SignupRateLimited, SignupServices, SignupTemplateUnavailable,
+    SignupTicketInvalid,
 )
 from template.errors import TemplateError
 
@@ -117,11 +119,18 @@ def logout(request: Request, services: Services) -> Response:
 def start_google_signin(request: Request, services: Services,
                         next: Annotated[str | None, Query(max_length=512)] = None) -> RedirectResponse:  # noqa: A002
     """Công khai: chuyển tới trang đăng nhập Google (Authorization Code + PKCE S256, `state` + `nonce` một lần, TTL 10
-    phút, `prompt=select_account`, chỉ `openid email profile`). `next`: đường dẫn tương đối của web để quay về."""
+    phút, `prompt=select_account`, chỉ `openid email profile`). `next`: đường dẫn tương đối của web để quay về. Quá
+    `CAI_SIGNIN_START_PER_10_MIN` lần trong 10 phút từ một IP rút gọn → về `/login?error=rate_limited` (Spec 112 §7)."""
     try:
         started = _auth(request, services).start(next)
     except GoogleSigninDisabled:
         raise _disabled() from None
+    except RateLimited:
+        # Spec 112 §7: đây là điều hướng của trình duyệt, nên về trang đăng nhập với mã lỗi thay vì trả 429 JSON.
+        security_log.warning("security.signin_rate_limited ip_hint=%s", device_of(request).ip_hint)
+        response = RedirectResponse(f"{LOGIN_ERROR_PREFIX}rate_limited", status_code=302)
+        response.headers["Cache-Control"] = "no-store"
+        return response
     response = RedirectResponse(started.authorization_url, status_code=302)
     response.set_cookie(STATE_COOKIE, started.state, max_age=SIGNIN_STATE_TTL_SECONDS, path=STATE_COOKIE_PATH,
                         secure=secure_cookies(), httponly=True, samesite="lax")
@@ -173,6 +182,8 @@ def _signup_error(error: Exception) -> ApiError:
         return ApiError(401, "signup_ticket_invalid", "Phiên tạo tổ chức đã hết hạn; đăng nhập Google lại.")
     if isinstance(error, SignupLimitReached):
         return ApiError(429, "signup_limit_reached", "Hôm nay đã đủ tổ chức mới; thử lại vào ngày mai.")
+    if isinstance(error, SignupRateLimited):
+        return rate_limited("signup_rate_limited", max(1, round(error.retry_after)))
     if isinstance(error, SignupEmailTaken):
         return ApiError(409, "google_email_taken", "Tài khoản Google này đã thuộc một tổ chức.")
     if isinstance(error, SignupTemplateUnavailable):
@@ -182,9 +193,11 @@ def _signup_error(error: Exception) -> ApiError:
 
 @router.get("/signup", response_model=SignupView, responses=SIGNUP_ERRORS)
 def get_signup(request: Request, services: Services) -> SignupView:
-    """Công khai (cookie `cai_signup`, Spec 098 §2): email Google chưa thuộc org nào, tên gợi ý, còn suất hôm nay không."""
+    """Công khai (cookie `cai_signup`, Spec 098 §2): email Google chưa thuộc org nào, tên gợi ý, còn suất hôm nay không
+    (của cả deployment và của IP rút gọn này, Spec 112 §7)."""
     try:
-        return SignupView.model_validate(SignupServices(services).view(request.cookies.get(SIGNUP_COOKIE)))
+        return SignupView.model_validate(
+            SignupServices(services, device=device_of(request)).view(request.cookies.get(SIGNUP_COOKIE)))
     except (SignupDisabled, SignupTicketInvalid) as error:
         raise _signup_error(error) from None
 
@@ -195,13 +208,14 @@ def create_signup_org(request: Request, body: CreateSignupOrgCommand, idempotenc
     """Công khai (cookie `cai_signup`, Spec 098 §3): tạo org mới từ Template đã chọn (Spec 162; mặc định Template khởi
     đầu), người gửi là admin; 422 `template_not_available` khi Template không dùng được khi đăng ký; đặt phiên
     `cai_session`, xóa `cai_signup`. 429 `signup_limit_reached` khi hôm nay (giờ Việt Nam) đã đủ
-    `CAI_SIGNUP_DAILY_LIMIT` org; 409 `google_email_taken` khi tài khoản Google đã thuộc một người."""
+    `CAI_SIGNUP_DAILY_LIMIT` org; 429 `signup_rate_limited` (kèm `Retry-After`) khi IP rút gọn này hôm nay đã tạo đủ
+    `CAI_SIGNUP_PER_IP_PER_DAY` org (Spec 112 §7); 409 `google_email_taken` khi tài khoản Google đã thuộc một người."""
     try:
         created = SignupServices(services, device=device_of(request)).create_org(
             request.cookies.get(SIGNUP_COOKIE), org_name=body.org_name, display_name=body.display_name,
             template=body.template)
-    except (SignupDisabled, SignupTicketInvalid, SignupLimitReached, SignupEmailTaken, SignupTemplateUnavailable,
-            TemplateError) as error:
+    except (SignupDisabled, SignupTicketInvalid, SignupLimitReached, SignupRateLimited, SignupEmailTaken,
+            SignupTemplateUnavailable, TemplateError) as error:
         raise _signup_error(error) from None
     response = JSONResponse(SignupOrgCreated(org_id=created.org_id, next=created.next).model_dump(), status_code=201)
     response.set_cookie(SESSION_COOKIE, created.session_token, max_age=SESSION_TTL_SECONDS, path="/",

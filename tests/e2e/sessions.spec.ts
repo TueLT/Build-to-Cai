@@ -30,7 +30,7 @@ async function openAsGoogleSession(page: Page, token: string): Promise<void> {
   await expect(page.getByRole('heading', { name: 'Phiên đăng nhập' })).toBeVisible();
 }
 
-test('xem thiết bị đang đăng nhập, đăng xuất một thiết bị, mọi thiết bị khác, rồi thiết bị này @ns:ST-5', async ({ page }, testInfo) => {
+test('xem thiết bị đang đăng nhập, đăng xuất một thiết bị, mọi thiết bị khác, rồi thiết bị này @ns:ST-5', { tag: ['@goal:B5'] }, async ({ page }, testInfo) => {
   const own = seedSession(WINDOWS, '203.0.113.0/24');
   seedSession(IPHONE, '198.51.100.0/24');
   seedSession(MAC);

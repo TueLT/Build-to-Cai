@@ -36,7 +36,7 @@ from persistence.schema import role_memberships, runs
 from runtime_config import (
     DEFAULT_RUN_MAX_TOKENS, DEFAULT_RUN_TREE_MAX_MODEL_STEPS, DEFAULT_RUN_TREE_MAX_SECONDS, DEFAULT_RUN_TREE_MAX_TOKENS,
     DEFAULT_RUN_TREE_RESERVE_STEPS, DEFAULT_RUN_TREE_RESERVE_TOKENS, ConfigurationError, answer_streaming_enabled,
-    apply_tracing_policy, deployment_environment, positive_number, run_budgets_from_env, token_time_budgets_from_env,
+    apply_tracing_policy, deployment_environment, org_requests_per_hour, positive_number, run_budgets_from_env, token_time_budgets_from_env,
     tree_reserve_from_env, cached_input_weight, context_policy_from_env, DEFAULT_BUDGET_CACHED_INPUT_WEIGHT,
     DEFAULT_CONTEXT_CHILD_EVIDENCE_CHARS, DEFAULT_CONTEXT_CLEAR_TRIGGER_CHARS, DEFAULT_CONTEXT_KEEP_TOOL_RESULTS,
     reasoning_summary_max_chars, reasoning_summary_mode, model_protocol, DEFAULT_MODEL_PROTOCOL,
@@ -1346,6 +1346,8 @@ def main() -> None:
     # Spec 103 §1: log chữ như cũ ở local, JSON (trace_id, che secret) khi CAI_LOG_FORMAT=json.
     configure_logging("worker")
     settings = RunnerSettings.from_env()
+    # Spec 112 §7: giới hạn request theo tenant (routine đến hạn đếm theo nó) sai thì worker cũng không chạy.
+    org_requests_per_hour()
     # Spec 013 §4/Spec 038: validate tracing; tracing tự động của LangSmith luôn tắt (cAI tự phát span).
     apply_tracing_policy()
     # Spec 103 §2: span OpenTelemetry khi CAI_OTEL_ENABLED=true.

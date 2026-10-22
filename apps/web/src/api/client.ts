@@ -17,6 +17,7 @@
 import type { components } from './schema';
 import { runtimeConfig } from './runtimeConfig';
 import i18n from '../i18n';
+import { uiLocale } from '../lib/locale';
 
 type Schemas = components['schemas'];
 
@@ -142,8 +143,11 @@ export class ApiError extends Error {
   readonly retryable: boolean;
   /** Field thêm của body lỗi ngoài `ErrorBody` (vd. `current` của 409 workspace, Spec 068 §4); không có thì rỗng. */
   readonly details: Record<string, unknown>;
+  /** Giây nên chờ trước khi thử lại (header `Retry-After` của 429, Spec 112 §7); không có thì null. */
+  readonly retryAfter: number | null;
 
-  constructor(status: number, body: Partial<ErrorBody> & { message: string } & Record<string, unknown>) {
+  constructor(status: number, body: Partial<ErrorBody> & { message: string } & Record<string, unknown>,
+    retryAfter: number | null = null) {
     super(body.message);
     this.name = 'ApiError';
     this.status = status;
@@ -151,6 +155,7 @@ export class ApiError extends Error {
     this.code = body.code ?? 'unknown';
     this.correlationId = body.correlation_id ?? null;
     this.retryable = body.retryable ?? false;
+    this.retryAfter = retryAfter;
     const { code: _code, message: _message, correlation_id: _correlation, retryable: _retryable, ...details } = body;
     this.details = details;
   }
@@ -170,11 +175,25 @@ const CODE_MESSAGES = new Set([
   'template_not_configured', 'no_target_agent',
   // Spec 057 §5: lỗi của luồng đặt họp (phiếu duyệt có thông báo i18n riêng, đây là bản dự phòng cho banner chung).
   'attendee_not_in_org', 'not_organizer', 'user_account_not_connected',
-  // Spec 112: CSRF, phiên đăng nhập.
-  'csrf_rejected', 'session_not_found', 'no_current_session',
+  // Spec 112: CSRF, phiên đăng nhập, giới hạn tần suất.
+  'csrf_rejected', 'session_not_found', 'no_current_session', 'signup_rate_limited',
 ]);
+/** Spec 112 §7: lỗi 429 nói rõ bao lâu nữa thử lại được (theo `Retry-After`). */
+const WAIT_MESSAGES = new Set(['rate_limited', 'org_request_limit_reached']);
+
+/** Thời gian chờ theo ngôn ngữ đang chọn, làm tròn lên đơn vị gần nhất ("45 giây", "12 phút", "1 giờ"). */
+export function formatWait(seconds: number, language: string = i18n.language): string {
+  const [unit, size] = seconds < 60 ? ['second', 1] as const : seconds < 3600 ? ['minute', 60] as const : ['hour', 3600] as const;
+  return new Intl.NumberFormat(uiLocale(language), { style: 'unit', unit, unitDisplay: 'long' })
+    .format(Math.max(1, Math.ceil(seconds / size)));
+}
 
 export function describeApiError(error: ApiError): string {
+  if (WAIT_MESSAGES.has(error.code)) {
+    return error.retryAfter
+      ? i18n.t(`apiError.${error.code}`, { wait: formatWait(error.retryAfter) })
+      : i18n.t(`apiError.${error.code}Soon`);
+  }
   if (CODE_MESSAGES.has(error.code)) return i18n.t(`apiError.${error.code}`);
   switch (error.kind) {
     case 'unauthenticated':
@@ -234,10 +253,11 @@ async function errorFromResponse(response: Response): Promise<ApiError> {
   } catch {
     // Response không phải JSON (ví dụ proxy trả HTML): giữ message mặc định bên dưới.
   }
+  const retryAfter = Number.parseInt(response.headers.get('Retry-After') ?? '', 10);
   return new ApiError(response.status, {
     ...body,
     message: typeof body.message === 'string' && body.message ? body.message : `HTTP ${response.status}`,
-  });
+  }, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : null);
 }
 
 async function request<T>(path: string, options: RequestOptions): Promise<T> {
@@ -627,10 +647,11 @@ export function uploadConversationFile(
         resolve(body as unknown as ConversationFileView);
         return;
       }
+      const retryAfter = Number.parseInt(xhr.getResponseHeader('Retry-After') ?? '', 10);
       reject(new ApiError(xhr.status, {
         ...body,
         message: typeof body.message === 'string' && body.message ? body.message : `HTTP ${xhr.status}`,
-      }));
+      }, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : null));
     };
     options.signal?.addEventListener('abort', () => xhr.abort());
     const form = new FormData();

@@ -2948,7 +2948,7 @@ Vận hành Google Cloud: [google-workspace-setup.md §11](../guides/google-work
 
 ### Phiên đăng nhập, CSRF và header bảo mật (Spec 112)
 
-[Spec 112](../specs/112-sign-in-sessions-and-request-hardening.md) §1–§6.
+[Spec 112](../specs/112-sign-in-sessions-and-request-hardening.md) §1–§7.
 
 - Hạn phiên: tuyệt đối 7 ngày + không dùng quá `CAI_SESSION_IDLE_SECONDS` (mặc định 86400, 900–604800). `resolve_session`
   lọc `last_seen_at`, kéo `last_seen_at` tối đa 5 phút một lần (`SESSION_TOUCH_SECONDS`). Migration 0083 thêm
@@ -2968,6 +2968,27 @@ Vận hành Google Cloud: [google-workspace-setup.md §11](../guides/google-work
   `CAI_ENV=production`.
 - E2E: `start-backend.mjs` đặt `CAI_SESSION_SECRET` ngẫu nhiên mỗi lần chạy (ghi `.local/e2e/session-secret`);
   `tools/e2e/seed_session.py` chèn phiên Google cho test `sessions.spec.ts` (`@ns:ST-5`).
+- Giới hạn tần suất (§7, `persistence/rate_limits.py`, migration 0084). Mọi 429 có `retryable: true` và `Retry-After`
+  (`ApiError.retry_after`; `RateLimited` → handler chung ở `api/v1.py`):
+  - `FixedWindow` trên bảng `rate_limit_windows(bucket, window_start, hits)`: một câu upsert `hits + 1 RETURNING`, dùng
+    chung mọi instance. `bucket` = HMAC-SHA256 (`CAI_SESSION_SECRET`) của `"<tên>:<khóa>"`, không lưu IP thô; không thuộc
+    RLS (`RLS_EXEMPT_TABLES`), ghi được ở route công khai chưa có phạm vi tenant; dòng cũ hơn 2 ngày xóa khi ghi (1/100).
+    `GET /auth/google/start`: `CAI_SIGNIN_START_PER_10_MIN` (30) mỗi IP rút gọn, quá → 302 `/login?error=rate_limited`
+    và log `security.signin_rate_limited`; lần bị chặn rollback nên không đếm. `POST /auth/signup/orgs`:
+    `CAI_SIGNUP_PER_IP_PER_DAY` (3) org mỗi ngày giờ Việt Nam mỗi IP rút gọn, đếm sau khi seed xong dưới khóa advisory
+    của tự đăng ký (lần lỗi không tốn suất), quá → 429 `signup_rate_limited` + audit deny; `GET /auth/signup`
+    `available` tính cả suất của IP.
+  - Theo tenant (B7): `TurnQueue.enqueue` (tin có agent đích) và `RoutineServices._enqueue` gọi `reserve_org_requests`:
+    khóa advisory của org gốc tới hết transaction, đếm `turn_requests` của org gốc + các space trong 60 phút
+    (`ix_turn_requests_org_id_created_at`); quá `CAI_ORG_REQUESTS_PER_HOUR` (600) → `RateLimited`
+    (`org_request_limit_reached`, `Retry-After` = giây tới khi đủ request cũ ra khỏi cửa sổ). Khóa tenant lấy trước khóa
+    conversation ở mọi đường; gửi lại cùng Idempotency-Key vẫn trả kết quả cũ. Routine đến hạn khi hết suất: occurrence
+    `skipped` + audit `routine.skipped` (`reason_code=org_request_limit_reached`), không chạy bù; bấm tay → 429. Lượt
+    kết quả task (Spec 085) không bị chặn.
+  - Trong process (`api/request_guard.WriteLimiter`, gọi từ `verified_user_id`): token bucket theo principal,
+    `CAI_WRITES_PER_MINUTE` (120) mutation mỗi phút mỗi instance → 429 `rate_limited`.
+  - Web: `ApiError.retryAfter` (header `Retry-After`), `describeApiError` nói thời gian chờ ("Thử lại sau 13 phút");
+    màn đăng nhập hiểu `?error=rate_limited`; màn tạo tổ chức báo riêng khi mạng này hết suất.
 
 ### Liên kết Google ↔ người (`task_services/google_identity.py`)
 

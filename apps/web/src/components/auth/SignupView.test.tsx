@@ -116,6 +116,15 @@ describe('SignupView', () => {
     expect(screen.getByRole('button', { name: 'Tạo tổ chức' })).toBeDisabled();
   });
 
+  it('mạng này đã tạo đủ tổ chức hôm nay (429 signup_rate_limited, Spec 112 §7): khóa form, nói đúng lý do', async () => {
+    stubSignup(jsonResponse(INFO), () => errorResponse(429, 'signup_rate_limited', 'Mạng này đã đủ'));
+    renderSignup();
+    fireEvent.change(await screen.findByLabelText('Tên tổ chức'), { target: { value: 'Tổ chức C' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo tổ chức' }));
+    expect(await screen.findByTestId('signup-full')).toHaveTextContent('Mạng bạn đang dùng đã tạo đủ tổ chức mới hôm nay');
+    expect(screen.getByRole('button', { name: 'Tạo tổ chức' })).toBeDisabled();
+  });
+
   it('email đã thuộc tổ chức khác: báo đăng nhập lại', async () => {
     stubSignup(jsonResponse(INFO), () => errorResponse(409, 'google_email_taken', 'Đã thuộc một tổ chức'));
     renderSignup();

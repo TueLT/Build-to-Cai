@@ -1739,7 +1739,8 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         <SummarizingNotice requests={requests} />
         <div className="flex flex-col gap-2 px-5 empty:hidden">
           <RequestNotices requests={timeline.pending} />
-          {error && !outbox.some((item) => item.followUpAssignmentId && item.error === error) && (
+          {/* Lỗi gửi tin đã hiện ngay dưới tin chưa gửi được (ở đây hoặc ở thread việc) thì không lặp lại ở cuối hội thoại. */}
+          {error && !outbox.some((item) => item.error === error) && (
             <ApiErrorBanner error={error} onRetry={onResumePolling} />
           )}
           {pollExhausted && (

@@ -22,6 +22,8 @@ from persistence.tenancy import bypasses_rls, no_scope, system_scope, tenant_sco
 from persistence.app_role import ensure_app_role
 from persistence.rls import APP_ROLE
 
+pytestmark = pytest.mark.goal("B1")  # Spec 110: cô lập tenant bằng RLS
+
 ORG_COLUMNS = ("org_id", "owner_org_id")
 # Bảng không có cột org (không bật RLS) và lý do; thêm bảng như vậy phải khai ở đây.
 RLS_EXEMPT_TABLES = {
@@ -29,6 +31,7 @@ RLS_EXEMPT_TABLES = {
     "google_signin_states": "State/nonce một lần của luồng đăng nhập Google, trước khi có danh tính (chỉ lưu hash).",
     "model_rate_buckets": "Token bucket TPM dùng chung của deployment theo khóa API, không chứa dữ liệu org.",
     "model_rate_waiters": "Hàng chờ của bộ giới hạn TPM dùng chung (holder, số token), không chứa dữ liệu org.",
+    "rate_limit_windows": "Bộ đếm giới hạn tần suất trước khi có danh tính (Spec 112 §7): bucket là HMAC, không chứa dữ liệu org.",
 }
 # Bảng checkpoint của LangGraph (tạo ngoài Alembic) không có cột org: chỉ worker đọc theo thread id của run; không route
 # API nào đọc. Ghi nhận ở Spec 110 §4.

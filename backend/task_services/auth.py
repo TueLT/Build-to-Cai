@@ -46,13 +46,14 @@ from persistence.audit import UNKNOWN_ORG_ID, append_audit
 from persistence.google_identities import by_email, by_sub, identities_of, store_sub
 from persistence.identity import user_memberships, working_orgs
 from persistence.orgs import root_org
+from persistence.rate_limits import FixedWindow
 from persistence.schema import (
     google_signin_states, member_profiles, orgs, principals, role_memberships, template_current, user_sessions,
 )
 from runtime_config import (
     SESSION_TOUCH_SECONDS, SESSION_TTL_SECONDS, SIGNIN_STATE_TTL_SECONDS, SIGNUP_TICKET_TTL_SECONDS,
     GoogleSigninSettings, deployment_environment, google_signin_settings, session_idle_seconds, session_secret,
-    signup_daily_limit,
+    signin_start_limit, signup_daily_limit,
 )
 from task_services.connectors import ConnectorServices
 from task_services.org_context import requested_org, reset_requested_org, set_requested_org
@@ -68,6 +69,8 @@ MAX_NEXT_CHARS = 512
 ERROR_NOT_LINKED = "google_not_linked"
 ERROR_CANCELLED = "google_cancelled"
 ERROR_FAILED = "google_failed"
+# Spec 112 §7: lần bắt đầu đăng nhập Google mỗi 10 phút theo IP rút gọn (bộ đếm bền dùng chung mọi instance).
+SIGNIN_START_WINDOW = FixedWindow("signin-start", 600)
 # Sửa 06/10/2026: trang MCP server đưa trình duyệt về sau bước kết nối Calendar nối tiếp đăng nhập (qua proxy của web,
 # cùng origin với `CAI_GOOGLE_MCP_RETURN_URL`), và tham số đánh dấu kết quả gắn vào `next`.
 CALENDAR_RETURN_PATH = "/api/v1/auth/google/calendar-return"
@@ -313,10 +316,14 @@ class AuthServices:
     # --- Luồng đăng nhập ---
 
     def start(self, next_path: str | None) -> SigninStart:
+        """Quá `CAI_SIGNIN_START_PER_10_MIN` lần trong cửa sổ 10 phút của IP rút gọn → `RateLimited("rate_limited")`
+        (Spec 112 §7); lần bị chặn không ghi state, không đếm."""
         settings = self._settings()
         state, nonce = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         now = utcnow()
         with self.engine.begin() as conn:
+            SIGNIN_START_WINDOW.consume(conn, self._device.ip_hint or "unknown", now, limit=signin_start_limit(),
+                                        code="rate_limited")
             conn.execute(delete(google_signin_states).where(google_signin_states.c.expires_at < now))
             conn.execute(insert(google_signin_states).values(
                 state_hash=sha256_hex(state), nonce_hash=sha256_hex(nonce), next_path=safe_next(next_path),
