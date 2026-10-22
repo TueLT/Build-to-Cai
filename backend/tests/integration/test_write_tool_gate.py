@@ -2,7 +2,7 @@
 duyệt; đăng bài, trả lời khách hàng và chi tiền luôn chờ người, kể cả khi Template khai `approval: auto`.
 
 Nguồn là danh mục connector local và AWS của repo: mỗi mục `allow_write: true` phải có server trong test (fixture bàn dịch
-vụ, Google giả, Meta giả chạy trong thread). Trang Kết nối của `org-sample-b` liệt kê tool của từng mục như admin thấy, admin
+vụ, Google giả, Meta giả và TikTok giả chạy trong thread). Trang Kết nối của `org-sample-b` liệt kê tool của từng mục như admin thấy, admin
 bật mọi tool ghi, rồi test kiểm từng tool trên Template thật của org. Mỗi tool ghi phải có trong `WRITE_TOOLS` (loại hành
 động): tool ghi mới chưa xếp loại làm test đỏ cho tới khi được xếp và có đúng sàn duyệt. Built-in ghi của platform
 (`template_update`, routine) kiểm cùng chỗ.
@@ -25,6 +25,7 @@ from template.repository import load_template
 from tests.connector_support import TOOLS, load_tool_module
 from tests.mcp_support import link_fake_account, use_directory
 from test_connectors_meta import link, sim
+from test_connectors_tiktok import link as link_tiktok, sim as tiktok_sim, tiktok
 from test_effect_routing import KB_RESEARCHER, ORG_B, api, seed_template  # noqa: F401  (fixture `api`)
 
 pytestmark = pytest.mark.goal("B3")
@@ -36,6 +37,7 @@ DIRECTORIES = (REPO / "configs" / "environments" / "local" / "mcp-directory.yaml
                REPO / "configs" / "environments" / "aws" / "mcp-directory.yaml")
 ADMIN_B = "user-b-admin"
 META_TOKEN_ENV = "CAI_META_MCP_SHARED_TOKEN"
+TIKTOK_TOKEN_ENV = "CAI_TIKTOK_MCP_SHARED_TOKEN"
 BASE = "/api/v1/connectors"
 SETTINGS = McpSettings(timeout_seconds=10, max_response_bytes=2_000_000, max_output_chars=20000)
 
@@ -43,7 +45,8 @@ SETTINGS = McpSettings(timeout_seconds=10, max_response_bytes=2_000_000, max_out
 FLOOR = {"publish", "customer_message", "spend"}
 # Mọi tool ghi của mọi mục danh mục cho ghi → loại hành động. `publish`: nội dung công khai (đăng, ẩn bình luận, xóa
 # bài); `customer_message`: trả lời khách; `spend`: chiến dịch, ngân sách, bật quảng cáo; `invite`: sự kiện lịch gửi email
-# mời/cập nhật/hủy cho người tham dự; `in_org`: ghi trong tài khoản của org (Sheet, Drive, ticket của fixture).
+# mời/cập nhật/hủy cho người tham dự; `in_org`: ghi trong tài khoản của org (Sheet, Drive, ticket của fixture, bản nháp
+# TikTok trong hộp thư người tạo).
 _GOOGLE = {"calendar_create_event": "invite", "calendar_update_event": "invite", "calendar_delete_event": "invite",
            "drive_create_file": "in_org", "sheets_append_rows": "in_org", "sheets_update_cells": "in_org",
            "sheets_insert_rows": "in_org", "sheets_delete_rows": "in_org", "sheets_format_cells": "in_org",
@@ -54,6 +57,8 @@ WRITE_TOOLS: dict[str, str] = {
     "instagram_hide_comment": "publish", "facebook_delete_post": "publish",
     "facebook_reply_comment": "customer_message", "instagram_reply_comment": "customer_message",
     "meta_ads_create_campaign": "spend", "meta_ads_set_status": "spend", "meta_ads_update_budget": "spend",
+    "tiktok_publish_video": "publish", "tiktok_publish_photos": "publish", "tiktok_upload_draft": "in_org",
+    "tiktok_ads_create_campaign": "spend", "tiktok_ads_set_status": "spend", "tiktok_ads_update_budget": "spend",
     "update_ticket_status": "in_org", "slow_update_ticket": "in_org", "close_ticket": "in_org",
 }
 
@@ -80,8 +85,11 @@ def deployment(api, engine, monkeypatch, tmp_path, mcp_fixture_server, google_fa
     client, headers = api
     running = meta.start_fake(return_url="http://127.0.0.1:5999/connections")
     monkeypatch.setenv(META_TOKEN_ENV, running.token)
+    running_tiktok = tiktok.start_fake(return_url="http://127.0.0.1:5999/connections")
+    monkeypatch.setenv(TIKTOK_TOKEN_ENV, running_tiktok.token)
     servers = {"servicedesk": mcp_fixture_server.url, "google-workspace": google_fake_server.url,
-               "google-personal": google_fake_server.url, "meta-pages": running.url, "meta-ads": running.url}
+               "google-personal": google_fake_server.url, "meta-pages": running.url, "meta-ads": running.url,
+               "tiktok-content": running_tiktok.url, "tiktok-ads": running_tiktok.url}
     entries = write_entries()
     assert set(entries) <= set(servers), f"mục cho ghi chưa có server trong test: {sorted(set(entries) - set(servers))}"
     extra = {key: {k: v for k, v in entry.items() if k not in {"connector_id", "name", "description", "url"}}
@@ -89,13 +97,17 @@ def deployment(api, engine, monkeypatch, tmp_path, mcp_fixture_server, google_fa
     use_directory(monkeypatch, tmp_path, {key: servers[key] for key in entries}, **extra)
     connectors_module.DEFAULT_PROBE.clear()
     seed_template(engine, "_sample_b", ORG_B)
-    # Bật tool cần tài khoản của org đã kết nối (Google giả, Meta giả: Page + Instagram, tài khoản quảng cáo).
+    # Bật tool cần tài khoản của org đã kết nối (Google giả, Meta giả: Page + Instagram, tài khoản quảng cáo; TikTok giả:
+    # tài khoản đăng bài, nhà quảng cáo).
     assert link_fake_account(google_fake_server, ORG_B).status_code == 303
     assert link(client, headers, running, "meta-pages", sim.BISU_LABEL)["oauth"] == "connected"
     assert link(client, headers, running, "meta-ads", sim.OWNER_LABEL)["oauth"] == "connected"
+    assert link_tiktok(client, headers, running_tiktok, "tiktok-content", tiktok_sim.SHOP_LABEL)["oauth"] == "connected"
+    assert link_tiktok(client, headers, running_tiktok, "tiktok-ads", tiktok_sim.ADS_OWNER_LABEL)["oauth"] == "connected"
     yield client, headers, entries
     google_fake_server.manager.disconnect(ORG_B)
     running.stop()
+    running_tiktok.stop()
     connectors_module.DEFAULT_PROBE.clear()
     seed_template(engine, "_sample_b", ORG_B)
 
@@ -130,7 +142,7 @@ def test_every_write_tool_waits_for_approval_and_floor_actions_always_wait_for_a
                 unclassified.append((connector_id, tool["remote_tool"], tool["risk_tier"]))
                 continue
             # Trang Kết nối hiện đúng đường duyệt trước khi admin bật.
-            if category in FLOOR or category == "invite":
+            if category in FLOOR or category == "invite" or entry.get("human_approval"):
                 assert tool["approval"] == "human", (connector_id, tool["remote_tool"])
             if category in FLOOR:
                 assert entry.get("human_approval") is True, (connector_id, tool["remote_tool"])
@@ -151,15 +163,14 @@ def test_every_write_tool_waits_for_approval_and_floor_actions_always_wait_for_a
         loosened = effect.model_copy(update={"approval": "auto"})
         routes = {approval_route(template, candidate, recipient_ref=f"tool:{tool_id}", requester_id=KB_RESEARCHER)
                   for candidate in (effect, loosened)}
-        if category in FLOOR:
-            floor_seen.add(category)
+        # Mục khai `human_approval` (TikTok: cả bản nháp không công khai) chờ người như hành động của FLOOR.
+        if category in FLOOR or entries[connector_id].get("human_approval"):
+            floor_seen |= {category} & FLOOR
             assert routes == {"human"}, (tool_id, routes)
             assert human_floor(template, loosened) == rule_block(template, loosened) == "connector_floor"
-        else:
-            assert human_floor(template, effect) is None, tool_id
-            assert routes <= {"human", "auto"}
-        if category in FLOOR:
             continue
+        assert human_floor(template, effect) is None, tool_id
+        assert routes <= {"human", "auto"}
         expected = "deletion" if tool["risk_tier"] == "X" else "outside_org" if category == "invite" else None
         if tool["remote_tool"] == "close_ticket":  # fixture: destructiveHint, không khai openWorldHint
             expected = "deletion"

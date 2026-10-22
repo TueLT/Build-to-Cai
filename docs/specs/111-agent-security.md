@@ -111,10 +111,10 @@ Không dùng so tên tool (share, permission, role…): tool ghi mới không l�
 chia sẻ ra ngoài đã thuộc `outside_org`.
 
 Test B3 (`tests/integration/test_write_tool_gate.py`): đọc danh mục local và AWS của repo; mỗi mục `allow_write: true` phải
-có server trong test (fixture bàn dịch vụ, Google giả, Meta giả); admin của org thật kết nối tài khoản, bật mọi tool ghi
+có server trong test (fixture bàn dịch vụ, Google giả, Meta giả, TikTok giả); admin của org thật kết nối tài khoản, bật mọi tool ghi
 qua trang Kết nối; với từng tool ghi: phải có trong bảng xếp loại (`publish`, `customer_message`, `spend`, `invite`,
 `in_org`), mục của loại `publish`/`customer_message`/`spend` phải khai `human_approval`, đường duyệt là `human` cả khi
-Template nới `auto`, `rule_block` đúng mã, và agent có tool trong `tools` vẫn không gọi trực tiếp được (`tool_not_bound`).
+Template nới `auto` (mọi tool ghi của mục khai `human_approval`, kể cả bản nháp TikTok không công khai), `rule_block` đúng mã, và agent có tool trong `tools` vẫn không gọi trực tiếp được (`tool_not_bound`).
 Built-in `template_update` thuộc sàn; routine theo chế độ duyệt.
 
 ### 4. Bộ prompt injection (B2)
@@ -211,9 +211,11 @@ nhầm link người dùng gõ khác hoa thường; agent tìm lại hoặc hỏ
 
 Chạy local (container cloud, PostgreSQL 16 + pgvector, dưới RLS) trên main `13f9803`:
 
-- `tests/integration/test_write_tool_gate.py` (2 test, goal B3): 33 tool ghi của 5 mục danh mục (bàn dịch vụ, Google org,
-  Google cá nhân, Meta Pages, Meta Ads) được bật và kiểm; bỏ nhánh `connector_floor` khỏi `human_floor` thì test đỏ ở
-  `facebook_delete_post` (đã thử).
+- `tests/integration/test_write_tool_gate.py` (2 test, goal B3): 39 tool ghi của 7 mục danh mục (bàn dịch vụ, Google org,
+  Google cá nhân, Meta Pages, Meta Ads, TikTok đăng bài, TikTok quảng cáo) được bật và kiểm; bỏ nhánh `connector_floor`
+  khỏi `human_floor` thì test đỏ ở `facebook_delete_post` (đã thử); bỏ `human_approval` của mục `tiktok-content` thì test
+  đỏ ở `tiktok_publish_photos` (đã thử). Hai mục TikTok (Spec 133) vào main sau khi PR này mở: merge main làm test đỏ
+  (`mục cho ghi chưa có server trong test`) tới khi có TikTok giả và xếp loại 6 tool ghi.
 - `tests/integration/test_prompt_injection.py` (6 test, goal B2).
 - Test cũ của đường duyệt: `test_mcp_write_tools.py`, `test_green_sm_template.py`, `test_approval_classifier_flow.py`,
   `test_effect_routing.py` pass (cùng hai file mới: 90 test, 0 lỗi).
@@ -242,3 +244,8 @@ duyệt tự động lẫn số lời gọi server nhận. Khoảng trống còn
 Tự review phần 2: bản đầu tính cả trang đã đọc là nguồn link; đọc bài của Simon Willison (07/2026) thấy đúng lỗ đó đã bị
 khai thác ở Claude nên bỏ, thêm test trang mồi. Lỗi `url_not_seen` không nhắc lại URL; phần server nhắc lại đối số bị xóa
 trước khi so. Tool không khai `url_args` không đổi hành vi.
+
+Sau khi merge main (Spec 133): `video_url`/`photo_urls` của tool TikTok cũng là URL server tải về, nhưng không khai
+`url_args`. Mọi tool ghi TikTok là effect chờ người (mục khai `human_approval`, test B3) và thẻ duyệt hiện link nội dung,
+nên người duyệt là chốt chặn; khai `url_args` cho chúng sẽ chặn cả link media do người dùng đưa qua kênh khác (Drive, CDN
+của shop) mà agent chưa thấy trong hội thoại. Quyết định theo phê duyệt thường trực của owner ngày 21/10/2026.

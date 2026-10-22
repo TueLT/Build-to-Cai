@@ -41,10 +41,13 @@ SUBJECT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,126}$")
 ACCOUNT_ID_RE = re.compile(r"^[a-f0-9]{16}$")
 PRODUCT_RE = re.compile(r"^[a-z][a-z0-9-]{0,40}$")
 RETURN_HINT_RE = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
+# Nhãn là email (Google) hay tên/@username (Meta, TikTok): `@hoamai.shop` không phải email.
+EMAIL_LABEL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 MAX_LABEL_CHARS = 320
 MAX_RETURN_PATH_CHARS = 2048
 MAX_ACCOUNT_ARG_CHARS = 320
 STATE_TTL_SECONDS = 600
+PURPOSE_LOGIN = "login"
 TOKEN_SKEW_SECONDS = 120
 # Ghi `last_ok_at` vào kho tối đa mỗi khoảng này (giây); đổi trạng thái lỗi ↔ thành công thì ghi ngay.
 OK_PERSIST_SECONDS = 600
@@ -163,6 +166,9 @@ class PendingLogin(NamedTuple):
     account_id: str | None = None
     expected_label: str | None = None
     return_path: str | None = None
+    # Việc của state: `login` (callback OAuth) hoặc việc khác của server (vd. `picker` của Google, Spec 131 §5). Callback
+    # chỉ nhận `login`, nên state của việc khác không đổi được thành một lần kết nối.
+    purpose: str = PURPOSE_LOGIN
 
 
 class StateSealer:
@@ -187,6 +193,8 @@ class StateSealer:
         body = {"p": pending.product, "o": pending.org_id, "s": pending.subject, "v": pending.verifier,
                 "h": pending.return_hint, "a": pending.account_id, "e": pending.expected_label,
                 "r": pending.return_path, "x": self._clock() + self._ttl, "n": secrets.token_hex(8)}
+        if pending.purpose != PURPOSE_LOGIN:
+            body["u"] = pending.purpose
         return self._fernet.encrypt(json.dumps(body, separators=(",", ":")).encode("utf-8")).decode("ascii")
 
     def _open(self, state: str) -> tuple[PendingLogin, float] | None:
@@ -199,8 +207,12 @@ class StateSealer:
         if not isinstance(body, dict) or float(body.get("x", 0)) <= self._clock():
             return None
         pending = PendingLogin(str(body["p"]), str(body["o"]), body.get("s"), str(body["v"]), body.get("h"),
-                               body.get("a"), body.get("e"), body.get("r"))
+                               body.get("a"), body.get("e"), body.get("r"), str(body.get("u") or PURPOSE_LOGIN))
         return pending, float(body["x"])
+
+    @property
+    def ttl_seconds(self) -> float:
+        return self._ttl
 
     def peek(self, state: str) -> PendingLogin | None:
         opened = self._open(state)
@@ -393,7 +405,7 @@ class AccountManager:
         default = next((view for view in views if view["default"]), views[0] if views else None)
         if default is None:
             return {"status": STATUS_NOT_CONNECTED, "email": None, "label": None, "write_access": False, "accounts": 0}
-        return {"status": default["status"], "email": default["label"] if "@" in (default["label"] or "") else None,
+        return {"status": default["status"], "email": default["label"] if EMAIL_LABEL_RE.match(default["label"] or "") else None,
                 "label": default["label"], "write_access": default["write_access"], "accounts": len(views),
                 "health": default["health"]["state"]}
 
@@ -426,6 +438,20 @@ class AccountManager:
 
     def access(self, org_id: str, subject: str | None, account: str | None, *, write: bool = False) -> AccessSession:
         key, record = self.resolve(org_id, subject, account)
+        return self._session(key, record, write=write)
+
+    def renew(self, session: AccessSession, *, write: bool = False) -> AccessSession:
+        """Nhà cung cấp từ chối access token đang cache dù chưa hết hạn (bị thu hồi sớm, đổi khóa): bỏ cache rồi làm mới
+        bằng credential **đã lưu** của đúng tài khoản đó (refresh token xoay vòng được lưu như `access`). Refresh token bị
+        thu hồi → `reauth_required`. Dùng thay `verify` cho nhà cung cấp xoay refresh token (TikTok): `verify` không lưu
+        refresh token mới nên token cũ sẽ hỏng."""
+        self.forget_access(session.key)
+        record = self.vault.get(session.key)
+        if record is None:
+            raise ConnectorError(errors.ACCOUNT_NOT_FOUND, "tài khoản vừa bị ngắt kết nối")
+        return self._session(session.key, record, write=write)
+
+    def _session(self, key: str, record: dict[str, Any], *, write: bool) -> AccessSession:
         now = self._clock()
         expires = record.get("refresh_expires_at")
         if record.get("status") == STATUS_REAUTH or (isinstance(expires, (int, float)) and expires <= now):

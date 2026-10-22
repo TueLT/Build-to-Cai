@@ -406,6 +406,80 @@ def test_replay_khong_tra_noi_dung_cu_sau_khi_thu_hoi_quyen(
     assert event_id not in event_ids(open_stream(client, HR, cursor=from_start(HR)))
 
 
+def test_nhip_im_lang_khong_resolve_danh_tinh_nhung_lo_co_event_van_loc_theo_quyen(
+    services, engine, dispatcher, policies, restore_policy, monkeypatch
+):
+    """Spec 150 §7: nhịp poll không có event mới của org đã biết bỏ bước resolve danh tính (đắt nhất khi nhiều tab mở);
+    có event thì vẫn resolve và lọc theo quyền hiện hành."""
+    from datetime import timedelta
+
+    from task_services.stream import StreamService
+
+    stream = StreamService(services, retention=timedelta(hours=1))
+    head = outbox_module.stream_head(engine, org_id=ORG)
+    resolved = []
+    real_viewer = services.viewer
+    monkeypatch.setattr(services, "viewer", lambda *args, **kwargs: resolved.append(args) or real_viewer(*args, **kwargs))
+
+    quiet = stream.next_batch(HR, after_seq=head, limit=BATCH, org_id=ORG, check_identity=False)
+    assert (quiet.events, quiet.delivery_seq, quiet.identity_checked, resolved) == ([], head, False, [])
+
+    event_id = emit_task_for_hr(engine)
+    dispatcher.drain(batch_size=BATCH)
+    batch = stream.next_batch(HR, after_seq=head, limit=BATCH, org_id=ORG, check_identity=False)
+    assert event_id in [item.row["event_id"] for item in batch.events] and batch.identity_checked and resolved
+
+    revoked = {**policy_document(), "grants": [g for g in policy_document()["grants"] if g["principal_id"] != HR]}
+    policies._cache[ORG] = load_policy(revoked)
+    hidden = stream.next_batch(HR, after_seq=head, limit=BATCH, org_id=ORG, check_identity=False)
+    assert event_id not in [item.row["event_id"] for item in hidden.events]
+    assert hidden.delivery_seq >= seq_of(engine, event_id).delivery_seq  # cursor vẫn tiến qua event bị lọc
+
+
+def test_lo_event_kiem_quyen_doc_moi_conversation_mot_lan(services, engine, dispatcher, monkeypatch):
+    """Spec 150 §7: một run phát nhiều event cho cùng hội thoại; lô kiểm quyền đọc hội thoại đó một lần (và người ngoài
+    vẫn không thấy gì)."""
+    from datetime import timedelta
+
+    from task_services.stream import StreamService
+
+    head = outbox_module.stream_head(engine, org_id=ORG)
+    conversation = services.create_conversation(OPS, target_agent_id=AGENT)["conversation_id"]
+    for index in range(3):
+        services.post_message(OPS, conversation_id=conversation, text=f"tin {index}", target_agent_id=AGENT,
+                              idempotency_key=uuid.uuid4().hex)
+    dispatcher.drain(batch_size=BATCH)
+    checks = []
+    real_check = services.is_conversation_member
+    monkeypatch.setattr(services, "is_conversation_member",
+                        lambda *args, **kwargs: checks.append(args[1]) or real_check(*args, **kwargs))
+    stream = StreamService(services, retention=timedelta(hours=1))
+
+    batch = stream.next_batch(OPS, after_seq=head, limit=BATCH, org_id=ORG)
+    mine = [item for item in batch.events if item.row["audience"].get("conversation_id") == conversation]
+    assert len(mine) >= 4 and checks.count(conversation) == 1  # 3 message.created + request.status_changed
+    checks.clear()
+    outsider = stream.next_batch(HR, after_seq=head, limit=BATCH, org_id=ORG)
+    assert not [item for item in outsider.events if item.row["audience"].get("conversation_id") == conversation]
+    assert checks.count(conversation) == 1
+
+
+def test_nhip_kiem_danh_tinh_reset_nguoi_khong_con_trong_org_ca_khi_im_lang(services, engine):
+    from datetime import timedelta
+
+    from task_services.platform import Denied
+    from task_services.stream import StreamService
+
+    stream = StreamService(services, retention=timedelta(hours=1))
+    head = outbox_module.stream_head(engine, org_id=ORG)
+    quiet = stream.next_batch("user-khong-ton-tai", after_seq=head, limit=BATCH, org_id=ORG, check_identity=False)
+    assert quiet.events == [] and not quiet.identity_checked
+    with pytest.raises(Denied):
+        stream.next_batch("user-khong-ton-tai", after_seq=head, limit=BATCH, org_id=ORG, check_identity=True)
+    with pytest.raises(Denied):  # danh tính hợp lệ nhưng stream mở ở org khác: reset thay vì đọc org đó
+        stream.next_batch(OPS, after_seq=0, limit=BATCH, org_id=f"org-khac-{SUFFIX}", check_identity=True)
+
+
 def test_cursor_khong_hop_le_hoac_cua_nguoi_khac_yeu_cau_reset(client, engine, dispatcher):
     emit_effect_for_ops(engine)
     dispatcher.drain(batch_size=BATCH)

@@ -142,22 +142,65 @@ nguyên. Thẻ họp (`MeetingEffectCard`) hiện chữ cho mã mới.
   `calendar.events`.
 - `picked`: đọc `drive.file`, `spreadsheets.readonly`, `calendar.readonly`; ghi `spreadsheets`, `calendar.events`.
 
-Phần 1 giữ mặc định `full` (hành vi hiện tại, chưa có cách chọn file). Phần 2 đổi mặc định sang `picked` khi Picker có
-mặt. Tài khoản kết nối trước giữ scope đã cấp cho tới khi kết nối lại.
+Phần 1 giữ mặc định `full` (hành vi hiện tại, chưa có cách chọn file). Phần 2: không đặt `CAI_GOOGLE_DRIVE_SCOPE` thì
+mặc định là `picked` khi server chạy OAuth thật và có đủ `CAI_GOOGLE_PICKER_API_KEY` + `CAI_GOOGLE_PICKER_APP_ID`, còn
+lại `full` (không có cách chọn file thì `drive.file` không đọc được gì). Đặt biến thì giá trị đặt luôn thắng. Chỉ một
+trong hai khóa Picker, hoặc sai dạng, thì server dừng khởi động (cấu hình sai, không âm thầm tắt Picker). Tài khoản kết
+nối trước giữ scope đã cấp cho tới khi kết nối lại. Chế độ fake chọn hồ sơ bằng biến như trước (E2E chạy `full`).
 
 ### §5 Google Picker (phần 2)
 
+```mermaid
+sequenceDiagram
+    participant B as Trình duyệt
+    participant W as Web cAI
+    participant P as API cAI
+    participant S as Server Google
+    participant G as Google
+    B->>W: bấm Chọn file cho cAI
+    W->>P: POST picker-link
+    P->>S: POST /admin/picker/start (bearer)
+    S-->>P: picker_url có state niêm phong
+    P-->>W: picker_url, expires_in
+    W->>B: mở cửa sổ con picker_url
+    B->>S: GET /oauth/google/picker?state=
+    B->>G: GIS token client drive.file (token ở trình duyệt)
+    B->>G: Google Picker, chọn file và thư mục
+    B->>S: POST /oauth/google/picker/picked (state, id)
+    S->>G: files.get, liệt kê thư mục bằng token của server
+    S-->>B: return_url ?picker=picked&count=n
+    B->>W: trang Kết nối ở cửa sổ con gửi postMessage rồi đóng
+    W->>P: tải lại tài khoản và tài sản
+```
+
+- Danh mục: mục khai `picker: true` (chỉ hợp lệ cùng `org_oauth` hoặc `user_oauth`) thì listing (`GET /connectors`,
+  `GET /connectors/my`) trả `picker: true` và FE hiện nút. Danh mục local, AWS và E2E khai cho `google-workspace` và
+  `google-personal`.
 - Route platform `POST /connectors/{id}/accounts/{account_id}/picker-link` (`connector.manage`) và
-  `POST /connectors/my/{id}/accounts/{account_id}/picker-link` (chính chủ) → URL trang Picker của server, kèm state niêm
-  phong (org, subject, account, hạn 10 phút, dùng một lần). Dòng `route_authorization.py`, audit `connector.picker_opened`.
+  `POST /connectors/my/{id}/accounts/{account_id}/picker-link` (chính chủ, subject = principal của người gọi) → URL
+  trang Picker của server, kèm state niêm phong của kit (`purpose: picker`, org, subject, account, email, hạn 10 phút,
+  dùng một lần; callback OAuth không nhận state này). Mục không khai `picker` → 422 `connector_picker_unsupported`; tài
+  khoản không có → 404; tài khoản cần đăng nhập lại → 409 `connector_account_not_connected`; server chưa có khóa Picker
+  → 409 `connector_picker_not_configured`. Dòng `route_authorization.py`, audit `connector.picker_opened` (resource =
+  tài khoản, reason = connector). `GET /connectors/my/{id}/assets` cho người dùng xem file đã chọn của chính mình.
 - Trang `/oauth/google/picker` của server: Google Identity Services token client (`drive.file`, `login_hint` = email tài
   khoản) lấy access token **trong trình duyệt**; Picker (API key giới hạn referrer, app id = số project) cho chọn nhiều
-  file và thư mục; kết quả gửi về server (`POST /oauth/google/picker/picked` với state). Token của server không xuống
-  trình duyệt; token của trình duyệt không lên server.
-- Server lưu mục đã chọn thành tài sản của tài khoản (`/admin/assets`, `kind: drive_file | drive_folder`). Thư mục: thử
-  liệt kê con bằng token của server → `contents: listed` hoặc `picked_only`.
-- FE: nút **Chọn file cho cAI** trên dòng tài khoản (trang Kết nối, thẻ cá nhân) mở cửa sổ con như thẻ Kết nối
-  (`connectWindow.ts`), xong làm mới danh sách tài sản. Fake: trang Picker giả liệt kê file của fixture.
+  file và thư mục, kể cả Drive dùng chung; kết quả gửi về server (`POST /oauth/google/picker/picked` với state). Token
+  của server không xuống trình duyệt; token của trình duyệt không lên server. CSP có nonce cho script và chỉ mở
+  các origin Google mà GIS và Picker cần.
+- Server kiểm từng mục bằng token **của server** (`files.get`): mục tài khoản không đọc được bị bỏ qua (ví dụ chọn bằng
+  tài khoản Google khác) và được đếm vào `skipped`. Mục đã chọn lưu vào bản ghi tài khoản (`picked`, tối đa 500, mới
+  nhất trước, chọn lại không nhân đôi) và thành tài sản của tài khoản (`/admin/assets`, `kind: drive_file |
+  drive_folder`, `url` mở ở Google Drive). Thư mục: thử liệt kê con → `contents: listed` hoặc `picked_only`.
+- FE: nút **Chọn file cho cAI** trên dòng tài khoản (chi tiết connector của admin, thẻ cá nhân) mở cửa sổ con
+  (`connectWindow.ts`, rộng hơn cửa sổ đăng nhập); trang Kết nối trong cửa sổ con gửi kết quả về rồi tự đóng; trang mẹ
+  báo số mục đã thêm (hoặc số mục bỏ qua), tải lại danh sách và mở sẵn danh sách mục đã chọn. Trình duyệt chặn cửa sổ
+  con → chọn trong tab hiện tại, quay về trang Kết nối kèm kết quả. Tài khoản chưa có file: nút là nút chính, dòng ghi
+  "Chưa chọn file nào cho cAI.". Danh sách cá nhân dùng bản đệm (stale-while-revalidate) nên tải lại không thay mục bằng
+  "đang tải".
+- Fake: trang Picker giả liệt kê file của fixture (form, không JavaScript; CSP `form-action` cho phép origin trang Kết
+  nối vì trình duyệt áp `form-action` cho cả chuyển hướng 303). Hồ sơ `picked` ở chế độ fake: `PickedView` cho
+  FakeBackend nhìn như `drive.file` (chỉ thấy mục đã chọn, con của thư mục đã chọn và file cAI tạo).
 
 ### §6 Test
 
@@ -176,6 +219,12 @@ mặt. Tài khoản kết nối trước giữ scope đã cấp cho tới khi k�
   `test_meeting_flow.py`, `test_drive_corpus_and_sheet_preview.py`, `test_google_signin_calendar_chain.py`,
   `test_create_org.py`.
 - Trình duyệt: `tests/e2e/connections.spec.ts` (`@goal:J2`), `tests/e2e/connect-card.spec.ts` (`@ns:AP-4`).
+- Phần 2: đơn vị `test_mcp_google_picker.py` (link cần bearer và tài khoản đã kết nối, trang giả và CSP, lưu file và
+  thư mục, state dùng một lần và không lẫn giữa org, tài khoản ngắt hoặc cần đăng nhập lại, tài khoản cá nhân theo
+  subject, `PickedView`, trang thật có nonce và không lộ token server, thiếu khóa, mặc định hồ sơ); kit
+  (`test_connector_kit.py`: `purpose` của state, `ttl_seconds`); tích hợp `test_connector_picker.py` (admin, lỗi,
+  thành viên); web `ConnectionsView.test.tsx` (cửa sổ con và thông báo, tài sản cá nhân có link an toàn, quay về cùng
+  tab, admin chưa bật); trình duyệt `tests/e2e/connections-picker.spec.ts` (`@goal:J2 @ns:AP-1 @ns:AP-2`).
 
 ### §7 Biến môi trường
 
@@ -186,7 +235,7 @@ mặt. Tài khoản kết nối trước giữ scope đã cấp cho tới khi k�
 | `CAI_GOOGLE_MCP_STORE_FILE` | File token cũ, chỉ để nhập một lần |
 | `CAI_GOOGLE_DRIVE_SCOPE` | `full` \| `picked` (§4) |
 | `CAI_CONNECTOR_VAULT`, `CAI_CONNECTOR_STATE_KEY`, `CAI_CONNECTOR_LEDGER_DSN`, `CAI_MCP_ALLOWED_HOSTS` | Như Spec 130 §11 |
-| Phần 2: `CAI_GOOGLE_PICKER_API_KEY`, `CAI_GOOGLE_PICKER_APP_ID` | API key Picker (giới hạn referrer) và số project |
+| Phần 2: `CAI_GOOGLE_PICKER_API_KEY`, `CAI_GOOGLE_PICKER_APP_ID` | API key Picker (giới hạn HTTP referrer theo origin server Google, chỉ Picker API) và số project Google Cloud; có đủ cả hai thì mặc định hồ sơ `picked` (§4) |
 
 ## Dependency và contract
 
@@ -216,6 +265,11 @@ mặt. Tài khoản kết nối trước giữ scope đã cấp cho tới khi k�
    agent gọi `drive_search`, kết luận cite kết quả; ngắt kết nối giữ tool (Spec 092).
 10. Phần 2: chọn file qua Picker giả → tài sản của tài khoản có file và thư mục (`contents`), tool đọc được file đã
     chọn ở hồ sơ `picked`.
+11. Phần 2: state của Picker không dùng được ở callback OAuth và ngược lại; dùng một lần; org khác không dùng được;
+    trang thật không chứa token của server; thiếu khóa Picker → 409 `connector_picker_not_configured`.
+12. Phần 2 (trình duyệt): thành viên kết nối tài khoản cá nhân, bấm Chọn file cho cAI, chọn ở cửa sổ con, cửa sổ tự
+    đóng, thông báo số mục, danh sách mục đã chọn mở sẵn có loại, trạng thái thư mục và link; điện thoại, giao diện
+    tối không tràn ngang.
 
 ## Verification
 
@@ -229,6 +283,14 @@ Phần 1 (cloud container, PostgreSQL 16 cục bộ cổng 5433, Chromium):
 - `npx playwright test tests/e2e/connections.spec.ts tests/e2e/connect-card.spec.ts` — tiêu chí 9.
 - Bộ đầy đủ trước khi merge: `npm run build`, `npm test`, `npm run test:api`, `npm run test:db` (kết quả ghi trong PR).
 
+Phần 2:
+
+- `uv run --directory backend pytest tests/unit/test_mcp_google_picker.py tests/unit/test_connector_kit.py` — tiêu chí
+  10–11.
+- `CAI_TEST_DATABASE_URL=… uv run --directory backend pytest tests/integration/test_connector_picker.py`.
+- `npx vitest run src/components/workspace/ConnectionsView.test.tsx` (trong `apps/web`).
+- `npm run test:e2e -- tests/e2e/connections-picker.spec.ts` — tiêu chí 12.
+
 ## Kết quả review
 
 - Phần 1 (server Google trên kit, ADR 025 với mặc định `full`): build, test web, test API và test DB chạy đủ trên nhánh
@@ -236,4 +298,18 @@ Phần 1 (cloud container, PostgreSQL 16 cục bộ cổng 5433, Chromium):
   lúc xanh trên cả main, không liên quan. Lượt trình duyệt (Chromium, server Google chế độ fake): kết nối, hai tài
   khoản có nhãn, màn hình điện thoại, giao diện tối, ngắt một tài khoản; `connections.spec.ts` và
   `connect-card.spec.ts` xanh.
-- Phần 2 (Picker, đổi mặc định sang `picked`): chưa làm.
+- Phần 2 (Picker, đổi mặc định sang `picked`): `npm run build`, `npm test` (web), `npm run test:api`, `npm run test:db`
+  và toàn bộ `npm run test:e2e` xanh trên nhánh đã rebase. Lượt trình duyệt (Chromium, server Google chế độ fake,
+  `tests/e2e/connections-picker.spec.ts`, `@goal:J2 @ns:AP-1 @ns:AP-2`): thành viên kết nối tài khoản cá nhân, dòng tài
+  khoản mời "Chọn file cho cAI", trang chọn file mở ở cửa sổ con, chọn một file và một thư mục, cửa sổ tự đóng, thông
+  báo "Đã thêm 2 mục cho cAI.", danh sách tài sản mở sẵn (file, thư mục "cAI đọc cả thư mục", link mở Google Drive),
+  điện thoại + giao diện tối không tràn ngang. Ảnh: `/mnt/project-files/reviews/spec-131-picker/`.
+- Lỗi lượt trình duyệt bắt được và đã sửa: CSP `form-action 'self'` của trang chọn file giả chặn redirect 303 về
+  trang Kết nối (thêm origin trang trả về); danh sách tài khoản cá nhân không có khóa cache nên tải lại làm mất trạng
+  thái mở danh sách tài sản (thêm khóa cache, giữ dữ liệu cũ khi tải lại).
+- Sau rebase: test web của trang chọn file đỏ một lần khi chạy cả bộ. Nguyên nhân thật: listener nhận kết quả gắn trong
+  effect sau lần render "đang chờ", nên kết quả về sớm bị lỡ. Sửa: một listener suốt đời component, tài khoản đang chờ
+  nằm trong ref đặt ngay khi mở cửa sổ con. Chạy lại: web 1036 xanh, API 2960 xanh, DB 1593 xanh + 1 test
+  `test_worker_leader_is_held_by_one_process_until_released` đỏ khi chạy cả bộ (xanh khi chạy riêng và cả file, không
+  liên quan), E2E 59 xanh, 3 bỏ qua.
+- Chưa chạy: Google Picker thật (chờ API key và app id của owner, owner action G2).

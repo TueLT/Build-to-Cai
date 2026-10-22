@@ -30,6 +30,7 @@ connectors:
       required: false                     #   true: lời gọi không có phạm vi bị từ chối (fail closed)
     tool_prefixes: [facebook_, instagram_] # tùy chọn (Spec 132): chỉ tool có tên bắt đầu bằng các tiền tố này
     human_approval: true                  # tùy chọn (Spec 132, plan B3): mọi tool ghi luôn chờ người duyệt
+    picker: true                          # tùy chọn (Spec 131 §5): server có trang chọn file (Google Picker)
     reuse_tools: [export_x, describe_x]   # tùy chọn (Spec 052): tool (tên ở server) được tái dùng kết quả trong một request
     url_args: [url]                       # tùy chọn (Spec 111 §6): đối số là URL phải đã thấy trong hội thoại/dữ liệu đã đọc
     reuse_cover_args:                     # tùy chọn (R-03): arg của tool trong reuse_tools → loại, cho tái dùng file phủ
@@ -174,6 +175,9 @@ class DirectoryEntry(BaseModel):
         default=(), max_length=10)
     # Spec 132 §5 (plan B3): tool ghi của mục luôn chờ người duyệt; Template không hạ xuống bộ duyệt tự động được.
     human_approval: bool = False
+    # Spec 131 §5: server có trang chọn file (`/admin/picker/start`, Google Picker cho hồ sơ `drive.file`); FE hiện nút
+    # "Chọn file cho cAI" trên dòng tài khoản. Chỉ cho mục có tài khoản (org_oauth/user_oauth).
+    picker: bool = False
     # Spec 052 B2: tool (tên ở server) được tái dùng kết quả đọc trong một request; rỗng = không tái dùng.
     reuse_tools: tuple[Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.-]{1,128}$")], ...] = ()
     # R-03: tên arg → loại, để file `result: file` đã có phủ lời gọi mới hẹp hơn (xem docstring module); rỗng = chỉ tái
@@ -190,6 +194,8 @@ class DirectoryEntry(BaseModel):
             raise ValueError("org_oauth/user_oauth: true cần auth_ref (bearer token tới endpoint quản trị của server)")
         if self.org_oauth and self.user_oauth:
             raise ValueError("mục connector chỉ được chọn một loại account: org_oauth hoặc user_oauth")
+        if self.picker and not (self.org_oauth or self.user_oauth):
+            raise ValueError("picker: true cần org_oauth hoặc user_oauth (chọn file theo tài khoản đã kết nối)")
         return self
 
     @field_validator("url")
