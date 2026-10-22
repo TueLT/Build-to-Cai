@@ -31,7 +31,7 @@ function stubPushApi(current: FakeSubscription | null) {
   const state = { current };
   const pushManager = {
     getSubscription: vi.fn(async () => state.current),
-    subscribe: vi.fn(async ({ applicationServerKey }: { applicationServerKey: Uint8Array }) => {
+    subscribe: vi.fn(async ({ applicationServerKey }: { userVisibleOnly: boolean; applicationServerKey: Uint8Array }) => {
       state.current = fakeSubscription(btoa(String.fromCharCode(...applicationServerKey)), 'https://push.example.test/send/new');
       return state.current;
     }),
