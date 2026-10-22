@@ -56,13 +56,9 @@ import { listConversations } from './api/client';
 import { Sidebar } from './components/workspace/Sidebar';
 import { ShellChrome } from './components/workspace/ShellChrome';
 import { ScrollEdges } from './components/common/ScrollEdges';
-import { IntelligentWorkspaceView } from './components/workspace/intelligent/IntelligentWorkspaceView';
 import { attentionCount } from './components/workspace/intelligent/PlatformWidgets';
-import { InboxView } from './components/workspace/InboxView';
-import { ConversationView } from './components/workspace/ConversationView';
 import { threadIdFromPath, threadPath } from './components/workspace/AgentThreads';
-import { TasksView, type TaskScope } from './components/workspace/TasksView';
-import { ActivityView } from './components/workspace/ActivityView';
+import type { TaskScope } from './components/workspace/TasksView';
 import { ticketNumber, useAdminAccessState, useTicketAccessState } from './components/workspace/accessProbes';
 import { ErrorBoundary, NoAccessPage, NotFoundPage, OfflineBanner } from './components/common/PageStates';
 import { EntityChipsProvider } from './components/workspace/EntityChips';
@@ -80,14 +76,12 @@ import { focusMessageWhenReady } from './lib/messageFocus';
 import { setThemePreference, useResolvedTheme } from './lib/theme';
 import { changeLanguage } from './i18n';
 import {
-  AdminOverviewPage, AdminTemplatePage, AdminView, AgentThreadView, HelpView, LibraryCatalogDetail, LibraryTemplateDetail,
-  LibraryView, MembersView, PageFallback, SettingsView, TicketsView,
+  AdminOverviewPage, AdminTemplatePage, AdminView, AgentThreadView, ApprovalPanel, ConversationView, HelpView, InboxView,
+  ActivityView, Inspector, IntelligentWorkspaceView, LibraryCatalogDetail, LibraryTemplateDetail, LibraryView, MembersView,
+  NewTaskModal, navPageFromPath, PageFallback, prefetchCommonPages, SettingsView, TasksView, TicketsView,
 } from './lazyPages';
 import { FeedbackDialog } from './components/workspace/FeedbackDialog';
-import { Inspector } from './components/workspace/Inspector';
 import { PanelResizeHandle, usePanelWidth } from './components/common/PanelResizeHandle';
-import { NewTaskModal } from './components/workspace/NewTaskModal';
-import { ApprovalPanel } from './components/workspace/ApprovalPanel';
 import { TEMPLATE_CHANGE_REQUESTS_UI } from './lib/features';
 
 
@@ -124,24 +118,6 @@ function pathForPage(page: NavPage): string {
   if (page === 'workspace') return WORKSPACE_PATH;
   if (page === 'conversation') return '/conversations/new';
   return `/${page}`;
-}
-
-function navPageFromPath(pathname: string): NavPage {
-  if (pathname.startsWith('/conversations')) return 'conversation';
-  if (pathname.startsWith('/tasks')) return 'tasks';
-  if (pathname.startsWith('/activity')) return 'activity';
-  // Trang Agent đã gộp vào Thành viên; `/agents` cũ chuyển hướng sang `/members`.
-  if (pathname.startsWith('/members') || pathname.startsWith('/agents')) return 'members';
-  if (pathname.startsWith('/overview')) return 'overview';
-  if (pathname.startsWith('/admin')) return 'admin';
-  if (pathname.startsWith('/template')) return 'template';
-  if (pathname.startsWith('/library')) return 'library';
-  // Trang Kết nối nằm trong Cài đặt; `/connections` (URL quay về của OAuth connector) chuyển sang `/settings/connectors`.
-  if (pathname.startsWith('/settings') || pathname.startsWith('/connections')) return 'settings';
-  if (pathname.startsWith('/tickets')) return 'tickets';
-  if (pathname.startsWith('/help')) return 'help';
-  if (pathname.startsWith('/inbox')) return 'inbox';
-  return 'workspace';
 }
 
 /** Trang Quản trị; thông báo "có yêu cầu sửa Template" mở thẳng tab duyệt qua `state.adminTab`. "Sửa trong Template"
@@ -442,6 +418,9 @@ function WorkspaceApp({
     toggleSidebarCollapsed();
   }, []);
   const [isNewTaskModalOpen, setIsNewTaskModalOpen] = useState(false);
+  // Hộp giao việc là chunk riêng: dựng từ lần mở đầu tiên, sau đó giữ để hiệu ứng đóng (usePresence) vẫn chạy.
+  const [newTaskModalUsed, setNewTaskModalUsed] = useState(false);
+  useEffect(() => { if (isNewTaskModalOpen) setNewTaskModalUsed(true); }, [isNewTaskModalOpen]);
   const [activeProposalId, setActiveProposalId] = useState<string | null>(null);
   // Inspector cần mount trước rồi mới thêm class "open" ở khung hình sau (để CSS transition
   // chạy từ trạng thái đóng), và giữ mount thêm INSPECTOR_SLIDE_MS sau khi đóng để animation
@@ -512,6 +491,8 @@ function WorkspaceApp({
   );
 
   const stream = useWorkspaceStream(devUser);
+  // Spec 140 D16: các màn hay dùng là chunk riêng; tải trước lúc trình duyệt rảnh sau lần vẽ đầu.
+  useEffect(() => prefetchCommonPages(), []);
   // Tab trình duyệt ẩn: event SSE không làm đọc lại task/thông báo/hội thoại; hiện lại thì đọc bù một lần.
   const liveRevision = useVisibleRevision(stream.revision);
   // Mục "Quản trị" chỉ hiện khi API cho phép (Spec 013 §5): thử GET /admin/overview, 403 thì ẩn.
@@ -1292,6 +1273,7 @@ function WorkspaceApp({
                         {isInspectorDocked && (
                           <PanelResizeHandle side="right" panel={inspectorWidth} label={t('common.resizeInspector')} />
                         )}
+                        <React.Suspense fallback={null}>
                         <Inspector
                           devUser={devUser}
                           onOpenConversation={goToConversation}
@@ -1312,11 +1294,14 @@ function WorkspaceApp({
                           onSelectRegistryAgent={handleSelectRegistryAgent}
                           widgetLibrary={showWidgetLibrary}
                         />
+                        </React.Suspense>
                       </div>
                     )}
                   </div>
                 </div>
 
+                {(isNewTaskModalOpen || newTaskModalUsed) && (
+                <React.Suspense fallback={null}>
                 <NewTaskModal
                   isOpen={isNewTaskModalOpen}
                   agents={directory.agents}
@@ -1331,8 +1316,11 @@ function WorkspaceApp({
                     handleAssignWork(text);
                   }}
                 />
+                </React.Suspense>
+                )}
 
                 {activeProposalId && (
+                  <React.Suspense fallback={null}>
                   <ApprovalPanel
                     key={activeProposalId}
                     proposalId={activeProposalId}
@@ -1344,6 +1332,7 @@ function WorkspaceApp({
                       reloadNotifications();
                     }}
                   />
+                  </React.Suspense>
                 )}
               </div>
               </OpenAgentProfileProvider>

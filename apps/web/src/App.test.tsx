@@ -89,9 +89,10 @@ async function settle() {
 async function sendFirstMessage(stub: ReturnType<typeof stubApi>) {
   fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Xin chao' } });
   fireEvent.submit(screen.getByRole('combobox').closest('form')!);
-  await waitFor(() => expect(stub.callsTo('/conversations').some((call) => call.method === 'POST')).toBe(true));
-  return (stub.callsTo('/conversations').find((call) => call.method === 'POST')?.body as { target_agent_id?: string })
-    ?.target_agent_id;
+  // Chỉ POST tạo hội thoại (không tính POST /conversations/{id}/read khi hội thoại đang mở được đánh dấu đã đọc).
+  const created = () => stub.callsTo('/conversations').find((call) => call.method === 'POST' && /\/conversations$/.test(call.url));
+  await waitFor(() => expect(created()).toBeDefined());
+  return (created()?.body as { target_agent_id?: string })?.target_agent_id;
 }
 
 describe('App — hội thoại mới từ sidebar khi đang mở một hội thoại', () => {

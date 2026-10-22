@@ -525,10 +525,11 @@ describe('sidebar — danh sách hội thoại đang tải', () => {
     expect(container.querySelector('.skeleton')).toBeNull();
   });
 
-  it('dòng agent đã hiện: chỉ dòng chữ role="status" (hội thoại nằm thu gọn trong dòng agent, skeleton không khớp)', () => {
+  it('dòng agent đã hiện: chỉ chữ role="status" cho trình đọc màn hình, không chiếm chỗ (không đẩy dòng agent, Spec 140 D16)', () => {
     const { container } = render(<MemoryRouter><Sidebar {...props} agents={[AGENT]} conversations={[]} conversationsLoading /></MemoryRouter>);
     const busy = container.querySelector('[aria-busy="true"]')!;
     expect(within(busy as HTMLElement).getByRole('status')).toHaveTextContent('Đang tải cuộc trò chuyện…');
+    expect(within(busy as HTMLElement).getByRole('status')).toHaveClass('sr-only');
     expect(container.querySelector('.skeleton')).toBeNull();
   });
 });

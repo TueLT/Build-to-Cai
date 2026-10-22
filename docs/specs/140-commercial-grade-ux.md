@@ -30,7 +30,9 @@ hộp việc cần duyệt, trợ giúp và góp ý, và các check tự động
 4. Cài đặt là trung tâm tài khoản: hồ sơ, tùy chọn (ngôn ngữ, giao diện), thông báo, kết nối, chế độ duyệt, phiên đăng
    nhập, usage, và phần của org (model, khóa provider, dữ liệu).
 5. Một hộp "Cần bạn xử lý" gom mọi duyệt, câu hỏi và lựa chọn đang chờ người xem.
-6. Trợ giúp, góp ý trong app và link trang trạng thái (E6).
+6. Trợ giúp, góp ý trong app và link trang trạng thái (E6). Sửa 22/10 (kế hoạch v3: sản phẩm dùng được trước, chưa lo
+   quy mô và pháp lý): trang trạng thái công khai hoãn; link vẫn hiện khi có `CAI_STATUS_PAGE_URL`, không cần cho vòng này.
+   Không thêm bước chấp nhận điều khoản lúc đăng ký (AD-19 hoãn cùng phần pháp lý của bước 3).
 7. Check tự động: axe không có lỗi serious/critical trên trang hành trình (E4), Core Web Vitals và ngân sách bundle (E5),
    key i18n và chữ chưa dịch (i18n).
 8. Hành trình J1–J8 chạy được ở vi và en, desktop và mobile (E2, cùng bước 0).
@@ -254,10 +256,28 @@ chữ tạm hiện mờ rồi chèn vào vị trí con trỏ; `lang` theo ngôn 
 - `tests/e2e/a11y.spec.ts`: đăng nhập từng persona, mở trang hành trình (Trang chính, hội thoại có câu trả lời, Công việc,
   Thành viên, Cài đặt từng mục, Cần xử lý, Trợ giúp, bảng lệnh mở, Quản trị cho admin), chạy axe (`wcag2a`, `wcag2aa`,
   `wcag21a`, `wcag21aa`), fail khi có `serious`/`critical`; cả 1440×900 và 390×844, cả vi và en.
-- `tests/e2e/web-vitals.spec.ts` chạy trên build production (`vite preview`) với CPU chậm 4× (CDP): LCP ≤ 2500 ms,
-  CLS ≤ 0,1 trên Trang chính và hội thoại; INP ≤ 200 ms cho mở bảng lệnh, gõ trong ô nhập, đổi trang.
-- `apps/web/scripts/check-bundle.mjs` (`npm run check:bundle`, chạy sau `npm run build`): JS ban đầu (index + chunk
-  import tĩnh) ≤ 300 KB gzip, chunk khác ≤ 120 KB gzip; in bảng và fail khi vượt.
+- Tốc độ (E5): `tests/e2e-perf/web-vitals.spec.ts`, bộ riêng `playwright.perf.config.ts` (`npm run test:e2e:perf`, cũng
+  chạy trong `npm run goal:check`): Playwright tự `vite build` rồi `vite preview` (proxy /api tới API E2E như dev server).
+  - Ngân sách JS: JS ban đầu (entry và các `modulepreload` trong `dist/index.html`) ≤ 300 KB gzip, mỗi chunk khác
+    ≤ 120 KB gzip; test in số đo và fail khi vượt.
+  - Core Web Vitals bằng `web-vitals` (bản IIFE nạp trước trang), CPU chậm 4× (CDP), cache tắt, mỗi trang mở 5 lần
+    (`CAI_PERF_RUNS`), lấy p75: Đăng nhập, Trang chính, Công việc, Cần xử lý, hội thoại có câu trả lời, Cài đặt. INP
+    đo trên tương tác thật: mở bảng lệnh (Ctrl+K), gõ, đóng. Ngưỡng: LCP ≤ 2500 ms, INP ≤ 200 ms, CLS ≤ 0,1. Màn đăng
+    nhập chặn theo LCP và CLS; INP ở đó chỉ ghi số (tương tác đo được là bộ chọn người mẫu, chỉ có khi bật dev identity;
+    production chỉ có nút Google). Số đo 22/10: ~230 ms, phần lớn là lớp kính `backdrop-filter` vẽ lại trên cánh hoa
+    đang rơi (Chromium headless vẽ bằng CPU); giữ nguyên vì là phong cách màn đăng nhập.
+  - Dịch chuyển bố cục đã sửa (PR 8a): thanh bên giữ chỗ đúng số mục và đúng khung `.nav-item` khi chưa biết quyền,
+    chữ "đang tải cuộc trò chuyện" không chèn dòng phía trên dòng agent; Trang chính vẽ thẻ "Bắt đầu" và lưới widget cùng
+    một lần, khi đã biết bố cục và thẻ có hiện không (trước đó CLS 0,11 đến 0,33).
+  - Cách giữ ngân sách (PR 8a, 22/10): mọi màn là chunk riêng (`lazyPages.tsx`), kể cả Trang chính, hội thoại, Công việc,
+    Cần xử lý, Inspector, hộp duyệt và hộp giao việc; sau lần vẽ đầu, lúc trình duyệt rảnh thì tải trước các màn hay dùng.
+    Bản dịch tiếng Anh là chunk riêng: tiếng Việt (ngôn ngữ gốc) nằm trong bundle đầu, ngôn ngữ đã lưu là en thì app chờ
+    chunk en rồi mới vẽ (không nháy chữ tiếng Việt). Trước PR 8a JS ban đầu ~480 KB gzip, sau đó ~266 KB.
+  - Mở thẳng một URL (F5, deep link): chunk của màn trong URL tải ngay lúc khởi động, song song với lúc kiểm phiên
+    (`prefetchCurrentPage`), không chờ phiên + membership xong. Mở một hội thoại có sẵn: lần đọc đầu chỉ là tải nội dung
+    nên không đọc lại danh sách task/thông báo/hội thoại (trước đó 5 request tranh với dòng hoạt động của lượt cuối).
+  - Số đo 22/10 trên máy cloud 4 CPU rảnh (p75): LCP 0,95 s (đăng nhập) đến 2,2 s (hội thoại); INP 120–144 ms; CLS ≤ 0,06.
+    Khi máy đang chạy việc nặng khác, hội thoại lên ~3,2 s: chạy bộ tốc độ riêng, không song song với test khác.
 - `apps/web/src/i18n/strings.test.ts`: key en/vi trùng nhau (lá), chuỗi en không có dấu tiếng Việt (trừ danh sách cho
   phép: tên riêng, ví dụ), không có `t('…', '…')` fallback, JSX không có chữ tiếng Việt viết cứng.
 
@@ -279,8 +299,8 @@ chữ tạm hiện mờ rồi chèn vào vị trí con trỏ; `lang` theo ngôn 
 
 ## Verification
 
-Theo rule 8 và rule 18: test đích khi làm; trước merge chạy `npm run build`, `npm run check:bundle`, `npm test`,
-`npm run test:api`, `npm run test:db`, Playwright pass (a11y, web vitals, luồng của PR) với ảnh chụp trong
+Theo rule 8 và rule 18: test đích khi làm; trước merge chạy `npm run build`, `npm test`, `npm run test:api`,
+`npm run test:db`, Playwright pass (a11y, luồng của PR, và `npm run test:e2e:perf` cho tốc độ) với ảnh chụp trong
 `/mnt/project-files/reviews/step-8/`. Kết quả từng PR ghi ở §12 và `/mnt/project-files/plans/status/step-8.md`.
 
 ## 11. Gap của audit và quyết định

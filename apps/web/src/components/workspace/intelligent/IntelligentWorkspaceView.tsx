@@ -15,7 +15,7 @@ import { InlineAlert } from '../../common/InlineAlert';
 import { NoAccessNotice } from '../../common/NoAccessNotice';
 import { toast } from '../../common/Toaster';
 import { MorphIcon } from '../../common/MorphIcon';
-import { GettingStarted } from '../GettingStarted';
+import { GettingStartedCard, useGettingStartedData } from '../GettingStarted';
 import { ScrollEdges } from '../../common/ScrollEdges';
 import { useMediaQuery } from '../ConversationParts';
 import { useRefDisplay, useHumanizeRefs } from '../identityDisplay';
@@ -138,6 +138,13 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
 
   const workspace = useWorkspace(devUser);
   const { layout: pool, artifacts, templates, states, stateEpoch, changeLayout } = workspace;
+  // Spec 140 D16 (CLS): thẻ "Bắt đầu" và lưới widget hiện cùng một lần, khi đã biết bố cục và thẻ có hiện không (tính
+  // từ hội thoại, việc, danh bạ, preference). Một khi đã hiện thì giữ, kể cả khi các nguồn đó đọc lại.
+  const showStart = !noAccess && Boolean(onStartWithAgent);
+  const start = useGettingStartedData(devUser);
+  const [homeReady, setHomeReady] = useState(false);
+  if (!homeReady && !workspace.loading
+    && (!showStart || (start.ready && !props.conversationsLoading && !props.tasksLoading))) setHomeReady(true);
   const runs = usePendingRuns(devUser);
 
   const [drag, setDrag] = useState<DragInfo | null>(null);
@@ -637,8 +644,9 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
         </header>
 
         {noAccess && <NoAccessNotice onReload={() => window.location.reload()} />}
-        {!noAccess && onStartWithAgent && (
-          <GettingStarted devUser={devUser} conversations={conversations} tasks={tasks} onStartWithAgent={onStartWithAgent} />
+        {showStart && onStartWithAgent && homeReady && (
+          <GettingStartedCard devUser={devUser} conversations={conversations} tasks={tasks} onStartWithAgent={onStartWithAgent}
+            data={start} />
         )}
         {workspace.error && !noAccess && (
           <div role="alert" className="flex items-center gap-2 rounded-lg bg-[var(--red-soft)] px-3 py-2 text-xs text-[var(--red)]">
@@ -651,9 +659,12 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
           <InlineAlert severity="warning" live="status" onClose={workspace.clearMessages} className="text-xs">{saveMessage}</InlineAlert>
         )}
 
-        <section aria-label={t('intelligentWs.poolLabel')} aria-busy={workspace.loading} className="space-y-4">
+        {/* Chưa biết bố cục widget và thẻ "Bắt đầu" có hiện không: vùng widget còn rỗng (vẫn gắn để lưới đo được bề ngang),
+            chỉ báo cho trình đọc màn hình. Vẽ dần từng phần thì phần hiện sau đẩy phần đã hiện xuống (CLS, Spec 140 D16). */}
+        <section aria-label={t('intelligentWs.poolLabel')} aria-busy={!homeReady} className="space-y-4">
+          {!homeReady && <span role="status" className="sr-only">{t('intelligentWs.loading')}</span>}
           {/* Thẻ agent đang dựng: hàng riêng trên lưới (chưa có ô); dựng xong thì ghim vào góc trên trái của lưới. */}
-          {newRuns.length > 0 && (
+          {homeReady && newRuns.length > 0 && (
             <div className="grid grid-cols-12 gap-4">
               {newRuns.map((run) => (
                 <section key={run.id} aria-label={run.prompt}
@@ -680,7 +691,7 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
 
           {/* Lưới 12 cột × hàng 40px, cách nhau 16px; ô giữ chỗ hiện chỗ sẽ thả khi kéo/đổi cỡ. */}
           <div ref={gridRef}>
-            {gridMeasured && <GridLayout className={`iw-grid${narrow ? ' iw-grid-narrow' : ''}`} width={gridWidth} layout={gridLayout}
+            {homeReady && gridMeasured && <GridLayout className={`iw-grid${narrow ? ' iw-grid-narrow' : ''}`} width={gridWidth} layout={gridLayout}
               gridConfig={gridConfig} dragConfig={dragConfig} resizeConfig={resizeConfig} dropConfig={dropConfig}
               onDragStart={onGridDragStart} onDrag={onGridDrag} onDragStop={onGridDragStop}
               onResizeStop={onGridResizeStop} onDrop={onGridDrop}>
@@ -734,7 +745,7 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
             </GridLayout>}
           </div>
 
-          {!noAccess && <div
+          {homeReady && !noAccess && <div
             className={`flex min-h-[88px] items-center justify-center rounded-xl border border-dashed text-xs transition ${
               drag?.from === 'library' && overEnd ? 'border-[var(--selected)] bg-[var(--selected-soft)] text-[var(--foreground)]' : 'border-[var(--border)] text-[var(--muted-foreground)]'
             }`}
@@ -742,7 +753,7 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
             onDragLeave={() => setOverEnd(false)}
             onDrop={dropAtEnd}
           >
-            {workspace.loading ? t('intelligentWs.loading') : pool.length === 0 && newRuns.length === 0 ? t('intelligentWs.emptyPool') : t('intelligentWs.dropHere')}
+            {pool.length === 0 && newRuns.length === 0 ? t('intelligentWs.emptyPool') : t('intelligentWs.dropHere')}
           </div>}
         </section>
       </div>

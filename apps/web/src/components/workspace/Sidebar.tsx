@@ -593,8 +593,12 @@ const SidebarView: React.FC<SidebarProps> = ({
           </button>
         )}
         <nav className="space-y-0.5" aria-label={t('nav.mainNav')} aria-busy={navPending || undefined}>
-          {navPending ? [0, 1, 2].map((index) => (
-            <span key={index} aria-hidden="true" className="block h-8 rounded-md bg-[var(--sidebar-accent)] opacity-60" />
+          {/* Chưa biết quyền: mỗi mục của member một dòng giữ chỗ cùng khung `.nav-item`, để danh sách thật hiện ra không
+              đẩy nhóm agent bên dưới (CLS, Spec 140 D16). */}
+          {navPending ? navItems.map((item) => (
+            <span key={item.id} aria-hidden="true" className="nav-item pointer-events-none">
+              <span className="block h-4 w-28 rounded bg-[var(--sidebar-accent)] opacity-60" />
+            </span>
           )) : navItems.map((item) => {
             const isActive = currentPage === item.id;
             return (
@@ -639,10 +643,13 @@ const SidebarView: React.FC<SidebarProps> = ({
           </div>
 
           {/* Chưa có dòng agent nào: skeleton cao bằng dòng .nav-item (36px, cách 2px) giữ chỗ cho danh sách. Dòng agent đã
-              hiện (danh bạ về trước) thì hội thoại nằm thu gọn trong từng dòng, skeleton sẽ không khớp gì → chỉ spinner. */}
-          {isAgentsSectionOpen && conversationsLoading && <LoadingRegion loading label={t('nav.loadingConversations')}
-            skeleton={agentRows.length ? undefined
-              : <SkeletonList rows={4} className="space-y-0.5" rowClassName="flex min-h-9 items-center px-3 py-2" />} />}
+              hiện (danh bạ về trước) thì hội thoại nằm thu gọn trong từng dòng, skeleton sẽ không khớp gì. */}
+          {isAgentsSectionOpen && conversationsLoading && (agentRows.length
+            // Dòng agent đã hiện: chỉ báo cho trình đọc màn hình, không chèn dòng chữ phía trên (dòng agent bị đẩy xuống rồi
+            // nhảy lên khi tải xong là dịch chuyển bố cục, Spec 140 D16).
+            ? <div aria-busy="true"><span role="status" className="sr-only">{t('nav.loadingConversations')}</span></div>
+            : <LoadingRegion loading label={t('nav.loadingConversations')}
+              skeleton={<SkeletonList rows={4} className="space-y-0.5" rowClassName="flex min-h-9 items-center px-3 py-2" />} />)}
           {/* 403 khi chưa chạy được agent nào (tài khoản chưa được gắn role): lời nhắn chờ cấp quyền, không phải lỗi. */}
           {isAgentsSectionOpen && !rail && conversationsError && (conversationsError.kind === 'forbidden' && shownAgents.length === 0
             ? <NoAccessNotice compact />

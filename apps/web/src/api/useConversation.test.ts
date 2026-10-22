@@ -268,12 +268,13 @@ describe('useConversation — phòng "@-only" (phòng vòng 2, mục A)', () => 
 });
 
 describe('useConversation — đọc lại khi có event SSE', () => {
-  it('run đã kết thúc không GET lại; dữ liệu không đổi thì giữ reference và không gọi onChanged lần nữa', async () => {
+  it('run đã kết thúc không GET lại; mở hội thoại có sẵn và dữ liệu không đổi thì không đọc lại danh sách (onChanged)', async () => {
     const run = { run_id: 'run-1', status: 'succeeded', wait_reason: null, wait_id: null, wait_revision: null, proposal_id: null,
       agent_ref: 'sample-orchestrator', child_refs: [], output_refs: [], version: 3 };
+    let messages = [MESSAGE];
     const stub = stubFetch((url) => {
       if (url.includes('/requests')) return jsonResponse({ items: [{ ...REQUEST, run_id: 'run-1' }], next_cursor: null });
-      if (url.includes('/messages')) return jsonResponse({ items: [MESSAGE], next_cursor: null });
+      if (url.includes('/messages')) return jsonResponse({ items: messages, next_cursor: null });
       if (url.includes('/runs/run-1')) return jsonResponse(run);
       return undefined;
     });
@@ -286,7 +287,8 @@ describe('useConversation — đọc lại khi có event SSE', () => {
     const history = hook.result.current.history;
     const runs = hook.result.current.runs;
     expect(stub.callsTo('/runs/run-1')).toHaveLength(1);
-    expect(onChanged).toHaveBeenCalledTimes(1);
+    // Lần đọc đầu sau khi mở chỉ là tải nội dung: danh sách task/thông báo/hội thoại vừa đọc lúc vào app.
+    expect(onChanged).not.toHaveBeenCalled();
 
     const reads = stub.callsTo('/conversations/conv-1/messages').length;
     hook.rerender({ revision: 1 });
@@ -295,6 +297,12 @@ describe('useConversation — đọc lại khi có event SSE', () => {
     expect(stub.callsTo('/runs/run-1')).toHaveLength(1);
     expect(hook.result.current.history).toBe(history);
     expect(hook.result.current.runs).toBe(runs);
-    expect(onChanged).toHaveBeenCalledTimes(1);
+    expect(onChanged).not.toHaveBeenCalled();
+
+    // Event SSE mang nội dung mới: đọc lại danh sách một lần.
+    messages = [MESSAGE, { ...MESSAGE, message_id: 'msg-2', sequence: MESSAGE.sequence + 1 }];
+    hook.rerender({ revision: 2 });
+    await waitFor(() => expect(hook.result.current.history).toHaveLength(2));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
   });
 });

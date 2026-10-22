@@ -91,6 +91,9 @@ export function useConversation(
   latest.current = { requests, threads, runs, history };
   // Run đã kết thúc của hội thoại đang mở (đã đọc qua route có kiểm quyền): không GET lại ở các lần poll sau.
   const settledRuns = useRef(new Map<string, RunView>());
+  // Hội thoại có sẵn vừa mở: lần đọc đầu chỉ là tải nội dung (danh sách task/thông báo/hội thoại vừa đọc lúc vào app), nên
+  // không đọc lại các danh sách đó (mở thẳng một hội thoại bớt 5 request tranh nhau với dòng hoạt động; Spec 140 D16).
+  const freshOpen = useRef(false);
   useEffect(() => () => { generation.current += 1; }, []);
 
   const startPolling = useCallback(() => {
@@ -109,6 +112,7 @@ export function useConversation(
     busy.current = false;
     setSending(false);
     setConversation(next);
+    freshOpen.current = Boolean(next);
     setTargetAgentId(next?.target_agent_id ?? '');
     setPendingWait(null);
     setAttachments([]);
@@ -147,6 +151,8 @@ export function useConversation(
           }),
         ]);
         if (!valid()) return;
+        const firstRead = freshOpen.current;
+        freshOpen.current = false;
         for (const run of views) if (TERMINAL_RUN_STATUSES.includes(run.status)) settledRuns.current.set(run.run_id, run);
         // Dữ liệu đọc lại giống dữ liệu đang giữ thì giữ nguyên reference: view hội thoại không dựng lại timeline.
         const snapshot = latest.current;
@@ -175,7 +181,7 @@ export function useConversation(
         );
         // Hội thoại không đổi gì so với lần đọc trước (event SSE của nơi khác): danh sách task/thông báo/hội thoại đã tự
         // đọc lại theo `revision`, không gọi thêm một lượt nữa.
-        if (settled) { setPolling(false); if (dataChanged) changed.current(); return; }
+        if (settled) { setPolling(false); if (dataChanged && !firstRead) changed.current(); return; }
       } catch (cause) {
         if (!valid() || controller.signal.aborted) return;
         const failure = asApiError(cause);

@@ -1,11 +1,14 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, configure } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
-import '../i18n';
+import { loadLanguage } from '../i18n';
 import { clearApiResourceCache } from '../api/useApiResource';
 import { clearFinishedActivityCache } from '../components/workspace/liveStatus';
 import { clearPlanReads } from '../components/workspace/PlanCard';
 import { clearToasts } from '../components/common/Toaster';
+
+// Bản dịch tiếng Anh là chunk tải muộn ở app; test đổi ngôn ngữ trực tiếp (`i18n.changeLanguage('en')`) nên nạp sẵn.
+await loadLanguage('en');
 
 // Chạy cả suite song song thì máy chậm hơn chạy riêng file; `findBy`/`waitFor` mặc định 1s hay hết giờ ở App.test.tsx.
 configure({ asyncUtilTimeout: 3000 });

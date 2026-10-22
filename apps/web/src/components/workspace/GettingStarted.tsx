@@ -26,24 +26,45 @@ function rememberHidden(devUser: string): void {
 
 type StepId = 'assign' | 'connect' | 'approval' | 'result';
 
+interface GettingStartedProps {
+  devUser: string;
+  conversations: ConversationView[];
+  tasks: TaskView[];
+  onStartWithAgent: (agentId: string) => void;
+}
+
 /**
  * Thẻ "Bắt đầu" đầu Trang chính cho người mới (Spec 140 §1, D3, D19; ON-2, ON-3, ON-5): bên trái "Gặp đội của bạn" (agent
  * người dùng chạy được, mỗi agent một nút mở hội thoại trống, nơi agent tự giới thiệu và gợi ý việc đầu tiên), bên phải
  * các bước tính từ dữ liệu thật — đã giao việc, đã kết nối tài khoản (chỉ khi danh mục có connector cá nhân), đã lưu chế độ
  * duyệt, đã có việc hoàn tất. Không tour tooltip. "Ẩn" nhớ theo người trên trình duyệt; xong mọi bước thì tự ẩn.
  */
-export function GettingStarted({ devUser, conversations, tasks, onStartWithAgent }: {
-  devUser: string;
-  conversations: ConversationView[];
-  tasks: TaskView[];
-  onStartWithAgent: (agentId: string) => void;
-}) {
-  const { t } = useTranslation();
-  const navigate = useNavigate();
+export function GettingStarted(props: GettingStartedProps) {
+  return <GettingStartedCard {...props} data={useGettingStartedData(props.devUser)} />;
+}
+
+/**
+ * Dữ liệu thẻ cần ngoài hội thoại/việc: danh bạ, preference, connector cá nhân. `ready` = đã biết thẻ có hiện hay không;
+ * Trang chính chờ `ready` (và hội thoại, việc của lần đọc đầu) rồi mới vẽ thẻ cùng lưới widget, để thẻ không hiện muộn rồi
+ * đẩy lưới xuống (CLS, Spec 140 D16).
+ */
+export function useGettingStartedData(devUser: string) {
   const { agents, agentsLoading } = useDirectory();
   const prefs = useApprovalMode();
   const connectors = useApiResource((signal) => listMyConnectors({ devUser, signal }), [devUser], undefined,
     `my-connectors:${devUser}`);
+  return {
+    ready: !agentsLoading && prefs.loaded && !connectors.loading,
+    agents, approvalVersion: prefs.version, connectors: connectors.data?.items ?? [],
+  };
+}
+
+export function GettingStartedCard({ devUser, conversations, tasks, onStartWithAgent, data }: GettingStartedProps & {
+  data: ReturnType<typeof useGettingStartedData>;
+}) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const { agents } = data;
   const [hidden, setHidden] = useState(() => readHidden(devUser));
 
   // Agent có gợi ý mở đầu (starters, rồi skill) lên trước: "Giao việc" mở agent đầu danh sách, nên người mới gặp ngay gợi ý.
@@ -51,18 +72,17 @@ export function GettingStarted({ devUser, conversations, tasks, onStartWithAgent
     .map((agent, index) => ({ agent, index, rank: agent.starters?.length ? 0 : agentSuggestions(agent).length ? 1 : 2 }))
     .sort((a, b) => a.rank - b.rank || a.index - b.index)
     .map(({ agent }) => agent);
-  const personal = (connectors.data?.items ?? []).filter((item) => item.enabled);
+  const personal = data.connectors.filter((item) => item.enabled);
   const steps: { id: StepId; done: boolean; go: () => void }[] = [
     { id: 'assign', done: conversations.length > 0, go: () => team[0] && onStartWithAgent(team[0].agent_id) },
     ...(personal.length ? [{ id: 'connect' as const, done: personal.some((item) => item.account.status === 'connected'),
       go: () => navigate('/settings/connectors') }] : []),
-    { id: 'approval', done: prefs.version > 0, go: () => navigate('/settings/approval') },
+    { id: 'approval', done: data.approvalVersion > 0, go: () => navigate('/settings/approval') },
     { id: 'result', done: tasks.some((task) => task.status === 'completed'), go: () => navigate('/tasks') },
   ];
   const doneCount = steps.filter((step) => step.done).length;
   // Chưa biết đủ dữ liệu thì chưa vẽ (tránh thẻ hiện rồi biến mất ngay khi mọi bước đã xong).
-  const ready = !agentsLoading && prefs.loaded && !connectors.loading;
-  if (hidden || !ready || team.length === 0 || doneCount === steps.length) return null;
+  if (hidden || !data.ready || team.length === 0 || doneCount === steps.length) return null;
 
   const hide = () => { rememberHidden(devUser); setHidden(true); };
   return (
