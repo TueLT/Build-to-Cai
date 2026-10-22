@@ -91,6 +91,8 @@ READ_ROUTES = [
     ("post", "/api/v1/admin/library/catalog/{entry_id}/preview"),
     # Spaces (Spec 087 §6): org con của org gốc, cần space.manage.
     ("get", "/api/v1/admin/spaces"),
+    # Lời mời vào tổ chức (Spec 114): `role.manage` ở org gốc; tạo và thu hồi trong MUTATIONS.
+    ("get", "/api/v1/admin/invites"),
     # Làm mới corpus của space (Spec 087 §6): lặp lại là làm mới lần nữa, không cần Idempotency-Key.
     ("post", "/api/v1/admin/spaces/{org_id}/corpora/refresh"),
     # Yêu cầu sửa Template (Spec 058): danh sách cần admin.view hoặc template.propose.
@@ -318,6 +320,9 @@ MUTATIONS = [
      {"status": "disabled", "expected_template_version": 1}),
     ("put", "/api/v1/admin/spaces/{org_id}/members", "/api/v1/admin/spaces/org-sample-lop-a/members",
      {"members": [], "expected_template_version": 1}),
+    # Lời mời vào tổ chức (Spec 114): tạo (email hoặc link), thu hồi.
+    ("post", "/api/v1/admin/invites", "/api/v1/admin/invites", {"role_ids": ["reviewer"]}),
+    ("delete", "/api/v1/admin/invites/{invite_id}", f"/api/v1/admin/invites/inv_{'0' * 32}", None),
     ("delete", "/api/v1/admin/template-config/agents/{agent_id}", "/api/v1/admin/template-config/agents/policy-reader?expected_template_version=1", None),
     # Nhập gói cai-bundle (Spec 160/161): multipart, áp bản đã xem trước.
     ("post", "/api/v1/admin/template-config/import", "/api/v1/admin/template-config/import", None),
@@ -360,6 +365,9 @@ AUTH_ROUTES = [
     # Spec 098: tự đăng ký org theo cookie `cai_signup` (công khai; POST cần Idempotency-Key).
     ("get", "/api/v1/auth/signup"),
     ("post", "/api/v1/auth/signup/orgs"),
+    # Spec 114: trang nhận lời mời (công khai; token trong thân JSON, danh tính là cookie `cai_signup`).
+    ("post", "/api/v1/auth/signup/invites/preview"),
+    ("post", "/api/v1/auth/signup/invites/accept"),
 ]
 
 # Route đã nối persistence + policy (cần danh tính); còn lại vẫn trả 501.
@@ -448,6 +456,9 @@ IMPLEMENTED = {
     ("patch", "/api/v1/admin/spaces/{org_id}"),
     ("put", "/api/v1/admin/spaces/{org_id}/members"),
     ("post", "/api/v1/admin/spaces/{org_id}/corpora/refresh"),
+    ("get", "/api/v1/admin/invites"),
+    ("post", "/api/v1/admin/invites"),
+    ("delete", "/api/v1/admin/invites/{invite_id}"),
     ("get", "/api/v1/template-changes"),
     ("post", "/api/v1/template-changes"),
     ("put", "/api/v1/template-changes/{proposal_id}/dismissal"),
@@ -522,6 +533,7 @@ READ_REQUESTS = [
     ("/api/v1/admin/audit/export", "/api/v1/admin/audit/export?format=jsonl"),
     ("/api/v1/org/exports", "/api/v1/org/exports"),
     ("/api/v1/org/exports/{export_id}/download", f"/api/v1/org/exports/exp_{'0' * 32}/download"),
+    ("/api/v1/admin/invites", "/api/v1/admin/invites"),
 ]
 
 PENDING_READS = [(template, path) for template, path in READ_REQUESTS if ("get", template) not in IMPLEMENTED]
