@@ -94,6 +94,7 @@ function ConnectCard({ need, devUser, onContinue, navigateExternal = (url) => wi
     if (phase !== 'waiting') return undefined;
     const onMessage = (event: MessageEvent) => {
       if (!isOAuthReturnMessage(event) || event.data.connector !== need.connector_id) return;
+      if (event.data.result === 'picked') return; // trang chọn file của trang Kết nối, không phải đăng nhập của thẻ
       if (event.data.result === 'denied') setNotice(t('connections.account.returnDenied'));
       else if (event.data.result !== 'connected') {
         setNotice(event.data.reason === 'account_mismatch' ? t('connections.account.returnWrongAccount')

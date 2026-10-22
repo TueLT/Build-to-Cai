@@ -10,6 +10,8 @@
 //    Graph giả) ở cổng CAI_E2E_META_PORT (mặc định 8770) cho mục `meta-pages` và `meta-ads`, token chia sẻ riêng.
 //    Server tìm và đọc web chế độ fake (tools/mcp_web, Spec 124, trang và kết quả tìm tổng hợp, không gọi mạng) ở cổng
 //    CAI_E2E_WEB_MCP_PORT (mặc định 8773) cho mục `web`.
+//    Server TikTok chế độ fake (tools/mcp_tiktok, Spec 133, TikTok giả) ở cổng CAI_E2E_TIKTOK_PORT (mặc định 8771) cho
+//    mục `tiktok-content` và `tiktok-ads`, token chia sẻ riêng.
 //    Google giả cho đăng nhập (tools/e2e/fake_google_signin.py, hành trình J1) ở cổng CAI_E2E_SIGNIN_PORT (mặc định
 //    8768): API đặt CAI_GOOGLE_SIGNIN_FAKE_URL (chỉ nhận khi CAI_ENV=test) nên nút "Đăng nhập bằng Google" chạy đúng
 //    luồng Spec 057/098 (PKCE, state, nonce, ID token ký RS256) mà không gọi Google. Client secret và session secret sinh
@@ -51,6 +53,8 @@ const metaPort = process.env.CAI_E2E_META_PORT ?? '8770';
 const metaOrigin = `http://127.0.0.1:${metaPort}`;
 const webMcpPort = process.env.CAI_E2E_WEB_MCP_PORT ?? '8773';
 const webMcpOrigin = `http://127.0.0.1:${webMcpPort}`;
+const tiktokPort = process.env.CAI_E2E_TIKTOK_PORT ?? '8771';
+const tiktokOrigin = `http://127.0.0.1:${tiktokPort}`;
 const webPort = process.env.CAI_E2E_WEB_PORT ?? '5173';
 const signinPort = process.env.CAI_E2E_SIGNIN_PORT ?? '8768';
 
@@ -109,11 +113,13 @@ const env = {
   CAI_GOOGLE_SIGNIN_CLIENT_SECRET: `e2e-${randomBytes(16).toString('hex')}`,
   CAI_GOOGLE_SIGNIN_REDIRECT_URI: `http://127.0.0.1:${webPort}/api/v1/auth/google/callback`,
   CAI_GOOGLE_SIGNIN_FAKE_URL: `http://127.0.0.1:${signinPort}`,
-  CAI_SESSION_SECRET: randomBytes(32).toString('hex'),
   CAI_META_MCP_FAKE: '1',
   CAI_META_MCP_SHARED_TOKEN: `e2e-${randomBytes(16).toString('hex')}`,
   CAI_META_MCP_RETURN_URL: `http://127.0.0.1:${webPort}/connections`,
   CAI_WEB_MCP_SHARED_TOKEN: `e2e-${randomBytes(16).toString('hex')}`,
+  CAI_TIKTOK_MCP_FAKE: '1',
+  CAI_TIKTOK_MCP_SHARED_TOKEN: `e2e-${randomBytes(16).toString('hex')}`,
+  CAI_TIKTOK_MCP_RETURN_URL: `http://127.0.0.1:${webPort}/connections`,
   // Spec 121: khóa chủ mã hóa phong bì cho khóa API riêng của org (local, mỗi lần chạy một khóa mới).
   CAI_LOCAL_ENVELOPE_KEY: randomBytes(32).toString('base64'),
   // Spec 112 §4: khóa ký phiên cookie, mỗi lần chạy một khóa mới; test phiên Google (ST-5) chèn phiên bằng
@@ -136,6 +142,11 @@ delete env.CAI_GOOGLE_MCP_STORE_KEY;
 delete env.CAI_META_APP_ID;
 delete env.CAI_META_APP_SECRET;
 delete env.CAI_META_MCP_STORE_KEY;
+delete env.CAI_TIKTOK_CLIENT_KEY;
+delete env.CAI_TIKTOK_CLIENT_SECRET;
+delete env.CAI_TIKTOK_ADS_APP_ID;
+delete env.CAI_TIKTOK_ADS_SECRET;
+delete env.CAI_TIKTOK_MCP_STORE_KEY;
 
 const uv = (args) => ['uv', ['run', '--directory', 'backend', ...args]];
 
@@ -169,6 +180,8 @@ writeFileSync(directoryPath, [
   '    max_output_chars: 30000',
   // Spec 039: phạm vi thư mục theo agent (connector_scopes) gửi trong header của server Google.
   '    resource_scope: {kind: folders, header: X-Cai-Allowed-Folders}',
+  // Spec 131 §5: trang chọn file giả của server Google (nút "Chọn file cho cAI").
+  '    picker: true',
   // Spec 032: tài khoản Google riêng của từng người (cùng server fake); Spec 137: thẻ Kết nối trong hội thoại. Template
   // khởi đầu của org tự đăng ký (Spec 089/098, hành trình J1) bind cả tool ghi Drive cá nhân nên mục này cho phép ghi.
   '  - connector_id: google-personal',
@@ -179,6 +192,7 @@ writeFileSync(directoryPath, [
   '    auth_ref: env:CAI_GOOGLE_MCP_SHARED_TOKEN',
   '    user_oauth: true',
   '    allow_write: true',
+  '    picker: true',
   // Spec 132: một server Meta fake, hai mục tách bằng tool_prefixes.
   '  - connector_id: meta-pages',
   '    name: Facebook Page và Instagram',
@@ -213,6 +227,31 @@ writeFileSync(directoryPath, [
   '    auth_ref: env:CAI_WEB_MCP_SHARED_TOKEN',
   '    max_output_chars: 20000',
   '    timeout_seconds: 30',
+  // Spec 133: một server TikTok fake, hai mục tách bằng tool_prefixes.
+  '  - connector_id: tiktok-content',
+  '    name: TikTok',
+  '    description: MCP server TikTok chế độ fake (E2E, TikTok giả, OAuth giả, không gọi TikTok).',
+  `    url: ${tiktokOrigin}/mcp`,
+  '    risk_tier: RX',
+  '    auth_ref: env:CAI_TIKTOK_MCP_SHARED_TOKEN',
+  '    org_oauth: true',
+  '    allow_write: true',
+  '    preview_tool: tiktok_content_preview_write',
+  '    tool_prefixes: [tiktok_content_, tiktok_profile, tiktok_videos_, tiktok_creator_, tiktok_publish_, tiktok_upload_, tiktok_post_]',
+  '    human_approval: true',
+  '    timeout_seconds: 120',
+  '  - connector_id: tiktok-ads',
+  '    name: Quảng cáo TikTok',
+  '    description: Quảng cáo TikTok trên server fake (E2E, nhà quảng cáo tổng hợp).',
+  `    url: ${tiktokOrigin}/mcp`,
+  '    risk_tier: RX',
+  '    auth_ref: env:CAI_TIKTOK_MCP_SHARED_TOKEN',
+  '    org_oauth: true',
+  '    allow_write: true',
+  '    preview_tool: tiktok_ads_preview_write',
+  '    tool_prefixes: [tiktok_ads_]',
+  '    human_approval: true',
+  '    timeout_seconds: 60',
   '',
 ].join('\n'), 'utf8');
 env.CAI_MCP_DIRECTORY_FILE = directoryPath;
@@ -281,6 +320,7 @@ start('google', ['python', '../tools/mcp_google/server.py', '--port', googlePort
 start('signin', ['python', '../tools/e2e/fake_google_signin.py', '--port', signinPort]);
 start('meta', ['python', '../tools/mcp_meta/server.py', '--port', metaPort, '--fake']);
 start('web', ['python', '../tools/mcp_web/server.py', '--port', webMcpPort, '--fake']);
+start('tiktok', ['python', '../tools/mcp_tiktok/server.py', '--port', tiktokPort, '--fake']);
 const fakeProviders = process.env.CAI_E2E_FAKE_PROVIDERS === '1';
 const providerPort = process.env.CAI_E2E_PROVIDER_PORT ?? '8767';
 if (fakeProviders) {
@@ -293,6 +333,7 @@ try {
   await waitForPort(signinPort, 30_000, 'Google giả của đăng nhập');
   await waitForPort(metaPort, 30_000, 'MCP server Meta (fake)');
   await waitForPort(webMcpPort, 30_000, 'MCP server web (fake)');
+  await waitForPort(tiktokPort, 30_000, 'MCP server TikTok (fake)');
   if (fakeProviders) await waitForPort(providerPort, 30_000, 'provider giả');
 } catch (error) {
   console.error(`[e2e] ${error.message} (log: ${logPath})`);

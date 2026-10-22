@@ -23,6 +23,7 @@ from api.schemas.connectors import (
     ConnectorAccountsView,
     ConnectorAssetsView,
     ConnectorDirectoryView,
+    ConnectorPickerLinkView,
     ConnectorPreviewView,
     ConnectorReceipt,
     DisableConnectorCommand,
@@ -80,6 +81,25 @@ def unlink_my_account_one(connector_id: ConnectorId, account_id: AccountIdPath, 
     """Ngắt một tài khoản cá nhân của chính mình: server thu hồi token với nhà cung cấp rồi xóa."""
     return AccountUnlinkOneReceipt.model_validate(
         ConnectorServices(services).my_unlink_one(caller, connector_id, account_id))
+
+
+@router.post("/my/{connector_id}/accounts/{account_id}/picker-link", response_model=ConnectorPickerLinkView,
+             responses=ERRORS)
+def start_my_picker_link(connector_id: ConnectorId, account_id: AccountIdPath, caller: Caller,
+                         services: Services) -> ConnectorPickerLinkView:
+    """Trang chọn file (Google Picker) cho một tài khoản cá nhân của chính mình (Spec 131 §5, mục `picker: true`)."""
+    return ConnectorPickerLinkView.model_validate(
+        ConnectorServices(services).my_picker_link(caller, connector_id, account_id))
+
+
+@router.get("/my/{connector_id}/assets", response_model=ConnectorAssetsView, responses=ERRORS)
+def list_my_assets(connector_id: ConnectorId, caller: Caller, services: Services,
+                   account_id: Annotated[str | None, Query(pattern=r"^[a-f0-9]{16}$")] = None,
+                   kind: Annotated[str | None, Query(pattern=r"^[a-z][a-z0-9_]{0,31}$")] = None,
+                   ) -> ConnectorAssetsView:
+    """Tài sản của một tài khoản cá nhân của chính mình (file và thư mục Drive đã chọn cho cAI)."""
+    return ConnectorAssetsView.model_validate(
+        ConnectorServices(services).my_assets(caller, connector_id, account_id, kind))
 
 
 @router.delete("/my/{connector_id}/account", response_model=MyAccountUnlinkReceipt, responses=ERRORS)
@@ -143,6 +163,16 @@ def list_connector_assets(connector_id: ConnectorId, caller: Caller, services: S
     """Tài sản của một tài khoản org (Page, ad account kèm tiền tệ, kênh…); bỏ `account_id` = tài khoản mặc định."""
     return ConnectorAssetsView.model_validate(
         ConnectorServices(services).assets(caller, connector_id, account_id, kind))
+
+
+@router.post("/{connector_id}/accounts/{account_id}/picker-link", response_model=ConnectorPickerLinkView,
+             responses=ERRORS)
+def start_connector_picker_link(connector_id: ConnectorId, account_id: AccountIdPath, caller: Caller,
+                                services: Services) -> ConnectorPickerLinkView:
+    """Trang chọn file (Google Picker) cho một tài khoản org (Spec 131 §5, mục `picker: true`); audit
+    `connector.picker_opened`. Mục đã chọn thành tài sản của tài khoản (`GET …/assets`)."""
+    return ConnectorPickerLinkView.model_validate(
+        ConnectorServices(services).picker_link(caller, connector_id, account_id))
 
 
 @router.post("/{connector_id}/enable", response_model=ConnectorReceipt, responses=ERRORS)
