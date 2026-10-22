@@ -104,6 +104,7 @@ MESSAGES = {
     "computer_capacity": "Hệ thống đang chạy tối đa số máy tính cho phép. Thử lại sau vài phút.",
     "computer_unavailable": "Máy tính của agent không mở được lúc này. Báo người dùng nếu việc cần máy tính.",
     "computer_session_lost": "Phiên trước đã kết thúc; trang đang mở không còn. Mở lại trang cần thiết.",
+    "computer_starting": "Máy tính đang khởi động; thử lại sau vài giây.",
 }
 
 
@@ -495,6 +496,8 @@ class ComputerSessions:
         """Backend + handle của phiên đang `ready` cho live view/đăng nhập (API)."""
         with self._engine.connect() as conn:
             row = conn.execute(select(computer_sessions).where(computer_sessions.c.session_id == session_id)).first()
+        if row is not None and row.status == "starting":
+            raise _error("computer_starting")  # người mở live view lúc agent vừa gọi máy: chờ, không phải phiên mất
         if row is None or row.status != "ready":
             raise _error("computer_session_lost")
         return self.backend(row.backend), self._handle(row), _info(row)

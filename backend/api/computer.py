@@ -74,6 +74,8 @@ CLOSE_ORIGIN = 4403
 CLOSE_GONE = 4404
 CLOSE_VIEWERS = 4429
 CLOSE_UNAVAILABLE = 1011
+# Phiên đang mở máy (Chromium/desktop khởi động; task Fargate có thể tới một phút): live view chờ thay vì báo đã kết thúc.
+STARTING_WAIT_SECONDS = 90
 
 
 def _computer(services: Any) -> ComputerServices:
@@ -151,18 +153,41 @@ async def computer_live_view(websocket: WebSocket, session_id: str,
         await _close(websocket, CLOSE_VIEWERS, "too_many_viewers")
 
 
+async def _connect(websocket: WebSocket, computer: ComputerServices, grant):
+    """(backend, handle, phiên) khi phiên `ready`. Phiên còn `starting` (người mở khung lúc agent vừa gọi máy): báo
+    trạng thái "đang khởi động" mỗi giây tới khi sẵn sàng; quá `STARTING_WAIT_SECONDS` thì `ComputerError` như cũ."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + STARTING_WAIT_SECONDS
+    while True:
+        try:
+            return await asyncio.to_thread(computer.live_connect, grant)
+        except ComputerError as exc:
+            if exc.code != "computer_starting" or loop.time() >= deadline:
+                raise
+        if websocket.client_state != WebSocketState.CONNECTED:
+            return None
+        await _send(websocket, {"type": "state", "status": "starting"})
+        await asyncio.sleep(1)
+
+
 async def _stream(websocket: WebSocket, computer: ComputerServices, grant) -> None:
     session_id = grant.session.session_id
     try:
-        backend, handle, info = await asyncio.to_thread(computer.live_connect, grant)
+        connected = await _connect(websocket, computer, grant)
+        if connected is None:
+            return
+        backend, handle, info = connected
         if info.kind == "desktop":
             url, headers = backend.frames_endpoint(handle)
             screen = await DesktopScreen.open(url, headers)
         else:
             url, headers = backend.cdp_endpoint(handle)
             screen = await BrowserScreen.open(url, headers, info.viewport, info.active_target_id)
-    except ComputerError:
-        await _close(websocket, CLOSE_GONE, "computer_session_lost")
+    except ComputerError as exc:
+        if exc.code == "computer_starting":  # khởi động quá lâu: người xem nối lại theo nhịp lùi
+            await _close(websocket, CLOSE_UNAVAILABLE, "computer_starting")
+        else:
+            await _close(websocket, CLOSE_GONE, "computer_session_lost")
         return
     except (LiveUnavailable, BackendUnavailable) as exc:
         log.info("live: không nối được máy của phiên %s: %s", session_id, exc)

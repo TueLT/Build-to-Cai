@@ -22,7 +22,7 @@ from types import SimpleNamespace
 import pytest
 import uvicorn
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 from test_template_platform import ADMIN, CONFIG, MANAGER, NO_ROLE, ORCH, ORG, seed
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import connect as ws_connect
@@ -32,7 +32,12 @@ from computer.browser import BrowserDriver
 from computer.cdp import CDPConnection
 from computer.service import ComputerSessions, SessionKey
 from computer.settings import computer_settings
-from persistence.schema import audit_events, computer_actions, computer_saved_logins
+from persistence.schema import (
+    audit_events,
+    computer_actions,
+    computer_saved_logins,
+    computer_sessions,
+)
 from task_services.computer import ComputerServices
 from task_services.platform import Conflict, NotFound, PlatformServices
 from template.repository import policy_repository
@@ -223,6 +228,23 @@ def test_live_view_streams_frames_and_only_the_controller_types(world):
         with pytest.raises(ConnectionClosed) as closed:
             receive_until(ws, lambda m: False)
         assert closed.value.rcvd.code == 4404
+
+
+@pytest.mark.goal("G3")
+def test_live_view_waits_while_the_computer_is_starting(world):
+    # Người mở khung lúc agent vừa gọi máy (phiên còn `starting`): live view báo "đang khởi động" rồi chiếu khi máy sẵn
+    # sàng, không đóng 4404 như phiên đã mất.
+    session_id = world.open()
+    ticket = world.ticket(session_id)
+    with world.engine.begin() as conn:
+        conn.execute(update(computer_sessions).where(computer_sessions.c.session_id == session_id)
+                     .values(status="starting"))
+    with ws_connect(f"{world.ws_base}{ticket['path']}?ticket={ticket['ticket']}", proxy=None, open_timeout=10) as ws:
+        receive_until(ws, is_state(status="starting"))
+        with world.engine.begin() as conn:
+            conn.execute(update(computer_sessions).where(computer_sessions.c.session_id == session_id)
+                         .values(status="ready"))
+        assert receive_until(ws, lambda m: isinstance(m, bytes))[:3] == b"\xff\xd8\xff"
 
 
 @pytest.mark.parametrize("case", ["garbage", "other_session"])

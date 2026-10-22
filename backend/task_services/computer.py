@@ -32,7 +32,7 @@ from task_services.platform import Conflict, Denied, NotFound
 
 LIVE_TICKET_PURPOSE = "computer.live"
 LIVE_TICKET_SECONDS = 60
-_ERROR_STATUS = {"computer_session_lost": 409, "computer_busy": 409, "computer_user_control": 409,
+_ERROR_STATUS = {"computer_session_lost": 409, "computer_busy": 409, "computer_user_control": 409, "computer_starting": 409,
                  "computer_capacity": 503, "computer_unavailable": 503}
 
 

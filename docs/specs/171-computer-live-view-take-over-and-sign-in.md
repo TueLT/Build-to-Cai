@@ -53,7 +53,9 @@ tiếp quản để đăng nhập, trả quyền và duyệt bước submit cu�
   vé mới sau 0,5 → 1 → 2 → 4 → 8 giây ("Đang nối lại"); hết lượt thì "Không kết nối được" và các bước sửa (§7).
 - Nguồn khung hình: loại browser dùng CDP `Page.startScreencast` (JPEG chất lượng 60, ack từng khung). Screencast chỉ gửi
   khi trang vẽ lại, nên sau một giây không có khung (trang tĩnh, tab nền) server gửi một ảnh chụp `Page.captureScreenshot`
-  để người xem không kẹt ở "Đang kết nối". Loại desktop dùng luồng khung hình của `sessiond` (chụp X root khi có thay
+  để người xem không kẹt ở "Đang kết nối". Người mở khung lúc agent vừa gọi máy (phiên còn `starting`, task Fargate có
+  thể mất tới một phút): server gửi `{"type": "state", "status": "starting"}` mỗi giây và chiếu ngay khi máy `ready`;
+  quá 90 giây thì đóng `1011` để client nối lại theo nhịp trên. Loại desktop dùng luồng khung hình của `sessiond` (chụp X root khi có thay
   đổi, tối đa 4 khung/giây). Giới hạn 3 người xem mỗi phiên.
 - `POST /api/v1/computer/sessions/{id}/control` `{"action": "take" | "return"}`:
   - `take`: `controller = user`. Call tool của agent trong lúc này chờ tối đa 60 giây rồi trả lỗi `computer_busy` ("Người
@@ -152,7 +154,7 @@ Mỗi route có dòng trong `backend/tests/route_authorization.py`. Mọi hành 
 ## Kiểm thử
 
 - API: quyền từng route (chủ phiên, người khác cùng org, admin), websocket từ chối khi không tiếp quản mà gửi input,
-  `Origin` lạ bị từ chối.
+  `Origin` lạ bị từ chối, phiên còn `starting` thì báo "đang khởi động" rồi chiếu khi sẵn sàng.
 - Tích hợp: đăng nhập riêng gõ đúng ô, transcript/trace không chứa mật khẩu (tìm chuỗi), mật khẩu đã lưu mã hoá (DB
   không có plaintext), dùng lại chỉ sau lựa chọn.
 - J8 (Playwright, `tests/e2e/computer.spec.ts`): xem → tiếp quản → đăng nhập trong live view → trả quyền → duyệt submit →
