@@ -1,6 +1,7 @@
-FROM node:24.16.0-bookworm-slim AS build
+# Base ghim theo digest. Node 24.22.1: bản vá bảo mật 20/10/2026 (chặn intermediate eMudhra bị lộ khoá, CVE TLS/Brotli).
+FROM node:24.22.1-bookworm-slim@sha256:55fb5f5a527ea2c5c4a95f963e48ef90aa38c7b346054fdc8ee9957a2b55d205 AS build
 WORKDIR /app
-COPY package.json package-lock.json ./
+COPY package.json package-lock.json .npmrc ./
 COPY apps/web/package.json apps/web/package.json
 RUN npm ci
 COPY apps/web/ apps/web/
@@ -12,7 +13,7 @@ ENV VITE_CAI_POLL_INTERVAL_MS=$VITE_CAI_POLL_INTERVAL_MS \
     VITE_CAI_POLL_MAX_ATTEMPTS=$VITE_CAI_POLL_MAX_ATTEMPTS
 RUN npm run build
 
-FROM caddy:2-alpine
+FROM caddy:2.11.7-alpine@sha256:24ec7b05bc532c7bb57f727030c5056e257ff7138b4b50460306819ff79362bd
 COPY deploy/Caddyfile.local /etc/caddy/Caddyfile
 COPY --from=build /app/apps/web/dist/ /srv/
 EXPOSE 8080

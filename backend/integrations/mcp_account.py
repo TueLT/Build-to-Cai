@@ -24,7 +24,8 @@ server nhiều product chọn đúng product):
 | `POST /admin/accounts/default` `{"account_id", "subject"?}` | đặt tài khoản mặc định |
 | `POST /admin/oauth/start` thêm `account_id` | kết nối lại đúng tài khoản đó |
 | `POST /admin/oauth/disconnect` thêm `account_id` | ngắt một tài khoản; `{"removed", "revoked", "revoked_count", "had_account"}` |
-| `GET /admin/assets?account_id=&kind=` | `{"account_id", "assets": [{id, name, kind, …}]}` |
+| `GET /admin/assets?account_id=&kind=&subject=` | `{"account_id", "assets": [{id, name, kind, …}]}` |
+| `POST /admin/picker/start` `{"account_id", "return_hint", "subject"?, "return_path"?}` | `{"picker_url", "expires_in"}`: trang chọn file của server (Spec 131 §5, chỉ mục `picker: true`) |
 | `POST /admin/oauth/forget-org` | xóa dữ liệu org ở mọi product của server: `{"removed", "revoked"}` |
 
 Server cũ (chỉ giao thức trên) trả 404 ở `/admin/accounts`: cAI dựng một tài khoản từ `/admin/oauth/status`
@@ -62,6 +63,8 @@ ACCOUNTS_PATH = "/admin/accounts"
 DEFAULT_PATH = "/admin/accounts/default"
 ASSETS_PATH = "/admin/assets"
 FORGET_ORG_PATH = "/admin/oauth/forget-org"
+PICKER_START_PATH = "/admin/picker/start"
+MAX_PICKER_TTL_SECONDS = 3600
 CONNECTOR_HEADER = "X-Cai-Connector-Id"
 ACCOUNT_ID_RE = re.compile(r"^[a-f0-9]{16}$")
 ASSET_KIND_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
@@ -254,17 +257,61 @@ def start_link(entry: DirectoryEntry, org_id: str, *, return_hint: str, subject:
         raise McpCallError("not_allowed", f"MCP server {target.origin} không chạy luồng OAuth")
     if status == 404 and account_id is not None:
         raise McpCallError("not_found", "server không có tài khoản này để kết nối lại")
-    url = _checked(target, status, payload).get("authorization_url")
+    return _browser_url(target, _checked(target, status, payload).get("authorization_url"), "authorization URL")
+
+
+def _browser_url(target: McpTarget, url: Any, what: str) -> str:
+    """URL server trả cho trình duyệt mở: HTTPS (origin công khai của server) hoặc cùng origin với server (local, fake);
+    không userinfo, không quá dài."""
     if not isinstance(url, str) or len(url) > MAX_AUTHORIZATION_URL_CHARS:
-        raise McpCallError("protocol_error", f"MCP server {target.origin} trả authorization URL không hợp lệ")
+        raise McpCallError("protocol_error", f"MCP server {target.origin} trả {what} không hợp lệ")
     parts = urlsplit(url)
     try:
         same_origin = normalize_origin(url) == target.origin
     except ValueError:
         same_origin = False
     if parts.username or parts.password or not (parts.scheme == "https" or same_origin):
-        raise McpCallError("protocol_error", f"MCP server {target.origin} trả authorization URL không hợp lệ")
+        raise McpCallError("protocol_error", f"MCP server {target.origin} trả {what} không hợp lệ")
     return url
+
+
+@dataclass(frozen=True)
+class PickerLink:
+    """Trang chọn file của server (Spec 131 §5): URL mang state niêm phong một lần, hết hạn sau `expires_in` giây."""
+
+    url: str
+    expires_in: int
+
+
+def start_picker(entry: DirectoryEntry, org_id: str, *, account_id: str, return_hint: str,
+                 subject: str | None = None, return_path: str | None = None, environment: str | None = None,
+                 transport: httpx2.BaseTransport | None = None) -> PickerLink:
+    """URL trang chọn file (Google Picker) cho một tài khoản đã kết nối của org hoặc của người dùng (`subject`).
+
+    Lỗi: `not_found` (server không có tài khoản này), `not_connected` (tài khoản cần kết nối lại),
+    `not_configured` (server chưa có khóa Picker), `not_allowed` (mục không khai `picker: true`)."""
+    if not entry.picker:
+        raise McpCallError("not_allowed", f"connector '{entry.connector_id}' không khai picker trong danh mục")
+    target = _target(entry, org_id, environment)
+    body: dict[str, Any] = {"account_id": _check_account(account_id), "return_hint": return_hint}
+    if subject is not None:
+        body["subject"] = _check_subject(subject)
+    if return_path is not None:
+        body["return_path"] = return_path
+    status, payload = _request(target, "POST", PICKER_START_PATH, body=body, transport=transport,
+                               connector_id=entry.connector_id)
+    code = _remote_code(payload)
+    if status == 404 and code in {"account_not_found", "account_not_connected"}:
+        raise McpCallError("not_found", "server không có tài khoản này")
+    if status == 409 and code == "picker_not_configured":
+        raise McpCallError("not_configured", "server của connector chưa cấu hình trang chọn file")
+    if status == 409 and code is not None:
+        raise McpCallError("not_connected", f"tài khoản chưa dùng được ({code})")
+    payload = _checked(target, status, payload)
+    expires = payload.get("expires_in")
+    if not isinstance(expires, int) or isinstance(expires, bool) or not 0 < expires <= MAX_PICKER_TTL_SECONDS:
+        raise McpCallError("protocol_error", f"MCP server {target.origin} trả thời hạn trang chọn file không hợp lệ")
+    return PickerLink(_browser_url(target, payload.get("picker_url"), "URL trang chọn file"), expires)
 
 
 FREEBUSY_PATH = "/admin/calendar/freebusy"
@@ -448,12 +495,14 @@ def set_default_account(entry: DirectoryEntry, org_id: str, account_id: str, *, 
 
 
 def list_assets(entry: DirectoryEntry, org_id: str, *, account_id: str | None = None, kind: str | None = None,
-                environment: str | None = None,
+                subject: str | None = None, environment: str | None = None,
                 transport: httpx2.BaseTransport | None = None) -> tuple[str | None, list[dict[str, Any]]]:
-    """Tài sản của một tài khoản org (Page, ad account kèm tiền tệ, kênh YouTube…): (account_id, danh sách đã lọc)."""
+    """Tài sản của một tài khoản org (Page, ad account kèm tiền tệ, kênh YouTube…) hoặc của tài khoản cá nhân
+    (`subject`; file Drive đã chọn, Spec 131 §5): (account_id, danh sách đã lọc)."""
     target = _target(entry, org_id, environment)
     query = {key: value for key, value in (("account_id", account_id and _check_account(account_id)),
-                                           ("kind", kind)) if value}
+                                           ("kind", kind), ("subject", subject and _check_subject(subject)))
+             if value}
     if kind is not None and not ASSET_KIND_RE.match(kind):
         raise McpCallError("invalid_argument", "kind không hợp lệ")
     path = ASSETS_PATH + ("?" + "&".join(f"{key}={quote(value)}" for key, value in query.items()) if query else "")

@@ -181,6 +181,8 @@ const CODE_MESSAGES = new Set([
   'usage_cap_reached',
   // Spec 113: dữ liệu của cả tổ chức chỉ thao tác ở org gốc.
   'root_org_only',
+  // Spec 131 §5: trang chọn file của connector.
+  'connector_picker_not_configured', 'connector_account_not_connected',
 ]);
 /** Spec 112 §7: lỗi 429 nói rõ bao lâu nữa thử lại được (theo `Retry-After`). */
 const WAIT_MESSAGES = new Set(['rate_limited', 'org_request_limit_reached']);
@@ -912,9 +914,16 @@ export const setDefaultConnectorAccount = (scope: 'org' | 'my', id: string, acco
 /** Ngắt một tài khoản: server thu hồi token với nhà cung cấp rồi xóa; tool của agent giữ nguyên. */
 export const unlinkConnectorAccount = (scope: 'org' | 'my', id: string, accountId: string, options: CallOptions) =>
   request<AccountUnlinkOneReceipt>(accountPath(scope, id, accountId), { ...options, method: 'DELETE' });
-export const listConnectorAssets = (id: string, options: CallOptions & { accountId?: string; kind?: string }) =>
-  request<ConnectorAssetsView>(`/connectors/${encodeURIComponent(id)}/assets`,
+/** Tài sản của một tài khoản (Page, ad account… Spec 132; file Drive đã chọn cho cAI, Spec 131 §5). */
+export const listConnectorAssets = (scope: 'org' | 'my', id: string,
+  options: CallOptions & { accountId?: string; kind?: string }) =>
+  request<ConnectorAssetsView>(`/connectors/${scope === 'my' ? 'my/' : ''}${encodeURIComponent(id)}/assets`,
     { ...options, query: { account_id: options.accountId, kind: options.kind } });
+export type ConnectorPickerLinkView = Schemas['ConnectorPickerLinkView'];
+/** Spec 131 §5: trang chọn file (Google Picker) của server cho một tài khoản; URL dùng một lần, hết hạn sau
+ * `expires_in` giây. Chọn xong server đưa trình duyệt về trang Kết nối `?connector=…&picker=picked&count=…`. */
+export const startConnectorPicker = (scope: 'org' | 'my', id: string, accountId: string, options: CallOptions) =>
+  request<ConnectorPickerLinkView>(`${accountPath(scope, id, accountId)}/picker-link`, { ...options, method: 'POST' });
 export const enableConnector = (id: string, body: Schemas['EnableConnectorCommand'], options: CallOptions) =>
   request<ConnectorReceipt>(`/connectors/${encodeURIComponent(id)}/enable`, { ...options, method: 'POST', body });
 export const disableConnector = (id: string, body: Schemas['DisableConnectorCommand'], options: CallOptions) =>

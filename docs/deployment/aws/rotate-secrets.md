@@ -17,9 +17,11 @@ RDS do RDS quản lý trong Secrets Manager và tự xoay; chỉ task `db-bootst
 3. Khởi động lại task để nạp secret: deploy lại đúng release hiện hành, không migrate:
 
    ```bash
-   gh workflow run aws-deploy.yml -f environment=production -f migrate=false \
-     -f sha=$(aws ssm get-parameter --name /cai-production/release/backend --query Parameter.Value --output text)
+   uv run --directory backend --no-dev python -m scripts.aws_release deploy --env production --sha current --skip-migrations
    ```
+
+   Qua GitHub Actions (tùy chọn): `gh workflow run aws-deploy.yml -f environment=production -f migrate=false -f sha=<sha>`
+   với sha của `aws ssm get-parameter --name /cai-production/release/backend --query Parameter.Value --output text`.
 
 4. Thu hồi khóa cũ ở nhà cung cấp.
 
@@ -31,7 +33,7 @@ tương tự.
 1. Tăng `db_credentials_version` trong `terraform.tfvars` của môi trường, `terraform apply` (sinh mật khẩu mới, ghi
    write-only vào secret).
 2. Đặt mật khẩu mới trong PostgreSQL: `uv run --directory backend --no-dev python -m scripts.aws_release run-task
-   db-bootstrap` (với biến `deploy_config` như [deploy.md](deploy.md)).
+   --env production db-bootstrap`.
 3. Deploy lại release hiện hành (như trên) để task dùng URL mới.
 
 Giữa bước 1 và 3, task đang chạy vẫn dùng kết nối cũ; task mới khởi động trong khoảng đó có thể lỗi rồi được thay. Làm
