@@ -383,4 +383,6 @@ Cập nhật theo từng PR.
   request) thay cho 6 lần gọi thử lúc mở app mà member không role nhận 403 (`/admin/overview`, `/tickets` hai lần,
   `/settings/model`, `/settings/provider-keys`, `/settings/usage`, `/org/exports`); Thành viên chỉ đọc `/admin/roles` khi
   có `admin`; phần quản trị Kết nối theo `connectors_admin`. Mục Model hiện cả khi danh mục model tạm lỗi (trước bị ẩn), để
-  trang báo lỗi thay vì mất mục. Test: `backend/tests/integration/test_me_access.py` (cờ khớp route cho 5 persona).
+  trang báo lỗi thay vì mất mục. Sơ đồ agent chỉ đọc cấu hình của agent mà `/members` trả `agent` (cùng kiểm `agent.read`
+  với route cấu hình): member không role trước nhận 9 lần 403 `/agents/{id}/configuration` mỗi lần mở app, nay 0. Test:
+  `backend/tests/integration/test_me_access.py` (cờ khớp route cho 5 persona), `AgentHierarchy.test.tsx`.
