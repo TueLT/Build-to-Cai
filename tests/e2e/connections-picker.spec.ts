@@ -88,6 +88,8 @@ test('thành viên chọn file Google Drive cho cAI bằng trang chọn file (Go
   // Màn hình điện thoại, giao diện tối: dòng tài khoản không tràn ngang.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ colorScheme: 'dark' });
+  // Thu viewport làm sidebar trượt ra thành drawer đóng (240ms): chờ xong để ảnh không dính sidebar đang trượt.
+  await expect(page.locator('.sidebar')).toBeHidden();
   await row.scrollIntoViewIfNeeded();
   const box = await row.boundingBox();
   expect(box && box.x + box.width).toBeLessThanOrEqual(390);

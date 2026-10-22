@@ -298,4 +298,13 @@ Phần 2:
   lúc xanh trên cả main, không liên quan. Lượt trình duyệt (Chromium, server Google chế độ fake): kết nối, hai tài
   khoản có nhãn, màn hình điện thoại, giao diện tối, ngắt một tài khoản; `connections.spec.ts` và
   `connect-card.spec.ts` xanh.
-- Phần 2 (Picker, đổi mặc định sang `picked`): chưa làm.
+- Phần 2 (Picker, đổi mặc định sang `picked`): `npm run build`, `npm test` (web), `npm run test:api`, `npm run test:db`
+  và toàn bộ `npm run test:e2e` xanh trên nhánh đã rebase. Lượt trình duyệt (Chromium, server Google chế độ fake,
+  `tests/e2e/connections-picker.spec.ts`, `@goal:J2 @ns:AP-1 @ns:AP-2`): thành viên kết nối tài khoản cá nhân, dòng tài
+  khoản mời "Chọn file cho cAI", trang chọn file mở ở cửa sổ con, chọn một file và một thư mục, cửa sổ tự đóng, thông
+  báo "Đã thêm 2 mục cho cAI.", danh sách tài sản mở sẵn (file, thư mục "cAI đọc cả thư mục", link mở Google Drive),
+  điện thoại + giao diện tối không tràn ngang. Ảnh: `/mnt/project-files/reviews/spec-131-picker/`.
+- Lỗi lượt trình duyệt bắt được và đã sửa: CSP `form-action 'self'` của trang chọn file giả chặn redirect 303 về
+  trang Kết nối (thêm origin trang trả về); danh sách tài khoản cá nhân không có khóa cache nên tải lại làm mất trạng
+  thái mở danh sách tài sản (thêm khóa cache, giữ dữ liệu cũ khi tải lại).
+- Chưa chạy: Google Picker thật (chờ API key và app id của owner, owner action G2).
