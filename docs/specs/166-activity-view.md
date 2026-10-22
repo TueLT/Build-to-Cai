@@ -12,7 +12,7 @@
   [Spec 055](055-rooms-and-agent-dialogue.md) (dừng một run), [Spec 062](062-plan-step-cards-parallel-tasks.md) (việc `#n` trong hội
   thoại), [Spec 063](063-tools-skills-naming-and-capabilities.md) §3 và [Spec 165](165-routines-v2.md) (routine).
 
-Đường dẫn code tính từ gốc repo, đối chiếu trên `main` tại `b2527d2`.
+Đường dẫn code tính từ gốc repo, đối chiếu trên `main` tại `bc723e4`.
 
 ## Hiện trạng (trước spec này)
 
@@ -109,7 +109,7 @@ dừng mới.
 
 ### §3 Dữ liệu
 
-Không bảng mới. Migration `0088_activity_indexes`: index `(org_id, requester_id, created_seq)` trên `turn_requests` cho danh
+Không bảng mới. Migration `0091_activity_indexes`: index `(org_id, requester_id, created_seq)` trên `turn_requests` cho danh
 sách theo người (đang làm và đã xong), và index một phần `(org_id, request_id) WHERE request_id IS NOT NULL` trên
 `routine_occurrences` để biết việc nào do routine mở. Hai bảng đã có RLS (0079).
 

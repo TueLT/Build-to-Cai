@@ -8,8 +8,8 @@ Không đổi dữ liệu; hai bảng đã có RLS từ 0079. SQL tường minh,
 """
 from alembic import op
 
-revision = "0088"
-down_revision = "0087"
+revision = "0091"
+down_revision = "0090"
 branch_labels = None
 depends_on = None
 
