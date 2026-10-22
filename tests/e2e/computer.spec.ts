@@ -103,9 +103,18 @@ async function mySessions(principal: string) {
 
 test.describe.configure({ mode: 'serial' });
 
+/**
+ * Máy tính local (`sessiond`: Chromium trong bubblewrap, Xvfb) chỉ chạy trên Linux (Spec 170 §3); máy dev Windows/macOS bỏ
+ * các test cần máy tính. Test chỉ dùng trang cấu hình agent vẫn chạy.
+ */
+function needsComputer(): void {
+  test.skip(process.platform !== 'linux', 'Máy tính của agent (sessiond) chỉ chạy trên Linux');
+}
+
 test('J8: agent làm trên site, người xem trực tiếp, tiếp quản để đăng nhập, trả quyền và duyệt bước gửi', {
   tag: ['@goal:J8', '@goal:G3', '@goal:G4', '@ns:PC-1', '@ns:PC-2', '@ns:PC-6', '@ns:PC-15'],
 }, async ({ page }, testInfo) => {
+  needsComputer();
   test.setTimeout(240_000);
   const email = `an.${Date.now()}@shop.example`;
   const mark = (await siteRequests()).length;
@@ -196,6 +205,7 @@ test('J8: agent làm trên site, người xem trực tiếp, tiếp quản để
 test('đăng nhập riêng, lưu bảo mật; phiên giữ qua máy mới; site hết hạn phiên thì agent dừng hỏi, dùng mật khẩu đã lưu có xác nhận', {
   tag: ['@goal:G1', '@goal:G3', '@ns:PC-3', '@ns:PC-4', '@ns:PC-5', '@ns:CV-11'],
 }, async ({ page }, testInfo) => {
+  needsComputer();
   test.setTimeout(300_000);
   const email = `binh.${Date.now()}@shop.example`;
   let mark = (await siteRequests()).length;
@@ -267,6 +277,7 @@ test('đăng nhập riêng, lưu bảo mật; phiên giữ qua máy mới; site 
 test('máy không phản hồi: trạng thái nối lại / không kết nối được, các bước sửa theo thứ tự, khôi phục', {
   tag: ['@ns:PC-8', '@ns:ER-4'],
 }, async ({ page }, testInfo) => {
+  needsComputer();
   test.setTimeout(180_000);
   // Đặt trước khi trang tải: websocket mở sau đó mới đi qua route; lúc đầu nối thẳng tới server.
   let broken = false;
@@ -314,6 +325,7 @@ test('máy không phản hồi: trạng thái nối lại / không kết nối �
 test('quản trị: chính sách mạng chặn site của agent, xem và đặt lại máy tính cùng mật khẩu đã lưu của người dùng', {
   tag: ['@goal:G5', '@ns:AD-7', '@ns:AD-10', '@ns:PC-7'],
 }, async ({ page }, testInfo) => {
+  needsComputer();
   test.setTimeout(180_000);
   await signIn(page, ADMIN);
   await page.goto('/settings/computer-network');
@@ -388,6 +400,7 @@ test.describe('điện thoại', () => {
   test('J8 trên điện thoại: xem, tiếp quản bằng chạm và bàn phím ảo, duyệt bước gửi', {
     tag: ['@goal:J8', '@goal:E2', '@ns:MO-3', '@ns:PC-2'],
   }, async ({ page }, testInfo) => {
+    needsComputer();
     test.setTimeout(240_000);
     const email = `chi.${Date.now()}@shop.example`;
     const mark = (await siteRequests()).length;

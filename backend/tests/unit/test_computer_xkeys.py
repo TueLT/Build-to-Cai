@@ -12,6 +12,9 @@ import time
 
 import pytest
 
+# `sessiond` chạy trong container Linux (flock, process group); máy Windows không import được nên bỏ cả file.
+pytest.importorskip("fcntl", reason="sessiond của máy tính agent chỉ chạy trên Linux (Spec 170 §3)")
+
 from computer.sessiond import RpcError, _type_segments, xdotool_key
 from computer.xkeys import KeyBinder, _lib, key_pair, keysym
 
