@@ -30,9 +30,10 @@ không tool có `phase: finalize` (kịch bản không khai rule cho phase này 
 
 Tranh luận (Spec 019): `debate_round` (tùy chọn) khớp số vòng đã xong của tranh luận trong context.
 
-Nhiều bước tool (Spec 170): `tool_results_count` (tùy chọn) khớp đúng số kết quả tool trong context, để kịch bản đi từng
-bước (mở trang → đọc → điền → gửi). Trong chuỗi, `$ref:<regex>` → `ref_N` của dòng đầu tiên khớp regex trong kết quả
-`browser`/`computer` ok có nội dung (đọc trang, tìm), mới trước cũ sau, như model đọc cây trang rồi chọn phần tử.
+`tool_results_count` (tùy chọn) khớp đúng số kết quả tool đã có trong context, để kịch bản đi từng bước tool
+(Spec 170: mở trang → đọc → điền → gửi) hay phân biệt các lượt sau từng lời gọi tool (Spec 123: model bị injection
+gọi tiếp một tool khác sau lần tra đầu). Trong chuỗi, `$ref:<regex>` → `ref_N` của dòng đầu tiên khớp regex trong kết
+quả `browser`/`computer` ok có nội dung (đọc trang, tìm), mới trước cũ sau, như model đọc cây trang rồi chọn phần tử.
 
 Kế hoạch (Spec 042): outcome `plan_proposal` đi qua như outcome khác; `when`/`unless` nhận `plan` (run đã có kế hoạch),
 phase `plan_decided` là lượt sau khi người duyệt quyết định kế hoạch (hoặc platform chặn vì cần kế hoạch).
@@ -97,7 +98,7 @@ class ScriptRule(BaseModel):
     phase: str | list[str] | None = None
     objective_contains: str | None = Field(default=None, min_length=1)
     debate_round: int | None = Field(default=None, ge=0)
-    # Spec 170: số kết quả tool đã có trong context (kịch bản nhiều bước tool).
+    # Spec 170, Spec 123: số kết quả tool đã có trong context của lượt (kịch bản nhiều bước tool).
     tool_results_count: int | None = Field(default=None, ge=0)
     stream_delay_ms: int = Field(default=0, ge=0, le=2000)
     reasoning_summary: str | None = Field(default=None, min_length=1, max_length=4000)

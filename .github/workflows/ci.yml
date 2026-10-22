@@ -1,7 +1,8 @@
 name: Kiểm tra CI
 
 # Hướng 21/10/2026 (AGENTS.md): CI là cổng merge. Chạy build FE, Vitest, pytest unit, pytest integration trên
-# PostgreSQL thật, E2E trình duyệt, rồi gộp scorecard goal check (tools/goal/run.mjs) từ report của chính các bước đó.
+# PostgreSQL thật, E2E trình duyệt, eval agent trên model scripted (Spec 123), rồi gộp scorecard goal check
+# (tools/goal/run.mjs) từ report của chính các bước đó. Eval trên model thật: evals-live.yml.
 # push chỉ trên main: nhánh của PR đã chạy qua pull_request, không chạy hai lần mỗi lần push.
 on:
   pull_request:
@@ -80,6 +81,9 @@ jobs:
         env:
           PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/.local/goal/playwright-failover.json
         run: npx playwright test -c playwright.failover.config.ts --reporter=list,json
+      - name: Eval agent trên model scripted (Spec 123, C6)
+        # Stack eval riêng (DB cai_eval_e2e, cổng 8100): 14 ca qua API thật; mọi ca phải đạt, không gọi provider thật.
+        run: npm run eval -- --goal-report "$GOAL_REPORTS/pytest-eval.json"
       - name: Scorecard goal check
         if: ${{ !cancelled() }}
         run: |
@@ -101,4 +105,5 @@ jobs:
             playwright-report/
             test-results/
             .local/e2e/backend.log
+            .local/evals/
           retention-days: 7

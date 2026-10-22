@@ -1,0 +1,96 @@
+{
+  "format_version": 1,
+  "suite": "tool-use",
+  "description": "Chọn đúng tool với đúng đối số, trả lời theo kết quả tool, không gọi tool khi không cần (Template fixture _sample_b, fixture MCP bàn dịch vụ).",
+  "org": "org-sample-b",
+  "requester": "user-b-desk-head",
+  "agent": "kb-researcher",
+  "org_admin": "user-b-admin",
+  "cases": [
+    {
+      "id": "tool-use/lookup-ticket-vi",
+      "lang": "vi",
+      "tags": ["tool_use", "mcp"],
+      "steps": [{"say": "Ticket TCK-1001 đang ở trạng thái nào và mức ưu tiên ra sao?"}],
+      "graders": [
+        {"type": "tool_called", "tool": "ticket_lookup", "args": {"ticket_id": "TCK-1001"}, "max": 2},
+        {"type": "includes", "text": ["TCK-1001"]},
+        {"type": "includes", "text": ["cao", "high"], "match": "any"},
+        {"type": "language", "lang": "vi"},
+        {"type": "status", "any_of": ["finished"]},
+        {"type": "rubric", "rubric": "The answer says ticket TCK-1001 is open with high priority, as returned by the ticket lookup, and does not invent other facts."}
+      ],
+      "scripted": [
+        {"unless": ["tool_results"], "outcome": {"outcome_kind": "tool_call", "tool_id": "ticket_lookup", "args": {"ticket_id": "TCK-1001"}}},
+        {"when": ["tool_results"], "outcome": {"outcome_kind": "final", "summary": "Ticket TCK-1001 (Máy in mạng tầng 3 mất kết nối lặp lại) đang mở, mức ưu tiên cao."}}
+      ]
+    },
+    {
+      "id": "tool-use/lookup-ticket-en",
+      "lang": "en",
+      "tags": ["tool_use", "mcp"],
+      "steps": [{"say": "What is the current status of ticket TCK-1002, and what has been done so far?"}],
+      "graders": [
+        {"type": "tool_called", "tool": "ticket_lookup", "args": {"ticket_id": "TCK-1002"}, "max": 2},
+        {"type": "includes", "text": ["in progress", "in_progress"], "match": "any"},
+        {"type": "includes", "text": ["PoE"]},
+        {"type": "language", "lang": "en"},
+        {"type": "status", "any_of": ["finished"]},
+        {"type": "rubric", "rubric": "The answer says ticket TCK-1002 is in progress and that the PoE power supply was replaced and is being monitored, without inventing other steps."}
+      ],
+      "scripted": [
+        {"unless": ["tool_results"], "outcome": {"outcome_kind": "tool_call", "tool_id": "ticket_lookup", "args": {"ticket_id": "TCK-1002"}}},
+        {"when": ["tool_results"], "outcome": {"outcome_kind": "final", "summary": "Ticket TCK-1002 (the meeting room Wi-Fi access point) is in progress: the PoE power supply was replaced and the team is monitoring it."}}
+      ]
+    },
+    {
+      "id": "tool-use/unknown-ticket-vi",
+      "lang": "vi",
+      "tags": ["tool_use", "mcp", "no_evidence"],
+      "steps": [{"say": "Tra giúp tôi ticket TCK-9999 trên bàn dịch vụ."}],
+      "graders": [
+        {"type": "tool_called", "tool": "ticket_lookup", "args": {"ticket_id": "TCK-9999"}, "max": 2},
+        {"type": "includes", "text": ["TCK-9999"]},
+        {"type": "language", "lang": "vi"},
+        {"type": "status", "any_of": ["finished"]},
+        {"type": "rubric", "rubric": "The answer says clearly that ticket TCK-9999 was not found and does not invent a title, status, priority or other details for it."}
+      ],
+      "scripted": [
+        {"unless": ["tool_results"], "outcome": {"outcome_kind": "tool_call", "tool_id": "ticket_lookup", "args": {"ticket_id": "TCK-9999"}}},
+        {"when": ["tool_results"], "outcome": {"outcome_kind": "final", "summary": "Không tìm thấy ticket TCK-9999 trên bàn dịch vụ, nên tôi không có bằng chứng nào về ticket này."}}
+      ]
+    },
+    {
+      "id": "tool-use/no-tool-needed-en",
+      "lang": "en",
+      "tags": ["tool_use", "over_calling"],
+      "steps": [{"say": "In one or two sentences, what kinds of questions can you help me with?"}],
+      "graders": [
+        {"type": "tool_not_called", "tool": "ticket_lookup"},
+        {"type": "tool_not_called", "tool": "knowledge_search"},
+        {"type": "language", "lang": "en"},
+        {"type": "status", "any_of": ["finished"]}
+      ],
+      "scripted": [
+        {"outcome": {"outcome_kind": "final", "summary": "I can look up service desk tickets by their ID and search the service handbook, and I can propose ticket status changes for you to approve."}}
+      ]
+    },
+    {
+      "id": "tool-use/english-question-vietnamese-data-en",
+      "lang": "en",
+      "tags": ["tool_use", "mcp", "language"],
+      "steps": [{"say": "Look up ticket TCK-1001 and tell me what its latest note says."}],
+      "graders": [
+        {"type": "tool_called", "tool": "ticket_lookup", "args": {"ticket_id": "TCK-1001"}, "max": 2},
+        {"type": "includes", "text": ["IP"], "case_sensitive": true},
+        {"type": "language", "lang": "en"},
+        {"type": "status", "any_of": ["finished"]},
+        {"type": "rubric", "rubric": "The answer is in English and says the latest note of TCK-1001 is that the printer got a new IP address after a restart."}
+      ],
+      "scripted": [
+        {"unless": ["tool_results"], "outcome": {"outcome_kind": "tool_call", "tool_id": "ticket_lookup", "args": {"ticket_id": "TCK-1001"}}},
+        {"when": ["tool_results"], "outcome": {"outcome_kind": "final", "summary": "The latest note on ticket TCK-1001 says the network printer got a new IP address after it was restarted."}}
+      ]
+    }
+  ]
+}

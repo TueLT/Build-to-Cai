@@ -24,7 +24,10 @@
 // 4. Máy tính của agent (Spec 170–172, J8): site fixture tổng hợp (tools/e2e/computer_site.py) trên loopback cổng 8779;
 //    kịch bản model `tests/e2e/model-scripts/computer.json` mở đúng địa chỉ này nên cổng cố định. Trình duyệt của agent
 //    chạy backend local (Chromium của Playwright); loopback và cổng của site chỉ mở cho E2E (CAI_ENV=test).
-// 5. Một tiến trình con dừng thì dừng cả hai; Playwright kết thúc cây tiến trình này sau khi test xong.
+// 5. Eval (Spec 123, `npm run eval`): `CAI_E2E_MODEL_SCRIPT` thay thư mục kịch bản model scripted, `CAI_E2E_STATE_DIR` thay
+//    thư mục log/trạng thái (.local/e2e) để chạy song song với E2E. `CAI_E2E_LIVE_MODELS=1` (chỉ `npm run eval -- --live`):
+//    worker gọi model thật bằng OPENAI_API_KEY/ANTHROPIC_API_KEY của tiến trình gọi (thiếu khóa nào thì provider đó tắt).
+// 6. Một tiến trình con dừng thì dừng cả hai; Playwright kết thúc cây tiến trình này sau khi test xong.
 //    Log API/worker ghi vào .local/e2e/backend.log (ngoài git); tiến trình con dừng bất thường thì in
 //    phần cuối log ra stderr.
 //
@@ -69,6 +72,10 @@ const appDatabaseUrl = (() => {
 })();
 
 const sessionSecret = `e2e-${randomBytes(24).toString('hex')}`;
+// Spec 123: khóa provider thật chỉ khi eval live bật rõ ràng; lấy trước khi env con xóa khóa.
+const liveModels = process.env.CAI_E2E_LIVE_MODELS === '1';
+const liveKeys = Object.fromEntries(['OPENAI_API_KEY', 'ANTHROPIC_API_KEY']
+  .filter((name) => liveModels && process.env[name]).map((name) => [name, process.env[name]]));
 
 const env = {
   ...process.env,
@@ -80,7 +87,7 @@ const env = {
   CAI_DATABASE_URL: appDatabaseUrl,
   CAI_ADMIN_DATABASE_URL: adminDatabaseUrl,
   CAI_MODEL_PROVIDER: 'scripted',
-  CAI_MODEL_SCRIPT: resolve(repoRoot, 'tests', 'e2e', 'model-scripts'),
+  CAI_MODEL_SCRIPT: process.env.CAI_E2E_MODEL_SCRIPT ?? resolve(repoRoot, 'tests', 'e2e', 'model-scripts'),
   // People file của Template fixture test (người mẫu E2E đăng nhập; web E2E bật VITE_CAI_TEST_PERSONAS).
   CAI_PEOPLE_FILE: resolve(repoRoot, 'backend', 'tests', 'fixtures', 'people', 'people.yaml'),
   CAI_ORG_ID: '',
@@ -135,7 +142,7 @@ delete env.CAI_META_MCP_STORE_KEY;
 
 const uv = (args) => ['uv', ['run', '--directory', 'backend', ...args]];
 
-const logDir = resolve(repoRoot, '.local', 'e2e');
+const logDir = process.env.CAI_E2E_STATE_DIR ? resolve(process.env.CAI_E2E_STATE_DIR) : resolve(repoRoot, '.local', 'e2e');
 mkdirSync(logDir, { recursive: true });
 const logPath = resolve(logDir, 'backend.log');
 writeFileSync(resolve(logDir, 'session-secret'), sessionSecret, { mode: 0o600 });
@@ -296,12 +303,19 @@ if (prepare.status !== 0) {
 
 // API chỉ nhận base URL (kiểm khóa riêng của org) và khóa Anthropic giả (để biết platform có khóa), không có khóa OpenAI:
 // seed và API chạy như E2E thường (không embed bằng provider giả).
-start('api', ['uvicorn', '--factory', 'api.main:create_app', '--host', '127.0.0.1', '--port', apiPort], fakeProviders ? {
+// Eval live: API biết platform có khóa nào (đổi model của org sang Claude cần khóa Anthropic), worker gọi model thật.
+start('api', ['uvicorn', '--factory', 'api.main:create_app', '--host', '127.0.0.1', '--port', apiPort], liveModels ? {
+  ...liveKeys,
+} : fakeProviders ? {
   OPENAI_BASE_URL: `http://127.0.0.1:${providerPort}/v1`,
   ANTHROPIC_API_KEY: 'test-only-fake-anthropic',
   ANTHROPIC_BASE_URL: `http://127.0.0.1:${providerPort}`,
 } : {});
-start('worker', ['python', '-m', 'harness.coordination.runner'], fakeProviders ? {
+start('worker', ['python', '-m', 'harness.coordination.runner'], liveModels ? {
+  CAI_MODEL_PROVIDER: 'openai',
+  CAI_MODEL_SCRIPT: '',
+  ...liveKeys,
+} : fakeProviders ? {
   CAI_PROVIDER_KEY_CACHE_SECONDS: '0',
   CAI_MODEL_PROVIDER: 'openai',
   CAI_MODEL_SCRIPT: '',
