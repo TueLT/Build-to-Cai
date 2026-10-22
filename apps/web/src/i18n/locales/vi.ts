@@ -3548,6 +3548,11 @@ export const vi = {
     runningList: 'Việc đang chạy trong phòng',
     noneRunning: 'Không có việc nào đang chạy.',
     runningFor: 'Đang làm cho {{name}}',
+    withheld: {
+      access: 'Nội dung này dựa trên nguồn bạn chưa có quyền đọc nên đang được ẩn. Nhờ quản trị viên của tổ chức cấp quyền đọc nguồn đó để xem.',
+      private: '{{author}} đã trả lời riêng cho {{requester}}.',
+      requester: 'người yêu cầu',
+    },
     private: {
       note: 'Chỉ bạn thấy câu trả lời này: nó trích nguồn mà một số thành viên phòng không đọc được.',
       kept: 'Đã giữ riêng — chỉ bạn thấy câu trả lời này.',

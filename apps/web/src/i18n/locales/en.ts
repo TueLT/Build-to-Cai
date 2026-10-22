@@ -3526,6 +3526,11 @@ export const en: Translations = {
     runningList: 'Running tasks in this room',
     noneRunning: 'Nothing is running.',
     runningFor: 'Working for {{name}}',
+    withheld: {
+      access: 'This content is hidden because it is based on a source you can’t read. Ask an administrator of your organization for read access to that source to see it.',
+      private: '{{author}} answered {{requester}} privately.',
+      requester: 'the requester',
+    },
     private: {
       note: 'Only you can see this answer: it cites sources some room members cannot read.',
       kept: 'Kept private — only you can see this answer.',

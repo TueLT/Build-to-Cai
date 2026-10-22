@@ -69,6 +69,7 @@ hộp việc cần duyệt, trợ giúp và góp ý, và các check tự động
 | D18 | Đổi tên hội thoại (PATCH title, migration 0077 `conversations.title`; để trống = tên tự động) tại chỗ ở thanh bên, và tìm hội thoại theo tên lẫn nội dung tin nhắn qua bảng lệnh | Audit G15; Claude/ChatGPT đều có |
 | D19 | Bản đồ north-star (H1, 21/10) giao thêm cho bước 8: ON-2, ON-3 (lần đầu vào Trang chính có thẻ "Gặp đội của bạn": các agent của space, mỗi agent một nút bắt đầu; ẩn được; không tour tooltip), AG-4 (ẩn agent khỏi sidebar theo người, lưu server), AC-3 (trạng thái ở sidebar: cần bạn, chưa đọc, đang chạy), CV-2 (dán ảnh/tệp vào ô nhập = đính kèm), CV-12 (mọi tệp agent tạo có thẻ xem trước và tải về), MO-2 (web cài được: manifest + service worker tối thiểu, nút "Cài cAI" trong Trợ giúp), NV-3 (trên điện thoại mở bảng lệnh bằng nút tìm ở thanh trên, lọc theo loại), ST-3 (múi giờ của người dùng trong Tùy chọn, lưu server, dùng cho ngày giờ trong app và routine), ER-2 (chép thông tin phiên bản trong Trợ giúp), ER-3 (link trang trạng thái khi đã cấu hình) | `/mnt/project-files/research/north-star/north-star-map.md` §1, §4; mỗi dòng "this round" cần một browser test gắn tag `@ns:<ID>` |
 | D20 | Lỗi API hiện câu cho người dùng (không dùng từ hệ thống) và nút "Sao chép mã yêu cầu" (correlation_id); `onDismiss` thì đóng được. Trang 404 thay cho chuyển thầm; trang "chưa có quyền" cho Quản trị/Tổng quan/Template/Tickets khi probe quyền trả không | ER-1 (Grok Bot "Copy request ID"), G3–G6, G24 |
+| D21 | Chữ do server viết theo ngôn ngữ tài khoản của người đọc (§8e): requester cho chữ của lượt worker, từng người nhận cho thông báo, web tự dựng chữ lúc xem; key chỉ model đọc giữ tiếng Việt (sửa 22/10) | E2 đọc chặt: hành trình tiếng Anh phải là tiếng Anh; browser pass bước 9 thấy tiếng Việt ở phiếu duyệt, thông báo, tiến độ. Prompt cache cần chỉ dẫn giống nhau giữa các requester |
 
 ## 1. Lần chạy đầu (D1–D3)
 
@@ -291,6 +292,27 @@ Trợ giúp có mục "Cài cAI lên máy": nút "Cài cAI" khi trình duyệt c
 (Safari › Chia sẻ › Thêm vào MH chính), Android và máy tính (nền tảng của máy đang dùng đứng đầu); đang chạy như ứng dụng
 thì chỉ báo vậy. Ứng dụng native để sau (north-star MO-2 "native apps later").
 
+## 8e. Chữ do server viết theo ngôn ngữ của người đọc (E2)
+
+Browser pass của bước 9 (22/10, J6 và J8 bằng tiếng Anh) thấy chữ do server viết vẫn là tiếng Việt: tiêu đề phiếu duyệt,
+câu agent xin duyệt trong hội thoại, thông báo, dòng tiến độ. Catalog `PLATFORM_MESSAGES` chỉ có một bản tiếng Việt.
+Quyết định (D21, theo phê duyệt thường trực):
+
+- Chữ platform người đọc có bản tiếng Anh (`harness/runtime/messages_en.py`, cùng key và cùng tham số, test kiểm). Key chỉ
+  model đọc (chỉ dẫn, sửa output, ngân sách, history) giữ tiếng Việt cho mọi người: model đọc được cả hai, và chỉ dẫn giống
+  nhau giữa các requester để prompt cache dùng chung. Override của Template vẫn thắng.
+- Người đọc là ai quyết định ngôn ngữ (`user_preferences.locale`, chưa chọn = tiếng Việt):
+  - Lượt worker của một request (lượt đầu và mọi lượt resume): ngôn ngữ của requester (`reading_in`), vì câu trong hội
+    thoại, phiếu duyệt bước/kế hoạch, kết quả và lỗi của run là cho requester.
+  - Thông báo: ngôn ngữ của từng người nhận (hạn mức cho admin, bản xuất dữ liệu, phiếu hết hạn, run dừng).
+  - Câu nói với người nhận việc (requester hủy việc, run giao việc đã dừng): ngôn ngữ của người nhận.
+  - Chữ dựng lúc xem (tin bị ẩn vì thiếu quyền nguồn hoặc trả lời riêng): web tự dựng từ `withheld_reason` bằng catalog của
+    web, nên theo ngôn ngữ người đang xem.
+- Chữ viết một lần theo ngôn ngữ lúc viết; đổi ngôn ngữ sau đó không dịch lại dòng cũ (như email).
+- Nội dung agent viết và tên do Template đặt giữ nguyên ngôn ngữ gốc (glossary).
+- Thông báo xóa tổ chức (#287) và mô tả bước của máy tính agent (#272) chưa merge: các PR đó dùng cùng cơ chế
+  (`platform_message(..., locale=...)` hoặc khối `reading_in`).
+
 ## 9. Hợp đồng với các bước khác (đã thống nhất 21/10)
 
 - **Bước 3 (phiên, dữ liệu):** `GET /api/v1/me/sessions` → `{items:[{session_id, current, auth_method, created_at,
@@ -459,3 +481,8 @@ Cập nhật theo từng PR.
   `test_template_platform.py` (agent nhận múi giờ requester), `test_org_timezone_prompt.py`, `lib/locale.test.ts`,
   `lib/install.test.tsx`; browser test `tests/e2e/ux-timezone.spec.ts` (`@ns:ST-3`) và `tests/e2e/ux-install.spec.ts`
   (`@ns:MO-2`, CDP `Page.getInstallabilityErrors`). Ảnh: `/mnt/project-files/reviews/step-8/pr9c-timezone-install/`.
+- PR 10 (D21; E2): chữ do server viết theo ngôn ngữ của người đọc (§8e). Test: `test_platform_messages_en.py` (key, tham số,
+  không còn chữ tiếng Việt, chọn bản theo người đọc), `test_step_approval_flow.py` (tiêu đề phiếu và câu xin duyệt bằng tiếng
+  Anh ở lượt đầu và lượt resume, feedback cho model vẫn tiếng Việt), `test_usage_caps.py` (thông báo hạn mức cho admin và câu
+  request dừng cho requester theo ngôn ngữ của mỗi người), `RoomParts.test.tsx` (tin bị ẩn lấy chữ từ catalog của web);
+  browser test `tests/e2e/ux-server-language.spec.ts` (`@goal:E2`). Ảnh: `/mnt/project-files/reviews/step-8/pr10-server-language/`.

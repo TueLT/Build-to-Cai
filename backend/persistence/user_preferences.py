@@ -79,6 +79,12 @@ def user_timezone(conn, org_id: str, principal_id: str) -> str | None:
         user_preferences.c.org_id == org_id, user_preferences.c.principal_id == principal_id)).scalar_one_or_none()
 
 
+def user_locale(conn, org_id: str, principal_id: str) -> str | None:
+    """Spec 140 §8e (E2): ngôn ngữ đã lưu ở tài khoản (`vi`/`en`), None khi chưa chọn (= tiếng Việt)."""
+    return conn.execute(select(user_preferences.c.locale).where(
+        user_preferences.c.org_id == org_id, user_preferences.c.principal_id == principal_id)).scalar_one_or_none()
+
+
 def org_auto_mode_disabled(conn, org_id: str) -> bool:
     return bool(current_model_settings(conn, org_id).auto_mode_disabled)
 
