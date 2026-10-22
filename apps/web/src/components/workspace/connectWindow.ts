@@ -11,21 +11,29 @@ export const OAUTH_RETURN_MESSAGE = 'cai:oauth-return';
 export interface OAuthReturnMessage {
   type: typeof OAUTH_RETURN_MESSAGE;
   connector: string;
+  /** `connected` | `denied` | `error` (đăng nhập); `picked` (trang chọn file, Spec 131 §5). */
   result: string;
   reason: string | null;
+  /** Chỉ với `picked`: số mục đã thêm, số mục bỏ qua, tài khoản đã chọn file. */
+  count?: number;
+  skipped?: number;
+  account?: string | null;
 }
 
-/** Mở cửa sổ đăng nhập; null khi trình duyệt chặn cửa sổ con. */
-export function openConnectWindow(url: string): Window | null {
+export type OAuthReturn = Omit<OAuthReturnMessage, 'type'>;
+
+/** Mở cửa sổ đăng nhập; null khi trình duyệt chặn cửa sổ con. Trang chọn file (Google Picker) cần cửa sổ rộng hơn. */
+export function openConnectWindow(url: string, size: { width: number; height: number } = { width: 520, height: 720 }):
+  Window | null {
   try {
-    return window.open(url, CONNECT_WINDOW, 'popup,width=520,height=720');
+    return window.open(url, CONNECT_WINDOW, `popup,width=${size.width},height=${size.height}`);
   } catch {
     return null;
   }
 }
 
 /** Trang Kết nối đang chạy trong cửa sổ đăng nhập của thẻ: gửi kết quả cho cửa sổ mở nó (cùng origin) rồi đóng. */
-export function relayOAuthReturn(returned: { connector: string; result: string; reason: string | null }): boolean {
+export function relayOAuthReturn(returned: OAuthReturn): boolean {
   try {
     if (window.name !== CONNECT_WINDOW || !window.opener || window.opener === window) return false;
     const message: OAuthReturnMessage = { type: OAUTH_RETURN_MESSAGE, ...returned };

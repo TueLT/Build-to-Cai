@@ -360,6 +360,8 @@ export const vi = {
     signup_rate_limited: 'Mạng bạn đang dùng đã tạo đủ tổ chức mới hôm nay. Vui lòng thử lại vào ngày mai.',
     // Spec 113: thao tác dữ liệu của cả tổ chức chỉ làm được ở org gốc.
     root_org_only: 'Thao tác này chỉ làm được ở tổ chức gốc. Chuyển về tổ chức gốc rồi thử lại.',
+    connector_picker_not_configured: 'Máy chủ connector chưa được cấu hình trang chọn file (Google Picker). Hãy báo người vận hành cAI.',
+    connector_account_not_connected: 'Tài khoản này cần kết nối lại trước. Bấm Kết nối lại rồi thử lần nữa.',
     network: 'Không kết nối được tới cAI. Kiểm tra mạng rồi thử lại.',
     unauthenticatedGoogle: 'Phiên đăng nhập Google đã hết hạn hoặc bị thu hồi. Hãy đăng xuất rồi đăng nhập lại.',
     unauthenticatedDev: 'Phiên của người dùng mẫu không còn hợp lệ. Hãy đăng nhập lại.',
@@ -2353,6 +2355,8 @@ export const vi = {
           facebook_page: 'Page Facebook',
           instagram_account: 'Instagram',
           ad_account: 'Tài khoản quảng cáo',
+          drive_file: 'File Drive',
+          drive_folder: 'Thư mục Drive',
         },
         status: {
           active: 'Đang hoạt động',
@@ -2363,7 +2367,24 @@ export const vi = {
           in_grace_period: 'Trong thời gian ân hạn',
           pending_closure: 'Đang chờ đóng',
           closed: 'Đã đóng',
+          listed: 'cAI đọc cả thư mục',
+          picked_only: 'Chỉ thư mục: chọn từng file bên trong',
         },
+      },
+      // Spec 131 §5: trang chọn file Google Drive (Google Picker) cho tài khoản dùng `drive.file`.
+      picker: {
+        open: 'Chọn file cho cAI',
+        openLabel: 'Chọn file Google Drive cho cAI bằng {{label}}',
+        waiting: 'Đang chờ bạn chọn file ở cửa sổ mới…',
+        none: 'Chưa chọn file nào cho cAI.',
+        show_one: 'Xem {{count}} mục đã chọn',
+        show_other: 'Xem {{count}} mục đã chọn',
+        hide: 'Ẩn mục đã chọn',
+        picked_one: 'Đã thêm {{count}} mục cho cAI.',
+        picked_other: 'Đã thêm {{count}} mục cho cAI.',
+        pickedSkipped: 'Đã thêm {{count}} mục; bỏ qua {{skipped}} mục tài khoản này không đọc được.',
+        pickedNone: 'Chưa thêm mục nào: tài khoản này không đọc được các mục đã chọn (có thể bạn chọn bằng tài khoản Google khác).',
+        hint: 'Agent đọc được những file và thư mục này qua tài khoản trên, cùng file agent tự tạo. Muốn thêm, bấm Chọn file cho cAI.',
       },
     },
     admin: {
@@ -2382,6 +2403,7 @@ export const vi = {
       disconnectTitle: 'Ngắt tài khoản cá nhân khỏi {{name}}?',
       disconnectBody: 'Tài khoản {{email}} sẽ bị thu hồi quyền truy cập và xóa khỏi máy chủ connector. Agent sẽ không còn chạy được tool cá nhân với tài khoản này cho tới khi bạn kết nối lại. Những gì agent đã lấy về trước đó vẫn giữ nguyên.',
       disabledByAdmin: 'Admin chưa bật cho tổ chức',
+      disabledNote: 'Quản trị viên chưa bật connector này cho tổ chức nên agent chưa dùng được tài khoản của bạn. Khi được bật, bạn kết nối tài khoản ở đây.',
       unlinked: 'Đã ngắt tài khoản cá nhân.',
       disconnectAllBody: 'Ngắt kết nối sẽ thu hồi tài khoản Google cá nhân của {{count}} người đã liên kết.',
       // Spec 057 Q14.

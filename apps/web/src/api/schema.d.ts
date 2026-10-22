@@ -605,6 +605,20 @@ export interface paths {
      */
     post: operations["set_my_default_account"];
   };
+  "/api/v1/connectors/my/{connector_id}/accounts/{account_id}/picker-link": {
+    /**
+     * Start My Picker Link
+     * @description Trang chọn file (Google Picker) cho một tài khoản cá nhân của chính mình (Spec 131 §5, mục `picker: true`).
+     */
+    post: operations["start_my_picker_link"];
+  };
+  "/api/v1/connectors/my/{connector_id}/assets": {
+    /**
+     * List My Assets
+     * @description Tài sản của một tài khoản cá nhân của chính mình (file và thư mục Drive đã chọn cho cAI).
+     */
+    get: operations["list_my_assets"];
+  };
   "/api/v1/connectors/{connector_id}/account-link": {
     /**
      * Start Connector Account Link
@@ -635,6 +649,14 @@ export interface paths {
      * @description Chọn tài khoản org mặc định; audit `connector.account_default`.
      */
     post: operations["set_connector_default_account"];
+  };
+  "/api/v1/connectors/{connector_id}/accounts/{account_id}/picker-link": {
+    /**
+     * Start Connector Picker Link
+     * @description Trang chọn file (Google Picker) cho một tài khoản org (Spec 131 §5, mục `picker: true`); audit
+     * `connector.picker_opened`. Mục đã chọn thành tài sản của tài khoản (`GET …/assets`).
+     */
+    post: operations["start_connector_picker_link"];
   };
   "/api/v1/connectors/{connector_id}/assets": {
     /**
@@ -3772,6 +3794,22 @@ export interface components {
       /** Timeout Seconds */
       timeout_seconds: number;
     };
+    /**
+     * ConnectorPickerLinkView
+     * @description Trang chọn file của server cho một tài khoản (Spec 131 §5): URL mang state niêm phong dùng một lần, hết hạn sau
+     * `expires_in` giây; trình duyệt mở trong cửa sổ con, chọn xong server đưa về trang Kết nối
+     * (`?picker=picked&count=&account=`).
+     */
+    ConnectorPickerLinkView: {
+      /** Account Id */
+      account_id: string;
+      /** Connector Id */
+      connector_id: string;
+      /** Expires In */
+      expires_in: number;
+      /** Picker Url */
+      picker_url: string;
+    };
     /** ConnectorPreviewTool */
     ConnectorPreviewTool: {
       /** Approval */
@@ -3945,6 +3983,11 @@ export interface components {
       name: string;
       /** Origin */
       origin: string;
+      /**
+       * Picker
+       * @default false
+       */
+      picker?: boolean;
       /**
        * Reachability
        * @enum {string}
@@ -5856,6 +5899,11 @@ export interface components {
       enabled?: boolean;
       /** Name */
       name: string;
+      /**
+       * Picker
+       * @default false
+       */
+      picker?: boolean;
       /**
        * Risk Tier
        * @enum {string}
@@ -14317,6 +14365,127 @@ export interface operations {
     };
   };
   /**
+   * Start My Picker Link
+   * @description Trang chọn file (Google Picker) cho một tài khoản cá nhân của chính mình (Spec 131 §5, mục `picker: true`).
+   */
+  start_my_picker_link: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        connector_id: string;
+        account_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ConnectorPickerLinkView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * List My Assets
+   * @description Tài sản của một tài khoản cá nhân của chính mình (file và thư mục Drive đã chọn cho cAI).
+   */
+  list_my_assets: {
+    parameters: {
+      query?: {
+        account_id?: string | null;
+        kind?: string | null;
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        connector_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ConnectorAssetsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
    * Start Connector Account Link
    * @description Kết nối tài khoản của org (Spec 018, mục `org_oauth`): server tạo phiên đăng nhập (state một lần, PKCE) và
    * trả authorization URL; FE chuyển trình duyệt tới đó, server nhận token ở callback rồi đưa về trang Kết nối.
@@ -14518,6 +14687,66 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["ConnectorAccountsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Start Connector Picker Link
+   * @description Trang chọn file (Google Picker) cho một tài khoản org (Spec 131 §5, mục `picker: true`); audit
+   * `connector.picker_opened`. Mục đã chọn thành tài sản của tài khoản (`GET …/assets`).
+   */
+  start_connector_picker_link: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        connector_id: string;
+        account_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ConnectorPickerLinkView"];
         };
       };
       /** @description Unauthorized */
