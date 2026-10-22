@@ -10,6 +10,7 @@ space với đúng role, email + `sub` đã liên kết, có phiên. Email `*.ex
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -276,11 +277,12 @@ def test_admin_rules_for_creating_and_revoking_invites(tenant, engine):
     assert len(audits(engine, "invite.revoked", link["invite_id"])) == 1
     assert client.post(PREVIEW, json={"token": link_token}, headers=with_cookie()).status_code == 404
 
-    # Hết hạn: như lời mời không còn dùng được; danh sách báo `expired`.
+    # Hết hạn: như lời mời không còn dùng được; danh sách báo `expired`. `created_at` theo đồng hồ Postgres, hạn được
+    # so với đồng hồ của API: lùi hẳn một phút để đồng hồ DB chạy trước API vài trăm ms không làm lời mời còn hạn.
     old, old_token = invite(t, role_ids=["reviewer"])
     with engine.begin() as conn:
         conn.execute(update(org_invites).where(org_invites.c.invite_id == old["invite_id"])
-                     .values(expires_at=org_invites.c.created_at))
+                     .values(expires_at=org_invites.c.created_at - timedelta(minutes=1)))
     assert client.post(PREVIEW, json={"token": old_token}, headers=with_cookie()).json()["code"] == "invite_invalid"
     statuses = {item["invite_id"]: item["status"] for item in client.get(INVITES, headers=admin).json()["items"]}
     assert statuses[old["invite_id"]] == "expired"
