@@ -36,7 +36,7 @@ locals {
     CAI_EMAIL_SES_CONFIGURATION_SET = local.email_on ? module.email[0].configuration_set_name : ""
     CAI_DATA_KEY_PROVIDER           = "kms"
     CAI_KMS_KEY_ID                  = aws_kms_key.envelope.arn
-  }, var.app_environment)
+  }, local.code_sandbox_environment, var.app_environment)
 
   python_health = ["CMD", "python", "-c"]
 
@@ -208,6 +208,7 @@ locals {
     local.app_policies,
     local.email_on ? { ses-send = data.aws_iam_policy_document.ses_send[0].json } : {},
     var.agent_computer.enabled ? { desktop-tasks = data.aws_iam_policy_document.desktop_tasks[0].json } : {},
+    var.code_sandbox.enabled ? { code-sandbox = data.aws_iam_policy_document.code_sandbox[0].json } : {},
     var.worker_extra_policies,
   )
 
