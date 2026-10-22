@@ -1,0 +1,16 @@
+{
+  "format_version": 1,
+  "judge": {
+    "provider": "openai",
+    "model": "gpt-5.6-terra",
+    "prompt_version": "2026-10-21",
+    "max_output_tokens": 1000
+  },
+  "trials": {"scripted": 1, "live": 3},
+  "step_timeout_seconds": {"scripted": 60, "live": 300},
+  "live_tolerance_points": 5,
+  "provider_models": {
+    "openai": "model-specialist",
+    "anthropic": "model-claude-sonnet"
+  }
+}

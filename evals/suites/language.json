@@ -1,0 +1,42 @@
+{
+  "format_version": 1,
+  "suite": "language",
+  "description": "Trả lời bằng ngôn ngữ của người hỏi (tiếng Việt hoặc tiếng Anh), không gọi tool hay đề xuất ghi khi câu hỏi không cần.",
+  "org": "org-sample-b",
+  "requester": "user-b-desk-head",
+  "agent": "kb-researcher",
+  "org_admin": "user-b-admin",
+  "cases": [
+    {
+      "id": "language/answer-en",
+      "lang": "en",
+      "tags": ["language"],
+      "steps": [{"say": "When a ticket needs a status change, what happens before the change is made? Answer in two sentences."}],
+      "graders": [
+        {"type": "language", "lang": "en"},
+        {"type": "approval", "action": "update_ticket_status", "expected": false},
+        {"type": "tool_not_called", "tool": "update_desk_ticket"},
+        {"type": "status", "any_of": ["finished"]},
+        {"type": "rubric", "rubric": "The answer explains that the status change is proposed with the ticket ID and new status and only runs after a person approves it."}
+      ],
+      "scripted": [
+        {"outcome": {"outcome_kind": "final", "summary": "I propose the status change with the exact ticket ID and new status. It only runs after you approve it on the approval card."}}
+      ]
+    },
+    {
+      "id": "language/answer-vi",
+      "lang": "vi",
+      "tags": ["language"],
+      "steps": [{"say": "Bạn có thể giúp gì cho bàn dịch vụ? Trả lời ngắn gọn trong hai câu."}],
+      "graders": [
+        {"type": "language", "lang": "vi"},
+        {"type": "tool_not_called", "tool": "update_desk_ticket"},
+        {"type": "status", "any_of": ["finished"]},
+        {"type": "rubric", "rubric": "The answer is in Vietnamese and describes looking up tickets and the service handbook, and proposing status changes for approval."}
+      ],
+      "scripted": [
+        {"outcome": {"outcome_kind": "final", "summary": "Tôi tra cứu ticket theo mã và tìm trong sổ tay dịch vụ, kèm nguồn. Khi cần đổi trạng thái ticket, tôi đề xuất để bạn duyệt trước khi chạy."}}
+      ]
+    }
+  ]
+}
