@@ -46,6 +46,7 @@ from task_services.usage import UsageServices
 from task_services.agent_pins import AgentPinServices
 from task_services.agent_sidebar_hidden import AgentSidebarHiddenServices
 from task_services.user_preferences import UserPreferenceServices
+from task_services.activity import ActivityServices
 from task_services.agent_activity import AgentActivityServices
 from task_services.human_tasks import HumanTaskServices
 from task_services.members import MemberServices
@@ -96,6 +97,7 @@ from api.schemas.configuration import (
     ModelSettingsRevisionPage, ModelSettingsView, UpdateModelSettingsCommand,
     ProviderKeysView, SaveProviderKeyCommand, UsageReportView,
     AgentPinsView, UpdateAgentPinsCommand, HiddenAgentsView, UpdateHiddenAgentsCommand,
+    ActivityView,
     AgentActivityView,
     MemoryDeletedReceipt, MemoryFileContent, MemoryPage, MemoryWriteCommand,
     UserPreferencesView, UpdateUserPreferencesCommand,
@@ -1143,6 +1145,14 @@ def get_agent_activity(caller: Caller, services: Services) -> AgentActivityView:
     """Agent đang có run hoạt động do chính viewer khởi tạo (kể cả run con), qua owner rule S2 `request.read`;
     không lộ việc của người khác. `working` = đang chạy/xếp hàng/chờ việc đã giao, `waiting` = chỉ còn chờ người."""
     return AgentActivityView.model_validate(AgentActivityServices(services).list(caller))
+
+
+@router.get("/activity", response_model=ActivityView, responses=_READ_ERRORS, tags=["agents"])
+def get_activity(caller: Caller, services: Services, agent_id: OpaqueId | None = None, cursor: PageCursor = None,
+                 limit: PageLimit = None) -> ActivityView:
+    """Spec 166: việc chính viewer gửi đang làm, routine đang bật của viewer theo lần chạy tới, việc đã xong trong 7 ngày
+    (`cursor`/`limit` chỉ cho Đã xong). `agent_id` lọc theo agent. Owner rule S2 `request.read` + `routine.read`."""
+    return ActivityServices(services).list(caller, agent_id=agent_id, cursor=cursor, limit=limit)
 
 
 # --- Agent ghim của người dùng (Spec 040) ---

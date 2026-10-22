@@ -1,0 +1,20 @@
+{
+  "format_version": 1,
+  "rules": [
+    {
+      "agent": "sample-orchestrator",
+      "objective_contains": "ACTIVITY-E2E-WAIT",
+      "unless": ["history"],
+      "outcome": {
+        "outcome_kind": "human_request",
+        "wait_reason": "input",
+        "question": "ACTIVITY-E2E-WAIT: cần biết kiểm kho nào trước (dữ liệu tổng hợp)."
+      }
+    },
+    {
+      "agent": "sample-orchestrator",
+      "objective_contains": "ACTIVITY-E2E-DONE",
+      "outcome": {"outcome_kind": "final", "summary": "ACTIVITY-E2E-DONE: 3 đơn xuất trễ ở kho-a (dữ liệu tổng hợp)."}
+    }
+  ]
+}

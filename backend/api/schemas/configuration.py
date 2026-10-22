@@ -735,6 +735,45 @@ class AgentActivityView(ContractModel):
     items: list[AgentActivityItem]
 
 
+# --- Hoạt động của chính viewer (Spec 166, AC-1) ---
+
+ActivityState = Literal["queued", "working", "waiting_you", "paused", "finished", "failed", "cancelled"]
+# Cách dừng theo trạng thái, mỗi giá trị là một route sẵn có: `cancel` = POST /requests/{id}/cancel (đang xếp hàng),
+# `stop_run` = POST /runs/{run_id}/stop (run gốc đang chạy), `cancel_waiting` = POST /requests/{id}/cancel-waiting.
+ActivityStop = Literal["cancel", "stop_run", "cancel_waiting"]
+
+
+class ActivityWorkItem(ContractModel):
+    """Một việc (turn request, việc `#n` của hội thoại) do chính viewer gửi."""
+
+    request_id: OpaqueId
+    version: Version
+    conversation_id: OpaqueId
+    conversation_title: str | None = None
+    agent_id: OpaqueId
+    task_number: int | None = Field(default=None, ge=1)
+    # Đoạn đầu (tối đa 180 ký tự) của tin mở việc.
+    text: str
+    state: ActivityState
+    run_id: OpaqueId | None = None
+    created_at: UtcDatetime
+    started_at: UtcDatetime | None = None
+    # Lúc việc kết thúc (chỉ có ở Đã xong).
+    finished_at: UtcDatetime | None = None
+    stop: ActivityStop | None = None
+    # Việc do routine mở (lần chạy theo lịch, chạy ngay hoặc webhook).
+    routine_id: OpaqueId | None = None
+
+
+class ActivityView(ContractModel):
+    """Spec 166: việc đang làm, lịch đang bật (theo lần chạy tới), việc đã xong trong 7 ngày (phân trang)."""
+
+    in_progress: list[ActivityWorkItem]
+    scheduled: list[RoutineView]
+    completed: list[ActivityWorkItem]
+    next_cursor: Cursor | None = None
+
+
 class UpdateAgentPinsCommand(CommandModel):
     """PUT: lưu đè cả danh sách ghim theo thứ tự gửi lên; tối đa 5 agent, không trùng; [] = bỏ hết."""
 
