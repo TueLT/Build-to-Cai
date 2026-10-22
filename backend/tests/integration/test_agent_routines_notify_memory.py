@@ -220,7 +220,7 @@ def test_agent_follow_up_runs_once_in_the_same_conversation(flow, engine):
     with engine.connect() as conn:
         conversation = conn.execute(select(runs.c.conversation_id).where(runs.c.run_id == processed.run_id)).scalar_one()
     assert routine["conversation_id"] == conversation
-    # Xóa hẳn (xóa qua service chỉ đánh dấu): routine một lần còn lại làm downgrade ở file khác bị 0086 từ chối.
+    # Xóa hẳn (xóa qua service chỉ đánh dấu): routine một lần còn lại làm downgrade ở file khác bị 0087 từ chối.
     with engine.begin() as conn:
         conn.execute(routine_occurrences.delete().where(routine_occurrences.c.routine_id == routine["routine_id"]))
         conn.execute(routines.delete().where(routines.c.routine_id == routine["routine_id"]))

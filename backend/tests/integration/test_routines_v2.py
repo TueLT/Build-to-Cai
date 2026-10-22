@@ -25,7 +25,7 @@ VN = "Asia/Ho_Chi_Minh"
 @pytest.fixture(autouse=True)
 def drop_routines_after(routine_env):
     """Xóa hẳn routine của test (xóa qua service chỉ đánh dấu): routine dạng mới hoặc occurrence webhook còn lại trong
-    database của worker làm downgrade ở file khác bị 0086 từ chối."""
+    database của worker làm downgrade ở file khác bị 0087 từ chối."""
     yield
     org = routine_env["org"]
     with routine_env["engine"].begin() as conn:

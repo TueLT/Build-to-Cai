@@ -93,7 +93,7 @@ không tự chạy khi chưa có người bật.
 - `backend/domain/routine_schedule.py` (mới, thuần): `Schedule.build` (chuẩn hóa, kiểm field của từng dạng),
   `next_after` (so sánh theo UTC, None = Đã xong), `describe_vi`, `format_local`. `next_daily` của
   `task_services/routines.py` còn là vỏ cho lịch hằng ngày.
-- Migration `0086_routine_schedules_and_webhooks`: thêm vào `routines` các cột `frequency` (mặc định `daily`), `every_hours`,
+- Migration `0087_routine_schedules_and_webhooks`: thêm vào `routines` các cột `frequency` (mặc định `daily`), `every_hours`,
   `until_time`, `month_day`, `run_on`, `ends_on`, `completed_at`, `webhook_token_hash`, `webhook_token_hint`,
   `webhook_created_at`; check từng dạng có đúng cột của nó, ba cột webhook có cả hoặc không. `routine_occurrences.trigger_kind`
   thêm `webhook` (không có `scheduled_at`). Downgrade từ chối khi đã có routine dạng mới hoặc occurrence webhook. Hai bảng đã
