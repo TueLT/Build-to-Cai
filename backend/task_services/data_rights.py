@@ -1,8 +1,10 @@
-"""Quyền dữ liệu của tổ chức (Spec 113): xuất dữ liệu cả tenant.
+"""Quyền dữ liệu của tổ chức (Spec 113): xuất dữ liệu cả tenant và xóa tổ chức có ân hạn.
 
 - Quyền: `role.manage` trên org gốc (người có quyền này tự cấp được mọi quyền khác, nên là quyền "chủ tổ chức"), kiểm qua
   `PlatformServices.authorize` (bind digest của thao tác, có audit). Gọi từ ngữ cảnh một space → 403 `root_org_only`.
 - Phạm vi là cả tenant: org gốc và mọi space (Spec 113 §1). Dựng archive ở worker (`persistence.org_export`).
+- Xóa (§3): lên lịch cần gõ đúng tên tổ chức, hạn = `CAI_ORG_DELETION_GRACE_DAYS` ngày; lên lịch/hủy báo mọi thành viên
+  của tenant và ghi audit. Job xóa chạy ở worker (`persistence.org_deletion`).
 """
 
 from collections.abc import Iterator
@@ -13,10 +15,16 @@ from sqlalchemy import select
 
 from api.errors import ApiError
 from governance.auth.actions import Action, ResourceType
+from harness.runtime.messages import platform_message
 from persistence.audit import append_audit
 from persistence.blobs import BlobNotFound, BlobStore, default_blob_store
+from persistence.org_deletion import (
+    DeletionInProgress, DeletionScheduled, NoDeletionScheduled, active_deletion, cancel_deletion, deletion_view,
+    notify_members, record_audit, schedule_deletion, scheduled_message,
+)
 from persistence.org_export import ExportInProgress, export_row, list_exports, request_export, tenant_orgs
-from persistence.schema import orgs
+from persistence.schema import orgs, principals
+from runtime_config import org_deletion_grace_days
 from task_services import template_writes as writes
 
 _STREAM_BLOCK = 1024 * 1024
@@ -96,3 +104,54 @@ class DataRightsServices:
 
         filename = f"cai-export-{root}-{row['created_at']:%Y%m%d}.zip"
         return ExportDownload(filename=filename, size=row["size_bytes"], chunks=chunks())
+
+    # --- Xóa tổ chức (§3) ---
+
+    def _deletion_view(self, conn, root: str, row) -> dict[str, Any]:
+        view = deletion_view(row)
+        name = None
+        if view["requested_by"]:
+            name = conn.execute(select(principals.c.display_name).where(
+                principals.c.org_id == root, principals.c.principal_id == view["requested_by"])).scalar()
+        org_name = conn.execute(select(orgs.c.name).where(orgs.c.org_id == root)).scalar_one()
+        return {**view, "requested_by_name": name, "org_name": org_name, "grace_days": org_deletion_grace_days()}
+
+    def deletion(self, caller: str) -> dict[str, Any]:
+        context, _ = self._owner(caller, {"operation": "org.deletion.view"})
+        with self.engine.connect() as conn:
+            return self._deletion_view(conn, context.org_id, active_deletion(conn, context.org_id))
+
+    def schedule_deletion(self, caller: str, confirm_org_name: str) -> dict[str, Any]:
+        context, digest = self._owner(caller, {"operation": "org.deletion.schedule"})
+        root = context.org_id
+        grace = org_deletion_grace_days()
+        with self.engine.begin() as conn:
+            name = conn.execute(select(orgs.c.name).where(orgs.c.org_id == root)).scalar_one()
+            if confirm_org_name.strip() != name.strip():
+                raise ApiError(422, "confirm_name_mismatch", "Tên tổ chức không khớp; hãy gõ đúng tên để xác nhận.")
+            try:
+                row = schedule_deletion(conn, root=root, requested_by=caller, grace_days=grace)
+            except DeletionScheduled:
+                raise ApiError(409, "deletion_scheduled", "Tổ chức đã có lịch xóa.") from None
+            record_audit(conn, root=root, actor=caller, event="org.deletion_scheduled", deletion_id=row["deletion_id"],
+                         digest=digest, reason=f"orgs={','.join(row['org_ids'])};scheduled_for="
+                                               f"{row['scheduled_for'].isoformat()}")
+            notify_members(conn, root=root, tenant=row["org_ids"], kind="org.deletion_scheduled",
+                           ref=row["deletion_id"], summary=scheduled_message(row["scheduled_for"]))
+            return self._deletion_view(conn, root, row)
+
+    def cancel_deletion(self, caller: str) -> None:
+        context, digest = self._owner(caller, {"operation": "org.deletion.cancel"})
+        root = context.org_id
+        with self.engine.begin() as conn:
+            try:
+                row = cancel_deletion(conn, root=root, cancelled_by=caller)
+            except NoDeletionScheduled:
+                raise ApiError(409, "no_deletion_scheduled", "Tổ chức không có lịch xóa nào.") from None
+            except DeletionInProgress:
+                raise ApiError(409, "deletion_in_progress", "Đã bắt đầu xóa tổ chức; không hủy được nữa.") from None
+            record_audit(conn, root=root, actor=caller, event="org.deletion_cancelled", deletion_id=row["deletion_id"],
+                         digest=digest, reason=f"orgs={','.join(row['org_ids'])}")
+            tenant = [item["org_id"] for item in tenant_orgs(conn, root)]
+            notify_members(conn, root=root, tenant=tenant, kind="org.deletion_cancelled", ref=row["deletion_id"],
+                           summary=platform_message("org.deletion_cancelled"))

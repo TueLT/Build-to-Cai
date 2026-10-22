@@ -500,6 +500,10 @@ PLATFORM_MESSAGES: dict[str, str] = {
     # Spec 113 §2: thông báo cho người yêu cầu bản xuất dữ liệu của tổ chức.
     "org.export_ready": "Bản xuất dữ liệu của tổ chức đã sẵn sàng. Tải về ở Cài đặt › Dữ liệu trong {days} ngày.",
     "org.export_failed": "Không tạo được bản xuất dữ liệu của tổ chức. Hãy thử lại; nếu lỗi lặp lại, hãy liên hệ hỗ trợ.",
+    # Spec 113 §3.2: thông báo cho mọi thành viên của tenant khi tổ chức được lên lịch xóa hoặc hủy lịch.
+    "org.deletion_scheduled": "Tổ chức sẽ bị xóa vĩnh viễn vào {date}, cùng mọi space, hội thoại và file. Hãy lấy dữ liệu"
+                              " bạn cần trước ngày đó. Quản trị viên có thể hủy lịch ở Cài đặt › Dữ liệu.",
+    "org.deletion_cancelled": "Lịch xóa tổ chức đã được hủy. Tổ chức và dữ liệu được giữ nguyên.",
 }
 
 

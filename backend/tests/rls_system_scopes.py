@@ -68,6 +68,12 @@ SYSTEM_SCOPES: dict[str, tuple[str, ...]] = {
         "org export: nhận việc xuất dữ liệu",
         "org export: cho bản xuất hết hạn",
     ),
+    # Spec 113 §3: worker nhận lịch xóa tới hạn của mọi org; leader thử lại thu hồi token connector của tổ chức đã xóa.
+    # Các bước xóa dữ liệu chạy trong `tenant_scope` của org gốc đang xóa.
+    "persistence/org_deletion.py": (
+        "org deletion: nhận lịch xóa tổ chức tới hạn",
+        "org deletion: thử lại thu hồi token connector của tổ chức đã xóa",
+    ),
     "persistence/sandbox.py": ("sandbox cleanup: container/file hết hạn của mọi org",),
     # Số đo của deployment cho CloudWatch (Spec 103 §4): chỉ đếm, không trả dòng của org nào.
     "observability/worker_vitals.py": ("worker vitals: đếm hàng đợi của mọi org",),
@@ -84,6 +90,8 @@ SYSTEM_SCOPES: dict[str, tuple[str, ...]] = {
     "task_services/usage_report.py": ("cli: báo cáo dùng model của một org",),
     # Spec 122 §6: owner nền tảng xem chi phí của mọi org gốc và đặt hạn mức tháng của một org.
     "task_services/usage_admin.py": ("cli: chi phí model và hạn mức của mọi org",),
+    # Spec 113 §3: người vận hành xem/lên lịch/hủy/đẩy nhanh/chạy lại lịch xóa tổ chức (yêu cầu gửi qua hỗ trợ).
+    "task_services/org_deletion_admin.py": ("cli: lịch xóa tổ chức của mọi org",),
     "tools/google/ingest_demo_corpus.py": ("cli: nạp corpus demo cho org được chọn",),
     "tools/demo/reset_onboard_demo.py": ("cli: dọn org demo onboarding",),
 }
