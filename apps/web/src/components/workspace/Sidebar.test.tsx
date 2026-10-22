@@ -613,7 +613,7 @@ describe('sidebar thu gọn (thanh 64px)', () => {
     expect(document.querySelector('aside.sidebar')).toHaveClass('sidebar-collapsed');
     const nav = screen.getByRole('navigation', { name: 'Điều hướng chính' });
     expect(within(nav).getAllByRole('button').map((button) => button.dataset.railTip))
-      .toEqual(['Trang chính', 'Cần bạn xử lý', 'Công việc (2)', 'Thành viên']);
+      .toEqual(['Trang chính', 'Cần bạn xử lý', 'Công việc (2)', 'Hoạt động', 'Thành viên']);
     // Chữ chỉ ẩn bằng CSS: tên vẫn đọc được.
     expect(within(nav).getByRole('button', { name: /^Công việc/ })).toHaveAttribute('aria-current', 'page');
 

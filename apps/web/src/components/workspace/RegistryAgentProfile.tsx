@@ -120,7 +120,7 @@ export function RegistryAgentProfile({
         {(['profile', 'work', 'routines', 'memory'] as const).map((item) => (
           <button key={item} type="button" role="tab" aria-selected={tab === item}
             onClick={() => setTab(item)} className={`tab ${tab === item ? 'active' : ''}`}>
-            {t(`inspector.${item}`)}
+            {item === 'work' ? t('inspector.activity') : t(`inspector.${item}`)}
           </button>
         ))}
       </div>
