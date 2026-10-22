@@ -932,6 +932,37 @@ describe('ConnectionsView — chọn file cho cAI (Spec 131 §5)', () => {
     }
   });
 
+  it('cửa sổ con đã đóng trước khi kết quả tới: thôi chờ, tải lại danh sách, kết quả tới sau vẫn được báo', async () => {
+    const stub = stubFetch((url, init) => {
+      if (url.endsWith('/api/v1/connectors/my')) return jsonResponse(myPicker(PICKER_ACCOUNT));
+      if (url.includes('/picker-link') && init?.method === 'POST') {
+        return jsonResponse({ connector_id: 'google-personal', account_id: SHOP.account_id,
+          picker_url: 'http://127.0.0.1:8766/oauth/google/picker?state=p2', expires_in: 600 });
+      }
+      return handler(url, init);
+    });
+    const popup = { closed: false } as { closed: boolean };
+    const open = vi.spyOn(window, 'open').mockReturnValue(popup as Window);
+    try {
+      renderWithToaster(<ConnectionsView devUser={ADMIN} />);
+      const card = await screen.findByRole('region', { name: 'Google Workspace cá nhân' });
+      const mine = within(card).getByRole('listitem', { name: MY_EMAIL });
+      fireEvent.click(within(mine).getByRole('button', { name: `Chọn file Google Drive cho cAI bằng ${MY_EMAIL}` }));
+      expect(await within(mine).findByText('Đang chờ bạn chọn file ở cửa sổ mới…')).toBeInTheDocument();
+      const loads = stub.callsTo('/api/v1/connectors/my').length;
+      popup.closed = true;
+      await waitFor(() => expect(screen.queryByText('Đang chờ bạn chọn file ở cửa sổ mới…')).not.toBeInTheDocument(),
+        { timeout: 2000 });
+      await waitFor(() => expect(stub.callsTo('/api/v1/connectors/my').length).toBeGreaterThan(loads));
+      window.dispatchEvent(new MessageEvent('message', { origin: window.location.origin, data: {
+        type: 'cai:oauth-return', connector: 'google-personal', result: 'picked', reason: null, count: 2, skipped: 0,
+        account: SHOP.account_id } }));
+      expect(await toasts().findByText('Đã thêm 2 mục cho cAI.')).toBeInTheDocument();
+    } finally {
+      open.mockRestore();
+    }
+  });
+
   it('file đã chọn là tài sản của tài khoản cá nhân: loại, trạng thái thư mục và link Drive', async () => {
     const stub = stubFetch((url, init) => {
       if (url.endsWith('/api/v1/connectors/my')) return jsonResponse(myPicker({ ...PICKER_ACCOUNT, assets_count: 2 }));
