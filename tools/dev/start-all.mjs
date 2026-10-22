@@ -20,11 +20,14 @@
 //   3c. `mcp:web` (cổng 8773): MCP server tìm và đọc web (Spec 124). Chạy khi có token chia sẻ `CAI_WEB_MCP_SHARED_TOKEN`
 //      (shell hoặc `.env` của cAI); khóa `CAI_BRAVE_SEARCH_API_KEY` (không có thì web_search báo thiếu khóa, web_fetch vẫn
 //      chạy) hoặc `CAI_WEB_MCP_FAKE=1` (dữ liệu tổng hợp). Bỏ hẳn bằng `--no-web-mcp`.
+//   3d. `mcp:tiktok` (cổng 8771): MCP server TikTok (đăng video/ảnh, quảng cáo; Spec 133). Như Meta: token chia sẻ
+//      `CAI_TIKTOK_MCP_SHARED_TOKEN` và app thật (`CAI_TIKTOK_CLIENT_KEY` hoặc `CAI_TIKTOK_ADS_APP_ID`) hoặc fake
+//      (`CAI_TIKTOK_MCP_FAKE=1`), file env riêng `.local/mcp_tiktok/server.env`. Bỏ hẳn bằng `--no-tiktok`.
 //   4. `dev:api` (cổng 8000), chờ cổng mở.
 //   5. `dev:worker` × `CAI_WORKER_COUNT` process (Spec 029 §1; mặc định 2 khi `CAI_ENV=local`, 1 ở môi trường khác;
 //      1..8, sai thì dừng). Log gắn nhãn [worker-1], [worker-2]…
 //   6. `dev:web` (cổng 5173).
-// Log của từng tiến trình được gắn tiền tố [mcp]/[google]/[fleet-db]/[meta]/[api]/[worker-n]/[web]. Ctrl+C hoặc một tiến trình dừng
+// Log của từng tiến trình được gắn tiền tố [mcp]/[google]/[fleet-db]/[meta]/[tiktok]/[api]/[worker-n]/[web]. Ctrl+C hoặc một tiến trình dừng
 // bất thường sẽ dừng cả cây tiến trình (gồm tiến trình con của uvicorn --reload và Vite), không để sót.
 // Cấu hình API/worker/web vẫn đọc từ `.env` như khi chạy từng script riêng.
 //
@@ -127,6 +130,13 @@ const caiVar = (name) => (process.env[name] ?? '').trim() || (caiEnv[name] ?? ''
 const webMcpEnv = Object.fromEntries(['CAI_WEB_MCP_SHARED_TOKEN', 'CAI_BRAVE_SEARCH_API_KEY', 'CAI_WEB_MCP_FAKE']
   .map((name) => [name, caiVar(name)]).filter(([, value]) => value !== ''));
 const withWebMcp = !process.argv.includes('--no-web-mcp') && webMcpEnv.CAI_WEB_MCP_SHARED_TOKEN !== undefined;
+// Server TikTok (Spec 133): như Meta.
+const tiktokFile = readEnvFile(resolve(repoRoot, process.env.CAI_TIKTOK_MCP_ENV_FILE || '.local/mcp_tiktok/server.env'));
+const tiktokVar = (name) => (process.env[name] ?? '').trim() || (tiktokFile[name] ?? '').trim();
+const tiktokToken = tiktokVar('CAI_TIKTOK_MCP_SHARED_TOKEN') || (caiEnv.CAI_TIKTOK_MCP_SHARED_TOKEN ?? '').trim();
+const tiktokMode = ['1', 'true'].includes(tiktokVar('CAI_TIKTOK_MCP_FAKE').toLowerCase())
+  || tiktokVar('CAI_TIKTOK_CLIENT_KEY') !== '' || tiktokVar('CAI_TIKTOK_ADS_APP_ID') !== '';
+const withTiktok = !process.argv.includes('--no-tiktok') && tiktokToken !== '' && tiktokMode;
 
 // Telegram gateway (Spec 027) là legacy từ 16/10/2026: không còn chạy cùng dev:all, kể cả khi `.env` có bot token.
 
@@ -141,7 +151,9 @@ if (!/^\d+$/.test(String(workerCount)) || workerCount < 1 || workerCount > MAX_W
   process.exit(1);
 }
 
-const COLORS = { mcp: 35, google: 34, 'fleet-db': 95, meta: 94, 'web-mcp': 96, api: 36, worker: 33, web: 32 };
+const COLORS = {
+  mcp: 35, google: 34, 'fleet-db': 95, meta: 94, tiktok: 91, 'web-mcp': 96, api: 36, worker: 33, web: 32,
+};
 const SERVICES = [
   ...(withMcp ? [{ name: 'mcp', script: 'mcp:fixture', port: 8765 }] : []),
   ...(withGoogle ? [{ name: 'google', script: 'mcp:google', port: 8766,
@@ -149,6 +161,8 @@ const SERVICES = [
   ...(withFleet ? [{ name: 'fleet-db', script: 'mcp:fleet-db', port: 8768, env: fleetEnv }] : []),
   ...(withMeta ? [{ name: 'meta', script: 'mcp:meta', port: 8770, env: { CAI_META_MCP_SHARED_TOKEN: metaToken } }] : []),
   ...(withWebMcp ? [{ name: 'web-mcp', script: 'mcp:web', port: 8773, env: webMcpEnv }] : []),
+  ...(withTiktok ? [{ name: 'tiktok', script: 'mcp:tiktok', port: 8771,
+    env: { CAI_TIKTOK_MCP_SHARED_TOKEN: tiktokToken } }] : []),
   { name: 'api', script: 'dev:api', port: 8000 },
   ...Array.from({ length: workerCount }, (_, index) => ({ name: `worker-${index + 1}`, color: 'worker', script: 'dev:worker' })),
   { name: 'web', script: 'dev:web', port: 5173 },
@@ -264,7 +278,7 @@ function restoreDatabase(file) {
 
 // Chữ ký command line của tiến trình dev do repo này chạy (dev:api, dev:worker, dev:web, các MCP server của repo).
 const DEV_SIGNATURES = ['api.main:create_app', 'harness.coordination.runner', 'mcp_fixture', 'mcp_google',
-  'mcp_fleet_db', 'mcp_meta'];
+  'mcp_fleet_db', 'mcp_meta', 'mcp_tiktok'];
 // `vite` / `start-all.mjs` chỉ tính khi command line chứa đường dẫn repo này (tránh dừng dự án khác).
 const normalizePath = (text) => text.toLowerCase().replaceAll('\\', '/');
 const REPO_MARK = normalizePath(repoRoot);

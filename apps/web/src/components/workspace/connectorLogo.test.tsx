@@ -15,6 +15,14 @@ describe('logo connector', () => {
     expect(render(<ConnectorLogo name="meta-ads" />).container.querySelector('path')?.getAttribute('stroke')).toBe('#0866FF');
   });
 
+  it('TikTok: đăng bài và quảng cáo TikTok cùng logo TikTok (nốt nhạc trên ô đen)', () => {
+    const fills = (container: HTMLElement) => [...container.querySelectorAll('rect, path')].map((node) => node.getAttribute('fill'));
+    const expected = ['#010101', '#25F4EE', '#FE2C55', '#FFFFFF'];
+    expect(fills(render(<ConnectorTile id="tiktok-content" name="TikTok" />).container)).toEqual(expected);
+    expect(fills(render(<ConnectorTile id="tiktok-ads" name="Quảng cáo TikTok" />).container)).toEqual(expected);
+    expect(fills(render(<ConnectorLogo name="tiktok-ads" />).container)).toEqual(expected);
+  });
+
   it('hai logo Instagram cùng trang có id gradient riêng', () => {
     const { container } = render(<><ConnectorTile id="instagram" name="Instagram" /><ConnectorTile id="instagram" name="Instagram" /></>);
     const ids = [...container.querySelectorAll('radialGradient')].map((node) => node.id);

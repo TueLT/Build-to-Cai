@@ -2345,6 +2345,8 @@ export const en: Translations = {
           ad_account: 'Ad account',
           drive_file: 'Drive file',
           drive_folder: 'Drive folder',
+          tiktok_account: 'TikTok account',
+          tiktok_advertiser: 'TikTok advertiser',
         },
         status: {
           active: 'Active',
@@ -2355,6 +2357,10 @@ export const en: Translations = {
           in_grace_period: 'In grace period',
           pending_closure: 'Pending closure',
           closed: 'Closed',
+          limited: 'Limited',
+          pending_review: 'Pending TikTok review',
+          pending_verification: 'Pending verification',
+          rejected: 'Rejected',
           listed: 'cAI reads the whole folder',
           picked_only: 'Folder only: choose the files inside',
         },
@@ -2789,6 +2795,7 @@ export const en: Translations = {
         targetGeneric: 'Target',
         kinds: { format: 'format', note: 'note', insert_rows: 'insert rows' },
         visibility: 'Who sees it',
+        link: 'Open content (new tab)',
         spend: {
           title: 'Spend if approved',
           account: 'Ad account',
