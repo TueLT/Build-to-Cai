@@ -105,7 +105,9 @@ def test_local_directory_lists_fixture_google_and_fleet_db(monkeypatch):
     assert [(e.connector_id, e.origin) for e in directory.connectors] == [
         ("servicedesk", "http://127.0.0.1:8765"), ("google-workspace", "http://127.0.0.1:8766"),
         ("google-personal", "http://127.0.0.1:8766"), ("meta-pages", "http://127.0.0.1:8770"),
-        ("meta-ads", "http://127.0.0.1:8770"), ("web", "http://127.0.0.1:8773"), ("fleet-db", "http://127.0.0.1:8768")]
+        ("meta-ads", "http://127.0.0.1:8770"), ("web", "http://127.0.0.1:8773"),
+        ("tiktok-content", "http://127.0.0.1:8771"), ("tiktok-ads", "http://127.0.0.1:8771"),
+        ("fleet-db", "http://127.0.0.1:8768")]
     # MCP server fleet-db (Spec 028, Template green_sm_fleet): bearer chia sẻ, chỉ đọc, không OAuth theo org; export lớn
     # cần timeout riêng.
     fleet = directory.get("fleet-db")
@@ -123,6 +125,11 @@ def test_local_directory_lists_fixture_google_and_fleet_db(monkeypatch):
     assert (pages.tool_prefixes, pages.human_approval, pages.org_oauth) == (
         ("facebook_", "instagram_", "meta_pages_"), True, True)
     assert (ads.tool_prefixes, ads.human_approval, ads.preview_tool) == (("meta_ads_",), True, "meta_ads_preview_write")
+    # Spec 133: một server TikTok, hai mục; họ content không khớp tool quảng cáo nào (`tiktok_ads_*`).
+    content, tiktok_ads = directory.get("tiktok-content"), directory.get("tiktok-ads")
+    assert content.human_approval and tiktok_ads.human_approval and content.origin == tiktok_ads.origin
+    assert not any("tiktok_ads_create_campaign".startswith(prefix) for prefix in content.tool_prefixes)
+    assert "tiktok_publish_video".startswith(content.tool_prefixes) and tiktok_ads.tool_prefixes == ("tiktok_ads_",)
 
 
 def test_org_oauth_entry_requires_auth_ref_and_org_header_is_sent(monkeypatch, tmp_path):

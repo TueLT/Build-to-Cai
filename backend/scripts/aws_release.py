@@ -1,32 +1,41 @@
-"""Release lên AWS (Spec 104): deploy, rollback, đưa web lên, chạy task một lần, restore drill.
+"""Release lên AWS (Spec 104): build image, deploy, rollback, đưa web lên, chạy task một lần, restore drill.
 
-Chạy trong workflow GitHub Actions bằng role deploy của môi trường (OIDC), hoặc từ máy owner với credential quản trị
-(runbook docs/deployment/aws/deploy.md):
+Chạy từ máy owner với credential quản trị (mặc định, runbook docs/deployment/aws/deploy.md), hoặc trong workflow GitHub
+Actions bằng role của môi trường (OIDC, tùy chọn):
 
-    python -m scripts.aws_release deploy --sha SHA [--skip-migrations] [--bootstrap-db] [--web-dir DIR]
+    python -m scripts.aws_release build [--sha SHA] [--only backend web desktop]
+    python -m scripts.aws_release release --env production [--sha SHA] [--skip-migrations]   # build rồi deploy
+    python -m scripts.aws_release deploy --sha {SHA,current} [--skip-migrations] [--bootstrap-db] [--web-dir DIR]
     python -m scripts.aws_release rollback [--to SHA]
     python -m scripts.aws_release run-task {admin,db-bootstrap} [-- LỆNH ...]   # vd: run-task admin -- python -m mailer stats
     python -m scripts.aws_release restore-drill [--report FILE] [--instance-class CLASS]
     python -m scripts.aws_release smoke
 
-Cấu hình là output `deploy_config` của Terraform, đặt làm biến của GitHub environment (hoặc export khi chạy tay).
+Cấu hình là output `deploy_config` của Terraform: `--env <staging|production>` đọc từ tham số SSM
+`/cai-<env>/deploy-config` (Terraform ghi), không có `--env` thì đọc biến môi trường (workflow nạp sẵn).
 
+Build: image của một commit đã có trên `main` (mặc định đầu `origin/main`), context là `git archive` của commit đó
+nên file chưa commit hoặc bị gitignore không vào image; tag = sha, image đã có trên ECR thì bỏ qua.
 Deploy: image `BACKEND_IMAGE:SHA` phải có sẵn trên ECR. Mỗi task definition (task một lần và service) được đăng ký
 revision mới từ revision mới nhất của family (nên mang theo thay đổi Terraform), chỉ đổi image của container `app`.
 Migrate chạy trước khi đổi service; service chờ ổn định, circuit breaker tự quay lui thì deploy báo lỗi. Sau cùng ghi
-tag vào SSM (Terraform đọc lại), đưa web lên `releases/<sha>/` rồi đổi khóa `release` của KeyValueStore.
+tag vào SSM (Terraform đọc lại), đưa web lên `releases/<sha>/` (không có `--web-dir` thì lấy từ image
+`WEB_IMAGE:SHA`) rồi đổi khóa `release` của KeyValueStore.
 Rollback = deploy bản trước (lịch sử SSM) không migrate, đổi khóa web về bản đó; migration phải tương thích ngược.
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
 import copy
 import json
 import mimetypes
 import os
 import subprocess
 import sys
+import tarfile
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -36,6 +45,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 APP_CONTAINER = "app"
+DEFAULT_REGION = "ap-southeast-1"
 RPO_TARGET_SECONDS = 5 * 60
 RTO_TARGET_SECONDS = 60 * 60
 # Trường của DescribeTaskDefinition được RegisterTaskDefinition nhận lại.
@@ -60,6 +70,8 @@ CONFIG_KEYS = {
     "db_instance": "DB_INSTANCE", "db_subnet_group": "DB_SUBNET_GROUP", "db_parameter_group": "DB_PARAMETER_GROUP",
     "db_security_group": "DB_SECURITY_GROUP", "db_drill_prefix": "DB_DRILL_PREFIX",
 }
+# Có trong deploy_config nhưng chỉ cần khi deploy lấy web từ image.
+OPTIONAL_CONFIG_KEYS = {"web_image": "WEB_IMAGE"}
 
 
 class ReleaseError(RuntimeError):
@@ -88,6 +100,7 @@ class ReleaseConfig:
     db_parameter_group: str
     db_security_group: str
     db_drill_prefix: str
+    web_image: str = ""
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> ReleaseConfig:
@@ -96,10 +109,36 @@ class ReleaseConfig:
         if missing:
             raise ReleaseError(f"Thiếu biến cấu hình: {', '.join(missing)} (output deploy_config của Terraform)")
         values = {key: source[name].strip() for key, name in CONFIG_KEYS.items()}
+        values.update({key: source.get(name, "").strip() for key, name in OPTIONAL_CONFIG_KEYS.items()})
         values["services"] = tuple(item.strip() for item in values["services"].split(",") if item.strip())
         values["subnets"] = tuple(item.strip() for item in values["subnets"].split(",") if item.strip())
         values["app_url"] = values["app_url"].rstrip("/")
         return cls(**values)
+
+
+def default_region() -> str:
+    """Region của cAI: `AWS_REGION` nếu đặt (workflow đặt), không thì ap-southeast-1 (Spec 100 §2, mặc định `region` của
+    Terraform). Không theo region của profile hay `AWS_DEFAULT_REGION`: profile quản trị trên máy owner có thể mặc định
+    region khác (vd us-east-1), khi đó lệnh sẽ tìm cấu hình và ECR ở nhầm region."""
+    return os.environ.get("AWS_REGION", "").strip() or DEFAULT_REGION
+
+
+def load_config(env_name: str | None, ssm=None) -> ReleaseConfig:
+    """Cấu hình từ biến môi trường, hoặc với `env_name` từ tham số SSM `/cai-<env>/deploy-config` (máy owner không
+    cần Terraform hay jq để nạp)."""
+    if not env_name:
+        return ReleaseConfig.from_env()
+    if ssm is None:
+        import boto3
+
+        ssm = boto3.session.Session(region_name=default_region()).client("ssm")
+    name = f"/cai-{env_name}/deploy-config"
+    try:
+        value = ssm.get_parameter(Name=name)["Parameter"]["Value"]
+    except ssm.exceptions.ParameterNotFound:
+        raise ReleaseError(f"Chưa có tham số SSM {name} ở {default_region()}: môi trường {env_name} chưa dựng "
+                           "(infra/terraform/env-up.sh)") from None
+    return ReleaseConfig.from_env(json.loads(value))
 
 
 class CliKeyValueStore:
@@ -164,7 +203,8 @@ def require_image(aws: Aws, config: ReleaseConfig, sha: str) -> None:
     try:
         aws.ecr.describe_images(repositoryName=config.backend_repository, imageIds=[{"imageTag": sha}])
     except aws.ecr.exceptions.ImageNotFoundException:
-        raise ReleaseError(f"Image {config.backend_image}:{sha} chưa có trên ECR (workflow build chưa chạy?)") from None
+        raise ReleaseError(f"Image {config.backend_image}:{sha} chưa có trên ECR "
+                           f"(chạy `aws_release build --sha {sha}`)") from None
 
 
 def register_revision(aws: Aws, family: str, image: str) -> str:
@@ -540,6 +580,156 @@ def restore_drill(aws: Aws, config: ReleaseConfig, *, instance_class: str | None
     return report
 
 
+# --- Build image và lấy bản build web ---
+
+Runner = Callable[..., subprocess.CompletedProcess]
+
+
+@dataclass(frozen=True)
+class ImageTarget:
+    """Một image trên ECR `<tiền tố>/<repository>`, tag = sha đầy đủ (repository không cho ghi đè tag)."""
+
+    repository: str
+    dockerfile: str
+    platform: str | None = "linux/arm64"  # Graviton; None = nền tảng máy build (web chỉ chứa file tĩnh)
+    build_sha_arg: bool = False  # Spec 140 §7: phiên bản hiện ở Trợ giúp
+    optional: bool = False  # commit chưa có Dockerfile này thì bỏ qua
+
+
+IMAGE_TARGETS = (
+    ImageTarget("backend", "Dockerfile.backend"),
+    ImageTarget("web", "Dockerfile.web-bundle", platform=None, build_sha_arg=True),
+    # Máy tính của agent (bước 5, Spec 170 §3).
+    ImageTarget("desktop", "infra/computer/Dockerfile.desktop", optional=True),
+)
+
+
+def _git(run: Runner, cwd: Path, *args: str) -> subprocess.CompletedProcess:
+    return run(["git", *args], cwd=cwd, capture_output=True, text=True, check=False)
+
+
+def main_commit(run: Runner, root: Path, sha: str | None) -> str:
+    """Sha đầy đủ cần build: mặc định đầu `origin/main`; sha khác phải đã có trên `main` (chỉ build bản đã merge)."""
+    fetched = _git(run, root, "fetch", "--quiet", "origin", "main")
+    if fetched.returncode != 0:
+        raise ReleaseError(f"git fetch origin main lỗi: {fetched.stderr.strip()[:300]}")
+    resolved = _git(run, root, "rev-parse", "--verify", "--quiet", f"{sha or 'origin/main'}^{{commit}}")
+    if resolved.returncode != 0:
+        raise ReleaseError(f"Repo local không có commit {sha}")
+    full = resolved.stdout.strip()
+    if _git(run, root, "merge-base", "--is-ancestor", full, "origin/main").returncode != 0:
+        raise ReleaseError(f"Commit {full[:12]} chưa có trên main: chỉ build bản đã merge")
+    return full
+
+
+def image_exists(ecr, repository: str, tag: str) -> bool:
+    try:
+        ecr.describe_images(repositoryName=repository, imageIds=[{"imageTag": tag}])
+    except ecr.exceptions.ImageNotFoundException:
+        return False
+    except ecr.exceptions.RepositoryNotFoundException:
+        raise ReleaseError(f"Chưa có repository ECR {repository} (apply stack shared, bootstrap.md §3)") from None
+    return True
+
+
+def ecr_login(ecr, run: Runner) -> str:
+    """`docker login` vào registry ECR của tài khoản, trả về host registry. Mật khẩu đi qua stdin, không lên dòng lệnh;
+    không cần pipe của shell nên chạy được cả trên Windows."""
+    data = ecr.get_authorization_token()["authorizationData"][0]
+    user, password = base64.b64decode(data["authorizationToken"]).decode().split(":", 1)
+    registry = data["proxyEndpoint"].removeprefix("https://")
+    result = run(["docker", "login", "--username", user, "--password-stdin", registry], input=password,
+                 capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        raise ReleaseError(f"docker login {registry} lỗi (Docker đã chạy chưa?): {result.stderr.strip()[:300]}")
+    return registry
+
+
+def build_images(ecr, *, prefix: str, sha: str | None = None, only: Iterable[str] = (), run: Runner = subprocess.run,
+                 out: Callable[[str], None] = print, cwd: Path | None = None) -> str:
+    """Build image của một commit trên `main` bằng `docker buildx` rồi đẩy lên ECR; image đã có thì bỏ qua. Context là
+    `git archive` của commit (không phải thư mục làm việc): file chưa commit, `.env` hay `var/data/` (file người dùng
+    khi chạy local) không bao giờ vào image. Trả về sha."""
+    top = _git(run, cwd or Path.cwd(), "rev-parse", "--show-toplevel")
+    if top.returncode != 0:
+        raise ReleaseError("Cần chạy trong repo git của cAI")
+    root = Path(top.stdout.strip())
+    full = main_commit(run, root, sha)
+    targets = []
+    for target in IMAGE_TARGETS:
+        if only and target.repository not in only:
+            continue
+        if _git(run, root, "cat-file", "-e", f"{full}:{target.dockerfile}").returncode != 0:
+            if target.optional:
+                out(f"{target.repository}: commit chưa có {target.dockerfile}, bỏ qua")
+                continue
+            raise ReleaseError(f"Commit {full[:12]} không có {target.dockerfile}")
+        if image_exists(ecr, f"{prefix}/{target.repository}", full):
+            out(f"{prefix}/{target.repository}:{full[:12]} đã có trên ECR, bỏ qua")
+        else:
+            targets.append(target)
+    if not targets:
+        return full
+    if run(["docker", "buildx", "version"], capture_output=True, text=True, check=False).returncode != 0:
+        raise ReleaseError("Cần Docker có buildx (Docker Desktop đang chạy)")
+    registry = ecr_login(ecr, run)
+    with tempfile.TemporaryDirectory(prefix="cai-build-", ignore_cleanup_errors=True) as tmp:
+        archive, context = Path(tmp) / "source.tar", Path(tmp) / "source"
+        made = _git(run, root, "-c", "core.autocrlf=false", "-c", "core.eol=lf", "archive", "--format=tar",
+                    "-o", str(archive), full)
+        if made.returncode != 0:
+            raise ReleaseError(f"git archive lỗi: {made.stderr.strip()[:300]}")
+        with tarfile.open(archive) as source:
+            source.extractall(context, filter="data")
+        for target in targets:
+            tag = f"{registry}/{prefix}/{target.repository}:{full}"
+            command = ["docker", "buildx", "build", "--file", str(context / target.dockerfile), "--tag", tag,
+                       "--push", "--provenance=false", "--sbom=false"]
+            if target.platform:
+                command += ["--platform", target.platform]
+            if target.build_sha_arg:
+                command += ["--build-arg", f"CAI_BUILD_SHA={full}"]
+            out(f"build {target.repository} ({target.platform or 'nền tảng máy này'}) → {tag}")
+            if run([*command, str(context)], check=False).returncode != 0:
+                raise ReleaseError(f"Build {target.repository} lỗi (log ở trên)")
+    missing = [target.repository for target in targets if not image_exists(ecr, f"{prefix}/{target.repository}", full)]
+    if missing:
+        raise ReleaseError(f"Build xong nhưng ECR chưa có {', '.join(missing)}:{full[:12]}")
+    out(f"image {', '.join(target.repository for target in targets)} của {full[:12]} đã lên ECR")
+    return full
+
+
+def fetch_web(ecr, image: str, sha: str, dest: Path, *, run: Runner = subprocess.run) -> Path:
+    """Chép bản build web của sha (image `scratch`, file dưới /web) vào dest, như workflow deploy."""
+    ecr_login(ecr, run)
+    reference = f"{image}:{sha}"
+    if run(["docker", "pull", "--quiet", reference], capture_output=True, text=True, check=False).returncode != 0:
+        raise ReleaseError(f"Không kéo được {reference} (chạy `aws_release build --sha {sha}`)")
+    created = run(["docker", "create", reference, "/nonexistent"], capture_output=True, text=True, check=False)
+    if created.returncode != 0:
+        raise ReleaseError(f"docker create {reference} lỗi: {created.stderr.strip()[:300]}")
+    container = created.stdout.strip()
+    try:
+        copied = run(["docker", "cp", f"{container}:/web/.", str(dest)], capture_output=True, text=True, check=False)
+    finally:
+        run(["docker", "rm", container], capture_output=True, text=True, check=False)
+    if copied.returncode != 0 or not (dest / "index.html").is_file():
+        raise ReleaseError(f"Image {reference} không có /web/index.html")
+    return dest
+
+
+def deploy_with_web(aws: Aws, config: ReleaseConfig, sha: str, *, web_dir: Path | None = None,
+                    **options) -> None:
+    """Deploy; không có web_dir thì lấy bản build web từ `WEB_IMAGE:SHA` trước khi đổi gì (thiếu image thì dừng sớm)."""
+    if web_dir is not None:
+        deploy(aws, config, sha, web_dir=web_dir, **options)
+        return
+    if not config.web_image:
+        raise ReleaseError("Cấu hình thiếu WEB_IMAGE: truyền --web-dir")
+    with tempfile.TemporaryDirectory(prefix="cai-web-", ignore_cleanup_errors=True) as tmp:
+        deploy(aws, config, sha, web_dir=fetch_web(aws.ecr, config.web_image, sha, Path(tmp)), **options)
+
+
 # --- CLI ---
 
 
@@ -551,44 +741,74 @@ def _summary(text: str) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    # Lệnh sau `--` (chỉ run-task) tách trước argparse, để `--env` đứng đâu trước `--` cũng được.
+    override: list[str] = []
+    if "--" in argv:
+        split = argv.index("--")
+        argv, override = argv[:split], argv[split + 1:]
     parser = argparse.ArgumentParser(description="Release cAI lên AWS (Spec 104).")
     commands = parser.add_subparsers(dest="command", required=True)
-    deploy_cmd = commands.add_parser("deploy", help="deploy một git sha đã có image")
-    deploy_cmd.add_argument("--sha", required=True)
+    target = argparse.ArgumentParser(add_help=False)
+    target.add_argument("--env", choices=["staging", "production"],
+                        help="đọc cấu hình từ SSM /cai-<env>/deploy-config thay vì biến môi trường")
+    build_cmd = commands.add_parser("build", help="build image của một commit trên main, đẩy lên ECR")
+    build_cmd.add_argument("--sha", help="mặc định: đầu origin/main")
+    build_cmd.add_argument("--only", nargs="+", choices=[item.repository for item in IMAGE_TARGETS])
+    build_cmd.add_argument("--prefix", default=os.environ.get("ECR_NAME_PREFIX") or "cai",
+                           help="tiền tố repository ECR (mặc định ECR_NAME_PREFIX hoặc cai)")
+    release_cmd = commands.add_parser("release", parents=[target], help="build rồi deploy (mặc định đầu origin/main)")
+    release_cmd.add_argument("--sha")
+    release_cmd.add_argument("--skip-migrations", action="store_true")
+    deploy_cmd = commands.add_parser("deploy", parents=[target], help="deploy một git sha đã có image")
+    deploy_cmd.add_argument("--sha", required=True, help="`current` = release đang chạy (nạp lại secret)")
     deploy_cmd.add_argument("--skip-migrations", action="store_true")
     deploy_cmd.add_argument("--bootstrap-db", action="store_true", help="chạy task db-bootstrap trước migrate")
-    deploy_cmd.add_argument("--web-dir", type=Path)
-    rollback_cmd = commands.add_parser("rollback", help="quay lui về bản trước hoặc --to SHA")
+    deploy_cmd.add_argument("--web-dir", type=Path, help="mặc định: lấy từ image WEB_IMAGE:<sha>")
+    rollback_cmd = commands.add_parser("rollback", parents=[target], help="quay lui về bản trước hoặc --to SHA")
     rollback_cmd.add_argument("--to")
-    task_cmd = commands.add_parser("run-task", help="chạy task một lần với image hiện hành")
+    task_cmd = commands.add_parser("run-task", parents=[target], help="chạy task một lần với image hiện hành")
     task_cmd.add_argument("name", choices=["admin", "db-bootstrap"])
-    task_cmd.add_argument("override", nargs=argparse.REMAINDER,
-                          help="lệnh thay cho lệnh mặc định của task, sau `--`")
-    drill_cmd = commands.add_parser("restore-drill", help="restore drill PITR, đo RPO/RTO")
+    drill_cmd = commands.add_parser("restore-drill", parents=[target], help="restore drill PITR, đo RPO/RTO")
     drill_cmd.add_argument("--report", type=Path)
     drill_cmd.add_argument("--instance-class")
-    commands.add_parser("smoke", help="kiểm readiness và trang chủ qua CloudFront")
+    commands.add_parser("smoke", parents=[target], help="kiểm readiness và trang chủ qua CloudFront")
     args = parser.parse_args(argv)
+    if override and args.command != "run-task":
+        parser.error("chỉ run-task nhận lệnh sau `--`")
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", line_buffering=True)
 
+    from botocore.exceptions import BotoCoreError, ClientError
+
     try:
-        config = ReleaseConfig.from_env()
+        if args.command == "build":
+            import boto3
+
+            ecr = boto3.session.Session(region_name=default_region()).client("ecr")
+            build_images(ecr, prefix=args.prefix, sha=args.sha, only=args.only or ())
+            return 0
+        config = load_config(args.env)
         if args.command == "smoke":
             smoke(config.app_url)
             return 0
         aws = Aws.connect(config)
-        if args.command == "deploy":
-            deploy(aws, config, args.sha, migrate=not args.skip_migrations, web_dir=args.web_dir,
-                   bootstrap_db=args.bootstrap_db)
-            _summary(f"Deploy `{args.sha}` lên {config.app_url}: xong.")
+        if args.command == "release":
+            prefix = config.backend_repository.rsplit("/", 1)[0]
+            sha = build_images(aws.ecr, prefix=prefix, sha=args.sha, out=aws.out)
+            deploy_with_web(aws, config, sha, migrate=not args.skip_migrations)
+            _summary(f"Release `{sha}` lên {config.app_url}: xong.")
+        elif args.command == "deploy":
+            sha = current_release(aws, config) if args.sha == "current" else args.sha
+            deploy_with_web(aws, config, sha, migrate=not args.skip_migrations, web_dir=args.web_dir,
+                            bootstrap_db=args.bootstrap_db)
+            _summary(f"Deploy `{sha}` lên {config.app_url}: xong.")
         elif args.command == "rollback":
-            target = rollback(aws, config, args.to)
-            _summary(f"Rollback {config.app_url} về `{target}`: xong.")
+            target_sha = rollback(aws, config, args.to)
+            _summary(f"Rollback {config.app_url} về `{target_sha}`: xong.")
         elif args.command == "run-task":
-            override = [part for part in args.override if part != "--"] or None
-            one_off(aws, config, args.name, command=override)
+            one_off(aws, config, args.name, command=override or None)
         else:
             report = restore_drill(aws, config, instance_class=args.instance_class)
             print(json.dumps(report.as_dict(), ensure_ascii=False, indent=2))
@@ -596,7 +816,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.report:
                 args.report.write_text(json.dumps(report.as_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
             return 0 if report.ok else 1
-    except ReleaseError as error:
+    except (ReleaseError, BotoCoreError, ClientError) as error:
         print(f"aws_release: {error}", file=sys.stderr)
         _summary(f"**Lỗi:** {error}")
         return 1

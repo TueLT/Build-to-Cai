@@ -41,6 +41,8 @@ SUBJECT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,126}$")
 ACCOUNT_ID_RE = re.compile(r"^[a-f0-9]{16}$")
 PRODUCT_RE = re.compile(r"^[a-z][a-z0-9-]{0,40}$")
 RETURN_HINT_RE = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
+# Nhãn là email (Google) hay tên/@username (Meta, TikTok): `@hoamai.shop` không phải email.
+EMAIL_LABEL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 MAX_LABEL_CHARS = 320
 MAX_RETURN_PATH_CHARS = 2048
 MAX_ACCOUNT_ARG_CHARS = 320
@@ -403,7 +405,7 @@ class AccountManager:
         default = next((view for view in views if view["default"]), views[0] if views else None)
         if default is None:
             return {"status": STATUS_NOT_CONNECTED, "email": None, "label": None, "write_access": False, "accounts": 0}
-        return {"status": default["status"], "email": default["label"] if "@" in (default["label"] or "") else None,
+        return {"status": default["status"], "email": default["label"] if EMAIL_LABEL_RE.match(default["label"] or "") else None,
                 "label": default["label"], "write_access": default["write_access"], "accounts": len(views),
                 "health": default["health"]["state"]}
 
@@ -436,6 +438,20 @@ class AccountManager:
 
     def access(self, org_id: str, subject: str | None, account: str | None, *, write: bool = False) -> AccessSession:
         key, record = self.resolve(org_id, subject, account)
+        return self._session(key, record, write=write)
+
+    def renew(self, session: AccessSession, *, write: bool = False) -> AccessSession:
+        """Nhà cung cấp từ chối access token đang cache dù chưa hết hạn (bị thu hồi sớm, đổi khóa): bỏ cache rồi làm mới
+        bằng credential **đã lưu** của đúng tài khoản đó (refresh token xoay vòng được lưu như `access`). Refresh token bị
+        thu hồi → `reauth_required`. Dùng thay `verify` cho nhà cung cấp xoay refresh token (TikTok): `verify` không lưu
+        refresh token mới nên token cũ sẽ hỏng."""
+        self.forget_access(session.key)
+        record = self.vault.get(session.key)
+        if record is None:
+            raise ConnectorError(errors.ACCOUNT_NOT_FOUND, "tài khoản vừa bị ngắt kết nối")
+        return self._session(session.key, record, write=write)
+
+    def _session(self, key: str, record: dict[str, Any], *, write: bool) -> AccessSession:
         now = self._clock()
         expires = record.get("refresh_expires_at")
         if record.get("status") == STATUS_REAUTH or (isinstance(expires, (int, float)) and expires <= now):

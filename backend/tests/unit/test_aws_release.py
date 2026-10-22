@@ -35,6 +35,18 @@ ENV = {
 }
 
 
+@pytest.fixture(autouse=True)
+def host_aws_config(tmp_path, monkeypatch):
+    """Không đọc ~/.aws của máy chạy test. Giống máy owner: profile mặc định ở us-east-1, không đặt AWS_REGION."""
+    config = tmp_path / "aws-config"
+    config.write_text("[default]\nregion = us-east-1\n")
+    monkeypatch.setenv("AWS_CONFIG_FILE", str(config))
+    monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", str(tmp_path / "aws-credentials"))
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
+    for name in ("AWS_PROFILE", "AWS_DEFAULT_PROFILE", "AWS_REGION"):
+        monkeypatch.delenv(name, raising=False)
+
+
 class FakeKvs:
     def __init__(self, release=None):
         self.values = {"release": release} if release else {}
@@ -352,3 +364,230 @@ def test_cli_run_task_passes_a_command_override(world, monkeypatch):
     assert with_override["overrides"] == {"containerOverrides": [{"name": "app",
                                                                    "command": ["python", "-m", "mailer", "stats"]}]}
     assert default["overrides"] == {}
+
+
+# --- Build từ máy owner, cấu hình từ SSM, web từ image ---
+
+ACCOUNT_REGISTRY = f"123456789012.dkr.ecr.{REGION}.amazonaws.com"
+
+
+GIT_TEST_CONFIG = ("-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false")
+
+
+def _git(cwd, *args):
+    return subprocess.run(["git", *GIT_TEST_CONFIG, *args], cwd=cwd, check=True, capture_output=True,
+                          text=True).stdout.strip()
+
+
+@pytest.fixture
+def source_repo(tmp_path):
+    """Repo có remote `origin` (bare) với một commit trên main, cộng file chưa commit và file gitignore như máy owner
+    vừa chạy app local."""
+    origin, work = tmp_path / "origin.git", tmp_path / "work"
+    subprocess.run(["git", "init", "--quiet", "--bare", "-b", "main", str(origin)], check=True)
+    subprocess.run(["git", "init", "--quiet", "-b", "main", str(work)], check=True)
+    (work / "backend").mkdir()
+    (work / "Dockerfile.backend").write_text("FROM scratch\n")
+    (work / "Dockerfile.web-bundle").write_text("FROM scratch\n")
+    (work / "backend" / "app.py").write_text("COMMITTED = True\n")
+    (work / ".gitignore").write_text("var/\n.env\n")
+    _git(work, "add", "-A")
+    _git(work, "commit", "--quiet", "-m", "base")
+    _git(work, "remote", "add", "origin", str(origin))
+    _git(work, "push", "--quiet", "origin", "main")
+    (work / "backend" / "app.py").write_text("COMMITTED = False\n")
+    (work / "backend" / "var" / "data").mkdir(parents=True)
+    (work / "backend" / "var" / "data" / "customer.pdf").write_text("private")
+    (work / ".env").write_text("CAI_SESSION_SECRET=local")
+    (work / "notes.txt").write_text("draft")
+    return work
+
+
+class FakeDocker:
+    """`docker` giả: build ghi lại context (danh sách file và nội dung app.py lúc build) rồi đẩy manifest lên ECR của
+    moto; lệnh khác (git) chạy thật."""
+
+    def __init__(self, ecr, fail=None):
+        self.ecr = ecr
+        self.fail = fail
+        self.calls: list[tuple[list[str], dict]] = []
+        self.contexts: dict[str, dict] = {}
+
+    def __call__(self, args, **kwargs):
+        if args[0] != "docker":
+            check = kwargs.pop("check", False)
+            return subprocess.run(args, check=check, **kwargs)
+        self.calls.append((args, kwargs))
+        if args[1:3] == ["buildx", "build"]:
+            context = aws_release.Path(args[-1])
+            repository, tag = args[args.index("--tag") + 1].split("/", 1)[1].rsplit(":", 1)
+            files = sorted(path.relative_to(context).as_posix() for path in context.rglob("*") if path.is_file())
+            self.contexts[repository.split("/")[-1]] = {"files": files,
+                                                         "app": (context / "backend" / "app.py").read_text().strip()}
+            if repository.endswith(f"/{self.fail}"):
+                return subprocess.CompletedProcess(args, 1, "", "")
+            manifest = {"schemaVersion": 2, "mediaType": "application/vnd.docker.distribution.manifest.v2+json",
+                        "config": {"digest": "sha256:" + "d" * 64, "size": 1, "mediaType": "application/json"},
+                        "layers": []}
+            self.ecr.put_image(repositoryName=repository, imageManifest=json.dumps(manifest), imageTag=tag)
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    def builds(self):
+        return {args[args.index("--tag") + 1].split("/")[2].split(":")[0]: args
+                for args, _ in self.calls if args[1:3] == ["buildx", "build"]}
+
+
+@pytest.fixture
+def registry():
+    with mock_aws():
+        ecr = boto3.client("ecr", region_name=REGION)
+        for name in ("backend", "web", "desktop"):
+            ecr.create_repository(repositoryName=f"cai/{name}")
+        yield ecr
+
+
+def test_build_pushes_main_head_from_the_committed_tree_only(source_repo, registry):
+    docker = FakeDocker(registry)
+    lines: list[str] = []
+    head = _git(source_repo, "rev-parse", "origin/main")
+    assert aws_release.build_images(registry, prefix="cai", run=docker, out=lines.append, cwd=source_repo) == head
+
+    builds = docker.builds()
+    assert set(builds) == {"backend", "web"}
+    backend, web = builds["backend"], builds["web"]
+    assert backend[backend.index("--tag") + 1] == f"{ACCOUNT_REGISTRY}/cai/backend:{head}"
+    assert backend[backend.index("--platform") + 1] == "linux/arm64"
+    assert {"--push", "--provenance=false", "--sbom=false"} <= set(backend)
+    assert "--platform" not in web and web[web.index("--build-arg") + 1] == f"CAI_BUILD_SHA={head}"
+    # Context là commit: không có file chưa commit, .env, file người dùng; app.py là bản đã commit.
+    assert docker.contexts["backend"] == {"files": [".gitignore", "Dockerfile.backend", "Dockerfile.web-bundle",
+                                                    "backend/app.py"], "app": "COMMITTED = True"}
+    # Mật khẩu ECR chỉ đi qua stdin của `docker login`, không nằm trên dòng lệnh nào.
+    password = next(kwargs["input"] for args, kwargs in docker.calls if args[1] == "login")
+    assert password and not any(password in part for args, _ in docker.calls for part in args)
+    assert any("desktop: commit chưa có" in line for line in lines)
+    for name in ("backend", "web"):
+        registry.describe_images(repositoryName=f"cai/{name}", imageIds=[{"imageTag": head}])
+
+
+def test_build_skips_images_on_ecr_and_adds_desktop_once_it_exists(source_repo, registry):
+    (source_repo / "infra" / "computer").mkdir(parents=True)
+    (source_repo / "infra" / "computer" / "Dockerfile.desktop").write_text("FROM scratch\n")
+    _git(source_repo, "add", "infra")
+    _git(source_repo, "commit", "--quiet", "-m", "desktop")
+    _git(source_repo, "push", "--quiet", "origin", "main")
+    head = _git(source_repo, "rev-parse", "HEAD")
+    FakeDocker(registry).ecr.put_image(
+        repositoryName="cai/backend", imageTag=head,
+        imageManifest=json.dumps({"schemaVersion": 2, "mediaType": "application/vnd.docker.distribution.manifest.v2+json",
+                                  "config": {"digest": "sha256:" + "e" * 64, "size": 1,
+                                             "mediaType": "application/json"}, "layers": []}))
+    docker = FakeDocker(registry)
+    aws_release.build_images(registry, prefix="cai", run=docker, out=lambda _: None, cwd=source_repo)
+    builds = docker.builds()
+    assert set(builds) == {"web", "desktop"}
+    assert builds["desktop"][builds["desktop"].index("--platform") + 1] == "linux/arm64"
+
+    again = FakeDocker(registry)
+    aws_release.build_images(registry, prefix="cai", run=again, out=lambda _: None, cwd=source_repo)
+    assert again.calls == []
+    only = FakeDocker(registry)
+    older = _git(source_repo, "rev-parse", "HEAD~1")
+    aws_release.build_images(registry, prefix="cai", sha=older[:10], only=["web"], run=only, out=lambda _: None,
+                             cwd=source_repo)
+    web = only.builds()["web"]
+    assert set(only.builds()) == {"web"} and web[web.index("--tag") + 1].endswith(f"/cai/web:{older}")
+
+
+def test_build_refuses_a_commit_that_is_not_on_main(source_repo, registry):
+    _git(source_repo, "switch", "--quiet", "-c", "feature")
+    _git(source_repo, "commit", "--quiet", "-am", "not merged")
+    docker = FakeDocker(registry)
+    with pytest.raises(ReleaseError, match="chưa có trên main"):
+        aws_release.build_images(registry, prefix="cai", sha="HEAD", run=docker, cwd=source_repo)
+    assert docker.calls == []
+
+
+def test_build_failure_stops_and_reports_the_image(source_repo, registry):
+    with pytest.raises(ReleaseError, match="Build backend lỗi"):
+        aws_release.build_images(registry, prefix="cai", run=FakeDocker(registry, fail="backend"), out=lambda _: None,
+                                 cwd=source_repo)
+
+
+def test_build_needs_the_shared_stack_repositories(source_repo):
+    with mock_aws():
+        ecr = boto3.client("ecr", region_name=REGION)
+        with pytest.raises(ReleaseError, match="Chưa có repository ECR cai/backend"):
+            aws_release.build_images(ecr, prefix="cai", run=FakeDocker(ecr), cwd=source_repo)
+
+
+def test_config_from_the_ssm_parameter_terraform_writes():
+    with mock_aws():
+        ssm = boto3.client("ssm", region_name=REGION)
+        with pytest.raises(ReleaseError, match="chưa dựng"):
+            aws_release.load_config("production", ssm=ssm)
+        ssm.put_parameter(Name="/cai-production/deploy-config", Type="String",
+                          Value=json.dumps({**ENV, "WEB_IMAGE": f"{ACCOUNT_REGISTRY}/cai/web", "CLOUDFRONT_ID": "E1"}))
+        config = aws_release.load_config("production", ssm=ssm)
+    assert config.cluster == "cai-staging" and config.web_image == f"{ACCOUNT_REGISTRY}/cai/web"
+    assert ReleaseConfig.from_env(ENV).web_image == ""
+
+
+def test_region_is_cai_region_not_the_profile_default(monkeypatch):
+    # Profile và AWS_DEFAULT_REGION của máy ở us-east-1 (fixture host_aws_config) không kéo lệnh sang region khác.
+    assert aws_release.default_region() == "ap-southeast-1"
+    monkeypatch.setenv("AWS_REGION", "eu-west-1")
+    assert aws_release.default_region() == "eu-west-1"
+
+
+def test_fetch_web_copies_the_bundle_and_removes_the_container(tmp_path, registry):
+    calls: list[list[str]] = []
+
+    def run(args, **_):
+        calls.append(args)
+        if args[1] == "create":
+            return subprocess.CompletedProcess(args, 0, "c0ffee\n", "")
+        if args[1] == "cp":
+            (aws_release.Path(args[3]) / "index.html").write_text("<div id=root></div>")
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    image = f"{ACCOUNT_REGISTRY}/cai/web"
+    assert aws_release.fetch_web(registry, image, SHA_NEW, tmp_path, run=run) == tmp_path
+    assert [args[1] for args in calls] == ["login", "pull", "create", "cp", "rm"]
+    assert calls[1][-1] == f"{image}:{SHA_NEW}" and calls[3][2] == "c0ffee:/web/." and calls[4][2] == "c0ffee"
+
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    with pytest.raises(ReleaseError, match="không có /web/index.html"):
+        aws_release.fetch_web(registry, image, SHA_NEW, empty,
+                              run=lambda args, **_: subprocess.CompletedProcess(args, 0, "c0ffee", ""))
+
+
+def test_cli_release_builds_then_deploys_with_the_web_from_its_image(world, monkeypatch):
+    aws, _, _ = world
+    aws.ssm.put_parameter(Name="/cai-staging/deploy-config", Type="String",
+                          Value=json.dumps({**ENV, "WEB_IMAGE": f"{ACCOUNT_REGISTRY}/cai/web"}))
+    monkeypatch.setattr(aws_release.Aws, "connect", classmethod(lambda cls, config: aws))
+    built: list[dict] = []
+
+    def build_images(ecr, **kwargs):
+        built.append(kwargs)
+        return SHA_NEW
+
+    def fetch_web(ecr, image, sha, dest, **_):
+        (dest / "index.html").write_text('<div id="root"></div>')
+        return dest
+
+    monkeypatch.setattr(aws_release, "build_images", build_images)
+    monkeypatch.setattr(aws_release, "fetch_web", fetch_web)
+    assert aws_release.main(["release", "--env", "staging"]) == 0
+    assert built[0]["prefix"] == "cai" and built[0]["sha"] is None
+    assert aws.ssm.get_parameter(Name=ENV["RELEASE_PARAMETER"])["Parameter"]["Value"] == SHA_NEW
+    assert aws.kvs.get("release") == SHA_NEW
+    # Nạp lại secret: deploy lại đúng release đang chạy, không migrate.
+    runs = len(aws.ecs.runs)
+    assert aws_release.main(["deploy", "--env", "staging", "--sha", "current", "--skip-migrations"]) == 0
+    assert len(aws.ecs.runs) == runs and _service_image(aws, "api")["app"] == f"{IMAGE}:{SHA_NEW}"
+    # `--env` sau tên task, trước `--`, vẫn là tùy chọn của run-task.
+    assert aws_release.main(["run-task", "admin", "--env", "staging", "--", "python", "-m", "mailer", "stats"]) == 0
+    assert aws.ecs.runs[-1]["overrides"]["containerOverrides"][0]["command"] == ["python", "-m", "mailer", "stats"]
