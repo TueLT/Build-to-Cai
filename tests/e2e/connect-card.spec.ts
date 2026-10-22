@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test, type Page } from '@playwright/test';
-import { apiAs } from './support/workspace';
+import { expect, t, test, tKey, tPattern } from './support/journey';
+import { apiAs, loginAs, startConversation } from './support/workspace';
 
 /**
  * Spec 137 (north star AP-4, hành trình J2): agent cần tài khoản riêng của người yêu cầu mà người đó chưa kết nối → thẻ
@@ -11,26 +11,9 @@ import { apiAs } from './support/workspace';
 const ADMIN = 'user-b-admin';
 const REQUESTER = 'user-b-desk-head';
 const PERSONAL = 'google-personal';
+/** Tên connector lấy từ danh mục connector của deployment (dữ liệu, không dịch). */
+const PERSONAL_NAME = 'Google Workspace cá nhân';
 const TRIAGE = 'Dẫn nhóm phân loại sự cố';
-
-/** Đăng nhập bằng người mẫu; chờ menu tài khoản ở chân thanh bên (workspace đã mount). */
-async function loginAs(page: Page, principalId: string): Promise<void> {
-  await page.goto('/');
-  await page.getByRole('button', { name: 'Chọn người dùng mẫu' }).click();
-  await page.locator(`[role="option"][data-value="${principalId}"]`).click();
-  await page.getByRole('button', { name: 'Vào bằng người mẫu' }).click();
-  await expect(page.getByRole('button', { name: /^Tài khoản:/ })).toBeVisible();
-}
-
-/** Thanh bên: agent → cuộc trò chuyện mới → gửi tin đầu tiên. */
-async function startConversation(page: Page, text: string): Promise<void> {
-  await page.getByRole('region', { name: 'Agent & cuộc trò chuyện' }).getByRole('button', { name: TRIAGE, exact: true }).click();
-  await page.getByRole('button', { name: 'Cuộc trò chuyện mới' }).first().click();
-  const composer = page.getByRole('combobox', { name: 'Nhập yêu cầu gửi cho agent…' });
-  await composer.fill(text);
-  await composer.press('Enter');
-  await expect(page).toHaveURL(/\/conversations\/(?!new)[^/]+$/);
-}
 
 test('thẻ Kết nối dưới câu trả lời → đăng nhập ở cửa sổ con → Làm tiếp chạy được tool', {
   tag: ['@goal:J2', '@goal:H2', '@ns:AP-4'],
@@ -51,33 +34,33 @@ test('thẻ Kết nối dưới câu trả lời → đăng nhập ở cửa s�
   expect(revision.ok(), await revision.text()).toBe(true);
 
   await loginAs(page, REQUESTER);
-  await startConversation(page, 'Tìm quy trình máy in trong Drive của tôi (CONNECT-E2E).');
-  const answer = page.getByRole('article', { name: `Tin nhắn từ ${TRIAGE}` })
+  await startConversation(page, 'Tìm quy trình máy in trong Drive của tôi (CONNECT-E2E).', 'triage-lead');
+  const answer = page.getByRole('article', { name: t('Tin nhắn từ {{name}}', { name: TRIAGE }) })
     .filter({ hasText: 'cần kết nối Google Drive của bạn trước' });
-  const card = answer.getByRole('region', { name: 'Cần kết nối Google Workspace cá nhân để làm tiếp' });
+  const card = answer.getByRole('region', { name: t('Cần kết nối {{name}} để làm tiếp', { name: PERSONAL_NAME }) });
   await expect(card).toBeVisible();
-  await expect(card).toContainText('tài khoản Google Workspace cá nhân của chính bạn');
+  await expect(card).toContainText(t('Agent dùng tài khoản {{name}} của chính bạn cho việc này; người khác không dùng được tài khoản của bạn.', { name: PERSONAL_NAME }));
   await page.screenshot({ path: test.info().outputPath('01-connect-card.png') });
 
   // Đăng nhập ở cửa sổ con; trang Kết nối trong cửa sổ đó gửi kết quả về rồi tự đóng.
-  const [popup] = await Promise.all([page.waitForEvent('popup'), card.getByRole('button', { name: 'Kết nối' }).click()]);
-  await expect(card).toContainText('Đang chờ bạn đăng nhập ở cửa sổ mới…');
-  // Màn đồng ý giả của connector kit (Spec 131): chọn tài khoản demo, đủ quyền.
+  const [popup] = await Promise.all([page.waitForEvent('popup'), card.getByRole('button', { name: tKey('connections.card.connect') }).click()]);
+  await expect(card).toContainText(t('Đang chờ bạn đăng nhập ở cửa sổ mới…'));
+  // Màn đồng ý giả của connector kit (Spec 131, trang của server, chỉ tiếng Việt): chọn tài khoản demo, đủ quyền.
   await popup.getByRole('link', { name: /^Cho phép bằng / }).first().click();
   await popup.waitForEvent('close');
-  const connected = answer.getByRole('region', { name: 'Đã kết nối Google Workspace cá nhân' });
-  await expect(connected).toContainText('Agent dùng');
+  const connected = answer.getByRole('region', { name: t('Đã kết nối {{name}}', { name: PERSONAL_NAME }) });
+  await expect(connected).toContainText(tPattern('Agent dùng {{label}} từ lần nhắn tới.'));
   await page.screenshot({ path: test.info().outputPath('02-connected.png') });
 
   // Làm tiếp: tin mới gửi agent; lượt mới gọi tool bằng tài khoản vừa kết nối và cite kết quả.
-  await connected.getByRole('button', { name: 'Làm tiếp' }).click();
-  await expect(page.getByText('Mình đã kết nối Google Workspace cá nhân, làm tiếp việc vừa rồi nhé.')).toBeVisible();
-  const conclusion = page.getByRole('article', { name: `Tin nhắn từ ${TRIAGE}` })
+  await connected.getByRole('button', { name: t('Làm tiếp') }).click();
+  await expect(page.getByText(t('Mình đã kết nối {{name}}, làm tiếp việc vừa rồi nhé.', { name: PERSONAL_NAME }))).toBeVisible();
+  const conclusion = page.getByRole('article', { name: t('Tin nhắn từ {{name}}', { name: TRIAGE }) })
     .filter({ hasText: 'Đã tìm trong Google Drive của bạn (CONNECT-E2E)' });
   await expect(conclusion).toBeVisible();
   // Lượt mới không cần kết nối nữa: không có thẻ; thẻ của lượt cũ giữ "Đã kết nối" (không còn nút Kết nối).
   await expect(conclusion.getByTestId('connect-card')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Kết nối', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: tKey('connections.card.connect'), exact: true })).toHaveCount(0);
 
   // API: lượt đầu có `connection_needed` ở dòng hoạt động của lời gọi; lượt sau gọi tool thành công, không còn cần kết nối.
   const requester = await apiAs(REQUESTER);

@@ -37,6 +37,23 @@
     },
     {
       "agent": "triage-lead",
+      "objective_contains": "please continue where you left off",
+      "unless": [
+        "child_results"
+      ],
+      "outcome": {
+        "outcome_kind": "delegate",
+        "assignments": [
+          {
+            "delegation_key": "drive",
+            "target_agent_id": "kb-researcher",
+            "objective": "Tìm quy trình máy in trong Drive riêng của người yêu cầu bằng personal_drive_search (CONNECT-E2E-CHILD, dữ liệu tổng hợp)"
+          }
+        ]
+      }
+    },
+    {
+      "agent": "triage-lead",
       "objective_contains": "CONNECT-E2E",
       "when": [
         "child_results"
@@ -49,6 +66,17 @@
     {
       "agent": "triage-lead",
       "objective_contains": "làm tiếp việc vừa rồi",
+      "when": [
+        "child_results"
+      ],
+      "outcome": {
+        "outcome_kind": "final",
+        "summary": "Đã tìm trong Google Drive của bạn (CONNECT-E2E): {child_summaries}"
+      }
+    },
+    {
+      "agent": "triage-lead",
+      "objective_contains": "please continue where you left off",
       "when": [
         "child_results"
       ],

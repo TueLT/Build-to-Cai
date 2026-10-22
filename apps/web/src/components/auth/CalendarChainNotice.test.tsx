@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { CalendarChainNotice } from './CalendarChainNotice';
+import { TOAST_DURATION_MS } from '../common/Toaster';
 import { jsonResponse, stubFetch } from '../../test/apiStub';
 
 /** Spec 057 (sửa 06/10/2026): kết quả bước kết nối Google Calendar nối tiếp đăng nhập. Dữ liệu tổng hợp. */
@@ -56,6 +57,21 @@ describe('CalendarChainNotice', () => {
     expect(screen.queryByRole('button', { name: 'Kết nối' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Đóng' }));
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('calendar=connected tự đóng như toast; báo lỗi ở lại tới khi người dùng xử lý', () => {
+    vi.useFakeTimers();
+    try {
+      renderAt('/workspace?calendar=connected&connector=google-personal');
+      renderAt('/workspace?calendar=error&connector=google-personal&reason=token_exchange_failed');
+      act(() => { vi.advanceTimersByTime(TOAST_DURATION_MS - 100); });
+      expect(screen.getByRole('status')).toHaveTextContent('Đã kết nối Google Calendar.');
+      act(() => { vi.advanceTimersByTime(200); });
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent('token_exchange_failed');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('không có tham số calendar: không hiện gì', () => {

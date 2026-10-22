@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { asApiError, ApiError, startMyAccountLink } from '../../api/client';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { TOAST_DURATION_MS } from '../common/Toaster';
 
 /**
  * Spec 057 (sửa 06/10/2026): kết quả bước kết nối Google Calendar nối tiếp đăng nhập Google. Backend đưa trình duyệt về
@@ -11,7 +12,10 @@ import { ApiErrorBanner } from '../common/ApiStateBanner';
  *
  * - `skipped` (hủy/từ chối ở Google): vẫn vào cAI, nhắc chưa kết nối + nút "Kết nối" (luồng như trang Kết nối).
  * - `error` + `reason=account_mismatch`: đã chọn tài khoản Google khác tài khoản đăng nhập (`googleEmail`).
- * - `error` khác: báo mã lỗi + nút "Kết nối". `connected`: báo thành công.
+ * - `error` khác: báo mã lỗi + nút "Kết nối". `connected`: báo thành công, tự đóng như toast (`TOAST_DURATION_MS`).
+ *
+ * Điện thoại: hộp nằm dưới hàng nút trên cùng (mở menu, tìm, chuông) để không che chúng (check E2: hành trình J1 trên
+ * điện thoại, 22/10/2026).
  */
 const PARAMS = ['calendar', 'connector', 'reason'] as const;
 type Outcome = { result: string; connector: string | null; reason: string | null };
@@ -49,6 +53,12 @@ export function CalendarChainNotice({ devUser, googleEmail, navigateExternal = d
     // Chỉ chạy lúc vào trang: tham số do backend gắn một lần sau đăng nhập.
   }, []);
 
+  useEffect(() => {
+    if (outcome?.result !== 'connected') return undefined;
+    const timer = window.setTimeout(() => setOutcome(null), TOAST_DURATION_MS);
+    return () => window.clearTimeout(timer);
+  }, [outcome]);
+
   if (!outcome) return null;
   const ok = outcome.result === 'connected';
   const text = ok ? t('auth.calendar.connected')
@@ -76,7 +86,7 @@ export function CalendarChainNotice({ devUser, googleEmail, navigateExternal = d
 
   return (
     <div role={ok ? 'status' : 'alert'}
-      className="fixed top-3 left-1/2 z-50 w-[min(36rem,calc(100vw-2rem))] -translate-x-1/2 space-y-2 rounded border bg-[var(--background)] p-3 text-sm shadow">
+      className="fixed top-16 md:top-3 left-1/2 z-50 w-[min(36rem,calc(100vw-2rem))] -translate-x-1/2 space-y-2 rounded border bg-[var(--background)] p-3 text-sm shadow">
       <div className="flex items-start justify-between gap-3">
         <p className={ok ? 'text-[var(--green,inherit)]' : 'text-[var(--amber,inherit)]'}>{text}</p>
         <div className="flex flex-none items-center gap-2">

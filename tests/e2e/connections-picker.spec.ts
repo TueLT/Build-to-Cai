@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test, type Page } from '@playwright/test';
-import { apiAs, loginAs, openConnections } from './support/workspace';
+import { expect, t, test, tKey, tPattern } from './support/journey';
+import { apiAs, loginAs, openConnections, toasts } from './support/workspace';
 
 /**
  * Spec 131 §5 (north star AP-1, AP-2; hành trình J2) trên server Google chế độ fake (OAuth giả, trang Picker giả, không
@@ -8,16 +8,16 @@ import { apiAs, loginAs, openConnections } from './support/workspace';
  * "Chọn file cho cAI" → trang chọn file mở ở cửa sổ con → đánh dấu một file và một thư mục, bấm Chọn → cửa sổ con tự
  * đóng, thông báo số mục đã thêm → danh sách tài sản mở sẵn với file Drive, thư mục Drive "cAI đọc cả thư mục" và link
  * mở file ở Google Drive. API `/my/{connector}/assets` trả đúng các mục đó. Người dùng chưa có tài khoản cá nhân nào
- * (không đụng tài khoản của người mẫu mà spec khác dùng).
+ * (không đụng tài khoản của người mẫu mà spec khác dùng). Trang Picker giả và màn đồng ý giả là trang của server (chỉ
+ * tiếng Việt), tên connector và tên file là dữ liệu: không dịch.
  */
 const ADMIN = 'user-b-admin';
 const MEMBER = 'user-b-desk-deputy';
 const PERSONAL = 'google-personal';
+/** Tên connector lấy từ danh mục connector của deployment (dữ liệu, không dịch). */
 const NAME = 'Google Workspace cá nhân';
 const DOC = 'Quy trình xử lý sự cố máy in mạng (tổng hợp)';
 const FOLDER = 'GSM (thư mục tổng hợp)';
-/** Thông báo đẩy (toast) ở góc trên: vùng live "Thông báo trạng thái". */
-const toasts = (page: Page) => page.getByRole('region', { name: 'Thông báo trạng thái' });
 
 test('thành viên chọn file Google Drive cho cAI bằng trang chọn file (Google Picker giả)', {
   tag: ['@goal:J2', '@ns:AP-1', '@ns:AP-2'],
@@ -39,41 +39,43 @@ test('thành viên chọn file Google Drive cho cAI bằng trang chọn file (Go
   // 1. Thành viên kết nối tài khoản cá nhân (màn đồng ý giả của connector kit) rồi quay về Cài đặt › Kết nối.
   await loginAs(page, MEMBER);
   await openConnections(page);
-  const card = page.getByRole('region', { name: 'Tài khoản của bạn' }).getByRole('region', { name: NAME });
-  await card.getByRole('button', { name: 'Kết nối', exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Tiếp tục đăng nhập' }).click();
+  const card = page.getByRole('region', { name: t('Tài khoản của bạn') }).getByRole('region', { name: NAME });
+  await card.getByRole('button', { name: tKey('connections.connect'), exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: t('Tiếp tục đăng nhập') }).click();
   await page.getByRole('link', { name: /^Cho phép bằng / }).first().click();
   await page.waitForURL(/127\.0\.0\.1:\d+\/settings\/connectors/);
-  await expect(toasts(page).getByText('Đã kết nối tài khoản.')).toBeVisible();
-  const row = card.getByRole('list', { name: `Tài khoản đã kết nối của ${NAME}` }).getByRole('listitem').first();
-  await expect(row).toContainText('Chưa chọn file nào cho cAI.');
-  const choose = row.getByRole('button', { name: /^Chọn file Google Drive cho cAI bằng / });
+  await expect(toasts(page).getByText(t('Đã kết nối tài khoản.'))).toBeVisible();
+  const row = card.getByRole('list', { name: t('Tài khoản đã kết nối của {{name}}', { name: NAME }) })
+    .getByRole('listitem').first();
+  await expect(row).toContainText(t('Chưa chọn file nào cho cAI.'));
+  const choose = row.getByRole('button', { name: tPattern('Chọn file Google Drive cho cAI bằng {{label}}', {},
+    { start: true }) });
   await expect(choose).toHaveClass(/primary/);
   await page.screenshot({ path: test.info().outputPath('01-connected-no-files.png') });
 
   // 2. Trang chọn file ở cửa sổ con: đánh dấu một file và một thư mục, bấm Chọn → cửa sổ con gửi kết quả về rồi đóng.
   const [popup] = await Promise.all([page.waitForEvent('popup'), choose.click()]);
-  await expect(row.getByRole('status')).toHaveText('Đang chờ bạn chọn file ở cửa sổ mới…');
+  await expect(row.getByRole('status')).toHaveText(t('Đang chờ bạn chọn file ở cửa sổ mới…'));
   await expect(popup.getByRole('heading', { name: 'Chọn file cho cAI (giả lập)' })).toBeVisible();
   const files = popup.getByRole('list', { name: 'File trong Google Drive (giả lập)' });
   await files.getByRole('checkbox', { name: DOC }).check();
   await files.getByRole('checkbox', { name: FOLDER }).check();
   await popup.screenshot({ path: test.info().outputPath('02-picker-popup.png') });
   await Promise.all([popup.waitForEvent('close'), popup.getByRole('button', { name: 'Chọn' }).click()]);
-  await expect(toasts(page).getByText('Đã thêm 2 mục cho cAI.')).toBeVisible();
+  await expect(toasts(page).getByText(t('Đã thêm {{count}} mục cho cAI.', { count: 2 }))).toBeVisible();
   await expect(row.getByRole('status')).toHaveCount(0);
 
   // 3. Danh sách tài sản mở sẵn: loại, trạng thái bằng chữ, tên là link mở ở Google Drive (tab mới).
-  const assets = row.getByRole('list', { name: /^Tài sản của / });
+  const assets = row.getByRole('list', { name: tPattern('Tài sản của {{label}}', {}, { start: true }) });
   const doc = assets.getByRole('listitem').filter({ hasText: DOC });
-  await expect(doc).toContainText('File Drive');
+  await expect(doc).toContainText(t('File Drive'));
   await expect(doc.getByRole('link', { name: DOC })).toHaveAttribute('href', /^https:\/\//);
   await expect(doc.getByRole('link', { name: DOC })).toHaveAttribute('target', '_blank');
   const folder = assets.getByRole('listitem').filter({ hasText: FOLDER });
-  await expect(folder).toContainText('Thư mục Drive');
-  await expect(folder).toContainText('cAI đọc cả thư mục');
-  await expect(row).toContainText('Agent đọc được những file và thư mục này');
-  await expect(row.getByRole('button', { name: 'Ẩn mục đã chọn' })).toHaveAttribute('aria-expanded', 'true');
+  await expect(folder).toContainText(t('Thư mục Drive'));
+  await expect(folder).toContainText(t('cAI đọc cả thư mục'));
+  await expect(row).toContainText(t('Agent đọc được những file và thư mục này qua tài khoản trên, cùng file agent tự tạo. Muốn thêm, bấm Chọn file cho cAI.'));
+  await expect(row.getByRole('button', { name: t('Ẩn mục đã chọn') })).toHaveAttribute('aria-expanded', 'true');
   // Đã có file: nút chọn thêm không còn là nút chính.
   await expect(choose).not.toHaveClass(/primary/);
   await page.screenshot({ path: test.info().outputPath('03-files-picked.png') });

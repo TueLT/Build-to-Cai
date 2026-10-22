@@ -278,6 +278,31 @@ khóa `sk-fixture-good…`/`sk-ant-fixture-good…`, từ chối khóa khác và
 và worker dùng chung một `CAI_LOCAL_ENVELOPE_KEY` ngẫu nhiên. Chromium cài sẵn khác phiên bản Playwright (container cloud): đặt
 `PLAYWRIGHT_CHROMIUM_EXECUTABLE=/opt/pw-browsers/chromium`.
 
+`npm run test:e2e:journeys` (check E2 của plan production, `tools/e2e/journeys.mjs`, `playwright.journeys.config.ts`):
+chạy các test hành trình gắn `@goal:J<n>` ở bốn project, tiếng Việt và tiếng Anh trên desktop (Desktop Chrome) và điện
+thoại (Pixel 7, 412 px, thanh bên là drawer): `vi-desktop`, `en-desktop`, `vi-phone`, `en-phone`. Mỗi project một lần
+Playwright riêng, nên mỗi lần dựng DB E2E mới (hành trình ghi dữ liệu và đếm số lần gọi tool). Report JSON ở
+`.local/journeys/playwright-journeys-<project>.json`, trace và ảnh của test hỏng ở `.local/journeys/results-<project>/`.
+`-- --projects en-desktop,vi-phone` chạy một số project; `-- tests/e2e/mcp-tool.spec.ts` chỉ một file; sửa một spec
+thì chạy thẳng `npx playwright test -c playwright.journeys.config.ts --project=en-phone tests/e2e/mcp-tool.spec.ts`.
+Spec hành trình import `test`, `expect` từ `tests/e2e/support/journey.ts` thay cho `@playwright/test`:
+
+- chữ giao diện viết bằng tiếng Việt đúng như trong `apps/web/src/i18n/locales/vi.ts`, bọc trong `t('Đăng xuất')`
+  (`t('Tài khoản: {{name}}', { name })` thế giá trị; có `count` thì chọn số ít/số nhiều). Project tiếng Anh tra ra chữ
+  của `en.ts` (chữ màn Template tra `templateEditor/en.ts`); chữ có nhiều bản tiếng Anh thì dùng `tKey('admin.spaces.open')`,
+  chữ có phần thay đổi thì `tPattern('Đã nhập Template {{name}} v{{version}}.', { version: 1 })`. Chữ không có trong
+  catalog làm test hỏng ngay, nên chữ cứng trong component (chưa dịch) lộ ra ở project tiếng Anh. Dữ liệu (tên agent,
+  tin của model scripted, tên Template) giữ nguyên; dữ liệu có bản theo ngôn ngữ thì `inLanguage({ vi, en })`;
+- trước khi bấm mục của thanh bên (điều hướng, agent, nút tài khoản) gọi `openNav(page)`: trên điện thoại mở drawer,
+  desktop không làm gì; `closeNav(page)` đóng lại. Helper chung (`support/workspace.ts`, `support/ux.ts`) đã làm vậy;
+- trang tạo tay từ `browser.newContext()` không qua fixture: gọi `applyLanguage(page)` trước khi mở trang;
+- hành trình có bản riêng cho một cỡ màn hình (luồng chuột và panel cạnh hội thoại, hay luồng chạm tự đặt viewport điện
+  thoại): tag `@desktop-only` hoặc `@phone-only`, project cỡ kia bỏ qua test đó.
+
+Project mặc định của `playwright.config.ts` không đặt ngôn ngữ, nên cùng spec chạy trong `npm run test:e2e` như cũ
+(tiếng Việt, desktop). `npm run goal:check` chạy cả bộ này (suite `journeys`) và chấm E2 theo từng ô hành trình ×
+project: xanh khi mọi ô có test pass.
+
 Yêu cầu: PostgreSQL compose local đang chạy (`npm run db:up`), cổng 8000/5173/8765/8766/8768 (thêm 8767 khi chạy `test:e2e:failover`; hoặc cổng đã đổi) trống (dừng cả `mcp:fixture`/`mcp:google` nếu đang chạy) (dừng các terminal `dev:api`/`dev:worker`/`dev:web` trước), Chromium của Playwright (`npx playwright install chromium`). Không cần `.env` hay `OPENAI_API_KEY`.
 
 | Biến (do `start-backend.mjs` đặt) | Giá trị E2E |

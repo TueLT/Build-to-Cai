@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { closeNav, expect, inLanguage, openNav, t, tKey, test } from './support/journey';
 
 /**
  * Hành trình J1 (plan production 21/10/2026): người mới đăng nhập bằng Google, tạo tổ chức và vào workspace của Template
@@ -15,11 +16,14 @@ const RUN = Date.now().toString(36);
 const EMAIL = `j1-${RUN}@example.test`;
 const NAME = 'Nguyễn Thị Sáng Lập';
 const ORG_NAME = `Công ty Hành trình J1 ${RUN}`;
+// Tên Template trong thư viện có bản theo ngôn ngữ (templates/starter/library.yaml, fixture catalog/content_team).
+const STARTER = { vi: 'Khởi đầu với trợ lý quản trị', en: 'Start with an admin assistant' };
+const CONTENT_TEAM = { vi: 'Đội nội dung', en: 'Content team' };
 
 /** Từ trang đăng nhập cAI qua trang chọn tài khoản của Google giả, quay về cAI. */
 async function signInWithGoogle(page: Page, email: string, name: string): Promise<void> {
   await page.goto('/login');
-  await page.getByRole('link', { name: 'Đăng nhập bằng Google' }).click();
+  await page.getByRole('link', { name: t('Đăng nhập bằng Google') }).click();
   await expect(page.getByRole('heading', { name: 'Chọn tài khoản Google (giả lập E2E)' })).toBeVisible();
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Tên').fill(name);
@@ -31,19 +35,19 @@ test('J1: đăng nhập bằng Google, chọn Template, tạo tổ chức, vào 
 
   // Tài khoản Google chưa thuộc tổ chức nào → màn tạo tổ chức, tên lấy từ Google.
   await expect(page).toHaveURL(/\/signup$/);
-  const form = page.getByRole('form', { name: 'Tạo tổ chức' });
+  const form = page.getByRole('form', { name: tKey('auth.signup.title') });
   await expect(page.getByTestId('signup-account')).toContainText(EMAIL);
-  await expect(form.getByLabel('Tên của bạn')).toHaveValue(NAME);
+  await expect(form.getByLabel(t('Tên của bạn'))).toHaveValue(NAME);
   // Thiếu tên tổ chức: báo lỗi tại chỗ, không gửi.
-  await form.getByRole('button', { name: 'Tạo tổ chức' }).click();
-  await expect(form.getByRole('alert')).toHaveText('Vui lòng nhập tên tổ chức');
+  await form.getByRole('button', { name: tKey('auth.signup.submit') }).click();
+  await expect(form.getByRole('alert')).toHaveText(t('Vui lòng nhập tên tổ chức'));
   // Chọn Template trong thư viện: Template khởi đầu chọn sẵn, có Template khác để chọn.
-  const templates = form.getByRole('radiogroup', { name: 'Bắt đầu với' });
-  await expect(templates.getByRole('radio', { name: /Đội nội dung/ })).not.toBeChecked();
-  await templates.getByRole('radio', { name: /Khởi đầu với trợ lý quản trị/ }).check();
-  await expect(templates.getByRole('radio', { name: /Khởi đầu với trợ lý quản trị/ })).toBeChecked();
-  await form.getByLabel('Tên tổ chức').fill(ORG_NAME);
-  await form.getByRole('button', { name: 'Tạo tổ chức' }).click();
+  const templates = form.getByRole('radiogroup', { name: t('Bắt đầu với') });
+  await expect(templates.getByRole('radio', { name: inLanguage(CONTENT_TEAM) })).not.toBeChecked();
+  await templates.getByRole('radio', { name: inLanguage(STARTER) }).check();
+  await expect(templates.getByRole('radio', { name: inLanguage(STARTER) })).toBeChecked();
+  await form.getByLabel(t('Tên tổ chức')).fill(ORG_NAME);
+  await form.getByRole('button', { name: tKey('auth.signup.submit') }).click();
 
   // Template khởi đầu bật tài khoản Google cá nhân: như lần đăng nhập đầu, cAI mời kết nối Calendar cùng tài khoản
   // (màn đồng ý giả của connector kit, Spec 131: không gọi Google). `login_hint` đưa tài khoản vừa đăng nhập lên đầu.
@@ -54,9 +58,11 @@ test('J1: đăng nhập bằng Google, chọn Template, tạo tổ chức, vào 
 
   // Người tạo là quản trị viên của tổ chức mới, phiên là cookie (không phải người mẫu).
   await expect(page).toHaveURL(/\/overview/);
-  await expect(page.getByText('Đã kết nối Google Calendar.')).toBeVisible();
-  const account = page.getByRole('button', { name: `Tài khoản: ${NAME}` });
+  await expect(page.getByText(t('Đã kết nối Google Calendar.'))).toBeVisible();
+  const account = page.getByRole('button', { name: t('Tài khoản: {{name}}', { name: NAME }) });
+  await openNav(page);
   await expect(account).toBeVisible();
+  await closeNav(page);
   // Hỏi API bằng chính trình duyệt (cookie phiên `Secure`, httpOnly): danh tính là phiên Google, không phải người mẫu.
   const me = await page.evaluate(async () => {
     const response = await fetch('/api/v1/auth/me');
@@ -68,14 +74,16 @@ test('J1: đăng nhập bằng Google, chọn Template, tạo tổ chức, vào 
 
   // Phiên giữ qua tải lại.
   await page.reload();
+  await openNav(page);
   await expect(account).toBeVisible();
 
   // Đăng xuất rồi đăng nhập lại cùng tài khoản Google: vào thẳng tổ chức, không qua màn tạo tổ chức.
   await account.click();
-  await page.getByRole('menuitem', { name: 'Đăng xuất' }).click();
+  await page.getByRole('menuitem', { name: t('Đăng xuất') }).click();
   await expect(page).toHaveURL(/\/login/);
   await signInWithGoogle(page, EMAIL, NAME);
   // Calendar đã kết nối nên không hỏi lại.
   await expect(page).toHaveURL(/\/overview/);
-  await expect(page.getByRole('button', { name: `Tài khoản: ${NAME}` })).toBeVisible();
+  await openNav(page);
+  await expect(page.getByRole('button', { name: t('Tài khoản: {{name}}', { name: NAME }) })).toBeVisible();
 });
