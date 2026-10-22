@@ -234,6 +234,9 @@ def test_purge_removes_every_tenant_row_blob_and_checkpoint_and_no_other_tenant_
             org_id=org, provider="anthropic", ciphertext=b"x", wrapped_key=b"x", kms_key_id="kms", key_last4="aa11",
             key_fingerprint="fp", status="active", validated_at=datetime.now(UTC), updated_by=ADMIN))
 
+    # Một lịch đã hủy trước đó: sau khi xóa, nó cũng không còn id người.
+    assert client.post(URL, headers=h(ADMIN, org), json={"confirm_org_name": name}).status_code == 202
+    assert client.delete(URL, headers=h(ADMIN, org)).status_code == 204
     assert client.post(URL, headers=h(ADMIN, org), json={"confirm_org_name": name}).status_code == 202
     # Space tạo trong ân hạn cũng bị xóa.
     late = client.post(V1, headers=h(ADMIN, org), json={"name": "Lớp mở muộn", "template_id": template_id(engine, org),
@@ -256,6 +259,10 @@ def test_purge_removes_every_tenant_row_blob_and_checkpoint_and_no_other_tenant_
     row = deletion_row(engine, org)
     assert row["status"] == "purged" and row["attempts"] == 1 and row["error_code"] is None
     assert (row["requested_by"], row["cancelled_by"]) == (None, None)
+    with owner_engine.connect() as conn:
+        tombstones = conn.execute(select(org_deletions.c.status, org_deletions.c.requested_by, org_deletions.c.cancelled_by)
+                                  .where(org_deletions.c.org_id == org).order_by(org_deletions.c.created_seq)).all()
+    assert [tuple(t) for t in tombstones] == [("cancelled", None, None), ("purged", None, None)]
     assert row["org_ids"] == tenant
     assert row["summary"]["orgs"] == tenant and row["summary"]["org_rows"] == len(tenant)
     assert row["summary"]["checkpoints"] == len(run_ids) and row["summary"]["blobs"] >= len(blobs)
@@ -357,7 +364,7 @@ def test_purge_survives_a_crash_and_a_dead_worker_and_stops_after_max_attempts(r
 
 
 def test_append_only_tables_still_refuse_changes_outside_the_purge(root, engine):
-    client, org = root
+    _client, org = root
     with engine.begin() as conn:
         conn.execute(insert(audit_events).values(event_id=f"evt-{uuid.uuid4().hex}", org_id=org, actor_id=ADMIN,
                                                  event="test.keep", resource_type="org", resource_id=org,

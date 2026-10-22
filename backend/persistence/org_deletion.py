@@ -356,9 +356,14 @@ def _delete_orgs(engine: Engine, claimed: ClaimedDeletion, tenant: list[str]) ->
 
 def _finish(engine: Engine, claimed: ClaimedDeletion, summary: dict[str, Any]) -> bool:
     with tenant_scope(claimed.org_id), engine.begin() as conn:
-        return bool(conn.execute(update(org_deletions).where(*_fenced(claimed)).values(
-            status="purged", purged_at=text("now()"), lease_until=None, error_code=None, summary=summary,
-            requested_by=None, cancelled_by=None)).rowcount)
+        if not conn.execute(update(org_deletions).where(*_fenced(claimed)).values(
+                status="purged", purged_at=text("now()"), lease_until=None, error_code=None, summary=summary,
+                requested_by=None, cancelled_by=None)).rowcount:
+            return False
+        # Lịch đã hủy trước đó của cùng tổ chức cũng không giữ id người (§3.4).
+        conn.execute(update(org_deletions).where(org_deletions.c.org_id == claimed.org_id).values(
+            requested_by=None, cancelled_by=None))
+        return True
 
 
 def run_purge(engine: Engine, store: BlobStore, claimed: ClaimedDeletion, *, forget: Forget = default_forget) -> str:
