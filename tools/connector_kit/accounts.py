@@ -476,6 +476,20 @@ class AccountManager:
         with self._lock:
             self._access.pop(key, None)
 
+    def verify(self, key: str) -> bool:
+        """Kiểm lại credential đã lưu với nhà cung cấp khi nhà cung cấp vừa từ chối access token (Meta mã 190): còn dùng
+        được → True (lỗi là do quyền trên tài sản, không phải tài khoản); bị thu hồi/hết hạn → bản ghi
+        `reauth_required` ngay (trang Kết nối hiện "Kết nối lại"), False."""
+        record = self.vault.get(key)
+        if record is None or not record.get("credentials"):
+            return False
+        try:
+            self.provider.refresh(record["credentials"])
+        except InvalidGrant:
+            self._mark_reauth(key, record)
+            return False
+        return True
+
     def _mark_reauth(self, key: str, record: dict[str, Any]) -> None:
         # Bỏ credential (không dùng được nữa), giữ nhãn để trang Kết nối báo "cần kết nối lại" đúng tài khoản.
         self.vault.put(key, {name: value for name, value in record.items() if name != "credentials"}

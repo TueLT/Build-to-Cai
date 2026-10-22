@@ -13,11 +13,15 @@
 //      đọc; Spec 028). Chạy khi có token chia sẻ `CAI_FLEET_DB_MCP_SHARED_TOKEN` (shell hoặc `.env` của cAI — cùng giá trị
 //      API dùng qua `auth_ref` của danh mục); thiếu thì bỏ qua (không cảnh báo: chỉ Template green_sm_fleet cần). Server
 //      tự đọc URL DB từ `.local/fleet_db/credentials.env` (do `npm run fleet:db:setup` sinh). Bỏ hẳn bằng `--no-fleet-db`.
+//   3b. `mcp:meta` (cổng 8770): MCP server Meta (Page, Instagram, quảng cáo; Spec 132). Chạy khi có token chia sẻ
+//      `CAI_META_MCP_SHARED_TOKEN` (shell, `.local/mcp_meta/server.env` hoặc `.env` của cAI) và một chế độ: app Meta thật
+//      (`CAI_META_APP_ID`) hoặc fake (`CAI_META_MCP_FAKE=1`); thiếu thì bỏ qua (không cảnh báo: chỉ Template marketing
+//      cần). Biến khác server tự đọc từ file env riêng. Bỏ hẳn bằng `--no-meta`.
 //   4. `dev:api` (cổng 8000), chờ cổng mở.
 //   5. `dev:worker` × `CAI_WORKER_COUNT` process (Spec 029 §1; mặc định 2 khi `CAI_ENV=local`, 1 ở môi trường khác;
 //      1..8, sai thì dừng). Log gắn nhãn [worker-1], [worker-2]…
 //   6. `dev:web` (cổng 5173).
-// Log của từng tiến trình được gắn tiền tố [mcp]/[google]/[fleet-db]/[api]/[worker-n]/[web]. Ctrl+C hoặc một tiến trình dừng
+// Log của từng tiến trình được gắn tiền tố [mcp]/[google]/[fleet-db]/[meta]/[api]/[worker-n]/[web]. Ctrl+C hoặc một tiến trình dừng
 // bất thường sẽ dừng cả cây tiến trình (gồm tiến trình con của uvicorn --reload và Vite), không để sót.
 // Cấu hình API/worker/web vẫn đọc từ `.env` như khi chạy từng script riêng.
 //
@@ -108,6 +112,13 @@ const fleetEnv = Object.fromEntries(['CAI_FLEET_DB_MCP_SHARED_TOKEN', 'CAI_FLEET
   'CAI_FLEET_DB_URL_SHARED', 'CAI_FLEET_DB_CALL_LOG', 'CAI_SANDBOX_MAX_FILE_BYTES', 'CAI_TRACING_ENABLED']
   .map((name) => [name, fleetVar(name)]).filter(([, value]) => value !== ''));
 
+// Server Meta (Spec 132): như Google, biến của server lấy từ shell > file env riêng; token chia sẻ có thể lấy từ `.env`.
+const metaFile = readEnvFile(resolve(repoRoot, process.env.CAI_META_MCP_ENV_FILE || '.local/mcp_meta/server.env'));
+const metaVar = (name) => (process.env[name] ?? '').trim() || (metaFile[name] ?? '').trim();
+const metaToken = metaVar('CAI_META_MCP_SHARED_TOKEN') || (caiEnv.CAI_META_MCP_SHARED_TOKEN ?? '').trim();
+const metaMode = ['1', 'true'].includes(metaVar('CAI_META_MCP_FAKE').toLowerCase()) || metaVar('CAI_META_APP_ID') !== '';
+const withMeta = !process.argv.includes('--no-meta') && metaToken !== '' && metaMode;
+
 // Telegram gateway (Spec 027) là legacy từ 16/10/2026: không còn chạy cùng dev:all, kể cả khi `.env` có bot token.
 
 // Số process worker (Spec 029 §1, ADR 007): shell > `.env`; trần theo kết nối DB (mỗi worker một pool SQLAlchemy +
@@ -121,12 +132,13 @@ if (!/^\d+$/.test(String(workerCount)) || workerCount < 1 || workerCount > MAX_W
   process.exit(1);
 }
 
-const COLORS = { mcp: 35, google: 34, 'fleet-db': 95, api: 36, worker: 33, web: 32 };
+const COLORS = { mcp: 35, google: 34, 'fleet-db': 95, meta: 94, api: 36, worker: 33, web: 32 };
 const SERVICES = [
   ...(withMcp ? [{ name: 'mcp', script: 'mcp:fixture', port: 8765 }] : []),
   ...(withGoogle ? [{ name: 'google', script: 'mcp:google', port: 8766,
     env: { CAI_GOOGLE_MCP_SHARED_TOKEN: sharedToken } }] : []),
   ...(withFleet ? [{ name: 'fleet-db', script: 'mcp:fleet-db', port: 8768, env: fleetEnv }] : []),
+  ...(withMeta ? [{ name: 'meta', script: 'mcp:meta', port: 8770, env: { CAI_META_MCP_SHARED_TOKEN: metaToken } }] : []),
   { name: 'api', script: 'dev:api', port: 8000 },
   ...Array.from({ length: workerCount }, (_, index) => ({ name: `worker-${index + 1}`, color: 'worker', script: 'dev:worker' })),
   { name: 'web', script: 'dev:web', port: 5173 },
@@ -242,7 +254,7 @@ function restoreDatabase(file) {
 
 // Chữ ký command line của tiến trình dev do repo này chạy (dev:api, dev:worker, dev:web, các MCP server của repo).
 const DEV_SIGNATURES = ['api.main:create_app', 'harness.coordination.runner', 'mcp_fixture', 'mcp_google',
-  'mcp_fleet_db'];
+  'mcp_fleet_db', 'mcp_meta'];
 // `vite` / `start-all.mjs` chỉ tính khi command line chứa đường dẫn repo này (tránh dừng dự án khác).
 const normalizePath = (text) => text.toLowerCase().replaceAll('\\', '/');
 const REPO_MARK = normalizePath(repoRoot);

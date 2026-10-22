@@ -226,6 +226,25 @@ def test_approval_override_and_outward_tools(directory, tmp_path):
                           requester_id="u") == "auto"  # Template được nới xuống bộ duyệt (ADR 017)
 
 
+def test_directory_human_approval_floor_beats_template_auto(directory, tmp_path):
+    """Spec 132 §5 (plan B3): mục danh mục `human_approval: true` → tool ghi luôn chờ người, kể cả `approval: auto`."""
+    from template.effects import approval_route, human_only, implicit_effect
+
+    def auto(target):
+        implicit_variant(target)
+        edit_yaml(target / "tools.yaml", lambda data: data["tools"][2].update(approval="auto"))
+    template = load_template_dir(variant(tmp_path, auto))
+    effect = implicit_effect(template, WRITE_TOOL)
+    assert approval_route(template, effect, recipient_ref="", requester_id="u") == "auto"
+    directory(servicedesk={"allow_write": True, "human_approval": True})
+    assert human_only(template, WRITE_TOOL) and not human_only(template, "ticket_lookup")
+    for candidate in (effect, effect.model_copy(update={"approval": "auto"})):
+        assert approval_route(template, candidate, recipient_ref="", requester_id="u") == "human"
+    # Danh mục hỏng → fail closed về người duyệt.
+    (tmp_path / "mcp-directory.yaml").write_text("connectors: [{connector_id: A}]", encoding="utf-8")
+    assert approval_route(template, effect, recipient_ref="", requester_id="u") == "human"
+
+
 def test_task_and_legacy_effect_routes(sample):
     from template.effects import approval_route, builtin_effect
 

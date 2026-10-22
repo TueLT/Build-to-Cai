@@ -198,9 +198,16 @@ export async function setApprovalMode(principalId: string, mode: 'auto' | 'plan_
   await api.dispose();
 }
 
-/** Mở mục Kết nối trong Cài đặt (Spec 016 §5): menu tài khoản ở chân sidebar → "Cài đặt" → menu con "Kết nối". */
+/** Mở mục Kết nối trong Cài đặt (Spec 016 §5): menu tài khoản ở chân sidebar → "Cài đặt" → menu con "Kết nối". Ngay sau
+ * khi đăng nhập, workspace còn đang tải và vẽ lại có thể nuốt cú bấm vào menu: thử lại tới khi trang Cài đặt mở. */
 export async function openConnections(page: Page) {
-  await page.getByRole('button', { name: /^Tài khoản:/ }).click();
-  await page.getByRole('menuitem', { name: 'Cài đặt', exact: true }).click();
-  await page.getByRole('navigation', { name: 'Mục cài đặt' }).getByRole('link', { name: 'Kết nối', exact: true }).click();
+  const settings = page.getByRole('navigation', { name: 'Mục cài đặt' });
+  await expect(async () => {
+    if (!(await settings.isVisible())) {
+      await page.getByRole('button', { name: /^Tài khoản:/ }).click();
+      await page.getByRole('menuitem', { name: 'Cài đặt', exact: true }).click({ timeout: 3_000 });
+    }
+    await expect(settings).toBeVisible({ timeout: 3_000 });
+  }).toPass({ timeout: 30_000 });
+  await settings.getByRole('link', { name: 'Kết nối', exact: true }).click();
 }

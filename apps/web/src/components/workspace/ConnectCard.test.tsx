@@ -109,6 +109,9 @@ describe('ConnectCards — thẻ Kết nối trong hội thoại (Spec 137)', ()
     expect(fetchStub.callsTo('/account-link')[0].body).toEqual({ account_id: ACCOUNT.account_id });
   });
 
+  // Chờ dài hơn mặc định 3 giây: chạy cả bộ song song, lượt đầu dựng thẻ đo được tới 3,05 giây.
+  const SLOW = { timeout: 10_000 };
+
   it('đăng nhập bị từ chối: thẻ giữ nút và nói lý do', async () => {
     stubFetch((url, init) => {
       if (url.endsWith('/connectors/my/notes-personal/accounts')) return jsonResponse({ connector_id: 'notes-personal',
@@ -120,8 +123,8 @@ describe('ConnectCards — thẻ Kết nối trong hội thoại (Spec 137)', ()
     });
     vi.spyOn(window, 'open').mockReturnValue({ closed: false } as Window);
     render(<ConnectCards items={[step('1', PERSONAL)]} devUser={ME} requester={ME} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Kết nối' }));
-    await screen.findByText('Đang chờ bạn đăng nhập ở cửa sổ mới…');
+    fireEvent.click(await screen.findByRole('button', { name: 'Kết nối' }, SLOW));
+    await screen.findByText('Đang chờ bạn đăng nhập ở cửa sổ mới…', undefined, SLOW);
     act(() => {
       // Tin từ origin khác bị bỏ qua.
       window.dispatchEvent(new MessageEvent('message', { origin: 'https://evil.example.test',
@@ -132,9 +135,9 @@ describe('ConnectCards — thẻ Kết nối trong hội thoại (Spec 137)', ()
       window.dispatchEvent(new MessageEvent('message', { origin: window.location.origin,
         data: { type: OAUTH_RETURN_MESSAGE, connector: 'notes-personal', result: 'denied', reason: null } }));
     });
-    await screen.findByText('Chưa kết nối: quyền truy cập bị từ chối ở màn đăng nhập.');
+    await screen.findByText('Chưa kết nối: quyền truy cập bị từ chối ở màn đăng nhập.', undefined, SLOW);
     expect((screen.getByRole('button', { name: 'Kết nối' }) as HTMLButtonElement).disabled).toBe(false);
-  });
+  }, 20_000);
 });
 
 describe('relayOAuthReturn', () => {

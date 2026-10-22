@@ -1,0 +1,505 @@
+{
+ "source": "hình dạng theo tài liệu chính thức của Meta (Facebook Login for Business: https://developers.facebook.com/docs/facebook-login/facebook-login-for-business; access token, debug_token: https://developers.facebook.com/docs/facebook-login/guides/access-tokens/get-long-lived; Page feed: https://developers.facebook.com/docs/pages-api/posts; Instagram content publishing: https://developers.facebook.com/docs/instagram-platform/content-publishing; Marketing API campaigns, insights, rate limiting: https://developers.facebook.com/docs/marketing-api/reference/ad-campaign-group, https://developers.facebook.com/docs/marketing-api/insights, https://developers.facebook.com/docs/graph-api/overview/rate-limiting); giá trị tổng hợp. Round 2 thay bằng response thật đã lọc secret (RecordingTransport).",
+ "interactions": [
+  {
+   "request": {
+    "method": "GET",
+    "url": "https://graph.facebook.com/v26.0/oauth/access_token",
+    "query": {
+     "client_id": "100000000000099",
+     "code": "code-pages-contract",
+     "redirect_uri": "http://127.0.0.1:8770/oauth/meta/callback"
+    }
+   },
+   "response": {
+    "status": 200,
+    "json": {
+     "access_token": "EAAG-bisu-contract",
+     "token_type": "bearer"
+    }
+   }
+  },
+  {
+   "request": {
+    "method": "GET",
+    "url": "https://graph.facebook.com/v26.0/debug_token",
+    "query": {
+     "input_token": "EAAG-bisu-contract"
+    }
+   },
+   "response": {
+    "status": 200,
+    "json": {
+     "data": {
+      "app_id": "100000000000099",
+      "type": "SYSTEM_USER",
+      "application": "cAI contract",
+      "data_access_expires_at": 0,
+      "expires_at": 0,
+      "is_valid": true,
+      "issued_at": 1792540740,
+      "scopes": [
+       "pages_show_list",
+       "pages_read_engagement",
+       "read_insights",
+       "instagram_basic",
+       "instagram_manage_insights",
+       "instagram_manage_comments",
+       "pages_manage_posts",
+       "pages_manage_engagement",
+       "instagram_content_publish",
+       "business_management"
+      ],
+      "granular_scopes": [
+       {
+        "scope": "pages_show_list",
+        "target_ids": [
+         "1110000000000001"
+        ]
+       }
+      ],
+      "user_id": "122090000000000001"
+     }
+    }
+   },
+   "repeat": true
+  },
+  {
+   "request": {
+    "method": "GET",
+    "url": "https://graph.facebook.com/v26.0/me",
+    "query": {
+     "fields": "id,name"
+    }
+   },
+   "response": {
+    "status": 200,
+    "json": {
+     "id": "122090000000000001",
+     "name": "cAI Connector"
+    }
+   }
+  },
+  {
+   "request": {
+    "method": "GET",
+    "url": "https://graph.facebook.com/v26.0/me",
+    "query": {
+     "fields": "client_business_id"
+    }
+   },
+   "response": {
+    "status": 200,
+    "json": {
+     "client_business_id": "900000000000001",
+     "id": "122090000000000001"
+    }
+   }
+  },
+  {
+   "request": {
+    "method": "GET",
+    "url": "https://graph.facebook.com/v26.0/900000000000001",
+    "query": {
+     "fields": "name"
+    }
+   },
+   "response": {
+    "status": 200,
+    "json": {
+     "name": "Hoa Mai Shop",
+     "id": "900000000000001"
+    }
+   }
+  },
+  {
+   "request": {
+    "method": "GET",
+    "url": "https://graph.facebook.com/v26.0/me/accounts"
+   },
+   "response": {
+    "status": 200,
+    "json": {
+     "data": [
+      {
+       "access_token": "EAAG-page-contract",
+       "category": "Cửa hàng bán lẻ",
+       "category_list": [
+        {
+         "id": "2200",
+         "name": "Cửa hàng bán lẻ"
+        }
+       ],
+       "name": "Hoa Mai Shop",
+       "id": "1110000000000001",
+       "tasks": [
+        "ADVERTISE",
+        "ANALYZE",
+        "CREATE_CONTENT",
+        "MESSAGING",
+        "MODERATE",
+        "MANAGE"
+       ],
+       "instagram_business_account": {
+        "username": "hoamai.shop",
+        "id": "17841400000000001"
+       }
+      }
+     ],
+     "paging": {
+      "cursors": {
+       "before": "QVFIUmNvbnRyYWN0YmVmb3Jl",
+       "after": "QVFIUmNvbnRyYWN0YWZ0ZXI"
+      }
+     }
+    }
+   },
+   "repeat": true
+  },
+  {
+   "request": {
+    "method": "GET",
+    "url": "https://graph.facebook.com/v26.0/1110000000000001",
+    "query": {
+     "fields": "access_token,name"
+    }
+   },
+   "response": {
+    "status": 200,
+    "json": {
+     "access_token": "EAAG-page-contract",
+     "name": "Hoa Mai Shop",
+     "id": "1110000000000001"
+    }
+   }
+  },
+  {
+   "request": {
+    "method": "POST",
+    "url": "https://graph.facebook.com/v26.0/1110000000000001/feed",
+    "form": {
+     "message": "Bộ sưu tập thu đã về",
+     "published": "true"
+    }
+   },
+   "response": {
+    "status": 200,
+    "json": {
+     "id": "1110000000000001_122100000000000042"
+    }
+   }
+  },
+  {
+   "request": {
+    "method": "GET",
+    "url": "https://graph.facebook.com/v26.0/17841400000000001/content_publishing_limit",
+    "query": {
+     "fields": "quota_usage,config"
+    }
+   },
+   "response": {
+    "status": 200,
+    "json": {
+     "data": [
+      {
+       "quota_usage": 3,
+       "config": {
+        "quota_total": 100,
+        "quota_duration": 86400
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "request": {
+    "method": "POST",
+    "url": "https://graph.facebook.com/v26.0/17841400000000001/media",
+    "form": {
+     "image_url": "https://cdn.example.test/thu.jpg",
+     "caption": "Thu về #hoamai"
+    }
+   },
+   "response": {
+    "status": 200,
+    "json": {
+     "id": "17889455560051444"
+    }
+   }
+  },
+  {
+   "request": {
+    "method": "POST",
+    "url": "https://graph.facebook.com/v26.0/17841400000000001/media_publish",
+    "form": {
+     "creation_id": "17889455560051444"
+    }
+   },
+   "response": {
+    "status": 200,
+    "json": {
+     "id": "17920238422030506"
+    }
+   }
+  },
+  {
+   "request": {
+    "method": "GET",
+    "url": "https://graph.facebook.com/v26.0/17920238422030506",
+    "query": {
+     "fields": "permalink"
+    }
+   },
+   "response": {
+    "status": 200,
+    "json": {
+     "permalink": "https://www.instagram.com/p/DContract01/",
+     "id": "17920238422030506"
+    }
+   }
+  },
+  {
+   "request": {
+    "method": "GET",
+    "url": "https://graph.facebook.com/v26.0/oauth/access_token",
+    "query": {
+     "code": "code-ads-contract"
+    }
+   },
+   "response": {
+    "status": 200,
+    "json": {
+     "access_token": "EAAG-user-short",
+     "token_type": "bearer",
+     "expires_in": 5400
+    }
+   }
+  },
+  {
+   "request": {
+    "method": "GET",
+    "url": "https://graph.facebook.com/v26.0/debug_token",
+    "query": {
+     "input_token": "EAAG-user-short"
+    }
+   },
+   "response": {
+    "status": 200,
+    "json": {
+     "data": {
+      "app_id": "100000000000099",
+      "type": "USER",
+      "application": "cAI contract",
+      "data_access_expires_at": 1800316800,
+      "expires_at": 1792546200,
+      "is_valid": true,
+      "issued_at": 1792540800,
+      "scopes": [
+       "ads_read",
+       "ads_management",
+       "business_management"
+      ],
+      "user_id": "10160000000000001"
+     }
+    }
+   }
+  },
+  {
+   "request": {
+    "method": "GET",
+    "url": "https://graph.facebook.com/v26.0/oauth/access_token",
+    "query": {
+     "grant_type": "fb_exchange_token",
+     "fb_exchange_token": "EAAG-user-short"
+    }
+   },
+   "response": {
+    "status": 200,
+    "json": {
+     "access_token": "EAAG-user-long",
+     "token_type": "bearer",
+     "expires_in": 5183944
+    }
+   }
+  },
+  {
+   "request": {
+    "method": "GET",
+    "url": "https://graph.facebook.com/v26.0/debug_token",
+    "query": {
+     "input_token": "EAAG-user-long"
+    }
+   },
+   "response": {
+    "status": 200,
+    "json": {
+     "data": {
+      "app_id": "100000000000099",
+      "type": "USER",
+      "application": "cAI contract",
+      "data_access_expires_at": 1800316800,
+      "expires_at": 1797724744,
+      "is_valid": true,
+      "issued_at": 1792540800,
+      "scopes": [
+       "ads_read",
+       "ads_management",
+       "business_management"
+      ],
+      "user_id": "10160000000000001"
+     }
+    }
+   },
+   "repeat": true
+  },
+  {
+   "request": {
+    "method": "GET",
+    "url": "https://graph.facebook.com/v26.0/me",
+    "query": {
+     "fields": "id,name"
+    }
+   },
+   "response": {
+    "status": 200,
+    "json": {
+     "id": "10160000000000001",
+     "name": "Trần Minh Anh"
+    }
+   }
+  },
+  {
+   "request": {
+    "method": "GET",
+    "url": "https://graph.facebook.com/v26.0/me/adaccounts"
+   },
+   "response": {
+    "status": 200,
+    "json": {
+     "data": [
+      {
+       "id": "act_1001",
+       "name": "Hoa Mai Ads",
+       "account_status": 1,
+       "currency": "VND",
+       "timezone_name": "Asia/Ho_Chi_Minh",
+       "spend_cap": "50000000",
+       "amount_spent": "1250000"
+      }
+     ],
+     "paging": {
+      "cursors": {
+       "before": "QVFIUmNvbnRyYWN0YmVmb3Jl",
+       "after": "QVFIUmNvbnRyYWN0YWZ0ZXI"
+      }
+     }
+    }
+   },
+   "repeat": true
+  },
+  {
+   "request": {
+    "method": "GET",
+    "url": "https://graph.facebook.com/v26.0/act_1001",
+    "query": {
+     "fields": "id,name,account_status,currency,timezone_name,spend_cap,amount_spent"
+    }
+   },
+   "response": {
+    "status": 200,
+    "json": {
+     "id": "act_1001",
+     "name": "Hoa Mai Ads",
+     "account_status": 1,
+     "currency": "VND",
+     "timezone_name": "Asia/Ho_Chi_Minh",
+     "spend_cap": "50000000",
+     "amount_spent": "1250000"
+    }
+   },
+   "repeat": true
+  },
+  {
+   "request": {
+    "method": "POST",
+    "url": "https://graph.facebook.com/v26.0/act_1001/campaigns",
+    "form": {
+     "name": "Thu 2026 - lưu lượng",
+     "objective": "OUTCOME_TRAFFIC",
+     "status": "PAUSED",
+     "special_ad_categories": "[]",
+     "daily_budget": "200000",
+     "bid_strategy": "LOWEST_COST_WITHOUT_CAP"
+    }
+   },
+   "response": {
+    "status": 200,
+    "json": {
+     "id": "120210000000000001"
+    }
+   }
+  },
+  {
+   "request": {
+    "method": "GET",
+    "url": "https://graph.facebook.com/v26.0/act_1001/insights",
+    "query": {
+     "date_preset": "last_7d",
+     "fields": "spend,impressions,reach,clicks,ctr,cpc,cpm,actions"
+    }
+   },
+   "response": {
+    "status": 200,
+    "json": {
+     "data": [
+      {
+       "spend": "1250000",
+       "impressions": "48210",
+       "reach": "30120",
+       "clicks": "1342",
+       "ctr": "2.783655",
+       "cpc": "931.445604",
+       "cpm": "25928.230657",
+       "actions": [
+        {
+         "action_type": "link_click",
+         "value": "1210"
+        }
+       ],
+       "date_start": "2026-10-14",
+       "date_stop": "2026-10-20"
+      }
+     ],
+     "paging": {
+      "cursors": {
+       "before": "QVFIUmNvbnRyYWN0YmVmb3Jl",
+       "after": "QVFIUmNvbnRyYWN0YWZ0ZXI"
+      }
+     }
+    }
+   }
+  },
+  {
+   "request": {
+    "method": "GET",
+    "url": "https://graph.facebook.com/v26.0/act_1001/campaigns"
+   },
+   "response": {
+    "status": 400,
+    "json": {
+     "error": {
+      "message": "(#80004) There have been too many calls to this ad-account. Wait a bit and try again.",
+      "type": "OAuthException",
+      "code": 80004,
+      "error_subcode": 2446079,
+      "fbtrace_id": "AContractTrace01"
+     }
+    },
+    "headers": {
+     "x-business-use-case-usage": "{\"1001\": [{\"type\": \"ads_management\", \"call_count\": 100, \"total_cputime\": 28, \"total_time\": 41, \"estimated_time_to_regain_access\": 5, \"ads_api_access_tier\": \"development_access\"}]}"
+    }
+   }
+  }
+ ]
+}

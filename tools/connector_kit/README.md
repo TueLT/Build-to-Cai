@@ -68,7 +68,15 @@ Chạy: `check_runtime(fake=...)`, `check_bind_host(host)`, rồi `uvicorn.run(c
   `smoke.py` của server và thêm thư mục server vào `SERVERS` của `tools/connectors_smoke.py`
   (`npm run connectors:smoke -- --connector <id>`).
 - Nhà cung cấp trả 401 cho access token: gọi `AccountManager.forget_access(key)` để lần sau làm mới (refresh token bị
-  thu hồi thì tài khoản thành `reauth_required`).
+  thu hồi thì tài khoản thành `reauth_required`). Không phân biệt được "token hỏng" với "thiếu quyền trên tài sản" (Meta
+  mã 190): `AccountManager.verify(key)` kiểm lại credential đã lưu, hỏng → `reauth_required` ngay, còn tốt → trả lỗi
+  quyền.
+- Cassette tự thay khóa bí mật (`SCRUB_KEYS`: token, code, secret, `appsecret_proof`, `input_token`, …) bằng
+  `<redacted>`; khóa bí mật mới của nhà cung cấp thì thêm vào đó.
+- Một server nhiều product (ví dụ Meta: Page và quảng cáo): mỗi product là một mục danh mục, khai `tool_prefixes` để
+  mục chỉ bật và gọi được tool của họ mình. Connector có lệnh ghi ra công chúng, chi tiền hay nhắn khách khai thêm
+  `human_approval: true` (luật B3: Template không hạ xuống bộ duyệt tự động). Bản xem trước của lệnh chi tiền trả khối
+  `spend` (Spec 132 §4) để thẻ duyệt nêu khoản chi. Ví dụ: `tools/mcp_meta`.
 
 ## Biến môi trường
 

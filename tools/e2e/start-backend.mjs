@@ -6,7 +6,8 @@
 //    CAI_E2E_GOOGLE_PORT (mặc định 8766). Danh mục connector của E2E ghi ra .local/e2e/mcp-directory.yaml.
 //    Server Google bắt buộc bearer token chia sẻ (Spec 018): mỗi lần chạy sinh một token ngẫu nhiên đặt vào
 //    CAI_GOOGLE_MCP_SHARED_TOKEN của server và API/worker; luồng OAuth giả đưa trình duyệt về trang Kết nối
-//    của web E2E (CAI_GOOGLE_MCP_RETURN_URL theo CAI_E2E_WEB_PORT).
+//    của web E2E (CAI_GOOGLE_MCP_RETURN_URL theo CAI_E2E_WEB_PORT). Server Meta chế độ fake (tools/mcp_meta, Spec 132,
+//    Graph giả) ở cổng CAI_E2E_META_PORT (mặc định 8770) cho mục `meta-pages` và `meta-ads`, token chia sẻ riêng.
 //    Google giả cho đăng nhập (tools/e2e/fake_google_signin.py, hành trình J1) ở cổng CAI_E2E_SIGNIN_PORT (mặc định
 //    8768): API đặt CAI_GOOGLE_SIGNIN_FAKE_URL (chỉ nhận khi CAI_ENV=test) nên nút "Đăng nhập bằng Google" chạy đúng
 //    luồng Spec 057/098 (PKCE, state, nonce, ID token ký RS256) mà không gọi Google. Client secret và session secret sinh
@@ -41,6 +42,8 @@ const apiPort = process.env.CAI_E2E_API_PORT ?? '8000';
 const mcpOrigin = `http://127.0.0.1:${mcpPort}`;
 const googlePort = process.env.CAI_E2E_GOOGLE_PORT ?? '8766';
 const googleOrigin = `http://127.0.0.1:${googlePort}`;
+const metaPort = process.env.CAI_E2E_META_PORT ?? '8770';
+const metaOrigin = `http://127.0.0.1:${metaPort}`;
 const webPort = process.env.CAI_E2E_WEB_PORT ?? '5173';
 const signinPort = process.env.CAI_E2E_SIGNIN_PORT ?? '8768';
 
@@ -96,6 +99,9 @@ const env = {
   CAI_GOOGLE_SIGNIN_REDIRECT_URI: `http://127.0.0.1:${webPort}/api/v1/auth/google/callback`,
   CAI_GOOGLE_SIGNIN_FAKE_URL: `http://127.0.0.1:${signinPort}`,
   CAI_SESSION_SECRET: randomBytes(32).toString('hex'),
+  CAI_META_MCP_FAKE: '1',
+  CAI_META_MCP_SHARED_TOKEN: `e2e-${randomBytes(16).toString('hex')}`,
+  CAI_META_MCP_RETURN_URL: `http://127.0.0.1:${webPort}/connections`,
   // Spec 121: khóa chủ mã hóa phong bì cho khóa API riêng của org (local, mỗi lần chạy một khóa mới).
   CAI_LOCAL_ENVELOPE_KEY: randomBytes(32).toString('base64'),
   // Spec 112 §4: khóa ký phiên cookie, mỗi lần chạy một khóa mới; test phiên Google (ST-5) chèn phiên bằng
@@ -115,6 +121,9 @@ delete env.CAI_GOOGLE_SA_KEY_FILE;
 delete env.CAI_GOOGLE_MCP_CLIENT_ID;
 delete env.CAI_GOOGLE_MCP_CLIENT_SECRET;
 delete env.CAI_GOOGLE_MCP_STORE_KEY;
+delete env.CAI_META_APP_ID;
+delete env.CAI_META_APP_SECRET;
+delete env.CAI_META_MCP_STORE_KEY;
 
 const uv = (args) => ['uv', ['run', '--directory', 'backend', ...args]];
 
@@ -158,6 +167,31 @@ writeFileSync(directoryPath, [
   '    auth_ref: env:CAI_GOOGLE_MCP_SHARED_TOKEN',
   '    user_oauth: true',
   '    allow_write: true',
+  // Spec 132: một server Meta fake, hai mục tách bằng tool_prefixes.
+  '  - connector_id: meta-pages',
+  '    name: Facebook Page và Instagram',
+  '    description: MCP server Meta chế độ fake (E2E, Graph giả, OAuth giả, không gọi Meta).',
+  `    url: ${metaOrigin}/mcp`,
+  '    risk_tier: RX',
+  '    auth_ref: env:CAI_META_MCP_SHARED_TOKEN',
+  '    org_oauth: true',
+  '    allow_write: true',
+  '    preview_tool: meta_pages_preview_write',
+  '    tool_prefixes: [facebook_, instagram_, meta_pages_]',
+  '    human_approval: true',
+  '    timeout_seconds: 120',
+  '  - connector_id: meta-ads',
+  '    name: Quảng cáo Meta',
+  '    description: Quảng cáo Meta trên server fake (E2E, tài khoản quảng cáo tổng hợp).',
+  `    url: ${metaOrigin}/mcp`,
+  '    risk_tier: RX',
+  '    auth_ref: env:CAI_META_MCP_SHARED_TOKEN',
+  '    org_oauth: true',
+  '    allow_write: true',
+  '    preview_tool: meta_ads_preview_write',
+  '    tool_prefixes: [meta_ads_]',
+  '    human_approval: true',
+  '    timeout_seconds: 60',
   '',
 ].join('\n'), 'utf8');
 env.CAI_MCP_DIRECTORY_FILE = directoryPath;
@@ -224,6 +258,7 @@ async function waitForPort(port, timeoutMs = 30_000, label = 'fixture MCP server
 start('mcp', ['python', '../tools/mcp_fixture/servicedesk_server.py', '--port', mcpPort]);
 start('google', ['python', '../tools/mcp_google/server.py', '--port', googlePort, '--fake']);
 start('signin', ['python', '../tools/e2e/fake_google_signin.py', '--port', signinPort]);
+start('meta', ['python', '../tools/mcp_meta/server.py', '--port', metaPort, '--fake']);
 const fakeProviders = process.env.CAI_E2E_FAKE_PROVIDERS === '1';
 const providerPort = process.env.CAI_E2E_PROVIDER_PORT ?? '8767';
 if (fakeProviders) {
@@ -234,6 +269,7 @@ try {
   await waitForPort(mcpPort);
   await waitForPort(googlePort, 30_000, 'MCP server Google (fake)');
   await waitForPort(signinPort, 30_000, 'Google giả của đăng nhập');
+  await waitForPort(metaPort, 30_000, 'MCP server Meta (fake)');
   if (fakeProviders) await waitForPort(providerPort, 30_000, 'provider giả');
 } catch (error) {
   console.error(`[e2e] ${error.message} (log: ${logPath})`);
