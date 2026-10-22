@@ -20,7 +20,7 @@ import zipfile
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import insert, select, update
+from sqlalchemy import insert, select, text, update
 
 from persistence.blobs import BlobGarbageCollector, default_blob_store, referenced_digests
 from persistence.org_export import (
@@ -198,9 +198,10 @@ def test_dead_worker_is_replaced_and_attempts_run_out_with_a_notification(root, 
         raise AssertionError("không nhận được bản xuất của test")
 
     def expire_lease():
+        # Theo đồng hồ của DB (claim so với now() của DB): đồng hồ máy chạy test có thể lệch với Postgres trong Docker.
         with engine.begin() as conn:
             conn.execute(update(org_exports).where(org_exports.c.export_id == export_id).values(
-                lease_until=datetime.now(UTC) - timedelta(seconds=1)))
+                lease_until=text("now() - interval '1 minute'")))
 
     first = claim_mine()
     expire_lease()  # worker đầu "chết" giữa chừng
