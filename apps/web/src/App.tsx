@@ -39,7 +39,7 @@ import {
 } from './api/client';
 import { roomConversation } from './components/workspace/RoomParts';
 import { DEV_PERSONAS, sessionPersona } from './api/identities';
-import { DirectoryContext, defaultTargetAgent, readLastTargetAgent, useDirectoryResource } from './api/useDirectory';
+import { DirectoryContext, defaultTargetAgent, hasNoAgentAccess, readLastTargetAgent, useDirectoryResource } from './api/useDirectory';
 import { PinnedAgentsContext, usePinnedAgentsState } from './api/usePinnedAgents';
 import { HiddenAgentsContext, useHiddenAgentsState } from './api/useHiddenAgents';
 import { useMarkConversationRead } from './api/useMarkConversationRead';
@@ -997,6 +997,7 @@ function WorkspaceApp({
                   pendingTaskCount={pendingTaskCount}
                   inboxCount={inboxCount}
                   agents={directory.agents}
+                  noAgentAccess={hasNoAgentAccess(directory)}
                   activeConversationId={conversation?.conversation_id ?? null}
                   conversations={conversationItems}
                   conversationsLoading={conversationsResource.loading}

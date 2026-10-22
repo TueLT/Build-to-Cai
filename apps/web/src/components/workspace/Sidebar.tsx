@@ -164,6 +164,8 @@ interface SidebarProps {
   inboxCount?: number;
   /** Agent đích thật (GET /agents). */
   agents: AgentOption[];
+  /** Danh bạ đã tải và viewer chưa chạy được agent nào (`hasNoAgentAccess`): mục agent nói rõ thay vì để trống. */
+  noAgentAccess?: boolean;
   activeConversationId?: string | null;
   conversations: ConversationView[];
   conversationsLoading: boolean;
@@ -214,6 +216,7 @@ const SidebarView: React.FC<SidebarProps> = ({
   pendingTaskCount,
   inboxCount,
   agents,
+  noAgentAccess = false,
   activeConversationId,
   onSelectConversation, conversations, conversationsLoading, conversationsError, onReloadConversations, onNewConversation,
   onDeleteConversation, onRenameConversation, onOpenSearch, onSendFeedback, isMobileOpen, onCloseMobile, onToggleSidebar, showAdmin = false, showSettings = false, showTickets = false, navPending = false, resizeHandle,
@@ -650,10 +653,14 @@ const SidebarView: React.FC<SidebarProps> = ({
             ? <div aria-busy="true"><span role="status" className="sr-only">{t('nav.loadingConversations')}</span></div>
             : <LoadingRegion loading label={t('nav.loadingConversations')}
               skeleton={<SkeletonList rows={4} className="space-y-0.5" rowClassName="flex min-h-9 items-center px-3 py-2" />} />)}
-          {/* 403 khi chưa chạy được agent nào (tài khoản chưa được gắn role): lời nhắn chờ cấp quyền, không phải lỗi. */}
+          {/* 403 khi chưa chạy được agent nào (tài khoản chưa được gắn role): lời nhắn chờ cấp quyền, không phải lỗi. Danh
+              sách hội thoại đọc được nhưng không có agent nào chạy được và không có hội thoại nào: cùng lời nhắn, không để mục
+              trống dưới tiêu đề. */}
           {isAgentsSectionOpen && !rail && conversationsError && (conversationsError.kind === 'forbidden' && shownAgents.length === 0
             ? <NoAccessNotice compact />
             : <ApiErrorBanner error={conversationsError} onRetry={onReloadConversations} />)}
+          {isAgentsSectionOpen && !rail && !conversationsError && !conversationsLoading && noAgentAccess
+            && shownAgents.length === 0 && otherConversations.length === 0 && <NoAccessNotice compact />}
 
           {isAgentsSectionOpen && (pinnedRows.length > 0 || draggingAgentId || draggingPinnedId) && (
             <div

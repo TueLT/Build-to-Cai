@@ -50,6 +50,24 @@ describe('hội thoại trong sidebar (Spec 020)', () => {
   });
 });
 
+describe('thành viên chưa được cấp quyền agent nào (polish bước 8)', () => {
+  it('mục "Agent & cuộc trò chuyện" nói rõ chưa được cấp quyền thay vì để trống dưới tiêu đề', () => {
+    render(
+      <MemoryRouter>
+        <Sidebar
+          currentPage="workspace" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]}
+          onLogout={vi.fn()} pendingTaskCount={0} agents={[{ ...AGENT, can_execute: false }]} noAgentAccess
+          conversations={[]} conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
+          onNewConversation={vi.fn()} onSelectConversation={vi.fn()}
+          isMobileOpen={false} onCloseMobile={vi.fn()} onToggleSidebar={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+    const section = screen.getByRole('region', { name: 'Agent & cuộc trò chuyện' });
+    expect(within(section).getByRole('status')).toHaveTextContent('Chưa được cấp quyền dùng agent nào');
+  });
+});
+
 describe('trạng thái ở thanh bên (Spec 140 §6, AC-3)', () => {
   function renderWith(conversations: ConversationView[], inboxCount = 0) {
     render(
