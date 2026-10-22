@@ -218,6 +218,15 @@ khoảng 150–230 kết nối PostgreSQL nên cần `max_connections` ≥ 300 (
 chí "số đo tin được" (độ trễ vòng sự kiện của chính bộ tạo tải): không đạt thì số đo không dùng được, không phải API chậm.
 Máy local chạy chung PostgreSQL, API, worker và bộ tạo tải nên kết quả bi quan hơn AWS; kết quả và cỡ AWS ở Spec 150 §7.
 
+Lời gọi của mỗi trang (`PAGES`, `WATCH`, `AFTER_RUN` trong `tools/load/run.py`) phải khớp web app: ghi lại sau mỗi thay đổi
+cách web gọi API, rồi sửa các bộ đó theo số in ra.
+
+```shell
+npm run test:load -- --orgs 3 --serve                # DB + API :8100 + worker, giữ tới Ctrl-C
+VITE_CAI_TEST_PERSONAS=1 npm run build && CAI_API_PROXY=http://127.0.0.1:8100 npm run preview -w apps/web
+node tools/load/record-pages.mjs                     # lời gọi theo trang → .local/load/pages.json
+```
+
 ### Eval agent (Spec 123)
 
 ```shell

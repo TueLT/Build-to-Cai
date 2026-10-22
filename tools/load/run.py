@@ -1,7 +1,7 @@
 """Kiểm tải A7 (Spec 150) trên stack local: N org hoạt động, R run cùng lúc, p95 của API không chờ model.
 
 `npm run test:load -- [--orgs 100] [--runs 20] [--duration 300] [--warmup 60] [--turn-seconds 4] [--workers <R>]
-[--worker-processes 8] [--api-processes 2] [--skip-prepare]` (= `uv run --directory backend python ../tools/load/run.py`). Cần PostgreSQL (mặc
+[--worker-processes 8] [--api-processes 2] [--skip-prepare] [--serve]` (= `uv run --directory backend python ../tools/load/run.py`). Cần PostgreSQL (mặc
 định cluster local cổng 5433, DB `cai_load`; đổi bằng `CAI_LOAD_DATABASE_URL`). Không gọi model hay dịch vụ ngoài.
 
 1. Dựng DB (tools/load/prepare_db.py: migrate head, seed N org từ Template fixture `_sample`) trừ khi `--skip-prepare`.
@@ -19,7 +19,8 @@
 5. Ghi `.local/load/report.json` và `report.md`; exit 1 khi p95 vượt `--p95-ms`, lỗi (5xx, mạng) vượt `--max-error-rate`,
    có run hỏng, hoặc request chờ runner quá `--max-queue-wait` giây (p95 của request chờ lâu nhất).
 
-Log API/worker ở `.local/load/*.log`.
+Log API/worker ở `.local/load/*.log`. `--serve` chỉ làm bước 1–2 rồi giữ stack tới Ctrl-C, để ghi lại lời gọi của web app
+bằng `tools/load/record-pages.mjs` (docs/development.md).
 """
 
 import argparse
@@ -592,6 +593,22 @@ def wait_ready(port: int, stack: Stack, timeout: float = 90) -> None:
     raise RuntimeError(f"API không sẵn sàng sau {timeout:.0f} s (log ở {OUT_DIR / 'api.log'})")
 
 
+def serve(stack: Stack, port: int) -> int:
+    """Giữ stack chạy tới Ctrl-C (hoặc SIGTERM) hay tới khi một process dừng; `main` dừng stack sau đó."""
+    def interrupt(*_: object) -> None:
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, interrupt)
+    print(f"[load] stack sẵn sàng ở http://127.0.0.1:{port} (người mẫu user-load-NNN-manager); Ctrl-C để dừng", flush=True)
+    try:
+        while not stack.dead():
+            time.sleep(1)
+    except KeyboardInterrupt:
+        return 0
+    print(f"[load] process dừng: {', '.join(stack.dead())}", file=sys.stderr)
+    return 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--orgs", type=int, default=100)
@@ -612,6 +629,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-client-lag-ms", type=float, default=50.0,
                         help="ms; p95 độ trễ vòng sự kiện của client tải, vượt thì số đo không tin được")
     parser.add_argument("--skip-prepare", action="store_true", help="dùng lại DB đã seed từ lần trước")
+    parser.add_argument("--serve", action="store_true",
+                        help="chỉ dựng DB và chạy stack tới Ctrl-C (ghi lời gọi của web app, tools/load/record-pages.mjs)")
     args = parser.parse_args(argv)
     args.workers = args.workers or args.runs
     if args.warmup >= args.duration:
@@ -638,6 +657,8 @@ def main(argv: list[str] | None = None) -> int:
                         {"CAI_WORKER_PROCESSES": str(count),
                          "CAI_WORKER_HEARTBEAT_FILE": str(OUT_DIR / f"worker-{task}.heartbeat")})
         wait_ready(args.api_port, stack)
+        if args.serve:
+            return serve(stack, args.api_port)
         print(f"[load] stack sẵn sàng: API :{args.api_port} ({args.api_processes} process), {args.workers} runner trong "
               f"{len(worker_tasks(args.workers, args.worker_processes))} task worker; tải {args.duration} s với "
               f"{args.orgs} org và {args.runs} yêu cầu song song")
@@ -648,7 +669,7 @@ def main(argv: list[str] | None = None) -> int:
         stack.stop()
     commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=REPO_ROOT, capture_output=True,
                             text=True).stdout.strip()
-    config = {**{key: value for key, value in vars(args).items() if key != "skip_prepare"},
+    config = {**{key: value for key, value in vars(args).items() if key not in {"skip_prepare", "serve"}},
               "cpus": os.cpu_count(), "commit": commit}
     report = {"finished_at": datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC"), "config": config,
               "result": summarize(totals, args, args.duration - args.warmup),

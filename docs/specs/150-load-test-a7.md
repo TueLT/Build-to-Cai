@@ -19,10 +19,10 @@ AWS (vòng 2: cần đăng nhập thật thay cho X-Dev-User, xem §6).
 
 ## Phạm vi file/module
 
-`tools/load/` (prepare_db.py, run.py, model-scripts/), `backend/harness/runtime/scripted_model.py` (trường `latency_ms`,
-chỉ ở `CAI_ENV=test`), `package.json` (`test:load`), `docs/development.md`. Sửa nút thắt tìm được (§7.2):
-`backend/persistence/tenancy.py`, `backend/api/dev_identity.py`, `backend/api/stream.py`, `backend/task_services/stream.py`,
-`backend/task_services/platform.py`, `backend/task_services/agent_configuration.py`,
+`tools/load/` (prepare_db.py, run.py, record-pages.mjs, model-scripts/), `backend/harness/runtime/scripted_model.py`
+(trường `latency_ms`, chỉ ở `CAI_ENV=test`), `package.json` (`test:load`), `docs/development.md`. Sửa nút thắt tìm được
+(§7.2): `backend/persistence/tenancy.py`, `backend/api/dev_identity.py`, `backend/api/stream.py`,
+`backend/task_services/stream.py`, `backend/task_services/platform.py`, `backend/task_services/agent_configuration.py`,
 `backend/task_services/template_changes.py`, `apps/web/src/api/useApiResource.ts`.
 
 ## 1. Mô hình tải
@@ -35,11 +35,13 @@ theo hàng đợi trên mỗi worker (AWS, https://docs.aws.amazon.com/autoscali
   người đang mở app: một kết nối SSE `/api/v1/stream` (như web app) và các trang mở cách nhau trung bình `--think` giây
   (phân phối mũ, mặc định 10 s): tải lại trang, trang chính, hội thoại gần nhất, Công việc, Thành viên, Kết nối.
 - **Lời gọi của mỗi trang** ghi bằng trình duyệt trên bản build production của web app (trưởng vận hành của `_sample`),
-  không đoán từ code; ghi lại mỗi khi web app đổi cách gọi. Bản 22/10/2026 (sau §7.2 mục 5, ghi lại sau khi main thêm
-  agent ẩn và đánh dấu đã đọc của Spec 140 §6, xuất dữ liệu của Spec 113): tải lại trang 30 lời gọi (khung app, gồm 3 lời
-  gọi cấu hình agent, 6 lời gọi dò quyền trả 403 cho người thường và một lượt đọc lại khi SSE `ready`), trang chính trong
-  app 9, Thành viên 3, Kết nối 6. Mở một hội thoại thì báo đã đọc tới tin cuối (`POST /conversations/{id}/read`). Như trình duyệt, mỗi người một client HTTP, lời gọi của một lượt gửi
-  song song, tối đa 6 một lúc (HTTP/1.1), kết nối rảnh bỏ trước keep-alive 5 s của uvicorn.
+  không đoán từ code; ghi lại mỗi khi web app đổi cách gọi (`tools/load/record-pages.mjs` trên stack `--serve`,
+  docs/development.md). Bản 22/10/2026 (sau §7.2 mục 5, ghi lại sau khi main thêm agent ẩn và đánh dấu đã đọc của Spec
+  140 §6, xuất dữ liệu của Spec 113): tải lại trang 30 lời gọi (khung app, gồm 3 lời gọi cấu hình agent, 6 lời gọi dò
+  quyền trả 403 cho người thường và một lượt đọc lại khi SSE `ready`), trang chính trong app 9, Thành viên 3, Kết nối 6.
+  Mở một hội thoại thì báo đã đọc tới tin cuối (`POST /conversations/{id}/read`). Như trình duyệt, mỗi người một client
+  HTTP, lời gọi của một lượt gửi song song, tối đa 6 một lúc (HTTP/1.1), kết nối rảnh bỏ trước keep-alive 5 s của
+  uvicorn.
 - **Run cùng lúc**: R vòng (mặc định 20) gửi yêu cầu cho agent điều phối; mỗi yêu cầu giao việc cho agent con, agent con gọi
   tool `metrics_query`, agent điều phối stream câu trả lời. Trong lúc run chạy, web app đọc lại các GET đang mở mỗi khi SSE
   báo event bền (trình duyệt ghi được khoảng một lượt 10 lời gọi mỗi giây: hội thoại, request, luồng, tin, tóm tắt, thông
