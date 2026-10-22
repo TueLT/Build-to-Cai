@@ -289,6 +289,18 @@ function MyConnectorCard({ item, showName, devUser, onLink, onUnlink, onAccounts
             {!item.enabled && <span className="badge">{t('connections.my.disabledByAdmin')}</span>}
           </p>
         </div>
+        {/* Một tài khoản: nút nằm cùng hàng với trạng thái (điện thoại thì xuống dòng), không đứng riêng một hàng trống. */}
+        {!multi && (
+          <div className="ml-auto flex gap-2">
+            {account.status !== 'not_connected' && (
+              <button type="button" className="btn" onClick={onUnlink}>{t('connections.disconnect')}</button>
+            )}
+            <button type="button" className="btn primary" onClick={() => onLink()}>
+              {account.status === 'reauth_required' ? t('connections.account.reconnect')
+                : writeMissing ? t('connections.account.reconnectForWrite') : t('connections.connect')}
+            </button>
+          </div>
+        )}
       </div>
       {writeMissing && <p role="note" className="text-xs text-[var(--amber,inherit)]">{t('connections.account.writeMissing')}</p>}
       {item.enabled && (item.tool_ids ?? []).length > 0 && (
@@ -299,19 +311,9 @@ function MyConnectorCard({ item, showName, devUser, onLink, onUnlink, onAccounts
           </ul>
         </div>
       )}
-      {multi ? (
+      {multi && (
         <ConnectedAccounts scope="my" connectorId={item.connector_id} connectorName={item.name}
           accounts={account.accounts ?? []} devUser={devUser} onLink={onLink} onChanged={onAccountsChanged} />
-      ) : (
-        <div className="flex justify-end gap-2">
-          {account.status !== 'not_connected' && (
-            <button type="button" className="btn" onClick={onUnlink}>{t('connections.disconnect')}</button>
-          )}
-          <button type="button" className="btn primary" onClick={() => onLink()}>
-            {account.status === 'reauth_required' ? t('connections.account.reconnect')
-              : writeMissing ? t('connections.account.reconnectForWrite') : t('connections.connect')}
-          </button>
-        </div>
       )}
     </section>
   );
@@ -471,7 +473,7 @@ function AdminConnectorsSection({ devUser, navigate, onNotice, autoConnectId, on
           {needle ? t('connections.noMatch') : t('connections.yoursEmpty')}
         </p>
       ) : (
-        <ul className="grid gap-3 md:grid-cols-2" aria-label={t('connections.listLabel')}>
+        <ul className="grid grid-cols-1 gap-3 md:grid-cols-2" aria-label={t('connections.listLabel')}>
           {shown.map((item) => (
             <li key={item.connector_id}>
               <ConnectorSummary item={item} onOpen={() => setDetail(item.connector_id)} onConnect={() => connect(item)} />
