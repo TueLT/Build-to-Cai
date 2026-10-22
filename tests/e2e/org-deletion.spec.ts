@@ -87,6 +87,7 @@ test('J6: xuất dữ liệu tổ chức, lên lịch xóa, hủy, lên lịch l
     await expect(page.getByText(/^Đã lên lịch xóa tổ chức vào /)).toBeVisible();
     await expect(deletion.getByText(/^Tổ chức sẽ bị xóa vĩnh viễn vào /)).toBeVisible();
     await expect(deletion.getByText(new RegExp(`Lên lịch bởi ${NAME} lúc `))).toBeVisible();
+    await deletion.getByRole('button', { name: 'Hủy lịch xóa' }).scrollIntoViewIfNeeded();
     await expectNoAxeViolations(page);
     await page.screenshot({ path: testInfo.outputPath('org-deletion-scheduled.png'), fullPage: true });
 
@@ -124,5 +125,6 @@ test('J6: xuất dữ liệu tổ chức, lên lịch xóa, hủy, lên lịch l
     await expect(page).toHaveURL(/\/login/);
     await signInWithGoogle(page);
     await expect(page).toHaveURL(/\/signup$/);
+    await expect(page.getByRole('form', { name: 'Tạo tổ chức' })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('org-deletion-after-purge.png'), fullPage: true });
   });
