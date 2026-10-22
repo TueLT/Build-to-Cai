@@ -17,8 +17,8 @@ from persistence.rls import disable_org_rls, enable_org_rls
 
 TABLES = ("computer_sessions", "computer_profiles", "computer_actions", "computer_saved_logins", "computer_policies")
 
-revision = "0087"
-down_revision = "0086"
+revision = "0088"
+down_revision = "0087"
 branch_labels = None
 depends_on = None
 
