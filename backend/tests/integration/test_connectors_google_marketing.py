@@ -8,7 +8,9 @@ Google). Danh mục khai `google-ads`, `google-analytics`, `youtube`, `search-co
 
 import httpx2
 import pytest
+from sqlalchemy import select
 
+from persistence.schema import audit_events
 from task_services import connectors as connectors_module
 from tests.connector_support import TOOLS, consent_links, load_tool_module
 from tests.mcp_support import use_directory
@@ -129,3 +131,33 @@ def test_enable_rejects_tools_of_another_entry(marketing_connectors):
     assert response.json()["enabled"] is True
     response = enable(client, headers, ANALYTICS, ["google_analytics_properties", "google_analytics_report"])
     assert response.status_code == 200, response.text
+
+
+def test_admin_sets_spend_cap_on_an_ad_account(marketing_connectors, engine):
+    """Spec 135: trần tháng của tài khoản quảng cáo đi qua cAI tới server, hiện ở tài sản, có audit; chỉ admin."""
+    client, headers, running = marketing_connectors
+    admin = headers(ADMIN_B)
+    link(client, headers, running, ADS)
+    [shop] = [item for item in client.get(f"{BASE}/{ADS}/assets", headers=admin).json()["assets"]
+              if item["id"] == sim.SHOP_CUSTOMER]
+    assert shop["monthly_cap"] is None and shop["currency"] == "VND"
+    url = f"{BASE}/{ADS}/spend-caps/{sim.SHOP_CUSTOMER}"
+    response = client.put(url, json={"monthly_cap": 5_000_000}, headers=admin)
+    assert response.status_code == 200, response.text
+    assert response.json() == {"connector_id": ADS, "ad_account_id": sim.SHOP_CUSTOMER, "monthly_cap": 5_000_000,
+                               "currency": "VND"}
+    [shop] = [item for item in client.get(f"{BASE}/{ADS}/assets", headers=admin).json()["assets"]
+              if item["id"] == sim.SHOP_CUSTOMER]
+    assert shop["monthly_cap"] == 5_000_000
+    assert client.put(url, json={"monthly_cap": -5}, headers=admin).status_code == 422
+    assert client.put(url, json={}, headers=admin).status_code == 422
+    unknown = client.put(f"{BASE}/{ADS}/spend-caps/9999999999", json={"monthly_cap": 1}, headers=admin)
+    assert unknown.status_code == 404, unknown.text
+    assert client.put(url, json={"monthly_cap": 1}, headers=headers(DESK_HEAD)).status_code == 403
+    cleared = client.put(url, json={"monthly_cap": None}, headers=admin)
+    assert cleared.status_code == 200 and cleared.json()["monthly_cap"] is None
+    with engine.connect() as conn:
+        rows = conn.execute(select(audit_events.c.actor_id, audit_events.c.resource_id, audit_events.c.reason_code)
+                            .where(audit_events.c.org_id == ORG_B, audit_events.c.event == "connector.spend_cap_set")
+                            .order_by(audit_events.c.created_seq)).all()
+    assert [tuple(row) for row in rows] == [(ADMIN_B, sim.SHOP_CUSTOMER, ADS)] * 2

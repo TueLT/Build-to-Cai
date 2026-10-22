@@ -21,6 +21,9 @@ Kết nối:
 - **Mọi lệnh ghi chờ người duyệt.** Hai mục khai `human_approval: true` trong danh mục: đăng bài, trả lời khách, ẩn/xóa,
   tạo/bật chiến dịch, đổi ngân sách luôn hiện thẻ duyệt (nội dung, ai nhìn thấy, khoản chi), kể cả khi Template khai
   `approval: auto`. Chiến dịch mới luôn ở trạng thái tạm dừng.
+- **Trần chi tiêu (Spec 135).** Ở Kết nối › tài sản của tài khoản, admin đặt trần một tháng cho từng tài khoản quảng
+  cáo: connector từ chối mọi thay đổi có khoản chi cam kết vượt trần (tạo, bật chiến dịch, đổi ngân sách), kể cả khi
+  đã duyệt; thẻ duyệt hiện trần. Mỗi thay đổi kiểm riêng; giới hạn tài khoản của chính nền tảng vẫn chặn tổng.
 - **Token hệ thống của doanh nghiệp (khuyên dùng).** Facebook Login for Business cấp token của *system user* của doanh
   nghiệp (BISU): không hết hạn, chỉ thấy Page/Instagram/tài khoản quảng cáo doanh nghiệp đã chọn lúc đăng nhập. Token
   người dùng (cấu hình loại "User access token") hết hạn sau khoảng 60 ngày, trang Kết nối báo "Sắp hết hạn" trước 7

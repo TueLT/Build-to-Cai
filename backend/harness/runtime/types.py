@@ -127,7 +127,9 @@ class ToolCallError(_Model):
                   # Spec 130 §9.4: server báo lệnh ghi đã gửi mà không rõ kết quả (effect thành `unconfirmed`).
                   "outcome_unknown",
                   # Spec 111 §6: URL của đối số `url_args` chưa có trong tin requester/dữ liệu đã đọc (không gọi server).
-                  "url_not_seen"]
+                  "url_not_seen",
+                  # Spec 135: connector server từ chối lệnh ghi có khoản chi vượt trần admin đặt (không gọi nền tảng).
+                  "spend_cap_exceeded"]
     message: str
 
 

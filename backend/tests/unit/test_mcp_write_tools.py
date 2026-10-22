@@ -396,6 +396,24 @@ def test_remote_outcome_unknown_is_unconfirmed(sample, writer, monkeypatch, remo
     assert direct.error.code == "tool_error"
 
 
+def test_remote_spend_cap_refusal_keeps_its_code(sample, writer, monkeypatch):
+    """Spec 135: connector từ chối lệnh ghi vượt trần chi tiêu → effect thất bại với mã `spend_cap_exceeded` (thẻ duyệt
+    nói rõ lý do), lời giải thích của server đi trong limitations để model giảm ngân sách."""
+    import integrations.mcp_gateway as gateway_module
+    from mcp.types import CallToolResult, TextContent
+
+    def answer(*args, **kwargs):
+        text = '{"error": {"code": "spend_cap_exceeded", "message": "khoản chi vượt trần 5.000.000 VND"}}'
+        return CallToolResult(content=[TextContent(type="text", text=text)], is_error=True)
+
+    monkeypatch.setattr(gateway_module, "call_tool", answer)
+    gw, audit, _ = gateway(sample)
+    outcome = write(gw)
+    assert outcome.dispatched and not outcome.unconfirmed
+    assert outcome.result.error.code == "spend_cap_exceeded" and audit[-1].result == "spend_cap_exceeded"
+    assert any("5.000.000 VND" in note for note in outcome.result.limitations)
+
+
 @pytest.mark.parametrize(("remote", "reason"), [("account_not_connected", "not_connected"),
                                               ("account_reauth_required", "reauth_required"),
                                               ("google_not_connected", "not_connected"),

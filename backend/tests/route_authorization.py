@@ -446,6 +446,9 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     ("GET", f"{V1}/connectors/{{connector_id}}/assets"): Expectation(403, f"{V1}/connectors/google-workspace/assets"),
     ("POST", f"{V1}/connectors/{{connector_id}}/accounts/{{account_id}}/picker-link"): Expectation(
         403, f"{V1}/connectors/google-workspace/accounts/0123456789abcdef/picker-link"),
+    # Spec 135: trần chi tiêu của tài khoản quảng cáo — connector.manage, kiểm trước khi gọi server.
+    ("PUT", f"{V1}/connectors/{{connector_id}}/spend-caps/{{ad_account_id}}"): Expectation(
+        403, f"{V1}/connectors/google-workspace/spend-caps/act_1001", {"monthly_cap": 5000000}),
     ("POST", f"{V1}/connectors/{{connector_id}}/enable"): Expectation(
         403, f"{V1}/connectors/servicedesk/enable",
         {"expected_template_version": 1, "manifest_digest": "sha256:x", "tools": ["lookup_ticket"]}),

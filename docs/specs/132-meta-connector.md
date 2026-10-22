@@ -61,7 +61,7 @@ Sản phẩm cùng loại (Hootsuite, Buffer, Meta Business Suite, Grok/ChatGPT 
 - Nhắn tin Messenger / Instagram Direct / WhatsApp (cần quyền `pages_messaging` và review riêng): spec sau.
 - Tạo nhóm quảng cáo, mẫu quảng cáo (creative), đối tượng, Conversions API, Lead Ads: spec sau; agent tạo chiến dịch
   tạm dừng, người làm tiếp trong Ads Manager.
-- Trần chi tiêu theo tháng ở cổng effect: Spec 135 (đọc khối `spend` của bản xem trước, §4).
+- Trần chi tiêu theo tháng: [Spec 135](135-ad-spend-caps.md) (connector server chặn theo khối `spend` của bản xem trước, §4).
 - Đơn Business Verification và App Review, cấu hình Login for Business trên app thật: owner action (bước 6, round 2),
   bộ hồ sơ ở Spec 136.
 

@@ -21,6 +21,9 @@ trang Kết nối, mỗi mục một app TikTok riêng:
 - **Mọi lệnh ghi chờ người duyệt.** Hai mục khai `human_approval: true`: đăng bài, gửi bản nháp, tạo/bật chiến dịch, đổi
   ngân sách luôn hiện thẻ duyệt (tài khoản sẽ đăng, quyền riêng tư, link nội dung, nhãn quảng bá, khoản chi), kể cả khi
   Template khai `approval: auto`. Chiến dịch mới luôn ở trạng thái tắt.
+- **Trần chi tiêu (Spec 135).** Ở Kết nối › tài sản của tài khoản, admin đặt trần một tháng cho từng tài khoản quảng
+  cáo: connector từ chối mọi thay đổi có khoản chi cam kết vượt trần (tạo, bật chiến dịch, đổi ngân sách), kể cả khi
+  đã duyệt; thẻ duyệt hiện trần. Mỗi thay đổi kiểm riêng; giới hạn tài khoản của chính nền tảng vẫn chặn tổng.
 - **App chưa qua audit chỉ đăng được bài riêng tư.** TikTok giới hạn app mới: mọi bài đăng qua API là `SELF_ONLY` (chỉ
   mình tôi) và chỉ lên tài khoản đặt riêng tư, số người dùng đăng bài mỗi ngày có trần thấp. Thẻ duyệt chặn sẵn lệnh
   công khai khi `CAI_TIKTOK_APP_AUDITED` chưa bật. Gửi bản nháp vào hộp thư không cần audit.

@@ -2639,6 +2639,23 @@ export const vi = {
           unverified: 'Chưa xác minh',
         },
       },
+      // Spec 135: trần chi tiêu tháng của tài khoản quảng cáo, connector server tự chặn.
+      spendCap: {
+        none: 'Chưa đặt trần chi tiêu',
+        value: 'Trần chi tiêu: {{amount}} một tháng',
+        set: 'Đặt trần chi tiêu',
+        change: 'Đổi',
+        setFor: 'Đặt trần chi tiêu cho {{name}}',
+        changeFor: 'Đổi trần chi tiêu của {{name}}',
+        label: 'Trần chi tiêu một tháng ({{currency}})',
+        preview: '= {{amount}} một tháng',
+        hint: 'Agent không tạo, bật chiến dịch hay đặt ngân sách có thể chi quá mức này trong một tháng trên tài khoản quảng cáo này. Mỗi thay đổi được kiểm riêng; giới hạn tài khoản của chính nền tảng vẫn chặn tổng.',
+        save: 'Lưu trần',
+        remove: 'Bỏ trần',
+        cancel: 'Hủy',
+        saved: 'Đã lưu trần chi tiêu: {{amount}} một tháng',
+        removed: 'Đã bỏ trần chi tiêu',
+      },
       // Spec 131 §5: trang chọn file Google Drive (Google Picker) cho tài khoản dùng `drive.file`.
       picker: {
         open: 'Chọn file cho cAI',
@@ -3061,6 +3078,7 @@ export const vi = {
       callId: 'Lần gọi',
       resultDigest: 'Digest kết quả',
       unconfirmed: 'Đã gửi lời gọi tới máy chủ nhưng chưa xác nhận được kết quả. Platform không tự gọi lại: hãy kiểm tra trên hệ thống đích.',
+      spendCapRefused: 'Máy chủ connector từ chối vì khoản chi vượt trần chi tiêu admin đặt; không có gì được gửi tới nền tảng quảng cáo.',
       preview: {
         title: 'Xem trước thay đổi',
         intro: 'Máy chủ xem trước lúc đề xuất (chưa ghi gì). Dữ liệu ở nhà cung cấp có thể đổi trước khi duyệt; kết quả thật nằm ở trạng thái gọi tool.',
@@ -3073,6 +3091,7 @@ export const vi = {
         noChanges: 'Không có ô nào thay đổi.',
         truncated: 'Chỉ hiện {{shown}} / {{total}} thay đổi.',
         blocked: 'Máy chủ sẽ từ chối lời gọi này ({{code}}): {{message}}',
+        blockedSpendCap: 'Vượt trần chi tiêu admin đặt ({{amount}} một tháng): duyệt sẽ không chạy được. Giảm ngân sách, hoặc nhờ admin nâng trần ở Kết nối.',
         unavailable: 'Không lấy được bản xem trước ({{code}}); vẫn duyệt được theo đối số bên dưới.',
         notSupported: 'Tool này không có bản xem trước; hãy duyệt theo đối số bên dưới.',
         target: 'Vùng',
@@ -3087,6 +3106,7 @@ export const vi = {
           lifetime: '{{amount}} cho cả chiến dịch',
           monthlyMax: 'Tối đa khoảng {{amount}} mỗi tháng',
           cap: 'Trần chi của tài khoản: {{amount}}',
+          caiCap: 'Trần chi tiêu admin đặt: {{amount}} một tháng',
           spent: 'Tài khoản đã chi: {{amount}}',
         },
       },

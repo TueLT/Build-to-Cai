@@ -4,6 +4,7 @@ import {
   asApiError,
   ApiError,
   listConnectorAssets,
+  setConnectorSpendCap,
   setDefaultConnectorAccount,
   startConnectorPicker,
   unlinkConnectorAccount,
@@ -11,16 +12,17 @@ import {
   type ConnectedAccountView,
   type ConnectorAssetsView,
 } from '../../api/client';
-import { formatDateTime } from '../../lib/locale';
+import { formatDateTime, formatMoney } from '../../lib/locale';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
-import { toast } from '../common/Toaster';
+import { toast, toastSuccess } from '../common/Toaster';
 import { isOAuthReturnMessage, openConnectWindow, type OAuthReturn } from './connectWindow';
 
 /**
  * Danh sách tài khoản đã kết nối của một connector (Spec 130 §9.2, north star AP-2/AP-3/AP-10): mỗi tài khoản có nhãn
  * (email, tên Page…), dấu mặc định, trạng thái sức khỏe bằng chữ và gợi ý việc cần làm; thao tác Kết nối lại đúng tài
  * khoản đó, Đặt làm mặc định, Ngắt một tài khoản (xác nhận ngay trong dòng, nói rõ cái gì được giữ lại), Thêm tài khoản.
- * Tài khoản của org có tài sản (Page, Instagram, tài khoản quảng cáo… Spec 132) thì mở được danh sách tài sản ngay dưới dòng.
+ * Tài khoản của org có tài sản (Page, Instagram, tài khoản quảng cáo… Spec 132) thì mở được danh sách tài sản ngay dưới dòng;
+ * tài khoản quảng cáo có trần chi tiêu tháng admin đặt ngay trên dòng tài sản (Spec 135).
  * Connector có trang chọn file (`picker`, Spec 131 §5: Google Drive với `drive.file`) thêm nút "Chọn file cho cAI" trên
  * từng tài khoản: trang chọn file của server mở ở cửa sổ con, chọn xong danh sách file đã chọn mở ngay dưới dòng.
  *
@@ -319,6 +321,13 @@ function AccountAssets({ scope, connectorId, accountId, label, count, devUser, p
                     {asset.status && (
                       <span className={`badge ${GOOD_STATUS.has(asset.status) ? 'green' : 'amber'}`}>{statusOf(asset.status)}</span>
                     )}
+                    {scope === 'org' && !picker && asset.currency && !NO_CAP_KINDS.has(asset.kind ?? '') && (
+                      <SpendCap connectorId={connectorId} devUser={devUser} asset={asset}
+                        onSaved={(cap) => setView((current) => current && {
+                          ...current,
+                          assets: current.assets.map((item) => (item.id === asset.id ? { ...item, monthly_cap: cap } : item)),
+                        })} />
+                    )}
                   </li>
                 ))}
               </ul>
@@ -330,6 +339,94 @@ function AccountAssets({ scope, connectorId, accountId, label, count, devUser, p
         </div>
       )}
     </div>
+  );
+}
+
+/** Số tiền admin gõ theo kiểu Việt hay Anh: dấu chấm/phẩy/khoảng trắng đứng trước đúng 3 chữ số là dấu nhóm nghìn
+ * (`5.000.000`, `5,000,000`, `5 000 000`), dấu còn lại là dấu thập phân (`25,50`, `25.50`). Sai dạng → null. */
+export function parseAmount(value: string): number | null {
+  const text = value.trim().replace(/[\s.,](?=\d{3}(\D|$))/g, '').replace(',', '.');
+  if (!/^\d+(\.\d+)?$/.test(text)) return null;
+  return Number(text);
+}
+
+/** Tài sản có tiền tệ nhưng không chạy chiến dịch (tài khoản người quản lý Google Ads): không có trần chi tiêu. */
+const NO_CAP_KINDS = new Set(['google_ads_manager']);
+
+/**
+ * Trần chi tiêu tháng của một tài khoản quảng cáo (Spec 135): connector server từ chối mọi thay đổi agent đề xuất (tạo,
+ * bật chiến dịch, đổi ngân sách) có khoản chi cam kết một tháng vượt trần; thẻ duyệt hiện trần. Sửa ngay trong dòng.
+ */
+function SpendCap({ connectorId, devUser, asset, onSaved }: {
+  connectorId: string; devUser: string; asset: ConnectorAssetsView['assets'][number];
+  onSaved: (cap: number | null) => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const cap = asset.monthly_cap ?? null;
+  const money = (amount: number) => formatMoney(amount, asset.currency, i18n.language);
+  // Trần hiện tại điền vào ô theo cách nhóm nghìn của ngôn ngữ giao diện (`5.000.000`), parseAmount đọc lại được.
+  const grouped = (amount: number) => new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 2 }).format(amount);
+  const inputId = `spend-cap-${connectorId}-${asset.id}`;
+  const parsed = parseAmount(value);
+  const valid = parsed != null && parsed > 0 && parsed <= 1e12;
+
+  const save = async (next: number | null) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const stored = await setConnectorSpendCap(connectorId, asset.id, next, { devUser });
+      onSaved(stored.monthly_cap ?? null);
+      setEditing(false);
+      toastSuccess(stored.monthly_cap != null
+        ? t('connections.accounts.spendCap.saved', { amount: formatMoney(stored.monthly_cap, stored.currency ?? asset.currency, i18n.language) })
+        : t('connections.accounts.spendCap.removed'));
+    } catch (cause) {
+      setError(asApiError(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!editing) {
+    return (
+      <span className="flex basis-full flex-wrap items-center gap-2">
+        <span className={cap != null ? '' : 'text-[var(--muted-foreground)]'} data-testid="spend-cap">
+          {cap != null ? t('connections.accounts.spendCap.value', { amount: money(cap) }) : t('connections.accounts.spendCap.none')}
+        </span>
+        <button type="button" className="btn small ghost" onClick={() => { setValue(cap != null ? grouped(cap) : ''); setEditing(true); }}
+          aria-label={t(cap != null ? 'connections.accounts.spendCap.changeFor' : 'connections.accounts.spendCap.setFor', { name: asset.name || asset.id })}>
+          {t(cap != null ? 'connections.accounts.spendCap.change' : 'connections.accounts.spendCap.set')}
+        </button>
+      </span>
+    );
+  }
+  return (
+    <form className="basis-full space-y-1.5 border-t border-[var(--border)] pt-1.5"
+      onSubmit={(event) => { event.preventDefault(); if (valid) void save(parsed); }}>
+      <label htmlFor={inputId} className="block font-medium">
+        {t('connections.accounts.spendCap.label', { currency: asset.currency })}
+      </label>
+      <div className="flex flex-wrap items-center gap-2">
+        <input id={inputId} className="control w-40" inputMode="decimal" autoComplete="off" value={value} autoFocus
+          aria-describedby={`${inputId}-hint`} onChange={(event) => setValue(event.target.value)} />
+        <button type="submit" className="btn small primary" disabled={!valid || busy}>{t('connections.accounts.spendCap.save')}</button>
+        {cap != null && (
+          <button type="button" className="btn small ghost" disabled={busy} onClick={() => void save(null)}>
+            {t('connections.accounts.spendCap.remove')}
+          </button>
+        )}
+        <button type="button" className="btn small ghost" disabled={busy} onClick={() => { setEditing(false); setError(null); }}>
+          {t('connections.accounts.spendCap.cancel')}
+        </button>
+      </div>
+      {valid && <p className="text-[var(--muted-foreground)]">{t('connections.accounts.spendCap.preview', { amount: money(parsed) })}</p>}
+      <p id={`${inputId}-hint`} className="text-[var(--muted-foreground)]">{t('connections.accounts.spendCap.hint')}</p>
+      {error && <ApiErrorBanner error={error} />}
+    </form>
   );
 }
 

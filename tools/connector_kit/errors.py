@@ -18,7 +18,7 @@ Mã chung (mọi connector dựng trên kit dùng đúng các mã này; cAI đ�
 | `idempotency_conflict` | cùng idempotency key cho lời gọi ghi khác | không ghi |
 | `write_in_progress` | cùng idempotency key đang chạy ở replica khác | effect `unconfirmed` |
 | `subject_missing` | tool cá nhân thiếu header subject của cAI | lỗi cấu hình |
-| `spend_cap_*` | (chỉ cAI dùng ở cổng effect, Spec 135) | |
+| `spend_cap_exceeded` | khoản chi cam kết của lệnh ghi vượt trần tháng admin đặt cho tài khoản quảng cáo (Spec 135); không gọi nhà cung cấp | model giảm ngân sách hoặc báo người dùng nhờ admin nâng trần |
 """
 
 from typing import Any
@@ -38,6 +38,7 @@ IDEMPOTENCY_CONFLICT = "idempotency_conflict"
 WRITE_IN_PROGRESS = "write_in_progress"
 SUBJECT_MISSING = "subject_missing"
 UNSUPPORTED = "unsupported"
+SPEND_CAP_EXCEEDED = "spend_cap_exceeded"
 
 # Mã do tài khoản (không phải do người gọi): trang Kết nối đánh dấu tài khoản cần kết nối lại.
 ACCOUNT_CODES = frozenset({NOT_CONNECTED, REAUTH_REQUIRED, INSUFFICIENT_SCOPE})

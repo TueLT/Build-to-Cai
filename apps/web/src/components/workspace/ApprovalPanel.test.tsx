@@ -251,6 +251,29 @@ describe('ApprovalPanel', () => {
     expect(spend).toHaveTextContent('Chi theo ngân sách ngày');
   });
 
+  it('quảng cáo vượt trần chi tiêu admin đặt: thẻ duyệt hiện trần và câu giải thích, không mã kỹ thuật (Spec 135)', async () => {
+    renderPanel(approval({
+      proposal_id: 'run-14:proposal', action: 'google_ads_update_budget', recipient_ref: 'tool:google_ads_update_budget',
+      canonical_payload: { title: 'Đổi ngân sách', summary: 'Tăng ngân sách chiến dịch Tết',
+        fields: { campaign_id: '111', daily_budget: 300000 } },
+      tool_effect: { tool_id: 'google_ads_update_budget', connector: 'mcp', connector_id: 'google-ads',
+        remote_tool: 'google_ads_update_budget', risk_tier: 'W',
+        input_schema: { type: 'object' },
+        preview: { status: 'ok', summary: 'Đổi ngân sách ngày', target: '111', changes: [
+          { cell: 'ngân sách ngày', before: '200.000 VND', after: '300.000 VND' }], changes_total: 1,
+          changes_truncated: false, warnings: [],
+          blocked: { code: 'spend_cap_exceeded', message: 'khoản chi cam kết vượt trần' },
+          spend: { ad_account_id: '1234567890', currency: 'VND', daily_budget: 300000, lifetime_budget: null,
+            monthly_max: 9120000, account_spend_cap: null, amount_spent: null, cai_monthly_cap: 5000000, note: null } } },
+    }));
+    const preview = await screen.findByTestId('tool-preview');
+    const spend = within(preview).getByRole('group', { name: 'Khoản chi nếu duyệt' });
+    expect(spend).toHaveTextContent(/Trần chi tiêu admin đặt: 5\.000\.000\s?₫ một tháng/);
+    const blocked = within(preview).getByTestId('tool-preview-blocked');
+    expect(blocked).toHaveTextContent(/Vượt trần chi tiêu admin đặt \(5\.000\.000\s?₫ một tháng\)/);
+    expect(blocked).not.toHaveTextContent('spend_cap_exceeded');
+  });
+
   it('bài TikTok: thẻ duyệt có link mở nội dung (chỉ https), cảnh báo và lý do máy chủ sẽ từ chối (Spec 133)', async () => {
     const tiktok = (link: string) => approval({
       proposal_id: 'run-13:proposal', action: 'tiktok_publish_video', recipient_ref: 'tool:tiktok_publish_video',

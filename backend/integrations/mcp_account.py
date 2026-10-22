@@ -24,7 +24,8 @@ server nhiều product chọn đúng product):
 | `POST /admin/accounts/default` `{"account_id", "subject"?}` | đặt tài khoản mặc định |
 | `POST /admin/oauth/start` thêm `account_id` | kết nối lại đúng tài khoản đó |
 | `POST /admin/oauth/disconnect` thêm `account_id` | ngắt một tài khoản; `{"removed", "revoked", "revoked_count", "had_account"}` |
-| `GET /admin/assets?account_id=&kind=&subject=` | `{"account_id", "assets": [{id, name, kind, …}]}` |
+| `GET /admin/assets?account_id=&kind=&subject=` | `{"account_id", "assets": [{id, name, kind, …, monthly_cap?}]}` |
+| `POST /admin/spend-caps` `{"ad_account_id", "monthly_cap"}` | `{"ad_account_id", "monthly_cap", "currency"}`: trần chi tiêu tháng của một tài khoản quảng cáo (Spec 135), `null` = bỏ trần |
 | `POST /admin/picker/start` `{"account_id", "return_hint", "subject"?, "return_path"?}` | `{"picker_url", "expires_in"}`: trang chọn file của server (Spec 131 §5, chỉ mục `picker: true`) |
 | `POST /admin/oauth/forget-org` | xóa dữ liệu org ở mọi product của server: `{"removed", "revoked"}` |
 
@@ -38,6 +39,7 @@ HTTPS, chặn địa chỉ nội bộ ngoài local/test), không theo redirect, 
 """
 
 import json
+import math
 import re
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -64,6 +66,9 @@ DEFAULT_PATH = "/admin/accounts/default"
 ASSETS_PATH = "/admin/assets"
 FORGET_ORG_PATH = "/admin/oauth/forget-org"
 PICKER_START_PATH = "/admin/picker/start"
+SPEND_CAPS_PATH = "/admin/spend-caps"
+AD_ACCOUNT_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
+MAX_SPEND_CAP = 1e12
 MAX_PICKER_TTL_SECONDS = 3600
 CONNECTOR_HEADER = "X-Cai-Connector-Id"
 ACCOUNT_ID_RE = re.compile(r"^[a-f0-9]{16}$")
@@ -522,11 +527,45 @@ def list_assets(entry: DirectoryEntry, org_id: str, *, account_id: str | None = 
     for item in items[:MAX_ASSETS]:
         if not isinstance(item, dict) or not isinstance(item.get("id"), str):
             continue
-        assets.append({key: value for key, value in item.items()
-                       if key in {"id", "name", "kind", "currency", "timezone", "status", "url"}
-                       and isinstance(value, str) and len(value) <= 500})
+        asset = {key: value for key, value in item.items()
+                 if key in {"id", "name", "kind", "currency", "timezone", "status", "url"}
+                 and isinstance(value, str) and len(value) <= 500}
+        cap = _cap(item.get("monthly_cap"))
+        assets.append(asset | ({"monthly_cap": cap} if cap is not None else {}))
     found = payload.get("account_id")
     return (found if isinstance(found, str) and ACCOUNT_ID_RE.match(found) else None), assets
+
+
+def _cap(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) \
+            or not 0 < value <= MAX_SPEND_CAP:
+        return None
+    return float(value)
+
+
+def set_spend_cap(entry: DirectoryEntry, org_id: str, ad_account_id: str, monthly_cap: float | None, *,
+                  environment: str | None = None, transport: httpx2.BaseTransport | None = None) -> dict[str, Any]:
+    """Đặt (hoặc bỏ, `None`) trần chi tiêu tháng của một tài khoản quảng cáo của org (Spec 135); server chặn lệnh ghi
+    vượt trần. Lỗi: `not_found` (không phải tài sản đã tải của org, hoặc server không có trần chi tiêu),
+    `invalid_argument` (trần sai)."""
+    if not AD_ACCOUNT_RE.match(ad_account_id):
+        raise McpCallError("invalid_argument", "ad_account_id không hợp lệ")
+    if monthly_cap is not None and _cap(monthly_cap) is None:
+        raise McpCallError("invalid_argument", f"trần chi tiêu phải lớn hơn 0 và không quá {MAX_SPEND_CAP:.0f}")
+    target = _target(entry, org_id, environment)
+    status, payload = _request(target, "POST", SPEND_CAPS_PATH, body={"ad_account_id": ad_account_id,
+                                                                      "monthly_cap": monthly_cap},
+                               transport=transport, connector_id=entry.connector_id)
+    code = _remote_code(payload)
+    if status == 404:
+        raise McpCallError("not_found", "không thấy tài khoản quảng cáo này trong tài sản của org" if code
+                           else f"MCP server {target.origin} chưa hỗ trợ trần chi tiêu")
+    if status == 400 and code is not None:
+        raise McpCallError("invalid_argument", f"server từ chối trần chi tiêu ({code})")
+    payload = _checked(target, status, payload)
+    currency = payload.get("currency")
+    return {"ad_account_id": ad_account_id, "monthly_cap": _cap(payload.get("monthly_cap")),
+            "currency": currency if isinstance(currency, str) and re.fullmatch(r"[A-Z]{3}", currency) else None}
 
 
 @dataclass(frozen=True)

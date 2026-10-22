@@ -7,7 +7,9 @@
   `X-Cai-Subject-Id`, `X-Cai-Connector-Id` phải đúng dạng.
 - **Lời gọi tool** (`read` / `write`): chọn tài khoản theo đối số `account` (bỏ trống = mặc định), lấy access token còn
   hạn, ghi nhận sức khỏe; lỗi thành kết quả `isError` JSON `{"error": {"code", "message"}}` (mã ở `errors`). Tool ghi
-  kiểm scope ghi và đi qua sổ chống trùng (`ledger`) theo `cai/idempotency_key` trong `_meta`.
+  kiểm scope ghi và đi qua sổ chống trùng (`ledger`) theo `cai/idempotency_key` trong `_meta`. Org có trần chi tiêu
+  (Spec 135, `spend`): tool ghi có bản xem trước được dựng lại bản xem trước lúc ghi và bị từ chối
+  (`spend_cap_exceeded`) khi khoản chi cam kết vượt trần; bản xem trước kèm trần và `blocked`.
 - **Giao thức quản trị** (bearer + `X-Cai-Org-Id`; product chọn theo `X-Cai-Connector-Id` hoặc `connector` trong
   body/query, server một product thì không cần):
 
@@ -19,7 +21,9 @@
 | `POST /admin/oauth/disconnect` `{subject?, account_id?}` | thu hồi + xóa một tài khoản (hoặc mọi tài khoản khi không có `account_id`) |
 | `POST /admin/accounts/default` `{subject?, account_id}` | đặt tài khoản mặc định |
 | `GET /admin/oauth/subjects` | `{"subjects": [{"subject", "status", "email", "write_access"}]}` |
-| `GET /admin/assets?account_id=&kind=` | tài sản của tài khoản (Page, ad account kèm tiền tệ…) nếu product có `assets` |
+| `GET /admin/assets?account_id=&kind=` | tài sản của tài khoản (Page, ad account kèm tiền tệ…) nếu product có `assets`; tài sản có trần chi tiêu kèm `monthly_cap` |
+| `GET /admin/spend-caps` | `{"caps": [{"ad_account_id", "monthly_cap", "currency", "updated_at"}]}` (Spec 135) |
+| `POST /admin/spend-caps` `{ad_account_id, monthly_cap}` | đặt trần tháng cho một tài khoản quảng cáo đã có trong tài sản đã lưu (tiền tệ theo tài sản); `monthly_cap` null = bỏ trần |
 | `POST /admin/oauth/forget-org` | xóa dữ liệu org: thu hồi + xóa mọi tài khoản của org ở mọi product |
 
 - `/oauth/<slug>/callback` và `/oauth/callback` (nhà cung cấp chuyển trình duyệt về, nhận `code` hoặc `auth_code`;
@@ -51,7 +55,7 @@ from pydantic import Field
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
-from connector_kit import errors
+from connector_kit import errors, spend
 from connector_kit.accounts import (
     ACCOUNT_ID_RE, ORG_ID_RE, PURPOSE_LOGIN, RETURN_HINT_RE, SUBJECT_ID_RE, AccessSession, AccountManager,
     PendingLogin, StateSealer, check_return_path, check_subject,
@@ -129,6 +133,7 @@ class FakeConsent(Protocol):
 
 
 AssetLister = Callable[[AccessSession, str | None], list[dict[str, Any]]]
+PreviewBuilder = Callable[[AccessSession, dict[str, Any]], dict[str, Any]]
 
 
 @dataclass
@@ -158,6 +163,8 @@ class ConnectorApp:
         self.fake = fake
         self.ledger = ledger or MemoryLedger()
         self.assets = assets or {}
+        # Bản xem trước theo tool ghi (`register_preview`): thẻ duyệt và kiểm trần chi tiêu lúc ghi dùng chung.
+        self.previews: dict[str, tuple[str, PreviewBuilder]] = {}
         self.log_prefix = log_prefix or f"[{name}]"
         self.server = MCPServer(name=name, version=version, log_level="WARNING")
         self._admin_routes()
@@ -198,12 +205,25 @@ class ConnectorApp:
             call = self.call_context(ctx, personal=personal)
             session = manager.access(call.org_id, call.subject, account or None, write=True)
             key = idempotency_key(ctx)
-            current = session
+            current, org = session, call.org_id
+
+            def run() -> dict[str, Any]:
+                # Trong sổ chống trùng: lần gửi lại một lệnh đã xong vẫn trả kết quả cũ dù trần đã đổi.
+                try:
+                    self.check_spend(product, org, tool, args, current)
+                except ConnectorError:
+                    raise
+                except Exception as error:  # lỗi lúc dựng lại bản xem trước: chưa gửi gì, slot không thành `unknown`
+                    print(f"{self.log_prefix} {tool}: không kiểm được trần chi tiêu ({type(error).__name__})",
+                          file=sys.stderr)
+                    raise ConnectorError(errors.PROVIDER_ERROR, "không kiểm được trần chi tiêu; chưa gửi lệnh ghi, "
+                                                                "thử lại sau") from None
+                return action(current)
+
             if key is None:
-                payload, replayed = action(current), False
+                payload, replayed = run(), False
             else:
-                payload, replayed = self.ledger.run((product, current.key, key), fingerprint(tool, args),
-                                                    lambda: action(current))
+                payload, replayed = self.ledger.run((product, current.key, key), fingerprint(tool, args), run)
         except ConnectorError as error:
             if session is not None and error.code in HEALTH_CODES:
                 manager.note_error(session.key, error.code, retry_after=error.retry_after)
@@ -211,6 +231,19 @@ class ConnectorApp:
         manager.note_ok(session.key)
         return ok(payload | {"account": {"account_id": session.account_id, "label": session.label}}
                   | ({"replayed": True} if replayed else {}))
+
+    def check_spend(self, product: str, org_id: str, tool: str, args: dict[str, Any], session: AccessSession) -> None:
+        """Trần chi tiêu (Spec 135): org có trần cho product này → dựng lại bản xem trước của tool (đọc trạng thái hiện
+        tại) và từ chối khi khoản cam kết vượt trần. Org không có trần: không đọc thêm gì."""
+        entry = self.previews.get(tool)
+        if entry is None or entry[0] != product:
+            return
+        found = spend.caps(self.products[product], org_id)
+        if not found:
+            return
+        problem = spend.exceeded(entry[1](session, args).get("spend"), found)
+        if problem is not None:
+            raise problem
 
     def register_list_accounts(self, name: str, product: str, *, personal: bool = False) -> None:
         manager = self.products[product]
@@ -230,9 +263,10 @@ class ConnectorApp:
                                      "default": view["default"], "health": view["health"]["state"],
                                      "write_access": view["write_access"]} for view in views]})
 
-    def register_preview(self, name: str, previews: dict[str, tuple[str, Callable[[AccessSession, dict[str, Any]],
-                                                                                  dict[str, Any]]]]) -> None:
-        """Tool xem trước (dry-run) cho thẻ duyệt (Spec 032 §3): `previews[tool] = (product, fn(session, args))`; chỉ đọc."""
+    def register_preview(self, name: str, previews: dict[str, tuple[str, PreviewBuilder]]) -> None:
+        """Tool xem trước (dry-run) cho thẻ duyệt (Spec 032 §3): `previews[tool] = (product, fn(session, args))`; chỉ đọc.
+        Khối `spend` kèm trần chi tiêu của org (`cai_monthly_cap`) và `blocked` khi vượt (Spec 135)."""
+        self.previews.update(previews)
 
         @self.server.tool(name=name, description=(
             "Xem trước lời gọi tool ghi (không ghi gì): trạng thái hiện tại, thay đổi sẽ áp dụng, ai nhìn thấy, và khoản "
@@ -249,7 +283,13 @@ class ConnectorApp:
             except ConnectorError as error:
                 return failed(error)
             account = parsed.get("account") if isinstance(parsed.get("account"), str) else ""
-            return self.read(ctx, product, account, lambda session: {"tool": tool, **build(session, parsed)})
+
+            def view(session: AccessSession) -> dict[str, Any]:
+                built = {"tool": tool, **build(session, parsed)}
+                found = spend.caps(self.products[product], self.call_context(ctx).org_id) if "spend" in built else {}
+                return spend.annotate(built, found) if found else built
+
+            return self.read(ctx, product, account, view)
 
     def flatten_schemas(self) -> None:
         """Bỏ `default` khỏi inputSchema (cAI chỉ nhận tập con không `default`); tham số tùy chọn vẫn không bắt buộc."""
@@ -449,12 +489,66 @@ class ConnectorApp:
                 if kind is None:  # danh sách lọc theo loại không thay danh sách đầy đủ đã lưu
                     manager.update_assets(session.key, items)
                 manager.note_ok(session.key)
-                return {"account_id": session.account_id, "assets": items}
+                found = spend.caps(manager, org) if subject is None else {}
+                return {"account_id": session.account_id, "assets": [
+                    item | {"monthly_cap": found[str(item.get("id"))]["monthly_cap"]}
+                    if str(item.get("id")) in found else item for item in items]}
 
             try:
                 return JSONResponse(await anyio.to_thread.run_sync(collect))
             except ConnectorError as error:
                 return JSONResponse(error.body(), status_code=409 if error.code in errors.ACCOUNT_CODES else 502)
+
+        def cap_view(ad_account_id: str, cap: dict[str, Any]) -> dict[str, Any]:
+            return {"ad_account_id": ad_account_id, "monthly_cap": cap["monthly_cap"], "currency": cap.get("currency"),
+                    "updated_at": cap.get("updated_at")}
+
+        @server.custom_route("/admin/spend-caps", methods=["GET"], include_in_schema=False)
+        async def list_spend_caps(request: Request) -> Response:
+            found = resolve(request)
+            if isinstance(found, Response):
+                return found
+            org, manager = found
+            listed = await anyio.to_thread.run_sync(spend.caps, manager, org)
+            return JSONResponse({"caps": [cap_view(key, value) for key, value in sorted(listed.items())]})
+
+        @server.custom_route("/admin/spend-caps", methods=["POST"], include_in_schema=False)
+        async def set_spend_cap(request: Request) -> Response:
+            body = await body_of(request)
+            if isinstance(body, Response):
+                return body
+            found = resolve(request, body)
+            if isinstance(found, Response):
+                return found
+            org, manager = found
+            ad_account = body.get("ad_account_id")
+            if not isinstance(ad_account, str) or not spend.AD_ACCOUNT_RE.match(ad_account):
+                return admin_error(400, "invalid_ad_account", "ad_account_id không hợp lệ")
+            try:
+                amount = spend.check_amount(body.get("monthly_cap"))
+            except ValueError as invalid:
+                return admin_error(400, "invalid_cap", str(invalid))
+
+            def store() -> dict[str, Any] | Response:
+                # Chỉ tài khoản quảng cáo đã thấy trong tài sản của một tài khoản org (tiền tệ lấy từ đó, không tin body).
+                asset = next((item for _, record in manager.records(org) for item in record.get("assets") or []
+                              if isinstance(item, dict) and item.get("id") == ad_account and item.get("currency")),
+                             None)
+                if asset is None and amount is not None:
+                    return admin_error(404, "asset_not_found", (
+                        "không thấy tài khoản quảng cáo này trong tài sản đã tải của org; mở danh sách tài sản trước"))
+                try:
+                    stored = spend.set_cap(manager, org, ad_account, amount, str((asset or {}).get("currency") or ""))
+                except ConnectorError as error:
+                    return admin_error(400, error.code, error.message)
+                return {"ad_account_id": ad_account, "monthly_cap": None, "currency": None, "updated_at": None} \
+                    if stored is None else cap_view(ad_account, stored)
+
+            result = await anyio.to_thread.run_sync(store)
+            if isinstance(result, Response):
+                return result
+            print(f"{self.log_prefix} org {org}: trần chi tiêu {ad_account} = {result['monthly_cap']}", file=sys.stderr)
+            return JSONResponse(result)
 
         @server.custom_route("/admin/oauth/forget-org", methods=["POST"], include_in_schema=False)
         async def forget_org(request: Request) -> Response:

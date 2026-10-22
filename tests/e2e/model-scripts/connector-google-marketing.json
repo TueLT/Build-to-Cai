@@ -38,6 +38,41 @@
     },
     {
       "agent": "kb-researcher",
+      "objective_contains": "GADS-E2E-CAP",
+      "when": ["tool_results"],
+      "outcome": {
+        "outcome_kind": "final",
+        "summary": "Không tạo được chiến dịch: khoản chi vượt trần chi tiêu admin đặt cho Hoa Mai Ads (GADS-E2E-CAP)."
+      }
+    },
+    {
+      "agent": "kb-researcher",
+      "objective_contains": "GADS-E2E-CAP",
+      "unless": ["tool_results", "proposal"],
+      "text": "Tôi đề xuất tạo chiến dịch tìm kiếm Google Ads 300.000 ₫/ngày ở trạng thái tạm dừng.",
+      "outcome": {
+        "outcome_kind": "human_request",
+        "wait_reason": "approval",
+        "proposal": {
+          "action": "google_ads_create_search_campaign",
+          "recipient_ref": "tool:google_ads_create_search_campaign",
+          "payload": {
+            "title": "Tạo chiến dịch Google Ads Hoa Tết mở rộng (tạm dừng)",
+            "summary": "Chiến dịch tìm kiếm 300.000 ₫/ngày trên Hoa Mai Ads (dữ liệu tổng hợp, E2E trần chi tiêu).",
+            "fields": {
+              "name": "Hoa Tết mở rộng (E2E)",
+              "daily_budget": 300000,
+              "final_url": "https://hoamai.vn/hoa-tet",
+              "headlines": "[\"Hoa Tết giao trong ngày\", \"Hoa tươi TP.HCM\", \"Đặt hoa online\"]",
+              "descriptions": "[\"Hoa tươi mỗi sáng, giao tận nơi.\", \"Chọn mẫu, đặt online, nhận đúng giờ.\"]",
+              "keywords": "[\"hoa tết\", \"đặt hoa online\"]"
+            }
+          }
+        }
+      }
+    },
+    {
+      "agent": "kb-researcher",
       "objective_contains": "YT-E2E-UPLOAD",
       "when": ["tool_results"],
       "outcome": {

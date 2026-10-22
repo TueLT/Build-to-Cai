@@ -675,6 +675,16 @@ Trang "Kết nối" (`/connections`, `ConnectionsView.tsx`): chỉ hiện khi `G
 - **Chạy.** `npm run mcp:google-marketing`; `npm run dev:all` chạy kèm khi có `CAI_GOOGLE_MARKETING_MCP_SHARED_TOKEN` và client hoặc `CAI_GOOGLE_MARKETING_MCP_FAKE=1` (`--no-google-marketing`). Stack E2E chạy server fake ở `CAI_E2E_GOOGLE_MARKETING_PORT` (8772). AWS: service `mcp-google-marketing`, secret `cai-<env>/mcp/mcp-google-marketing`.
 - **Test.** `test_mcp_google_marketing.py` (server thật trên Google giả `google_marketing_sim.py`, kể cả mọi schema tool nằm trong tập con cAI nhận), `test_mcp_google_marketing_contract.py` (cassette `tools/mcp_google_marketing/cassettes/google-marketing.json`; smoke plan trên fake), `test_connectors_google_marketing.py` (PostgreSQL + HTTP: bốn mục, tài sản, mọi tool ghi đi người duyệt, bật khác họ → 422), `test_role_connector_policy.py` (đơn vị); web `connectorLogo.test.tsx`; E2E `connections-google-marketing.spec.ts`. Smoke sống: `tools/mcp_google_marketing/smoke.py` (chiến dịch tạm dừng giữ tạm dừng; video riêng tư).
 
+### Trần chi tiêu quảng cáo (Spec 135)
+
+[Spec 135](../specs/135-ad-spend-caps.md). Admin đặt trần một tháng cho từng tài khoản quảng cáo (Meta, TikTok, Google Ads); connector server chặn trước khi gọi nền tảng.
+
+- **Lưu ở server.** Kho token của connector, `<product>/<org>/spend-caps` (`connector_kit/spend.py`), theo id tài sản; `forget-org` xóa. Không migration, cAI không giữ bản sao. Giao thức `GET/POST /admin/spend-caps`; chỉ nhận tài sản có tiền tệ trong bản tài sản đã lưu của org, tiền tệ theo tài sản; `/admin/assets` gắn `monthly_cap`.
+- **cAI.** `PUT /api/v1/connectors/{id}/spend-caps/{ad_account_id}` (`connector.manage`, audit `connector.spend_cap_set`). Trang Kết nối: ô trần trên dòng tài sản có tiền tệ (trừ `google_ads_manager`).
+- **Kiểm.** Khoản cam kết = `monthly_max`, không có thì `lifetime_budget`, không có thì `daily_budget` × 30,4 (khối `spend`, Spec 132 §4); vượt hoặc khác tiền tệ → `spend_cap_exceeded`. Bản xem trước thêm `spend.cai_monthly_cap` và `blocked`; lúc ghi, org có trần thì kit dựng lại bản xem trước rồi chặn, trong sổ chống trùng (replay giữ kết quả cũ, từ chối giải phóng slot). Mỗi thay đổi kiểm riêng, không cộng dồn tài khoản.
+- **Effect.** Gateway giữ mã `spend_cap_exceeded` (thất bại chắc chắn, không `unconfirmed`, lời server trong `limitations`); thẻ duyệt hiện trần, câu "vượt trần" và lý do thất bại bằng chữ.
+- **Test.** `test_connector_spend_caps.py` (Google Ads, Meta, TikTok giả), `test_mcp_write_tools.py`, `test_connectors_google_marketing.py` (PostgreSQL + HTTP); web `ConnectionsView.test.tsx`, `ConnectedAccounts.test.tsx`, `ApprovalPanel.test.tsx`; E2E `connections-google-marketing.spec.ts`.
+
 ## 19. Độ bền harness (Spec 017)
 
 [Spec 017](../specs/017-harness-reliability.md): năm sửa lỗi độ bền của PR #61 (tác giả Tri Tue) làm lại trên graph hợp nhất (§16). Không mang sang budget/dispatch/context-limit của PR #61; giới hạn kích thước kết quả tool/context để spec riêng.
