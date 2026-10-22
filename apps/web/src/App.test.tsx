@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import App from './App';
+import { preloadAllPages } from './lazyPages';
 import { SESSION_STORAGE_KEY } from './auth/session';
 import { jsonResponse, stubFetch } from './test/apiStub';
 import { MANAGER, member } from './test/fixtures';
@@ -66,6 +67,11 @@ function stubApi(options: { membersDelayMs?: number; me?: Record<string, unknown
   });
 }
 
+// Các màn là chunk tải muộn (Spec 140 D16): nạp sẵn một lần để test đầu tiên không hết giờ lúc chờ biên dịch module.
+beforeAll(async () => {
+  await preloadAllPages();
+}, 60_000);
+
 beforeEach(() => {
   window.sessionStorage.setItem(SESSION_STORAGE_KEY, MANAGER);
 });
@@ -77,7 +83,7 @@ afterEach(() => {
 async function openConversationA() {
   window.history.pushState({}, '', '/conversations/conv-a');
   render(<App />);
-  await screen.findByText('Tin nhan cu cua hoi thoai A');
+  await screen.findByText('Tin nhan cu cua hoi thoai A', undefined, { timeout: 5000 });
 }
 
 /** Chờ thêm vài vòng fetch/render: URL không được bị kéo về hội thoại cũ. */

@@ -99,7 +99,9 @@ export function timeZoneOffsetLabel(timeZone: string, at: Date = new Date()): st
   try {
     const name = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'shortOffset' }).formatToParts(at)
       .find((item) => item.type === 'timeZoneName')?.value ?? '';
-    return name.replace(/^GMT/, 'UTC').replace('-', '−') || 'UTC';
+    const label = name.replace(/^GMT/, 'UTC').replace('-', '−');
+    // ICU của Windows (Node 24) trả "GMT+0" cho UTC, nơi khác trả "GMT": cùng là "UTC".
+    return !label || /^UTC[+−]0(?::00)?$/.test(label) ? 'UTC' : label;
   } catch {
     return '';
   }

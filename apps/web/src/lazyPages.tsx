@@ -58,6 +58,12 @@ const PREFETCH: Partial<Record<NavPage, () => Promise<unknown>>> = {
   settings: loaders.settings, tickets: loaders.tickets, library: loaders.library, help: loaders.help,
 };
 
+/** Nạp sẵn mọi màn tải muộn. Cho test mức App: lần render đầu không phải chờ biên dịch module (máy chậm, nhất là Windows,
+ * vượt 1 s mặc định của `findBy`). */
+export function preloadAllPages(): Promise<unknown[]> {
+  return Promise.all(Object.values(loaders).map((load) => load()));
+}
+
 /** Tải trước chunk của một mục điều hướng (lỗi mạng bỏ qua: lúc bấm sẽ tải lại qua `React.lazy`). */
 export function prefetchPage(page: NavPage): void {
   PREFETCH[page]?.().catch(() => {});

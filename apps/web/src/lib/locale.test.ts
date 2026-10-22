@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { calendarDay, calendarDaysBetween, clockTime, dateOptions, formatDateTime, setUserTimeZone, timeZoneOffsetLabel,
   userTimeZone } from './locale';
 
@@ -30,5 +30,13 @@ describe('múi giờ hiển thị', () => {
     expect(timeZoneOffsetLabel('Asia/Kolkata')).toBe('UTC+5:30');
     expect(timeZoneOffsetLabel('UTC')).toBe('UTC');
     expect(timeZoneOffsetLabel('Not/AZone')).toBe('');
+  });
+
+  it('ICU trả "GMT+0" cho UTC (Windows) thì nhãn vẫn là "UTC"', () => {
+    const parts = vi.spyOn(Intl.DateTimeFormat.prototype, 'formatToParts');
+    parts.mockReturnValue([{ type: 'timeZoneName', value: 'GMT+0' }]);
+    expect(timeZoneOffsetLabel('UTC')).toBe('UTC');
+    parts.mockReturnValue([{ type: 'timeZoneName', value: 'GMT-3:30' }]);
+    expect(timeZoneOffsetLabel('America/St_Johns')).toBe('UTC−3:30');
   });
 });
