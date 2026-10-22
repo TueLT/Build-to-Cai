@@ -319,6 +319,28 @@ Chạy local trên PostgreSQL 16 + pgvector, API/worker dưới RLS, trên main 
 
 Chưa kiểm chứng: `put_file` với S3 thật (chưa có bucket AWS, bước 2); archive rất lớn (vài GB) chưa đo thời gian.
 
+### PR 2: xóa tổ chức, hướng dẫn offboarding, J6
+
+Chạy local (container cloud, PostgreSQL 16 + pgvector, API/worker dưới RLS) trên main `13f9803`:
+
+- `tests/integration/test_org_deletion.py` (6 test, goal B6): chủ org gốc lên lịch (tên sai 422, trùng 409), mọi thành viên
+  của org gốc và space nhận thông báo, hủy (409 khi không có lịch), audit; job xóa sạch mọi dòng có cột org của tenant
+  (quét `information_schema` mọi cột text tên có "org"), blob, checkpoint, kể cả space tạo trong ân hạn, tenant khác không
+  đổi một dòng, bản ghi còn lại (cả lịch đã hủy trước đó) không có id người; job chết sau khi xóa dòng rồi chạy lại vẫn
+  xong, worker chết thì worker khác nhận sau lease, quá 5 lần `purge_failed`; ngoài job, bảng append-only vẫn từ chối
+  UPDATE/DELETE kể cả khi tự đặt `cai.purge_org`; server connector lỗi thì thử lại lùi dần rồi bỏ; CLI `list`, `schedule`,
+  `expedite`, `cancel`, `retry`. Bỏ `cai.purge_org` khỏi job thì test xóa fail (đã thử).
+- Unit: ân hạn 1–30, mọi bảng có cột org nằm trong danh sách xóa theo thứ tự khóa ngoại; `test_member_admin.py` gỡ thành
+  viên thu hồi phiên. `test_migrations.py` (cả downgrade), `test_rls_policies.py`, route/phân quyền, system scope pass.
+- Web: `dataSettings.test.tsx` và thư mục workspace 833 test pass; `npm run typecheck` pass; `export_contracts --check` khớp.
+- Browser (Playwright + Chromium): `org-deletion.spec.ts` (J6) và `settings-data`, `a11y`, `signup-journey`, `sessions`:
+  14 pass, 2 bỏ qua (J2/J8 còn chờ). Job xóa thật trong J6: 150 dòng, 1 blob, token Google trên connector giả bị thu hồi.
+  Ảnh: `/mnt/project-files/reviews/spec-113-deletion-browser-pass/`.
+
+Bộ đầy đủ trước merge chạy trên laptop của owner (quyết định 22/10: không chạy GitHub Actions).
+
+Chưa kiểm chứng: xóa tenant rất lớn (thời gian, lease 30 phút có đủ không); server connector thật của Google/Meta.
+
 ## Kết quả review
 
 Chưa có.
