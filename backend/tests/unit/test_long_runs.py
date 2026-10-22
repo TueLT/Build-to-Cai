@@ -3,6 +3,7 @@
 thời gian chờ thì chuyển ngay sang model dự phòng (§4). Không gọi mạng."""
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import openai
@@ -10,6 +11,7 @@ import pytest
 
 from agents.snapshot import TemplatePin
 from harness.coordination.graphs import _retry_notice
+from harness.runtime.answer_stream import answer_sink
 from harness.runtime.openai_model import OpenAIModelPort
 from harness.runtime.provider_errors import TransientPolicy
 from harness.runtime.providers import ProviderRouter
@@ -109,3 +111,65 @@ def test_timeout_without_a_fallback_still_retries_then_waits_for_the_provider(re
     outcome = port(registry, ProviderRouter(openai=primary)).decide(context())
     assert isinstance(outcome, FailureOutcome) and outcome.code == PROVIDER_BACKOFF
     assert len(primary.responses.calls) == 3
+
+
+class Stalled:
+    """Stream của OpenAI phát một phần `summary` của final_answer rồi im lặng quá timeout."""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def __iter__(self):
+        yield SimpleNamespace(type="response.output_item.added", output_index=0,
+                              item=SimpleNamespace(type="function_call", name="final_answer"))
+        yield SimpleNamespace(type="response.function_call_arguments.delta", output_index=0,
+                              delta='{"summary": "Bản nháp dở')
+        timeout_error()
+
+
+class RestartableSink:
+    def __init__(self):
+        self.events: list[tuple[str, str]] = []
+
+    def emit(self, text):
+        self.events.append(("emit", text))
+
+    def restart(self):
+        self.events.append(("restart", ""))
+
+    def finish(self, *, final):
+        self.events.append(("finish", str(final)))
+
+
+def test_failover_after_partial_stream_drops_the_primary_text_before_the_fallback_streams(registry):
+    primary = FakeOpenAI()
+    primary.responses.stream = lambda **_: Stalled()
+    script = Script(Reply.stream("anthropic_tool_use.sse"))
+    sink = RestartableSink()
+    with answer_sink(sink):
+        outcome = port(registry, ProviderRouter(openai=primary, anthropic=script.anthropic())).decide(context())
+    assert outcome == FinalOutcome(summary="FIXTURE xong")
+    kinds = [kind for kind, _ in sink.events]
+    assert kinds.index("restart") > kinds.index("emit")  # phần tạm của OpenAI bỏ trước khi Claude phát
+    restart = kinds.index("restart")
+    assert "".join(text for kind, text in sink.events[:restart] if kind == "emit") == "Bản nháp dở"
+    assert "".join(text for kind, text in sink.events[restart:] if kind == "emit") == "FIXTURE xong"
+
+
+def test_unusable_key_switches_without_touching_the_answer_stream(registry):
+    primary = FakeOpenAI()
+
+    def rejected(_request):
+        response = httpx.Response(401, request=httpx.Request("POST", "https://api.openai.fixture.test"))
+        raise openai.AuthenticationError("FIXTURE", response=response, body={"error": {"code": "invalid_api_key"}})
+
+    primary.responses.handler = rejected
+    sink = RestartableSink()
+    with answer_sink(sink):
+        outcome = port(registry, ProviderRouter(openai=primary, anthropic=Script(
+            Reply.stream("anthropic_tool_use.sse")).anthropic())).decide(context())
+    assert outcome == FinalOutcome(summary="FIXTURE xong")
+    assert "restart" not in [kind for kind, _ in sink.events]

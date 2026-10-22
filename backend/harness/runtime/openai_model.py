@@ -981,9 +981,11 @@ class OpenAIModelPort:
 
         try:
             return run_attempts(attempt, self._transient, turn, before_retry=before_retry, trace=self._trace)
-        except (ProviderUnavailable, ProviderUnusable) as exc:
+        except ProviderUnavailable as exc:
+            # Timeout/hết retry có thể đến giữa stream: model dự phòng stream lại từ đầu, bỏ phần model này đã phát.
+            # Khóa/model không dùng được (ProviderUnusable) lỗi ngay ở request, chưa phát gì nên không cần.
             if route.fallback:
-                before_retry(exc.error)  # model dự phòng stream lại từ đầu: bỏ phần model này đã phát
+                before_retry(exc.error)
             raise
 
     def _step_instructions(self, context: ModelContext, turn: SandboxTurn | None = None) -> str:

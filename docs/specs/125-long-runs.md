@@ -28,7 +28,7 @@
 
 - Background mode của OpenAI Responses (gửi request rồi poll): chỉ cần khi một lượt dài hơn nhiều phút; stream đã đủ
   cho lượt hiện nay (§2). Xem "Còn mở".
-- Nâng ngân sách theo agent cho agent computer (bước 5): thiết kế đề xuất ở §6, làm cùng bước 5.
+- Ngân sách theo agent cho agent computer: bước 5 (Spec 170 §13, PR #272), xem §6.
 - Nhiều hơn một lần sửa cho output bị cắt (vẫn một lần sửa như mọi output sai, Spec 009).
 
 ## Hiện trạng trước Spec 125
@@ -118,8 +118,9 @@ Lời gọi phụ (bộ duyệt tự động, tóm tắt hội thoại, rerank) 
 
 Lần thử trên model còn model dự phòng mà lỗi là `APITimeoutError` (provider im lặng quá `CAI_MODEL_TIMEOUT_SECONDS`) →
 chuyển model ngay (`ProviderUnavailable`, trace `model.failover`), không thử lại cùng model. Lỗi kết nối, 429 và 5xx vẫn
-thử lại trong lượt như Spec 051 (thường hết nhanh); model cuối của chuỗi vẫn thử lại rồi chờ ngoài lượt. Khi chuyển model
-giữa lượt, sink câu trả lời bỏ phần model trước đã phát để model dự phòng stream lại từ đầu.
+thử lại trong lượt như Spec 051 (thường hết nhanh); model cuối của chuỗi vẫn thử lại rồi chờ ngoài lượt. Timeout hoặc
+hết retry có thể đến giữa stream, nên khi chuyển model vì hai lỗi này, sink câu trả lời bỏ phần model trước đã phát để
+model dự phòng stream lại từ đầu. Khóa/model không dùng được lỗi ngay ở request, chưa phát gì, nên không đụng tới sink.
 
 Mạch (circuit breaker) vẫn ghi lỗi tạm thời này; với timeout 120 giây, mạch 4 lỗi trong 60 giây (Spec 120) gần như không
 mở vì timeout, nên chuyển ngay theo từng lượt là cách chặn thời gian chờ.
@@ -149,15 +150,15 @@ không đếm thiếu).
 | Thời gian mỗi cây | 900 giây | Giữ; §4 bỏ phần chờ vô ích lớn nhất (tới 6 phút cho một lượt khi model chính im lặng) |
 | Output mỗi lượt | 4000 → 25000 | Nâng (§1, §3) |
 
-Các trần này hợp với agent chat và agent marketing hiện nay. Agent computer (bước 5, PR #272 chưa merge) thì không: mỗi
+Các trần này hợp với agent chat và agent marketing hiện nay. Agent computer (bước 5) thì không: mỗi
 hành động trên trình duyệt thường là một lượt model, bước 5 đặt trần 300 hành động mỗi run, benchmark OSWorld cần 30 tới
 vài trăm bước cho một việc. Với 16 lượt mỗi run và 48 mỗi cây, agent computer dừng sau khoảng 16 hành động.
 
-Thiết kế đề xuất (làm cùng bước 5, không đổi trong PR này): `budget` của agent trong Template được **nâng** trần một run
-(lượt, token) tới một trần cứng của platform (env mới, ví dụ `CAI_AGENT_MAX_MODEL_STEPS_CEILING`), thay vì chỉ hạ như
-hiện nay; ngân sách cây và thời gian của cây lấy tối thiểu là ngân sách lớn nhất của agent trong run cộng phần dự trữ.
-Agent không khai `budget` giữ trần hiện tại. Thay đổi nằm ở `agent_run_limits`, `tree_limits` và validate Template, không
-đổi schema DB.
+Bước 5 làm phần này trong PR #272 (Spec 170 §13, chưa merge): agent có tool
+`browser`/`computer` mặc định 80 lượt, 2.000.000 token một run; `budget` của agent trong Template nâng hoặc hạ trần
+một run tới trần platform 120 lượt, 3.000.000 token (`CAI_AGENT_MAX_MODEL_STEPS_CEILING`,
+`CAI_AGENT_MAX_TOKENS_CEILING`); cây run nới theo agent rộng nhất, tối đa 3600 giây
+(`CAI_AGENT_MAX_SECONDS_CEILING`). Agent khác giữ trần ở bảng trên. PR này không đổi trần lượt, token, thời gian.
 
 ## Quyết định (dưới phê duyệt thường trực 21/10/2026)
 
@@ -165,7 +166,7 @@ Agent không khai `budget` giữ trần hiện tại. Thay đổi nằm ở `age
 2. Output bị cắt đi đường sửa một lần với câu nói rõ trần token; không thêm lần sửa.
 3. Timeout trên model còn dự phòng → chuyển ngay; lỗi tạm thời khác giữ Spec 051.
 4. Trần output mặc định 25000 (theo khuyến nghị của OpenAI cho model suy nghĩ) ở AWS và `.env.example`.
-5. Giữ trần lượt, token, thời gian; nâng ngân sách theo agent làm cùng bước 5 theo thiết kế §6.
+5. Giữ trần lượt, token, thời gian; ngân sách theo agent cho agent computer thuộc bước 5 (Spec 170 §13).
 
 ## Tiêu chí chấp nhận
 
@@ -187,7 +188,6 @@ Agent không khai `budget` giữ trần hiện tại. Thay đổi nằm ở `age
 
 ## Còn mở
 
-- Nâng ngân sách theo agent cho agent computer (§6), cùng bước 5.
 - Background mode của OpenAI cho lượt dài nhiều phút (poll `responses.retrieve`), nếu đo thấy stream bị ngắt.
 - Đo tỉ lệ lượt bị cắt (`output_truncated`) và output thật mỗi lượt từ báo cáo usage để chỉnh trần 25000.
 
