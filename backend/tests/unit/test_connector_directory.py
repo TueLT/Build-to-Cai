@@ -107,6 +107,8 @@ def test_local_directory_lists_fixture_google_and_fleet_db(monkeypatch):
         ("google-personal", "http://127.0.0.1:8766"), ("meta-pages", "http://127.0.0.1:8770"),
         ("meta-ads", "http://127.0.0.1:8770"), ("web", "http://127.0.0.1:8773"),
         ("tiktok-content", "http://127.0.0.1:8771"), ("tiktok-ads", "http://127.0.0.1:8771"),
+        ("google-ads", "http://127.0.0.1:8772"), ("google-analytics", "http://127.0.0.1:8772"),
+        ("youtube", "http://127.0.0.1:8772"), ("search-console", "http://127.0.0.1:8772"),
         ("fleet-db", "http://127.0.0.1:8768")]
     # MCP server fleet-db (Spec 028, Template green_sm_fleet): bearer chia sẻ, chỉ đọc, không OAuth theo org; export lớn
     # cần timeout riêng.
@@ -130,6 +132,13 @@ def test_local_directory_lists_fixture_google_and_fleet_db(monkeypatch):
     assert content.human_approval and tiktok_ads.human_approval and content.origin == tiktok_ads.origin
     assert not any("tiktok_ads_create_campaign".startswith(prefix) for prefix in content.tool_prefixes)
     assert "tiktok_publish_video".startswith(content.tool_prefixes) and tiktok_ads.tool_prefixes == ("tiktok_ads_",)
+    # Spec 134: một server Google marketing, bốn mục; chỉ Google Ads và YouTube có tool ghi (qua người duyệt).
+    marketing = {connector_id: directory.get(connector_id)
+                 for connector_id in ("google-ads", "google-analytics", "youtube", "search-console")}
+    assert {entry.tool_prefixes for entry in marketing.values()} == {
+        ("google_ads_",), ("google_analytics_",), ("youtube_",), ("search_console_",)}
+    assert [connector_id for connector_id, entry in marketing.items() if entry.allow_write] == ["google-ads", "youtube"]
+    assert all(entry.human_approval for connector_id, entry in marketing.items() if entry.allow_write)
 
 
 def test_org_oauth_entry_requires_auth_ref_and_org_header_is_sent(monkeypatch, tmp_path):

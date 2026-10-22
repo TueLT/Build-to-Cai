@@ -36,6 +36,9 @@ SCRUB_KEYS = frozenset({"access_token", "refresh_token", "client_secret", "secre
                         "auth_code", "fb_exchange_token", "id_token", "code_verifier", "password", "client_key",
                         "token", "input_token"})
 SCRUB_HEADERS = frozenset({"authorization", "access-token", "developer-token", "cookie", "set-cookie"})
+# Header của response giữ khi ghi (ngoài `x-*`): URL phiên upload resumable (YouTube), byte đã nhận, chờ bao lâu,
+# request id của Google Ads.
+RECORD_HEADERS = frozenset({"location", "range", "retry-after", "request-id"})
 REDACTED = "<redacted>"
 
 
@@ -154,7 +157,8 @@ class RecordingTransport:
             spec["form"] = scrub(form)
         recorded: dict[str, Any] = {"status": response.status,
                                     "headers": {key: value for key, value in response.headers.items()
-                                                if key not in SCRUB_HEADERS and key.startswith("x-")}}
+                                                if key not in SCRUB_HEADERS and (key.startswith("x-")
+                                                                                 or key in RECORD_HEADERS)}}
         parsed = response.json()
         if parsed is not None:
             recorded["json"] = scrub(parsed)

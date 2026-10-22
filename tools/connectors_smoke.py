@@ -13,7 +13,7 @@ if str(TOOLS) not in sys.path:
 
 from connector_kit.smoke import SmokePlan, main  # noqa: E402
 
-SERVERS = ("mcp_google", "mcp_meta", "mcp_tiktok")
+SERVERS = ("mcp_google", "mcp_google_marketing", "mcp_meta", "mcp_tiktok")
 
 
 def plans() -> dict[str, SmokePlan]:
