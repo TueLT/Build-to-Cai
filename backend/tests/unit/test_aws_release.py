@@ -35,6 +35,18 @@ ENV = {
 }
 
 
+@pytest.fixture(autouse=True)
+def host_aws_config(tmp_path, monkeypatch):
+    """Không đọc ~/.aws của máy chạy test. Giống máy owner: profile mặc định ở us-east-1, không đặt AWS_REGION."""
+    config = tmp_path / "aws-config"
+    config.write_text("[default]\nregion = us-east-1\n")
+    monkeypatch.setenv("AWS_CONFIG_FILE", str(config))
+    monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", str(tmp_path / "aws-credentials"))
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
+    for name in ("AWS_PROFILE", "AWS_DEFAULT_PROFILE", "AWS_REGION"):
+        monkeypatch.delenv(name, raising=False)
+
+
 class FakeKvs:
     def __init__(self, release=None):
         self.values = {"release": release} if release else {}
@@ -521,6 +533,13 @@ def test_config_from_the_ssm_parameter_terraform_writes():
     assert ReleaseConfig.from_env(ENV).web_image == ""
 
 
+def test_region_is_cai_region_not_the_profile_default(monkeypatch):
+    # Profile và AWS_DEFAULT_REGION của máy ở us-east-1 (fixture host_aws_config) không kéo lệnh sang region khác.
+    assert aws_release.default_region() == "ap-southeast-1"
+    monkeypatch.setenv("AWS_REGION", "eu-west-1")
+    assert aws_release.default_region() == "eu-west-1"
+
+
 def test_fetch_web_copies_the_bundle_and_removes_the_container(tmp_path, registry):
     calls: list[list[str]] = []
 
@@ -548,7 +567,6 @@ def test_cli_release_builds_then_deploys_with_the_web_from_its_image(world, monk
     aws, _, _ = world
     aws.ssm.put_parameter(Name="/cai-staging/deploy-config", Type="String",
                           Value=json.dumps({**ENV, "WEB_IMAGE": f"{ACCOUNT_REGISTRY}/cai/web"}))
-    monkeypatch.setenv("AWS_REGION", REGION)
     monkeypatch.setattr(aws_release.Aws, "connect", classmethod(lambda cls, config: aws))
     built: list[dict] = []
 

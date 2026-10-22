@@ -59,7 +59,8 @@ flowchart LR
 ```
 
 Cấu hình của mọi lệnh là tham số SSM `/cai-<env>/deploy-config` do Terraform ghi. Từ máy owner, `aws_release --env <env>`
-đọc nó bằng credential quản trị (`AWS_PROFILE`), không cần Terraform hay jq; chạy được trong PowerShell. Workflow assume
+đọc nó bằng credential quản trị (`AWS_PROFILE`), không cần Terraform hay jq; chạy được trong PowerShell. Region là
+`AWS_REGION` nếu đặt, không thì `ap-southeast-1`; không theo region mặc định của profile (máy owner có thể là us-east-1). Workflow assume
 role deploy của môi trường bằng OIDC (chỉ GitHub environment cùng tên assume được, Spec 100 §3.10), nạp cùng tham số vào
 biến môi trường rồi chạy `scripts.aws_release`; GitHub environment chỉ cần `AWS_REGION` và `AWS_DEPLOY_ROLE_ARN`.
 Terraform đổi tài nguyên thì cả hai đường thấy ngay.

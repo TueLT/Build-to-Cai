@@ -117,10 +117,10 @@ class ReleaseConfig:
 
 
 def default_region() -> str:
-    """Region theo biến môi trường hoặc profile AWS; không có thì region của Spec 100 §2."""
-    import boto3
-
-    return boto3.session.Session().region_name or DEFAULT_REGION
+    """Region của cAI: `AWS_REGION` nếu đặt (workflow đặt), không thì ap-southeast-1 (Spec 100 §2, mặc định `region` của
+    Terraform). Không theo region của profile hay `AWS_DEFAULT_REGION`: profile quản trị trên máy owner có thể mặc định
+    region khác (vd us-east-1), khi đó lệnh sẽ tìm cấu hình và ECR ở nhầm region."""
+    return os.environ.get("AWS_REGION", "").strip() or DEFAULT_REGION
 
 
 def load_config(env_name: str | None, ssm=None) -> ReleaseConfig:

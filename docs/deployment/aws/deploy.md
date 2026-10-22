@@ -6,7 +6,8 @@ Docker Desktop, macOS hoặc Linux); GitHub Actions là đường tùy chọn.
 ## Production từ máy owner (mặc định)
 
 Cần: Docker Desktop đang chạy, AWS CLI v2 đã đăng nhập quản trị (`aws sso login --profile cai-admin` và
-`AWS_PROFILE=cai-admin`; PowerShell: `$env:AWS_PROFILE = "cai-admin"`), uv, git. Chạy ở thư mục gốc của repo, trong
+`AWS_PROFILE=cai-admin`; PowerShell: `$env:AWS_PROFILE = "cai-admin"`), uv, git. Region luôn là `ap-southeast-1`, dù
+profile mặc định region khác; chỉ đặt `AWS_REGION` khi môi trường ở region khác. Chạy ở thư mục gốc của repo, trong
 PowerShell, Git Bash hay terminal nào cũng được:
 
 ```bash
@@ -45,7 +46,7 @@ build rồi deploy staging; không có staging thì merge không chạy gì.
 | --- | --- | --- |
 | "chưa có trên ECR" | Image của sha chưa build | `aws_release build --sha <sha>` (hoặc workflow "AWS delivery"), hoặc chọn sha khác |
 | "docker login ... lỗi" / "Cần Docker có buildx" | Docker Desktop chưa chạy | Mở Docker Desktop, chờ "Engine running", chạy lại |
-| "Chưa có tham số SSM /cai-<env>/deploy-config" | Môi trường chưa dựng, hoặc sai region/profile | `infra/terraform/env-up.sh <env>`; kiểm `AWS_PROFILE`, region `ap-southeast-1` |
+| "Chưa có tham số SSM /cai-<env>/deploy-config" | Môi trường chưa dựng, hoặc sai profile/`AWS_REGION` | `infra/terraform/env-up.sh <env>`; kiểm `AWS_PROFILE`, bỏ `AWS_REGION` nếu không phải region của môi trường |
 | Task admin dừng với mã khác 0 | Migration lỗi; service chưa bị đổi | Đọc 60 dòng log in ra; sửa migration ở PR mới. Migration lỗi giữa chừng: xem log `/cai/<env>/admin` |
 | "Service ... không lên được ... circuit breaker" | Task mới không khỏe, ECS đã tự quay về bản cũ | Log của service ở CloudWatch `/cai/<env>/<service>`; bản cũ vẫn phục vụ |
 | "chưa ổn định sau 1800 giây" | Task mới chậm khỏe | Kiểm event của service trong ECS console; nếu cần, [rollback](rollback.md) |
