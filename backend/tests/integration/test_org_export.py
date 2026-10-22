@@ -244,6 +244,7 @@ def test_expired_archive_is_deleted_and_download_is_gone(root, engine):
 REVIEWED_COLUMNS = {
     ("corpus_snapshots", "content_hash"), ("knowledge_chunks", "content_hash"), ("sandbox_executions", "content_hash"),
     ("sandbox_executions", "code"), ("org_provider_keys", "key_last4"), ("turn_requests", "fencing_token"),
+    ("routines", "webhook_token_hint"),
 }
 _SECRET_LIKE = re.compile(r"token|secret|hash|cipher|wrapped|password|nonce|kms|fingerprint|credential|^code$")
 _COUNTERS = re.compile(r"(^|_)tokens$|_tokens$|^max_tokens$")

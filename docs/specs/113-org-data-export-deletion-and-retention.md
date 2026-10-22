@@ -119,7 +119,8 @@ Job (worker, thread riêng như tóm tắt hội thoại để không chặn vò
     file gốc nằm ở dòng tương ứng trong `tables/` (`conversation_files.name`…). Bản xuất cũ không nằm trong bản xuất mới.
 - Không xuất (danh sách trong code, `persistence/org_export.py`):
   - Secret: `org_provider_keys.ciphertext`, `wrapped_key`, `kms_key_id`, `key_fingerprint` (giữ nhà cung cấp, 4 ký tự
-    cuối, trạng thái); `user_sessions.token_hash`; bảng `identity_link_codes`.
+    cuối, trạng thái); `user_sessions.token_hash`; `routines.webhook_token_hash` (Spec 165, giữ `webhook_token_hint` 4 ký tự
+    cuối); bảng `identity_link_codes`.
   - Dữ liệu vận hành nội bộ, không phải dữ liệu của khách: `idempotency_keys`, `outbox_events`, `email_outbox`,
     `tool_call_memos`, `org_exports`, `org_deletions`.
   - Vector embedding (`knowledge_chunks.embedding`): tính lại được từ văn bản (văn bản có trong bản xuất).

@@ -11,8 +11,9 @@
   `BlobStore.put_file`; `ready` kèm hạn tải `CAI_ORG_EXPORT_RETENTION_DAYS` ngày + thông báo `org.export_ready`.
 - `expire_exports`: bản hết hạn → `expired`, xóa blob archive.
 
-Không có secret trong archive: khóa provider đã mã hóa, hash token phiên, mã liên kết một lần đều bị bỏ (test tìm chuỗi
-secret đã gieo). Thêm bảng có cột org mới thì test phân loại kiểm cột có tên giống secret phải được khai ở đây.
+Không có secret trong archive: khóa provider đã mã hóa, hash token phiên, hash khóa webhook, mã liên kết một lần đều bị
+bỏ (test tìm chuỗi secret đã gieo). Thêm bảng có cột org mới thì test phân loại kiểm cột có tên giống secret phải được
+khai ở đây.
 """
 
 import base64
@@ -73,6 +74,7 @@ SKIPPED_COLUMNS: dict[str, dict[str, str]] = {
         "key_fingerprint": "Dấu vân tay của khóa API (dò ngược được khi đoán khóa).",
     },
     "user_sessions": {"token_hash": "Hash của token phiên đăng nhập."},
+    "routines": {"webhook_token_hash": "Hash SHA-256 của khóa webhook routine (Spec 165)."},
 }
 
 

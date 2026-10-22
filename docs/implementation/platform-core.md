@@ -3560,7 +3560,7 @@ flowchart LR
   `attempts` là fence; quá 3 lần → `failed` + thông báo `org.export_failed`). Archive dựng dưới `tenant_scope(org gốc)`:
   `manifest.json`, `README.txt` (vi + en), `tables/<bảng>.jsonl` (mọi bảng có `org_id`, theo khóa chính) và
   `files/<org>/<sha256>` (mọi blob, trừ archive cũ). Bỏ qua bảng kỹ thuật (`SKIPPED_TABLES`), cột secret
-  (`SKIPPED_COLUMNS`: khóa API mã hóa, hash token phiên) và cột vector. Archive lên kho blob bằng `BlobStore.put_file`
+  (`SKIPPED_COLUMNS`: khóa API mã hóa, hash token phiên, hash khóa webhook routine) và cột vector. Archive lên kho blob bằng `BlobStore.put_file`
   (stream, không đọc cả file vào bộ nhớ); `ready` kèm `expires_at` = `CAI_ORG_EXPORT_RETENTION_DAYS` (mặc định 7, 1–30)
   và thông báo `org.export_ready` cho người yêu cầu. Leader dọn bản hết hạn (`expire_exports`): xóa blob, `expired`.
 - **Xuất audit.** `GET /api/v1/admin/audit/export?format=csv|jsonl` cùng bộ lọc của `GET /admin/audit` (`action`,
