@@ -1121,6 +1121,27 @@ export const deleteAdminMember = (memberId: string, expectedTemplateVersion: num
     ...options, method: 'DELETE', query: { expected_template_version: expectedTemplateVersion },
   });
 
+// --- Lời mời vào tổ chức (Spec 114): admin org gốc mời qua email hoặc link; người được mời nhận ở trang /invite ---
+
+export type InviteView = Schemas['InviteView'];
+export type InvitePage = Schemas['InvitePage'];
+export type InviteCreated = Schemas['InviteCreated'];
+export type CreateInviteCommand = Schemas['CreateInviteCommand'];
+export type InvitePreview = Schemas['InvitePreview'];
+export type InviteAccepted = Schemas['InviteAcceptedView'];
+
+export const listInvites = (options: CallOptions) => request<InvitePage>('/admin/invites', options);
+export const createInvite = (body: CreateInviteCommand, options: CallOptions) =>
+  request<InviteCreated>('/admin/invites', { ...options, method: 'POST', body });
+export const revokeInvite = (inviteId: string, options: CallOptions) =>
+  request<InviteView>(`/admin/invites/${encodeURIComponent(inviteId)}`, { ...options, method: 'DELETE' });
+/** Công khai: token lấy từ phần `#` của link, gửi trong thân JSON (không bao giờ nằm trong URL). */
+export const previewInvite = (token: string, signal?: AbortSignal) =>
+  request<InvitePreview>('/auth/signup/invites/preview', { devUser: '', method: 'POST', body: { token }, signal });
+/** Nhận lời mời bằng tài khoản Google vừa đăng nhập (cookie `cai_signup`); server đặt cookie phiên. */
+export const acceptInvite = (token: string) =>
+  request<InviteAccepted>('/auth/signup/invites/accept', { devUser: '', method: 'POST', body: { token } });
+
 // --- Gói cai-bundle (ADR 030): xuất/nhập skill (Spec 160), Template và space (Spec 161); cần role.manage ---
 
 export type TemplateImportPreview = Schemas['TemplateImportPreview'];

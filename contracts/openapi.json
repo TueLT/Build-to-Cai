@@ -8246,6 +8246,79 @@
         "title": "CreateConversationCommand",
         "type": "object"
       },
+      "CreateInviteCommand": {
+        "additionalProperties": false,
+        "description": "Lời mời mới. `email` có → gửi email (lời mời chỉ dùng được với tài khoản Google có đúng email đó); không có → lời\nmời bằng link (ai mở link và đăng nhập Google bằng tài khoản chưa thuộc tổ chức nào cũng nhận được, một lần).\n`role_ids`: role ở org gốc (có thể rỗng khi có space). `space_org_id` + `space_role_ids`: vào một space với các role\nđó. `locale`: ngôn ngữ email (mặc định ngôn ngữ của người mời).",
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "maxLength": 254,
+                "minLength": 3,
+                "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "locale": {
+            "anyOf": [
+              {
+                "enum": [
+                  "vi",
+                  "en"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locale"
+          },
+          "role_ids": {
+            "items": {
+              "maxLength": 63,
+              "minLength": 1,
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Role Ids",
+            "type": "array"
+          },
+          "space_org_id": {
+            "anyOf": [
+              {
+                "maxLength": 63,
+                "minLength": 1,
+                "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Space Org Id"
+          },
+          "space_role_ids": {
+            "items": {
+              "maxLength": 63,
+              "minLength": 1,
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Space Role Ids",
+            "type": "array"
+          }
+        },
+        "title": "CreateInviteCommand",
+        "type": "object"
+      },
       "CreateMemberCommand": {
         "additionalProperties": false,
         "description": "Thêm người vào org; `member_id` là định danh toàn cục, bất biến.",
@@ -9985,6 +10058,432 @@
           "needs_verification"
         ],
         "title": "Hypothesis",
+        "type": "object"
+      },
+      "InviteAcceptedView": {
+        "additionalProperties": false,
+        "description": "Đã vào tổ chức; phiên `cai_session` đặt bằng cookie. `next`: đường dẫn web.",
+        "properties": {
+          "member_id": {
+            "minLength": 1,
+            "title": "Member Id",
+            "type": "string"
+          },
+          "next": {
+            "title": "Next",
+            "type": "string"
+          },
+          "org_id": {
+            "minLength": 1,
+            "title": "Org Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "org_id",
+          "member_id",
+          "next"
+        ],
+        "title": "InviteAcceptedView",
+        "type": "object"
+      },
+      "InviteCreated": {
+        "additionalProperties": false,
+        "description": "`accept_path`: `/invite#<token>`, chỉ trả một lần (web ghép origin của mình để admin sao chép); gửi lại cùng\n`Idempotency-Key` thì null. Server chỉ giữ hash của token.",
+        "properties": {
+          "accept_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accept Path"
+          },
+          "invite": {
+            "$ref": "#/components/schemas/InviteView"
+          }
+        },
+        "required": [
+          "invite",
+          "accept_path"
+        ],
+        "title": "InviteCreated",
+        "type": "object"
+      },
+      "InviteOptions": {
+        "additionalProperties": false,
+        "properties": {
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/InviteRoleOption"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "spaces": {
+            "items": {
+              "$ref": "#/components/schemas/InviteSpaceOption"
+            },
+            "title": "Spaces",
+            "type": "array"
+          }
+        },
+        "required": [
+          "roles",
+          "spaces"
+        ],
+        "title": "InviteOptions",
+        "type": "object"
+      },
+      "InvitePage": {
+        "additionalProperties": false,
+        "description": "Lời mời đang chờ và lời mời đã nhận/thu hồi trong 30 ngày, mới nhất trước; lựa chọn cho form mời.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/InviteView"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "options": {
+            "$ref": "#/components/schemas/InviteOptions"
+          },
+          "pending_limit": {
+            "title": "Pending Limit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "options",
+          "pending_limit"
+        ],
+        "title": "InvitePage",
+        "type": "object"
+      },
+      "InvitePreview": {
+        "additionalProperties": false,
+        "description": "Trang `/invite` trước khi nhận: tổ chức, người mời, role, space, email được mời đã che một phần, hạn dùng.\n`google_email`: tài khoản Google vừa đăng nhập (cookie `cai_signup`) hoặc null; `email_matches`: khớp email được mời\n(null khi chưa đăng nhập hoặc lời mời bằng link).",
+        "properties": {
+          "email_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email Hint"
+          },
+          "email_matches": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email Matches"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "google_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Google Email"
+          },
+          "inviter_name": {
+            "title": "Inviter Name",
+            "type": "string"
+          },
+          "org_name": {
+            "title": "Org Name",
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "space_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Space Name"
+          },
+          "space_roles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Space Roles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "org_name",
+          "inviter_name",
+          "roles",
+          "space_name",
+          "space_roles",
+          "email_hint",
+          "expires_at",
+          "google_email",
+          "email_matches"
+        ],
+        "title": "InvitePreview",
+        "type": "object"
+      },
+      "InviteRoleOption": {
+        "additionalProperties": false,
+        "properties": {
+          "manages_spaces": {
+            "default": false,
+            "title": "Manages Spaces",
+            "type": "boolean"
+          },
+          "role_id": {
+            "title": "Role Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role_id",
+          "title"
+        ],
+        "title": "InviteRoleOption",
+        "type": "object"
+      },
+      "InviteSpaceOption": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "org_id": {
+            "title": "Org Id",
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/InviteRoleOption"
+            },
+            "title": "Roles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "org_id",
+          "name",
+          "roles"
+        ],
+        "title": "InviteSpaceOption",
+        "type": "object"
+      },
+      "InviteTokenCommand": {
+        "additionalProperties": false,
+        "description": "Token lấy từ phần `#` của link (không bao giờ nằm trong URL gửi lên server).",
+        "properties": {
+          "token": {
+            "maxLength": 128,
+            "minLength": 16,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "InviteTokenCommand",
+        "type": "object"
+      },
+      "InviteView": {
+        "additionalProperties": false,
+        "description": "Một lời mời của org gốc. `status`: `expired` = đang chờ nhưng quá `expires_at`. `email_sent`: đã đưa email vào\nhàng gửi (trạng thái gửi ở outbox email).",
+        "properties": {
+          "accepted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted At"
+          },
+          "accepted_member_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted Member Id"
+          },
+          "accepted_member_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted Member Name"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "minLength": 1,
+            "title": "Created By",
+            "type": "string"
+          },
+          "created_by_name": {
+            "title": "Created By Name",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "email_sent": {
+            "title": "Email Sent",
+            "type": "boolean"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "invite_id": {
+            "minLength": 1,
+            "title": "Invite Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "email",
+              "link"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "locale": {
+            "enum": [
+              "vi",
+              "en"
+            ],
+            "title": "Locale",
+            "type": "string"
+          },
+          "role_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Role Ids",
+            "type": "array"
+          },
+          "space_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Space Name"
+          },
+          "space_org_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Space Org Id"
+          },
+          "space_role_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Space Role Ids",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "accepted",
+              "revoked",
+              "expired"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "invite_id",
+          "kind",
+          "email",
+          "role_ids",
+          "space_org_id",
+          "space_name",
+          "space_role_ids",
+          "locale",
+          "status",
+          "created_by",
+          "created_by_name",
+          "created_at",
+          "expires_at",
+          "accepted_at",
+          "accepted_member_id",
+          "accepted_member_name",
+          "email_sent"
+        ],
+        "title": "InviteView",
         "type": "object"
       },
       "LayoutConflictBody": {
@@ -23392,6 +23891,346 @@
         ]
       }
     },
+    "/api/v1/admin/invites": {
+      "get": {
+        "description": "Lời mời đang chờ và lời mời đã nhận/thu hồi trong 30 ngày, kèm lựa chọn cho form mời (role, space).",
+        "operationId": "list_invites",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitePage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "List Invites",
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "description": "Lời mời mới (một lần, 7 ngày); có email thì gửi email. 409 `google_email_taken` khi email đã thuộc một người;\n409 `invite_limit_reached` khi đã đủ lời mời đang chờ; 503 `invite_email_unconfigured` khi chưa cấu hình\n`CAI_APP_BASE_URL` ở production (lời mời bằng link vẫn tạo được). Audit `invite.created`.",
+        "operationId": "create_invite",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateInviteCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Create Invite",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/invites/{invite_id}": {
+      "delete": {
+        "description": "Thu hồi lời mời đang chờ (link không còn dùng được); đã nhận/đã thu hồi → không đổi gì. Audit `invite.revoked`.",
+        "operationId": "revoke_invite",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invite_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^inv_[a-f0-9]{32}$",
+              "title": "Invite Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Revoke Invite",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/library": {
       "get": {
         "description": "Danh mục của deployment và Template org gốc đang giữ (không gọi mạng).",
@@ -31028,6 +31867,162 @@
           }
         },
         "summary": "Get Signup",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/signup/invites/accept": {
+      "post": {
+        "description": "Công khai (cookie `cai_signup`): nhận lời mời bằng tài khoản Google vừa đăng nhập; vào org gốc (và space) với role\ncủa lời mời, đặt phiên `cai_session`. 401 `signup_ticket_invalid` khi chưa/hết phiên Google; 404 `invite_invalid`;\n409 `invite_email_mismatch` (lời mời qua email, tài khoản khác email), `google_email_taken` (tài khoản đã thuộc\nmột người), `invite_outdated` (role/space trong lời mời không còn). Audit `invite.accepted`.",
+        "operationId": "accept_invite",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteTokenCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteAcceptedView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Accept Invite",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/signup/invites/preview": {
+      "post": {
+        "description": "Công khai: nội dung lời mời cho trang `/invite` (không cần đăng nhập) và tài khoản Google trong cookie\n`cai_signup` nếu có. Không còn dùng được → 404 `invite_invalid`.",
+        "operationId": "preview_invite",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteTokenCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitePreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Preview Invite",
         "tags": [
           "auth"
         ]

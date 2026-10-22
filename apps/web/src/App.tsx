@@ -48,6 +48,7 @@ import { clearSession, loadSession, saveSession } from './auth/session';
 import { loadOrg, saveOrg } from './auth/orgSelection';
 import { LoginView } from './components/auth/LoginView';
 import { SignupView } from './components/auth/SignupView';
+import { InviteView } from './components/auth/InviteView';
 import { CalendarChainNotice } from './components/auth/CalendarChainNotice';
 import { clearApiResourceCache, useApiResource } from './api/useApiResource';
 import { useTaskList } from './api/useTaskList';
@@ -201,6 +202,8 @@ function ConnectionsRedirect() {
 const LOGIN_PATH = '/login';
 /** Tạo tổ chức cho tài khoản Google chưa thuộc org nào (Spec 098); không cần phiên, theo cookie `cai_signup`. */
 const SIGNUP_PATH = '/signup';
+/** Nhận lời mời vào tổ chức (Spec 114); công khai, token ở phần `#` của link. */
+const INVITE_PATH = '/invite';
 /** Trang chủ sau đăng nhập; `/` chỉ là điểm vào: chưa đăng nhập → /login, đã đăng nhập → đây. */
 const WORKSPACE_PATH = '/workspace';
 /** Đường dẫn người có quyền Quản trị được vào (`/template`, `/connections` tự chuyển hướng sang Quản trị, Cài đặt). */
@@ -309,6 +312,7 @@ function AppRoutes() {
           : <Navigate to={safeNextPath(location.search)} replace />}
       />
       <Route path={SIGNUP_PATH} element={<SignupView />} />
+      <Route path={INVITE_PATH} element={<InviteView />} />
       <Route
         path="*"
         element={principal === null || !persona

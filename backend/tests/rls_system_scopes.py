@@ -27,6 +27,12 @@ SYSTEM_SCOPES: dict[str, tuple[str, ...]] = {
         "signup: audit từ chối khi hết suất (org _unknown)",
         "signup: đếm org tự đăng ký hôm nay (mọi tenant)",
     ),
+    # Lời mời (Spec 114): tìm lời mời theo token trước khi biết org; email Google và định danh người là duy nhất toàn cục.
+    "task_services/invites.py": (
+        "invite: tìm lời mời theo token trước khi biết org",
+        "invite: email Google đã liên kết ở tenant khác",
+        "invite: định danh người mới chưa dùng ở tenant nào",
+    ),
     "task_services/platform.py": (
         "audit: danh tính không resolve được (org _unknown)",
     ),

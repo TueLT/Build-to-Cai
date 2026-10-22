@@ -726,6 +726,28 @@ def signup_daily_limit() -> int:
     return value
 
 
+# --- Lời mời vào tổ chức (Spec 114, AD-2) ---
+
+APP_BASE_URL_ENV = "CAI_APP_BASE_URL"
+# Web của dev local (Vite); local/test/demo không đặt biến thì link trong email trỏ về đây.
+LOCAL_APP_BASE_URL = "http://localhost:5173"
+INVITE_TTL_SECONDS = 7 * 86400
+# Lời mời đang chờ tối đa của một org: chặn script lỗi gửi email hàng loạt, không phải hạn mức kinh doanh.
+INVITES_PENDING_LIMIT = 50
+
+
+def app_base_url() -> str | None:
+    """`CAI_APP_BASE_URL` (origin của web, ví dụ `https://cai.example.com`; Terraform AWS đặt sẵn): gốc của link trong
+    email. Không đặt: `http://localhost:5173` ở local/test/demo, None ở production (email mời trả 503). Không bao giờ lấy
+    từ header Host của request (chống đầu độc link trong email)."""
+    raw = os.environ.get(APP_BASE_URL_ENV, "").strip().lower().rstrip("/")
+    if not raw:
+        return None if deployment_environment() == "production" else LOCAL_APP_BASE_URL
+    if not _ORIGIN.match(raw):
+        raise ConfigurationError(f"{APP_BASE_URL_ENV} chỉ nhận origin dạng https://host[:port]")
+    return raw
+
+
 # --- Phiên và lớp chặn request (Spec 112) ---
 
 SESSION_IDLE_ENV = "CAI_SESSION_IDLE_SECONDS"

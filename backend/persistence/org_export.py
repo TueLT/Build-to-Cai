@@ -75,6 +75,7 @@ SKIPPED_COLUMNS: dict[str, dict[str, str]] = {
     },
     "user_sessions": {"token_hash": "Hash của token phiên đăng nhập."},
     "routines": {"webhook_token_hash": "Hash SHA-256 của khóa webhook routine (Spec 165)."},
+    "org_invites": {"token_hash": "Hash SHA-256 của token trong link mời (Spec 114)."},
 }
 
 

@@ -2025,3 +2025,34 @@ org_exports = Table(
     Index("ix_org_exports_status_created_seq", "status", "created_seq",
           postgresql_where=text("status IN ('queued', 'running', 'ready')")),
 )
+
+# Spec 114 (AD-2): lời mời vào org gốc, qua email (`email`) hoặc bằng link (`email` NULL). Chỉ lưu SHA-256 của token;
+# token nằm trong phần `#` của link nên không vào log nào. Hết hạn suy từ `expires_at` (không có job đổi trạng thái).
+ORG_INVITE_STATUSES = ("pending", "accepted", "revoked")
+org_invites = Table(
+    "org_invites", metadata,
+    Column("invite_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("token_hash", Text, nullable=False),
+    Column("email", Text),
+    Column("role_ids", JSONB(), nullable=False, server_default=text("'[]'::jsonb")),
+    Column("space_org_id", Text),
+    Column("space_role_ids", JSONB(), nullable=False, server_default=text("'[]'::jsonb")),
+    Column("locale", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("created_by", Text, nullable=False),
+    _created(),
+    _created_seq(),
+    Column("expires_at", TIMESTAMP(timezone=True), nullable=False),
+    Column("email_id", Text),
+    Column("accepted_at", TIMESTAMP(timezone=True)),
+    Column("accepted_principal_id", Text),
+    Column("revoked_at", TIMESTAMP(timezone=True)),
+    Column("revoked_by", Text),
+    UniqueConstraint("token_hash"),
+    CheckConstraint(_in("status", ORG_INVITE_STATUSES), name="status"),
+    CheckConstraint(_in("locale", ("vi", "en")), name="locale"),
+    Index("ix_org_invites_org_id_created_seq", "org_id", "created_seq"),
+    Index("uq_org_invites_org_id_email_pending", "org_id", "email", unique=True,
+          postgresql_where=text("status = 'pending' AND email IS NOT NULL")),
+)

@@ -49,6 +49,7 @@ import { LangSmithStates, RunMonitoring } from './RunMonitoring';
 import { ROLE_ACTIONS } from './roleActions';
 import { TemplateChangesTab } from './TemplateChangesTab';
 import { SpacesTab, corpusHint } from './SpacesTab';
+import { InvitesTab } from './InvitesTab';
 import { TEMPLATE_CHANGE_REQUESTS_UI } from '../../lib/features';
 import { TemplateEditorView } from './templateEditor/TemplateEditorView';
 import { NewOrgSetupCard } from './adminAssistant';
@@ -56,10 +57,10 @@ import { PolicyMatrix } from './PolicyMatrix';
 import { draftCount, type PolicyDraft } from './policyMatrixModel';
 import { announceTemplateVersion, useTemplateVersionUpdates } from './templateVersionSync';
 
-type Tab = 'runs' | 'trace' | 'approvals' | 'connectors' | 'roles' | 'spaces' | 'changes' | 'feedback' | 'audit';
+type Tab = 'runs' | 'trace' | 'approvals' | 'connectors' | 'roles' | 'spaces' | 'invites' | 'changes' | 'feedback' | 'audit';
 // Tổng quan và Template là mục riêng ở thanh bên (`/overview`, `/template`, yêu cầu Project Lead 13/10/2026); ở đây chỉ còn
 // các tab vận hành. Spec 065 §8: tab "Yêu cầu sửa Template" (Spec 058) đã tháo — thay bằng trang Tickets.
-const TABS: Tab[] = (['runs', 'trace', 'approvals', 'connectors', 'roles', 'spaces', 'changes', 'feedback', 'audit'] as Tab[])
+const TABS: Tab[] = (['runs', 'trace', 'approvals', 'connectors', 'roles', 'spaces', 'invites', 'changes', 'feedback', 'audit'] as Tab[])
   .filter((tab) => TEMPLATE_CHANGE_REQUESTS_UI || tab !== 'changes');
 type Range = 'all' | 'h1' | 'h24' | 'd7';
 const RANGE_MS: Record<Exclude<Range, 'all'>, number> = { h1: 3_600_000, h24: 86_400_000, d7: 604_800_000 };
@@ -1387,6 +1388,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ devUser, initialTab, onOpe
       <TabPanel active={tab === 'connectors'}><ConnectorsTab devUser={devUser} /></TabPanel>
       <TabPanel active={tab === 'roles'}><RolesTab devUser={devUser} onEditAgent={onOpenTemplate} /></TabPanel>
       <TabPanel active={tab === 'spaces'}><SpacesTab devUser={devUser} openFor={openSpace} /></TabPanel>
+      <TabPanel active={tab === 'invites'}><InvitesTab devUser={devUser} /></TabPanel>
       {TEMPLATE_CHANGE_REQUESTS_UI && <TabPanel active={tab === 'changes'}><TemplateChangesTab devUser={devUser} /></TabPanel>}
       <TabPanel active={tab === 'feedback'}><FeedbackTab devUser={devUser} /></TabPanel>
       <TabPanel active={tab === 'audit'}><AuditTab devUser={devUser} /></TabPanel>
