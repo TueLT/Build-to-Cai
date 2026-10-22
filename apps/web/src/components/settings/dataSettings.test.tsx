@@ -94,3 +94,82 @@ describe('DataSettings (Spec 113)', () => {
     expect(screen.getByText(/không chứa khóa API, mã đăng nhập hay mật khẩu/)).toBeTruthy();
   });
 });
+
+describe('Xóa tổ chức (Spec 113 §3)', () => {
+  const NAME = 'Trường Mẫu';
+  const NONE = { status: 'none', scheduled_for: null, requested_by: null, requested_by_name: null, requested_at: null,
+    org_name: NAME, grace_days: 14 };
+  const SCHEDULED = { ...NONE, status: 'scheduled', scheduled_for: '2026-11-05T08:00:00Z', requested_by: ADMIN,
+    requested_by_name: 'Quản trị trường', requested_at: T0 };
+
+  function stubDeletion(initial: Record<string, unknown>, overrides: { post?: Response; remove?: Response } = {}) {
+    let state = initial;
+    return stubFetch((url, init) => {
+      if (url.endsWith('/api/v1/org/exports')) return jsonResponse({ items: [] });
+      if (!url.endsWith('/api/v1/org/deletion')) return undefined;
+      if (init?.method === 'POST') {
+        if (overrides.post) return overrides.post;
+        state = SCHEDULED;
+        return jsonResponse(SCHEDULED, 202);
+      }
+      if (init?.method === 'DELETE') {
+        if (overrides.remove) return overrides.remove;
+        state = NONE;
+        return new Response(null, { status: 204 });
+      }
+      return jsonResponse(state);
+    });
+  }
+
+  it('gõ đúng tên mới lên lịch được; có lịch thì hiện ngày, người lên lịch và nút hủy', async () => {
+    const stub = stubDeletion(NONE);
+    renderWithToaster(<DataSettings devUser={ADMIN} />);
+    const card = await screen.findByRole('region', { name: 'Xóa tổ chức' });
+    await within(card).findByText(/Xóa vĩnh viễn tổ chức Trường Mẫu và mọi space/);
+    expect(card).toHaveTextContent('Bạn có 14 ngày để hủy');
+    expect(card).toHaveTextContent('Những gì còn lại sau khi xóa');
+    expect(card).toHaveTextContent('tự hết hạn sau tối đa 35 ngày');
+
+    fireEvent.click(within(card).getByRole('button', { name: 'Xóa tổ chức…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Xóa tổ chức Trường Mẫu?' });
+    const confirm = within(dialog).getByRole('button', { name: 'Lên lịch xóa' });
+    const input = within(dialog).getByLabelText('Gõ Trường Mẫu để xác nhận');
+    expect(confirm).toBeDisabled();
+    fireEvent.change(input, { target: { value: 'trường mẫu' } });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(input, { target: { value: ' Trường Mẫu ' } });
+    expect(confirm).toBeEnabled();
+    fireEvent.click(confirm);
+
+    expect(await screen.findByText(/Đã lên lịch xóa tổ chức vào/)).toBeTruthy();
+    const [post] = stub.callsTo('/org/deletion').filter((call) => call.method === 'POST');
+    expect(post.body).toEqual({ confirm_org_name: ' Trường Mẫu ' });
+    expect(await within(card).findByText(`Tổ chức sẽ bị xóa vĩnh viễn vào ${formatDateTime(SCHEDULED.scheduled_for)}.`))
+      .toBeTruthy();
+    expect(card).toHaveTextContent('Lên lịch bởi Quản trị trường');
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    fireEvent.click(within(card).getByRole('button', { name: 'Hủy lịch xóa' }));
+    expect(await screen.findByText('Đã hủy lịch xóa. Tổ chức được giữ nguyên.')).toBeTruthy();
+    expect(stub.callsTo('/org/deletion').filter((call) => call.method === 'DELETE')).toHaveLength(1);
+    expect(await within(card).findByRole('button', { name: 'Xóa tổ chức…' })).toBeTruthy();
+  });
+
+  it('máy chủ từ chối tên hoặc đã bắt đầu xóa: báo rõ tại chỗ', async () => {
+    stubDeletion(NONE, { post: errorResponse(422, 'confirm_name_mismatch', 'Tên không khớp.') });
+    const { unmount } = renderWithToaster(<DataSettings devUser={ADMIN} />);
+    const card = await screen.findByRole('region', { name: 'Xóa tổ chức' });
+    fireEvent.click(await within(card).findByRole('button', { name: 'Xóa tổ chức…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Xóa tổ chức Trường Mẫu?' });
+    fireEvent.change(within(dialog).getByLabelText('Gõ Trường Mẫu để xác nhận'), { target: { value: NAME } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Lên lịch xóa' }));
+    expect(await within(dialog).findByText(/Tên không khớp. Gõ đúng tên tổ chức/)).toBeTruthy();
+    unmount();
+
+    stubDeletion(SCHEDULED, { remove: errorResponse(409, 'deletion_in_progress', 'Đang xóa.') });
+    renderWithToaster(<DataSettings devUser={ADMIN} />);
+    const scheduled = await screen.findByRole('region', { name: 'Xóa tổ chức' });
+    fireEvent.click(await within(scheduled).findByRole('button', { name: 'Hủy lịch xóa' }));
+    expect(await within(scheduled).findByText('Đã bắt đầu xóa tổ chức; không hủy được nữa.')).toBeTruthy();
+  });
+});

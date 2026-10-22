@@ -1230,6 +1230,16 @@ export const requestOrgExport = (options: CallOptions) =>
 export const downloadOrgExport = (exportId: string, options: CallOptions) =>
   downloadBundle(`/org/exports/${encodeURIComponent(exportId)}/download`, undefined, `cai-export-${exportId}.zip`, options);
 
+// Spec 113 §3: lịch xóa tổ chức (cả tenant), ân hạn `grace_days` ngày; cùng cổng `role.manage` ở org gốc.
+export type OrgDeletionView = Schemas['OrgDeletionView'];
+/** Lịch xóa hiện hành; FE dùng 200/403 của route này để hiện/ẩn mục "Dữ liệu". */
+export const getOrgDeletion = (options: CallOptions) => request<OrgDeletionView>('/org/deletion', options);
+/** Lên lịch xóa; tên không khớp → 422 `confirm_name_mismatch`, đã có lịch → 409 `deletion_scheduled`. */
+export const scheduleOrgDeletion = (confirmOrgName: string, options: CallOptions) =>
+  request<OrgDeletionView>('/org/deletion', { ...options, method: 'POST', body: { confirm_org_name: confirmOrgName } });
+/** Hủy lịch trong ân hạn; không có lịch → 409 `no_deletion_scheduled`, đang xóa → 409 `deletion_in_progress`. */
+export const cancelOrgDeletion = (options: CallOptions) => request<void>('/org/deletion', { ...options, method: 'DELETE' });
+
 /** Spec 113 §5: tải audit theo bộ lọc của tab Audit; `truncated` khi chạm trần 100 000 dòng (`X-CAI-Truncated`). */
 export async function downloadAdminAudit(format: 'csv' | 'jsonl', query: AdminQuery,
   options: CallOptions): Promise<{ name: string; truncated: boolean }> {
