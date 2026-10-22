@@ -13,6 +13,8 @@ from governance.crypto import (
     CryptoError, CryptoUnavailable, KmsEnvelope, LocalEnvelope, Sealed, envelope_from_env,
 )
 
+pytestmark = pytest.mark.goal("C3")
+
 SECRET = b"sk-ant-test-secret-value-0001"
 
 

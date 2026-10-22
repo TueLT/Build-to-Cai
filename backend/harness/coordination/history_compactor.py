@@ -24,6 +24,7 @@ from typing import Any
 from sqlalchemy import Engine, select
 
 from harness.coordination.history_summarizer import SummarizerPort, SummaryFailed, SummaryInput
+from harness.runtime.metering import metering_scope
 from harness.runtime.provider_errors import ProviderUnavailable
 from persistence.conversation_summaries import (
     claim_job, claim_next_job, finish_job, history_turns, insert_summary, job_row, last_measured_turn,
@@ -288,8 +289,10 @@ class HistoryCompactor:
         lines = [dict(line) for line in summary.lines] if summary is not None else []
         model = summary.model if summary is not None else ""
         for chunk in self._chunks(lines, chosen, handles):
-            result = self._summarizer.summarize(SummaryInput(previous_lines=tuple(lines), turns=tuple(chunk),
-                                                             handles=handles))
+            # Spec 122 §1: usage của bộ tóm tắt tính cho org và agent của hội thoại (không gắn run).
+            with metering_scope(org_id=org_id, agent_id=agent_id, purpose="summary"):
+                result = self._summarizer.summarize(SummaryInput(previous_lines=tuple(lines), turns=tuple(chunk),
+                                                                 handles=handles))
             lines, model = result.lines, result.model
         with self._engine.begin() as conn:
             latest = latest_summary(conn, org_id, conversation_id, agent_id)

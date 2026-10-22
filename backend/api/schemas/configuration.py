@@ -699,3 +699,82 @@ class SaveProviderKeyCommand(CommandModel):
     validate không in lại khóa."""
 
     api_key: str = Field(json_schema_extra={"format": "password", "writeOnly": True})
+
+
+# --- Usage và chi phí model (Spec 122 §5) ---
+
+UsageState = Literal["ok", "warning", "reached", "exhausted", "unlimited"]
+UsagePurpose = Literal["agent", "approval", "summary", "rerank", "embedding", "sandbox", "other"]
+
+
+class UsageTotalsView(ContractModel):
+    """Tổng của một nhóm dòng sổ usage. `input_tokens` gồm cả token đọc cache và ghi cache; `unpriced_calls`: lời gọi
+    tới model chưa có giá trong bảng giá (chi phí tính 0)."""
+
+    calls: int = Field(ge=0)
+    unpriced_calls: int = Field(ge=0)
+    input_tokens: int = Field(ge=0)
+    cached_input_tokens: int = Field(ge=0)
+    cache_write_tokens: int = Field(ge=0)
+    output_tokens: int = Field(ge=0)
+    cost_usd: float = Field(ge=0)
+
+
+class UsageModelRowView(UsageTotalsView):
+    provider: str = Field(max_length=80)
+    model: str = Field(max_length=200)
+    billing: Literal["platform", "byok"]
+
+
+class UsagePurposeRowView(UsageTotalsView):
+    purpose: UsagePurpose
+
+
+class UsageOrgRowView(UsageTotalsView):
+    org_id: str = Field(max_length=200)
+    name: str = Field(max_length=200)
+
+
+class UsageDayView(ContractModel):
+    date: str = Field(max_length=10, description="Ngày UTC, YYYY-MM-DD")
+    platform_usd: float = Field(ge=0)
+    byok_usd: float = Field(ge=0)
+
+
+class UsageRunRowView(ContractModel):
+    run_id: str = Field(max_length=200)
+    org_id: str = Field(max_length=200)
+    agent_id: str = Field(max_length=200)
+    status: str = Field(max_length=40)
+    created_at: UtcDatetime
+    cost_usd: float = Field(ge=0, description="Chi phí cả cây run (run con cộng vào run gốc)")
+    platform_usd: float = Field(ge=0)
+
+
+class UsageReportView(ContractModel):
+    """Usage và chi phí model của một tháng dương lịch UTC (Spec 122 §5); cần `admin.view`. Org gốc thấy cả tenant (org
+    gốc + space, `scope = tenant`), space chỉ thấy dòng của chính nó; hạn mức luôn là của org gốc và chỉ tính chi phí trả
+    bằng khóa của nền tảng (`spent_usd`). `cap_usd` null = không giới hạn."""
+
+    org_id: str = Field(max_length=200)
+    billing_org_id: str = Field(max_length=200)
+    scope: Literal["tenant", "space"]
+    month: str = Field(max_length=7, description="YYYY-MM")
+    period_start: UtcDatetime
+    period_end: UtcDatetime
+    generated_at: UtcDatetime
+    current: bool
+    state: UsageState
+    cap_usd: float | None = Field(default=None, ge=0)
+    grace_usd: float | None = Field(default=None, ge=0)
+    warning_percent: int = Field(ge=0, le=100)
+    spent_usd: float = Field(ge=0)
+    byok_usd: float = Field(ge=0)
+    percent: float | None = Field(default=None, ge=0)
+    total_usd: float = Field(ge=0, description="Tổng chi phí các dòng trong phạm vi xem (cả khóa riêng)")
+    prices_as_of: str | None = Field(default=None, max_length=40)
+    by_model: list[UsageModelRowView]
+    by_purpose: list[UsagePurposeRowView]
+    by_org: list[UsageOrgRowView]
+    daily: list[UsageDayView]
+    top_runs: list[UsageRunRowView]

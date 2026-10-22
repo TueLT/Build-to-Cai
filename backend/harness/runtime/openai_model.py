@@ -52,12 +52,15 @@ from harness.runtime.transcript import (
     strip_breakpoints,
 )
 from harness.runtime.budget import report_usage
+from harness.runtime.messages import platform_message
+from harness.runtime.metering import metering_scope
 from harness.runtime.planning import approval_mode_rule, plan_approval_text
 from harness.runtime.provider_errors import (
     PauseRequested, ProviderError, ProviderSignal, ProviderUnavailable, ProviderUnusable, TraceStep, TransientPolicy,
     TurnInterrupted, classify, current_turn, run_attempts, trace_step,
 )
 from harness.runtime.providers import ModelRefused, ProviderRouter, enforces_tool_choice
+from harness.runtime.providers.router import USAGE_CAP_REACHED
 from harness.runtime.rate_limit import RateLimiter, limited_call, measured_usage, request_tokens
 from harness.runtime.sandbox import SANDBOX_TOOL_ID, publish_results
 from harness.runtime.sandbox.runtime import SandboxRuntime, SandboxTurn
@@ -606,9 +609,12 @@ class OpenAIModelPort:
         return self._stream(client, request, sink, reasoning if summary else None)
 
     def decide(self, context: ModelContext) -> Outcome:
-        """Một lượt model; tín hiệu của vòng thử (Spec 051) thành outcome cho graph, mất lease raise lại nguyên."""
+        """Một lượt model; tín hiệu của vòng thử (Spec 051) thành outcome cho graph, mất lease raise lại nguyên. Usage
+        của lượt ghi cho run/agent của lượt (Spec 122 §1), org theo router nhìn từ org."""
         try:
-            return self._decide(context)
+            with metering_scope(org_id=getattr(self._router, "org_id", None), run_id=context.run_id,
+                                agent_id=context.agent_id):
+                return self._decide(context)
         except ProviderUnavailable as exc:
             logger.warning("run %s agent %s: provider lỗi tạm thời, hết retry trong lượt (%s)", context.run_id,
                            context.agent_id, exc.error.describe())
@@ -690,9 +696,21 @@ class OpenAIModelPort:
         # khóa riêng (Spec 121 §5).
         router = self._router if turn is None else getattr(self._router, "deployment", self._router)
         chain = [binding for _, binding in fallback_chain(self._registry, model_ref)]
+        # Spec 122 §4: tenant đã tiêu bằng khóa nền tảng quá hạn mức + phần du di → lượt trên khóa nền tảng dừng (lượt
+        # sandbox hosted luôn trên khóa nền tảng); model trên khóa riêng của org vẫn chạy.
+        view = self._router
+        capped = (bool(getattr(view, "platform_capped", lambda: False)()) if turn is not None else
+                  any(getattr(view, "unavailable_reason", lambda _binding: None)(binding) == USAGE_CAP_REACHED
+                      for binding in chain))
         openai_only = self._protocol == "decision" or turn is not None
         usable = [binding for binding in chain if router.available(binding)
                   and (binding.provider == "openai" or not openai_only)]
+        if turn is not None and capped:
+            usable = []
+        if not usable and capped:
+            logger.warning("run %s agent %s: tenant đã dùng hết hạn mức chi tiêu tháng", context.run_id,
+                           context.agent_id)
+            return FailureOutcome(code=USAGE_CAP_REACHED, message=platform_message("run.usage_cap_reached"))
         if not usable:
             primary = chain[0]
             reason = ("model chưa cấu hình provider trên worker" if not router.available(primary)

@@ -1,0 +1,55 @@
+{
+  "as_of": "2026-10-21",
+  "currency": "USD",
+  "note": "Bảng giá model và tool hosted (Spec 122 §2). Giá USD cho 1 triệu token (tool: USD mỗi lần). Chi phí tính lúc ghi và lưu cùng bản ghi usage, nên đổi giá chỉ áp cho lời gọi sau đó. Đổi giá: sửa file này theo trang giá của provider (ghi ngày tra ở `as_of` và `source`), mở PR. Test `test_pricing.py` đòi mọi model trong `models.json` có giá.",
+  "models": {
+    "openai/gpt-5.6-luna": {
+      "input": 0.20,
+      "cached_input": 0.02,
+      "output": 1.20,
+      "long_context": {"above_input_tokens": 272000, "input": 0.40, "cached_input": 0.04, "output": 1.80},
+      "source": "https://developers.openai.com/api/docs/pricing (Standard, tra 21/10/2026)"
+    },
+    "openai/gpt-5.6-terra": {
+      "input": 2.00,
+      "cached_input": 0.20,
+      "output": 12.00,
+      "long_context": {"above_input_tokens": 272000, "input": 4.00, "cached_input": 0.40, "output": 18.00},
+      "source": "https://developers.openai.com/api/docs/pricing (Standard, tra 21/10/2026)"
+    },
+    "openai/text-embedding-3-small": {
+      "input": 0.02,
+      "source": "https://developers.openai.com/api/docs/pricing (Standard, tra 21/10/2026)"
+    },
+    "anthropic/claude-opus-5-5": {
+      "input": 4.00,
+      "cache_write": 5.00,
+      "cached_input": 0.20,
+      "output": 20.00,
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing (5m cache write, tra 21/10/2026)"
+    },
+    "anthropic/claude-sonnet-5-5": {
+      "input": 2.00,
+      "cache_write": 2.50,
+      "cached_input": 0.10,
+      "output": 10.00,
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing (5m cache write, tra 21/10/2026)"
+    },
+    "anthropic/claude-haiku-5-5": {
+      "input": 0.10,
+      "cache_write": 0.125,
+      "cached_input": 0.01,
+      "output": 0.50,
+      "long_context": {"above_input_tokens": 100000, "input": 0.50, "cache_write": 0.625, "cached_input": 0.05,
+                       "output": 2.50},
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing (prompt > 100K token tính cả cache, tra 21/10/2026)"
+    }
+  },
+  "tools": {
+    "openai/code_interpreter_session": {
+      "per_call": 0.03,
+      "note": "Container 1 GB của Code Interpreter: $0.03 mỗi phiên 20 phút; tính một phiên lúc tạo container (ước lượng dưới: container sống quá 20 phút tốn thêm phiên).",
+      "source": "https://developers.openai.com/api/docs/pricing (tra 21/10/2026)"
+    }
+  }
+}

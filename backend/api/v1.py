@@ -42,6 +42,7 @@ from task_services.agent_configuration import AgentConfigurationServices
 from task_services.agent_lifecycle import AgentLifecycleServices
 from task_services.model_settings import ModelSettingsServices
 from task_services.provider_keys import ProviderKeyServices
+from task_services.usage import UsageServices
 from task_services.agent_pins import AgentPinServices
 from task_services.user_preferences import UserPreferenceServices
 from task_services.agent_activity import AgentActivityServices
@@ -90,7 +91,7 @@ from api.schemas.configuration import (
     UpdateRoutineCommand,
     AgentCreationOptions, AgentLifecycleReceipt, CreateAgentCommand, SetAgentStatusCommand,
     ModelSettingsRevisionPage, ModelSettingsView, UpdateModelSettingsCommand,
-    ProviderKeysView, SaveProviderKeyCommand,
+    ProviderKeysView, SaveProviderKeyCommand, UsageReportView,
     AgentPinsView, UpdateAgentPinsCommand,
     AgentActivityView,
     MemoryDeletedReceipt, MemoryFileContent, MemoryPage, MemoryWriteCommand,
@@ -222,7 +223,7 @@ def create_conversation(
     "/conversations/{conversation_id}/messages",
     response_model=AcceptedRequest,
     status_code=status.HTTP_202_ACCEPTED,
-    responses=_MUTATION_ERRORS,
+    responses={**_MUTATION_ERRORS, 402: _ERROR},
     tags=["conversations"],
 )
 def post_message(
@@ -1098,6 +1099,19 @@ def remove_provider_key(provider: ProviderPath, idempotency_key: IdempotencyKey,
     """Gỡ khóa riêng: lượt model sau (tối đa 60 giây) dùng lại khóa của platform, hoặc provider đó tắt nếu platform
     không có khóa."""
     return ProviderKeysView.model_validate(ProviderKeyServices(services).remove(caller, provider, idempotency_key))
+
+
+# --- Usage và chi phí model (Spec 122 §5) ---
+
+UsageMonth = Annotated[str | None, Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")]
+
+
+@router.get("/settings/usage", response_model=UsageReportView, responses={**_READ_ERRORS, 422: _ERROR},
+            tags=["settings"])
+def get_usage_report(caller: Caller, services: Services, month: UsageMonth = None) -> UsageReportView:
+    """Usage và chi phí của tháng `month` (YYYY-MM, mặc định tháng hiện tại, UTC) theo model, mục đích, space, ngày và
+    run tốn nhất; trạng thái hạn mức tháng của tenant. Cần `admin.view`."""
+    return UsageReportView.model_validate(UsageServices(services).report(caller, month))
 
 
 # --- Trạng thái làm việc của agent (sơ đồ agent ở Workspace, apps/web/AGENT.md §9.12) ---

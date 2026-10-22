@@ -19,6 +19,8 @@ from task_services import provider_keys as service
 from test_spaces import ADMIN, TEACHER_A, h, root, two_spaces  # noqa: F401
 from governance.crypto import envelope_from_env
 
+pytestmark = pytest.mark.goal("C3")
+
 URL = "/api/v1/settings/provider-keys"
 GOOD = "sk-ant-fixture-good-key-7f3a"
 OTHER = "sk-ant-fixture-good-key-91bc"

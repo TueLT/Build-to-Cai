@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Bell, Cpu, Globe, KeyRound, ListChecks, MessageSquare, Monitor, MonitorSmartphone, Plug, SlidersHorizontal, UserRound, type IconNode } from 'lucide';
+import { Bell, ChartColumn, Cpu, Globe, KeyRound, ListChecks, MessageSquare, Monitor, MonitorSmartphone, Plug, SlidersHorizontal, UserRound, type IconNode } from 'lucide';
 import { ApprovalModeSettings, ChatAppearanceSettings, ModelSettingsPanel, useModelSettingsAccess } from '../workspace/SettingsView';
 import { ConnectionsView } from '../workspace/ConnectionsView';
 import { ProfileSettings } from './ProfileSettings';
@@ -10,6 +10,7 @@ import { ComputerPolicySettings, useComputerPolicyAccess } from './ComputerPolic
 import { ProviderKeySettings, useProviderKeysAccess } from './ProviderKeySettings';
 import { SessionsSettings } from './SessionsSettings';
 import { useAccount } from './accountContext';
+import { UsageSettings, useUsageAccess } from './UsageSettings';
 
 export type SettingsGroup = 'personal' | 'org';
 
@@ -55,6 +56,9 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   // Spec 172 §4: chính sách mạng và quản lý máy tính của agent trong org, chỉ khi GET /computer/policy trả 200 (admin).
   { id: 'computerPolicy', path: 'computer-network', group: 'org', icon: Globe,
     render: ({ devUser }) => <ComputerPolicySettings devUser={devUser} />, useVisible: useComputerPolicyAccess },
+  // Spec 122: chi phí model và hạn mức tháng, chỉ khi GET /settings/usage trả 200 (`admin.view`).
+  { id: 'usage', path: 'usage', group: 'org', icon: ChartColumn,
+    render: ({ devUser }) => <UsageSettings devUser={devUser} />, useVisible: useUsageAccess },
 ];
 
 export const SETTINGS_GROUPS: readonly SettingsGroup[] = ['personal', 'org'];

@@ -13,6 +13,11 @@ không dùng khóa deployment thay (chi phí không đổ sang platform). Org ch
 `FailoverClient` cho lời gọi phụ một lần (bộ duyệt tự động, tóm tắt hội thoại): lỗi tạm thời hoặc khóa/model không dùng
 được của một model → thử ngay model kế tiếp trong cùng lần thử; hết chuỗi → raise lỗi cuối để caller thử lại theo
 Spec 051. Lượt agent không dùng lớp này: port đổi model ở cấp lượt vì transcript phải dựng lại theo model.
+
+Đo usage (Spec 122 §1): có `meter` thì mọi client router trả ra được bọc `MeteredClient` (`platform` cho khóa deployment,
+`byok` cho khóa của org). Hạn mức (Spec 122 §4): `OrgProviders` nhận `allowance` của tenant; khi chi tiêu bằng khóa nền
+tảng đã quá hạn mức + phần du di, binding trả bằng khóa nền tảng không gọi được (`unavailable_reason` =
+`usage_cap_reached`), binding trên khóa riêng của org vẫn chạy.
 """
 
 import logging
@@ -22,6 +27,7 @@ from collections.abc import Callable, Mapping
 from typing import Any, Protocol
 
 from agents.registry import ModelBinding, ModelEndpoint
+from harness.runtime.metering import Billing, Meter, MeteredClient
 from harness.runtime.provider_errors import ProviderError, classify
 from harness.runtime.providers.anthropic_messages import AnthropicMessagesClient, AnthropicOptions
 from harness.runtime.providers.circuit import CircuitBreaker
@@ -31,6 +37,7 @@ from harness.runtime.providers.openai_computer import OpenAIComputerClient
 logger = logging.getLogger(__name__)
 
 DEPLOYMENT_CREDENTIAL = "deployment"
+USAGE_CAP_REACHED = "usage_cap_reached"
 BYOK_PROVIDERS = ("openai", "anthropic")
 # Client SDK của khóa riêng giữ trong process (LRU): mỗi khóa một client (connection pool riêng).
 MAX_KEY_CLIENTS = 256
@@ -71,7 +78,8 @@ class ProviderRouter:
                  endpoints: Mapping[str, ModelEndpoint] | None = None, env: Mapping[str, str] | None = None,
                  compatible_factory: Callable[[str, str | None], Any] | None = None,
                  key_factory: Callable[[str, str], Any] | None = None,
-                 wrap: Callable[[Any], Any] = _identity, breaker: CircuitBreaker | None = None) -> None:
+                 wrap: Callable[[Any], Any] = _identity, breaker: CircuitBreaker | None = None,
+                 meter: Meter | None = None) -> None:
         self._openai = openai
         self._anthropic = anthropic
         self._endpoints = dict(endpoints or {})
@@ -79,6 +87,7 @@ class ProviderRouter:
         self._compatible_factory = compatible_factory
         self._key_factory = key_factory
         self._wrap = wrap
+        self._meter = meter
         self.breaker = breaker or CircuitBreaker()
         self._clients: dict[tuple[Any, ...], Any] = {}
         self._key_clients: OrderedDict[tuple[Any, ...], Any] = OrderedDict()
@@ -98,8 +107,16 @@ class ProviderRouter:
         return self._key_factory is not None
 
     def for_org(self, org_id: str, credentials: Callable[[], Mapping[str, "KeyCredential | None"]],
-                on_unusable: Callable[["KeyCredential", str], None] | None = None) -> "OrgProviders":
-        return OrgProviders(self, org_id, credentials, on_unusable)
+                on_unusable: Callable[["KeyCredential", str], None] | None = None,
+                allowance: Callable[[], Any] | None = None) -> "OrgProviders":
+        return OrgProviders(self, org_id, credentials, on_unusable, allowance)
+
+    def unavailable_reason(self, binding: ModelBinding) -> str | None:
+        return None
+
+    def _metered(self, client: Any, provider: str, billing: Billing) -> Any:
+        return client if self._meter is None else MeteredClient(client, self._meter, provider=provider,
+                                                                billing=billing)
 
     def key_client(self, binding: ModelBinding, credential: KeyCredential) -> Any:
         """Facade của binding trên khóa riêng của org (đã bọc tracing)."""
@@ -114,7 +131,7 @@ class ProviderRouter:
         raw = self._key_factory(binding.provider, credential.api_key)
         if binding.provider == "anthropic":
             raw = AnthropicMessagesClient(raw, options=AnthropicOptions(image_input=image_input))
-        wrapped = self._wrap(raw)
+        wrapped = self._wrap(self._metered(raw, binding.provider, "byok"))
         self._key_clients[key] = wrapped
         while len(self._key_clients) > MAX_KEY_CLIENTS:
             self._key_clients.popitem(last=False)
@@ -157,7 +174,7 @@ class ProviderRouter:
                 client = raw
             else:
                 client = OpenAIChatClient(raw, options=ChatOptions(image_input=image_input))
-        wrapped = self._wrap(client)
+        wrapped = self._wrap(self._metered(client, binding.provider, "platform"))
         self._clients[key] = wrapped
         return wrapped
 
@@ -171,11 +188,13 @@ class OrgProviders:
 
     def __init__(self, router: ProviderRouter, org_id: str,
                  credentials: Callable[[], Mapping[str, KeyCredential | None]],
-                 on_unusable: Callable[[KeyCredential, str], None] | None = None) -> None:
+                 on_unusable: Callable[[KeyCredential, str], None] | None = None,
+                 allowance: Callable[[], Any] | None = None) -> None:
         self._router = router
         self.org_id = org_id
         self._credentials = credentials
         self._on_unusable = on_unusable
+        self._allowance = allowance
 
     @property
     def breaker(self) -> CircuitBreaker:
@@ -195,10 +214,25 @@ class OrgProviders:
             return False, None
         return True, found[binding.provider]
 
+    def platform_capped(self) -> bool:
+        """Tenant đã tiêu bằng khóa nền tảng quá hạn mức + phần du di (Spec 122 §4); lỗi đọc sổ thì không chặn (sổ là
+        ước lượng chi phí, không phải cổng an toàn)."""
+        if self._allowance is None:
+            return False
+        try:
+            return bool(self._allowance().blocks_platform_turns)
+        except Exception:
+            logger.warning("org %s: không đọc được hạn mức chi tiêu", self.org_id, exc_info=True)
+            return False
+
+    def unavailable_reason(self, binding: ModelBinding) -> str | None:
+        own, _ = self._own(binding)
+        return USAGE_CAP_REACHED if not own and self._router.available(binding) and self.platform_capped() else None
+
     def available(self, binding: ModelBinding) -> bool:
         own, credential = self._own(binding)
         if not own:
-            return self._router.available(binding)
+            return self._router.available(binding) and not self.platform_capped()
         return credential is not None and self._router.byok_enabled()
 
     def client(self, binding: ModelBinding) -> Any:

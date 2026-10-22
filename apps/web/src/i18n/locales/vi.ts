@@ -331,6 +331,7 @@ export const vi = {
   },
   apiError: {
     server: 'cAI gặp lỗi khi xử lý việc này. Hãy thử lại sau ít phút; nếu vẫn lỗi, gửi mã yêu cầu cho quản trị viên.',
+    usage_cap_reached: 'Tổ chức đã dùng hết hạn mức sử dụng của tháng này nên chưa gửi được yêu cầu cho agent. Hạn mức mới bắt đầu ngày 1 tháng sau; quản trị viên có thể thêm khóa API riêng ở Cài đặt › Nhà cung cấp model để tiếp tục ngay.',
     technical: 'Chi tiết kỹ thuật',
     template_not_configured: 'Tổ chức chưa được thiết lập xong. Hãy nhờ quản trị viên hoàn tất thiết lập.',
     no_target_agent: 'Chưa chọn agent để giao việc. Hãy chọn một agent rồi gửi lại.',
@@ -365,6 +366,7 @@ export const vi = {
   labels: {
     // Mã lỗi của lượt chạy → lý do đọc được; mã gốc vẫn ở tooltip. Mã chưa có nhãn hiện "Lỗi khác".
     failureCode: {
+      usage_cap_reached: 'Tổ chức đã dùng hết hạn mức sử dụng tháng',
       lease_lost: 'Bộ xử lý nền mất quyền xử lý giữa chừng',
       worker_interrupted: 'Bộ xử lý nền bị ngắt giữa chừng',
       attempts_exhausted: 'Đã thử lại hết số lần cho phép',
@@ -1737,7 +1739,7 @@ export const vi = {
     nav: {
       profile: 'Hồ sơ', preferences: 'Tùy chọn', notifications: 'Thông báo', connectors: 'Kết nối', approval: 'Chế độ duyệt',
       appearance: 'Giao diện chat', sessions: 'Phiên đăng nhập', model: 'Model', providers: 'Nhà cung cấp model',
-      computer: 'Máy tính của agent', computerPolicy: 'Mạng máy tính agent',
+      computer: 'Máy tính của agent', computerPolicy: 'Mạng máy tính agent', usage: 'Sử dụng',
     },
     // Spec 140 §4: hai nhóm mục của Cài đặt.
     groups: { personal: 'Cá nhân', org: 'Tổ chức' },
@@ -1888,6 +1890,57 @@ export const vi = {
       working: 'Đang đăng xuất…',
     },
     // Spec 121: khóa API riêng của tổ chức (BYOK).
+    // Spec 122: chi phí model và hạn mức tháng của tổ chức.
+    usage: {
+      title: 'Sử dụng',
+      monthPicker: 'Chọn tháng',
+      previousMonth: 'Tháng trước',
+      nextMonth: 'Tháng sau',
+      introTenant: 'Chi phí gọi model của cả tổ chức (mọi space) theo tháng dương lịch UTC. Hạn mức chỉ tính chi phí trên khóa của nền tảng; chi phí trên khóa API riêng của tổ chức được ghi lại nhưng không tính vào hạn mức.',
+      introSpace: 'Chi phí gọi model của space này theo tháng dương lịch UTC. Hạn mức là của tổ chức gốc và tính chung cho mọi space.',
+      state: {
+        ok: 'Trong hạn mức',
+        warning: 'Sắp hết hạn mức',
+        reached: 'Đã hết hạn mức',
+        exhausted: 'Đã tạm dừng',
+        unlimited: 'Không giới hạn',
+      },
+      progressLabel: 'Hạn mức tháng đã dùng',
+      progressText: '{{spent}} trên {{cap}}',
+      unlimited: 'Tổ chức không có hạn mức tháng.',
+      capExplain: 'Hạn mức {{cap}} mỗi tháng trên khóa của nền tảng; quản trị viên nhận thông báo khi dùng tới {{percent}}% và 100%.',
+      resets: 'Hạn mức mới bắt đầu ngày {{when}} (giờ UTC).',
+      byok: 'Thêm {{amount}} trên khóa API riêng của tổ chức (không tính vào hạn mức).',
+      reachedAlert: 'Đã hết hạn mức tháng này: yêu cầu mới tạm dừng. Việc đang chạy được làm tiếp thêm tối đa {{grace}} rồi dừng. Thêm khóa API riêng để tiếp tục ngay.',
+      exhaustedAlert: 'Đã dùng hết hạn mức và phần du di cho việc đang chạy: agent dùng khóa của nền tảng đã dừng. Thêm khóa API riêng để tiếp tục ngay.',
+      warningAlert: 'Đã dùng {{percent}}% hạn mức tháng này.',
+      addKey: 'Thêm khóa API',
+      daily: 'Chi phí theo ngày',
+      byModel: 'Theo model',
+      byPurpose: 'Theo loại lời gọi',
+      bySpace: 'Theo space',
+      topRuns: 'Lượt chạy tốn nhất',
+      rootOrg: '{{name}} (tổ chức gốc)',
+      empty: 'Chưa có lời gọi model nào trong tháng này.',
+      tokensCached: '{{total}} ({{cached}} từ cache)',
+      unpriced: 'Chưa có giá',
+      unpricedHint: 'Model này chưa có trong bảng giá nên chi phí tính 0.',
+      pricesAsOf: 'Chi phí ước tính theo bảng giá niêm yết của nhà cung cấp, cập nhật ngày {{date}}; hóa đơn thật của nhà cung cấp có thể chênh lệch nhỏ.',
+      billing: { platform: 'Khóa nền tảng', byok: 'Khóa riêng' },
+      purpose: {
+        agent: 'Lượt của agent',
+        approval: 'Duyệt tự động',
+        summary: 'Tóm tắt hội thoại',
+        rerank: 'Xếp hạng kết quả tìm kiếm',
+        embedding: 'Lập chỉ mục và tìm kiếm tài liệu',
+        sandbox: 'Môi trường chạy code',
+        other: 'Khác',
+      },
+      columns: {
+        model: 'Model', calls: 'Lời gọi', input: 'Token vào', output: 'Token ra', cost: 'Chi phí',
+        purpose: 'Loại', space: 'Space', agent: 'Agent', started: 'Bắt đầu', status: 'Trạng thái',
+      },
+    },
     providers: {
       title: 'Nhà cung cấp model',
       intro: 'Dùng khóa API của tổ chức thay khóa của nền tảng. Khóa được kiểm với nhà cung cấp trước khi lưu, được mã hóa và không bao giờ hiện lại (chỉ thấy 4 ký tự cuối). Mọi space của tổ chức dùng chung khóa này; chi phí gọi model bằng khóa này tính vào tài khoản của bạn ở nhà cung cấp.',
@@ -2695,6 +2748,8 @@ export const vi = {
       template_change_decided: 'Kết quả yêu cầu sửa Template',
       ticket_created: 'Ticket mới',
       ticket_updated: 'Ticket có cập nhật',
+      org_usage_warning: 'Sắp hết hạn mức sử dụng',
+      org_usage_cap_reached: 'Đã hết hạn mức sử dụng',
       other: 'Thông báo',
     },
     empty: 'Không có thông báo',
@@ -2727,6 +2782,7 @@ export const vi = {
       attempts_exhausted: 'Yêu cầu dừng sau nhiều lần thử lỗi. Bạn có thể gửi lại.',
       approval_expired: 'Đề xuất chờ duyệt đã hết hạn; yêu cầu đã dừng, effect/bước chưa được thực hiện.',
       history_too_long: 'Yêu cầu không chạy: cuộc trò chuyện đã dài quá giới hạn của model và chưa tóm tắt được. Hãy mở cuộc trò chuyện mới hoặc thử lại sau.',
+      usage_cap_reached: 'Yêu cầu không chạy: tổ chức đã dùng hết hạn mức sử dụng tháng này. Quản trị viên có thể thêm khóa API riêng ở Cài đặt › Nhà cung cấp model.',
       other: 'Yêu cầu không hoàn tất ({{code}}).',
     },
     // Spec 055 §7: tóm tắt hội thoại.

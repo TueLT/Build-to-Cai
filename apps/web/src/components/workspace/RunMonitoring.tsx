@@ -84,10 +84,11 @@ export function LangSmithStates({ state, errorType, loading, error, onRetry, ske
   return <>{children()}</>;
 }
 
-/** Lời gọi LLM, Chi phí & Token: đọc từ LangSmith (run_type=llm); cache ngắn ở backend. */
+/** Lời gọi LLM: đọc từ LangSmith (run_type=llm), cache ngắn ở backend. Chi phí & Token không nhóm: sổ usage của cAI
+ * (Spec 122, mọi lời gọi provider kể cả lời gọi phụ); nhóm theo model vẫn từ LangSmith. */
 function LlmCharts({ devUser, range, group, kind, labels }: { devUser: string; range: Range; group: LlmGroup; kind: 'llm' | 'cost'; labels: (view: { buckets: string[] }) => string[] }) {
   const { t, i18n } = useTranslation();
-  // Chi phí & Token không nhóm theo model: đọc từ trace gốc (nhanh, ~450 bản ghi); còn lại cần từng lời gọi model.
+  // Chi phí & Token không nhóm theo model: sổ usage của cAI; còn lại cần từng lời gọi model trên LangSmith.
   const fromRoots = kind === 'cost' && group === 'none';
   const data = useApiResource((signal) => (fromRoots
     ? getAdminCostMetrics({ range }, { devUser, signal })

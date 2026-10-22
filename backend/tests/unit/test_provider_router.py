@@ -15,6 +15,8 @@ from harness.runtime.providers import CircuitBreaker, CircuitPolicy, ProviderNot
 from harness.runtime.providers.anthropic_messages import AnthropicMessagesClient
 from harness.runtime.providers.openai_chat import OpenAIChatClient
 
+pytestmark = pytest.mark.goal("C2")
+
 REPO = Path(__file__).resolve().parents[3]
 OPENAI = ModelBinding(provider="openai", model="gpt-fixture", reasoning_effort="high", fallbacks=("claude",))
 CLAUDE = ModelBinding(provider="anthropic", model="claude-fixture")

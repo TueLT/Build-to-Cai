@@ -31,6 +31,7 @@ from governance.auth.actions import Action, ResourceType
 from governance.crypto import envelope_from_env
 from persistence.orgs import root_org
 from persistence.provider_keys import CACHE_SECONDS, ProviderKeyring
+from persistence.usage_ledger import UsageLedger
 from persistence.schema import role_memberships, runs
 
 from runtime_config import (
@@ -44,7 +45,7 @@ from runtime_config import (
     history_compaction_enabled,
 )
 
-from agents.effective import effective_registry
+from agents.effective import agent_model_binding, effective_registry
 from agents.catalog import effective_tools
 from agents.registry import AgentRegistry, UnknownModelRef, fallback_chain
 from agents.snapshot import GRAPH_VERSION, RuntimeSnapshot, SnapshotAgentRegistry
@@ -71,8 +72,10 @@ from harness.runtime.corpus_context import CorpusContextModel
 from harness.runtime.delegate_context import DelegateContextModel
 from harness.runtime.member_context import MemberContextModel
 from harness.runtime.memory_context import MemoryContextModel
+from harness.runtime.metering import MeteredClient, Meter, Purpose
 from harness.runtime.openai_model import OpenAIModelPort
 from harness.runtime.planning import PLAN_TOOL_ID, PlanPolicy
+from harness.runtime.pricing import load_prices
 from harness.runtime.provider_errors import TransientPolicy, anthropic_client, compatible_client, model_client
 from harness.runtime.providers import ProviderRouter
 from harness.runtime.rate_limit import RateLimiter
@@ -93,6 +96,7 @@ from harness.runtime.types import (
 )
 from task_services.agent_routines import NotifyToolPort, RoutineToolPort, routine_effect_caller
 from task_services.ticket_tools import TicketToolPort, template_update_effect_caller
+from task_services.usage import UsageAlerts, UsageGate
 from harness.runtime.types import (
     FILES_READ_TOOL_ID, FILES_TOOL_IDS, KNOWLEDGE_TOOL_IDS, LOAD_SKILL_TOOL_ID, MEETING_TOOL_ID, METRICS_TOOL_ID,
     SANDBOX_TOOL_ID, TEMPLATE_CHANGE_TOOL_ID, files_tool_id, parse_artifact_header,
@@ -589,16 +593,7 @@ def model_window_resolver(engine, config_dir: Path):
     from harness.coordination.history_compactor import ModelWindow
 
     def window_of(org_id: str, agent_id: str):
-        registry = effective_registry(engine, config_dir, org_id)
-        with engine.connect() as conn:
-            override = current_model_settings(conn, org_id).model_ref
-        binding = None
-        if override is not None:
-            try:
-                binding = registry.model_binding(override)
-            except UnknownModelRef:
-                binding = None
-        binding = binding or registry.binding_for_agent(agent_id)
+        binding = agent_model_binding(engine, config_dir, org_id, agent_id)
         if binding.context_window_tokens is None:
             return None
         return ModelWindow(window_tokens=binding.context_window_tokens,
@@ -915,7 +910,7 @@ def agent_run_limits(config, steps: int, tokens: int) -> tuple[int, int]:
 
 
 def provider_router(settings: RunnerSettings, provider_client: Any, tracer: AnyTracer = NOOP_TRACER,
-                    env: Mapping[str, str] | None = None) -> ProviderRouter | None:
+                    env: Mapping[str, str] | None = None, meter: Meter | None = None) -> ProviderRouter | None:
     """Router provider của worker (Spec 120): OpenAI (bắt buộc với model thật: embedding và sandbox hosted dùng OpenAI),
     Anthropic khi có `ANTHROPIC_API_KEY`, endpoint tương thích theo khối `endpoints` của catalog (khóa theo
     `api_key_env`). Model scripted (không có client) → None."""
@@ -926,7 +921,7 @@ def provider_router(settings: RunnerSettings, provider_client: Any, tracer: AnyT
     endpoints = AgentRegistry(Path(settings.config_dir) / "models.json").endpoints()
     return ProviderRouter(openai=provider_client, anthropic=anthropic_client(anthropic_key) if anthropic_key else None,
                           endpoints=endpoints, env=env, compatible_factory=compatible_client, key_factory=byok_client,
-                          wrap=tracer.wrap_openai)
+                          wrap=tracer.wrap_openai, meter=meter)
 
 
 def byok_client(provider: str, api_key: str) -> Any:
@@ -951,12 +946,27 @@ def provider_key_cache_seconds(env: Mapping[str, str] | None = None) -> float:
     return value
 
 
-def org_router(router: ProviderRouter | None, keyring: ProviderKeyring, org_id: str) -> Any:
-    """Router của lượt agent trong org (Spec 121 §5): khóa riêng của org gốc nếu có, khóa deployment nếu không."""
+def org_router(router: ProviderRouter | None, keyring: ProviderKeyring, org_id: str,
+               ledger: UsageLedger | None = None) -> Any:
+    """Router của lượt agent trong org (Spec 121 §5): khóa riêng của org gốc nếu có, khóa deployment nếu không; khóa
+    deployment dừng khi tenant tiêu quá hạn mức + phần du di (Spec 122 §4)."""
     if router is None:
         return None
     return router.for_org(org_id, lambda: keyring.credentials(org_id),
-                          lambda credential, reason: keyring.mark_invalid(org_id, credential, reason))
+                          lambda credential, reason: keyring.mark_invalid(org_id, credential, reason),
+                          allowance=None if ledger is None else (lambda: ledger.allowance(org_id)))
+
+
+def usage_ledger(engine, settings: RunnerSettings, services: PlatformServices) -> UsageLedger:
+    """Sổ usage của worker (Spec 122): chi phí theo `configs/prices.json`, cảnh báo ngưỡng cho admin của org gốc."""
+    return UsageLedger(engine, load_prices(str(settings.config_dir)), notify=UsageAlerts(services))
+
+
+def metered(client: Any, ledger: UsageLedger | None, purpose: Purpose | None = None) -> Any:
+    """Client OpenAI của worker (khóa deployment) có đo usage; None giữ None (model scripted)."""
+    if client is None or ledger is None:
+        return client
+    return MeteredClient(client, ledger, provider="openai", billing="platform", purpose=purpose)
 
 
 def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTracer = NOOP_TRACER) -> Worker:
@@ -971,15 +981,17 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
             raise ConfigurationError("model scripted chỉ dùng được khi CAI_ENV=test và có CAI_MODEL_SCRIPT")
         script = load_model_script(settings.model_script)
         client = None
-        embedder = unavailable_embedder
     else:
         script = None
         client = OpenAI(api_key=_required("OPENAI_API_KEY"))
-        embedder = make_embedder(settings, client)
+    # Spec 122: mọi lời gọi provider của worker đo usage và chi phí vào sổ; cổng hạn mức chặn việc mới cả với model
+    # scripted (không có lời gọi nào để đo).
+    ledger = usage_ledger(engine, settings, services)
+    embedder = unavailable_embedder if client is None else make_embedder(settings, metered(client, ledger, "embedding"))
     # Spec 051: model port, sandbox, rerank, bộ duyệt và bộ tóm tắt dùng client `max_retries=0` (tự thử lại, mọi lần thử
     # hiện trong trace) có event hook ghi header rate limit; embedding giữ client thường.
     provider_client = model_client(_required("OPENAI_API_KEY"), factory=OpenAI) if client is not None else None
-    router = provider_router(settings, provider_client, tracer)
+    router = provider_router(settings, provider_client, tracer, meter=ledger)
     # Spec 121: khóa riêng của org, giải mã khi cần (khóa chủ KMS/local chỉ đọc khi có org đặt khóa).
     keyring = ProviderKeyring(engine, envelope_from_env, ttl=provider_key_cache_seconds())
     retry = settings.provider_retry or provider_retry_settings()
@@ -989,12 +1001,13 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
     # Responses API của worker đặt chỗ ở đây (R-05). Embedding không qua bucket: OpenAI giới hạn TPM theo từng model, model
     # embedding có hạn mức riêng, không chung trần với model agent.
     rate_limiter = PgModelRateLimiter(engine, limits=retry.tpm_limits)
-    retrieval = retrieval_pipeline(settings.retrieval or retrieval_settings(), provider_client, tracer, rate_limiter)
+    retrieval = retrieval_pipeline(settings.retrieval or retrieval_settings(), metered(provider_client, ledger, "rerank"),
+                                   tracer, rate_limiter)
     effect = PgEffectPort(engine, gates=PolicyEffectGates(engine, policies=policies),
                           tool_calls=tracer.wrap_effect_call(tool_effect_caller(engine, guard, services)))
     sandbox_config = settings.sandbox or sandbox_settings()
     run_files = sandbox_store(engine, sandbox_config)
-    sandbox = sandbox_runtime(engine, guard, provider_client, sandbox_config, run_files)
+    sandbox = sandbox_runtime(engine, guard, metered(provider_client, ledger, "sandbox"), sandbox_config, run_files)
     # Spec 031 §2: backend docker — `sandbox_run` chạy như tool call thường; backend hosted thì None.
     sandbox_exec_port = sandbox_exec_runtime(guard, sandbox_config, run_files, trace=tracer.record_step)
     conversation_files_tool = conversation_files_port(engine, services, guard, run_files, sandbox_config)
@@ -1096,7 +1109,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
             model = OpenAIModelPort(tracer.wrap_openai(provider_client), registry,
                 max_output_tokens=snapshot.max_output_tokens, request_timeout_seconds=snapshot.model_timeout_seconds,
                 transient=transient, rate_limiter=rate_limiter, trace=tracer.record_step,
-                router=org_router(router, keyring, snapshot.template.org_id),
+                router=org_router(router, keyring, snapshot.template.org_id, ledger),
                 **({"sandbox": sandbox} if sandbox is not None else {}),
                 **({"sandbox_exec": True} if sandbox_exec_port is not None else {}),
                 **({"reasoning_summary": reasoning_mode} if reasoning_mode != "off" else {}),
@@ -1335,7 +1348,9 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
         coordinator_for_agent=coordinator_for_agent, coordinator_for_run=coordinator_for_run,
         org_id=settings.org_id, lease_seconds=settings.lease_seconds, max_attempts=settings.max_attempts,
         retry_backoff_seconds=settings.retry_backoff_seconds, compaction=compaction,
-        on_request_finished=tree_cleaner.clean_request if tree_cleaner is not None else None)
+        on_request_finished=tree_cleaner.clean_request if tree_cleaner is not None else None,
+        usage_gate=UsageGate(engine, allowance=ledger.allowance, config_dir=Path(settings.config_dir),
+                             notify=UsageAlerts(services)))
 
 
 # Bước chạy mỗi lượt mà không phải việc của người dùng: không mở span (Spec 103 §2).
@@ -1404,7 +1419,7 @@ def main() -> None:
     emails = EmailDispatcher(engine, email_backend_from_env())
     # Spec 093 §3: corpus Drive chưa nạp tự nạp ở thread nền (cùng loader/embedder với nút làm mới).
     corpus_autoload = CorpusAutoloadLoop(
-        CorpusAutoloader(engine, embedder=embedder_from_env(), org_id=settings.org_id), autoload_interval_from_env())
+        CorpusAutoloader(engine, embedder=embedder_from_env(engine), org_id=settings.org_id), autoload_interval_from_env())
     last_cleanup = 0.0
     last_memo_purge = 0.0
     leader = WorkerLeader(engine)

@@ -13,6 +13,7 @@ from typing import Any
 from sqlalchemy import text as sql_text
 from sqlalchemy.engine import Engine
 
+from harness.runtime.metering import metering_scope
 from knowledge.chunking import Document, chunk_document
 from knowledge.corpora import current_corpus
 from knowledge.documents import DriveLoader, corpus_source_ref, load_documents
@@ -70,8 +71,10 @@ def ingest_documents(
         raise IngestError(f"chunk_id trùng trong corpus {corpus_id} (locator không duy nhất)")
 
     vectors: list[list[float]] = []
-    for start in range(0, len(rows), EMBED_BATCH):
-        vectors += embedder.embed([row["content"] for row in rows[start:start + EMBED_BATCH]])
+    # Spec 122 §1: chi phí embedding của ingest tính cho org của corpus.
+    with metering_scope(org_id=org_id, purpose="embedding"):
+        for start in range(0, len(rows), EMBED_BATCH):
+            vectors += embedder.embed([row["content"] for row in rows[start:start + EMBED_BATCH]])
     version = embedder.config.version
     generation = generation_id(version, org_id, corpus_id, [row["content_hash"] for row in rows])
     source_ref_json = corpus_source_ref(corpus_id, connector, documents).model_dump_json()

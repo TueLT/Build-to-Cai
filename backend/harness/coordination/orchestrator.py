@@ -44,6 +44,7 @@ from harness.runtime.budget import reason_text
 from harness.runtime.activity import ActivityPort, safely
 from harness.runtime.context_window import scoped_report
 from harness.runtime.messages import platform_message, requester_guidance
+from harness.runtime.metering import metering_scope
 from harness.runtime.types import (
     DEBATE_KEY_PREFIX, PLAN_APPROVAL_ACTION, STEP_APPROVAL_ACTION, ChildFileRef, ChildResult, DecisionInput,
     DelegationRequest, EffectPayload, FailureInfo, HumanTaskResult, PartialResult, Proposal, Report,
@@ -1027,7 +1028,9 @@ class Coordinator:
         record = self._runs.get(run_id)
         graph = self._graph(record.agent_id)
         try:
-            with self._segment(record):
+            # Spec 122 §1: mọi lời gọi provider trong đoạn (lượt model, rerank của tool, embedding) tính cho run này.
+            with self._segment(record), metering_scope(org_id=record.org_id, run_id=record.run_id,
+                                                       agent_id=record.agent_id):
                 graph.invoke(graph_input, config, durability="sync")
                 snapshot = graph.get_state(config)
         except Exception as exc:

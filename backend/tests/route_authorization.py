@@ -363,6 +363,8 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     ("PUT", f"{V1}/settings/provider-keys/{{provider}}"): Expectation(
         403, f"{V1}/settings/provider-keys/openai", {"api_key": "not a key"}),
     ("DELETE", f"{V1}/settings/provider-keys/{{provider}}"): Expectation(403, f"{V1}/settings/provider-keys/openai"),
+    # --- Chi phí và hạn mức tháng (Spec 122): admin.view trên org của viewer; root thấy cả tenant, space thấy chính nó ---
+    ("GET", f"{V1}/settings/usage"): Expectation(403, f"{V1}/settings/usage"),
     # --- Trang Kết nối (Spec 016): cần connector.manage trên org của viewer; kiểm quyền trước khi tra danh mục ---
     ("GET", f"{V1}/connectors"): Expectation(403, f"{V1}/connectors"),
     ("GET", f"{V1}/connectors/{{connector_id}}/tools"): Expectation(403, f"{V1}/connectors/servicedesk/tools"),

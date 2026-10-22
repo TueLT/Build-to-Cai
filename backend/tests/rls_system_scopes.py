@@ -79,6 +79,8 @@ SYSTEM_SCOPES: dict[str, tuple[str, ...]] = {
     "scripts/open_spaces.py": ("cli: mở space theo file của người vận hành",),
     "knowledge/search_cli.py": ("cli: thử tìm kiếm corpus của một org",),
     "task_services/usage_report.py": ("cli: báo cáo dùng model của một org",),
+    # Spec 122 §6: owner nền tảng xem chi phí của mọi org gốc và đặt hạn mức tháng của một org.
+    "task_services/usage_admin.py": ("cli: chi phí model và hạn mức của mọi org",),
     "tools/google/ingest_demo_corpus.py": ("cli: nạp corpus demo cho org được chọn",),
     "tools/demo/reset_onboard_demo.py": ("cli: dọn org demo onboarding",),
 }

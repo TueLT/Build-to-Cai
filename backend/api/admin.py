@@ -93,7 +93,8 @@ def get_admin_llm_metrics(caller: Caller, services: Services, range: MetricsRang
 
 @router.get("/cost-metrics", response_model=AdminLlmMetricsView, responses=READ_ERRORS)
 def get_admin_cost_metrics(caller: Caller, services: Services, range: MetricsRange = "7d") -> AdminLlmMetricsView:
-    """Token và chi phí theo thời gian, đọc từ trace gốc LangSmith (nhanh, không tách theo model; `calls` là số trace)."""
+    """Token và chi phí theo thời gian từ sổ usage của cAI (Spec 122; mọi lời gọi provider, kể cả lời gọi phụ; `calls` là
+    số lời gọi model). Không tách theo model; theo model xem `/settings/usage`."""
     return AdminLlmMetricsView.model_validate(AdminServices(services).cost_metrics(caller, range_=range))
 
 

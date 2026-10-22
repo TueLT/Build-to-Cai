@@ -502,6 +502,20 @@ PLATFORM_MESSAGES: dict[str, str] = {
     "debate.judgment.conclusion": "Requester đưa kết luận khác: {text}",
     "debate.judgment.more_round": "Requester yêu cầu thêm một vòng tranh luận.",
     "debate.judgment.note": "Ghi chú của requester: {text}",
+    # Spec 122 §4: hạn mức chi tiêu tháng của tổ chức (chi phí model trả bằng khóa nền tảng).
+    "request.usage_cap_reached": (
+        "Tổ chức đã dùng hết hạn mức sử dụng miễn phí của tháng này nên yêu cầu không chạy. Hạn mức mới bắt đầu ngày "
+        "1 tháng sau; quản trị viên có thể thêm khóa API riêng ở Cài đặt › Nhà cung cấp model để tiếp tục ngay."
+    ),
+    "run.usage_cap_reached": (
+        "Tổ chức đã dùng hết hạn mức sử dụng tháng này (kể cả phần du di cho việc đang chạy) nên agent dừng ở bước "
+        "này. Quản trị viên có thể thêm khóa API riêng ở Cài đặt › Nhà cung cấp model để tiếp tục."
+    ),
+    "usage.cap_warning": "Tổ chức đã dùng {percent}% hạn mức sử dụng tháng này (${spent} / ${cap}).",
+    "usage.cap_reached": (
+        "Tổ chức đã dùng hết hạn mức sử dụng tháng này (${cap}). Yêu cầu mới tạm dừng tới ngày 1 tháng sau hoặc tới khi "
+        "có khóa API riêng."
+    ),
     # Dead letter của worker (B5): hết số lượt xử lý cho một request.
     "request.attempts_exhausted": (
         "Yêu cầu không xử lý được sau {attempts} lượt thử nên đã dừng. "
