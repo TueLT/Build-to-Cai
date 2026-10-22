@@ -2427,6 +2427,8 @@ export const vi = {
           ad_account: 'Tài khoản quảng cáo',
           drive_file: 'File Drive',
           drive_folder: 'Thư mục Drive',
+          tiktok_account: 'Tài khoản TikTok',
+          tiktok_advertiser: 'Nhà quảng cáo TikTok',
         },
         status: {
           active: 'Đang hoạt động',
@@ -2437,6 +2439,10 @@ export const vi = {
           in_grace_period: 'Trong thời gian ân hạn',
           pending_closure: 'Đang chờ đóng',
           closed: 'Đã đóng',
+          limited: 'Bị giới hạn',
+          pending_review: 'Đang chờ TikTok duyệt',
+          pending_verification: 'Đang chờ xác minh',
+          rejected: 'Bị từ chối',
           listed: 'cAI đọc cả thư mục',
           picked_only: 'Chỉ thư mục: chọn từng file bên trong',
         },
@@ -2872,6 +2878,7 @@ export const vi = {
         targetGeneric: 'Đích',
         kinds: { format: 'định dạng', note: 'ghi chú', insert_rows: 'chèn dòng' },
         visibility: 'Ai nhìn thấy',
+        link: 'Mở nội dung (tab mới)',
         spend: {
           title: 'Khoản chi nếu duyệt',
           account: 'Tài khoản quảng cáo',

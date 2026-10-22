@@ -208,8 +208,9 @@ const SHEET_CELL = /^([A-Z]{1,3}\d+(:[A-Z]{1,3}\d+)?|\d+:\d+)$/;
 
 /**
  * Bản xem trước (dry-run) của tool ghi do máy chủ trả lúc đề xuất (Spec 032 §3): diff trước → sau (theo ô với Sheets,
- * theo mục với connector khác), ô công thức bị ghi đè, cảnh báo, lý do máy chủ sẽ từ chối, ai nhìn thấy kết quả và
- * khoản chi cam kết của lệnh quảng cáo (Spec 132). Dữ liệu của máy chủ: chỉ hiển thị, không phải kết quả đã ghi.
+ * theo mục với connector khác), ô công thức bị ghi đè, cảnh báo, lý do máy chủ sẽ từ chối, ai nhìn thấy kết quả,
+ * khoản chi cam kết của lệnh quảng cáo (Spec 132) và link mở nội dung (chỉ https; tab mới). Dữ liệu của máy chủ: chỉ
+ * hiển thị, không phải kết quả đã ghi.
  */
 function ToolWritePreview({ preview }: { preview: ToolWritePreviewData }) {
   const { t } = useTranslation();
@@ -234,6 +235,12 @@ function ToolWritePreview({ preview }: { preview: ToolWritePreviewData }) {
           {t(sheet ? 'approval.toolEffect.preview.target' : 'approval.toolEffect.preview.targetGeneric')}:{' '}
           <span className="mono">{preview.target}</span>
           {preview.name ? <> · {preview.name}</> : null}
+        </p>
+      )}
+      {preview.link && /^https:\/\//i.test(preview.link) && (
+        <p className="text-xs">
+          <a href={preview.link} target="_blank" rel="noopener noreferrer" className="underline break-all"
+            data-testid="tool-preview-link">{t('approval.toolEffect.preview.link')}</a>
         </p>
       )}
       {preview.visibility && (
@@ -391,6 +398,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
   const [handoffAttempt, setHandoffAttempt] = useState(0);
 
   const view = approval.data;
+  const reloadApproval = approval.reload;
 
   const dialogRef = useRef<HTMLDivElement>(null);
   useDialogFocus(dialogRef, { active: true, onEscape: onClose });
@@ -416,6 +424,8 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
         { devUser }
       );
       setReceipt(result);
+      // Đọc lại phiếu: chip trạng thái ở đầu thẻ theo server, không đứng ở "Chờ duyệt" sau khi đã quyết định.
+      reloadApproval();
       onAccepted?.(view.run_id, view.revision);
       // Chỉ effect có bản ghi chuyển việc; duyệt giao việc/một bước chạy tiếp trong run.
       if (choice === 'approve' && (view.kind ?? 'effect') === 'effect') {
@@ -431,7 +441,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
     } finally {
       setSubmitting(false);
     }
-  }, [choice, comment, devUser, proposalId, view, onAccepted, t]);
+  }, [choice, comment, devUser, proposalId, view, onAccepted, reloadApproval, t]);
 
   // Theo dõi handoff sau khi duyệt: pending/waiting_access chưa phải thành công (Spec 004 §3).
   useEffect(() => {
@@ -536,7 +546,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
                 <span className="flex items-center gap-1.5">
                   <span className="badge purple" data-testid="approval-kind">{t(`approval.kind.${kind}`)}</span>
-                  <span className="badge">{proposalStatusLabel(view.status)}</span>
+                  <span className="badge" data-testid="approval-status">{proposalStatusLabel(view.status)}</span>
                 </span>
                 <span className={expired ? 'font-medium text-[var(--red)]' : 'text-[var(--muted-foreground)]'}>
                   {t('approval.panel.expires', { time: formatDateTime(view.expires_at) })}
