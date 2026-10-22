@@ -8,7 +8,8 @@
 """
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import select, update
@@ -21,7 +22,7 @@ from harness.runtime.types import (
 )
 from memory.model import MemoryCommand
 from persistence.checkpoint import postgres_checkpointer
-from persistence.schema import messages, notifications, routine_occurrences, routines, turn_requests
+from persistence.schema import messages, notifications, routine_occurrences, routines, runs, turn_requests
 from task_services.platform import PlatformServices
 from task_services.routines import RoutineServices
 from tests.template_fixtures import load_template_dir
@@ -76,6 +77,13 @@ class ScriptModel:
             return HumanRequestOutcome.model_validate({"wait_reason": "approval", "proposal": routine_proposal(
                 "routine_create", {"task_content": "Liệt kê ticket quá hạn; gửi kết quả bằng notify",
                                    "schedule": "07:00", "timezone": "Asia/Ho_Chi_Minh", "weekdays": [1, 2, 3, 4, 5]})})
+        if "FOLLOWUP" in objective:  # Spec 165 §6: việc tiếp nối một lần, chạy trong hội thoại này
+            if any(result.tool_id == "routine_create" for result in results):
+                return FinalOutcome(summary="Đã hẹn việc tiếp nối.")
+            tomorrow = (datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")) + timedelta(days=1)).date().isoformat()
+            return HumanRequestOutcome.model_validate({"wait_reason": "approval", "proposal": routine_proposal(
+                "routine_create", {"task_content": "Kiểm tra ticket #12 đã đóng chưa", "frequency": "once",
+                                   "schedule": "09:00", "run_on": tomorrow, "timezone": "Asia/Ho_Chi_Minh"})})
         if "NOTIFY" in objective:
             if len(results) < 4:
                 return ToolRequestOutcome(tool="notify", notify_query=NotifyQuery(message=f"Ticket quá hạn: {len(results) + 2}"))
@@ -190,6 +198,32 @@ def test_routine_create_needs_approval_then_runs_only_on_weekdays(flow, engine):
     services.delete(DESK_HEAD, routine["routine_id"], uuid.uuid4().hex)
     assert routine["routine_id"] not in {item["routine_id"] for item in client.get(
         "/api/v1/routines", headers=headers(DESK_HEAD)).json()["items"]}
+
+
+def test_agent_follow_up_runs_once_in_the_same_conversation(flow, engine):
+    client, headers, worker = flow
+    start_chat(client, headers, DESK_HEAD, KB_RESEARCHER, "FOLLOWUP nhắc tôi kiểm tra ticket #12 sáng mai")
+    processed = worker.poll_once()
+    assert processed.status == "waiting_human", processed
+    run = client.get(f"/api/v1/runs/{processed.run_id}", headers=headers(DESK_HEAD)).json()
+    card = approve(client, headers, DESK_HEAD, run["proposal_id"])
+    summary = card["canonical_payload"]["summary"]
+    for text in ("một lần ngày", "Lần chạy đầu: 09:00", "trong hội thoại này", "luôn hỏi"):
+        assert text in summary, (text, summary)
+    (done,) = worker.resume_decided_runs()
+    assert done.status == "succeeded", done
+    created = [item for item in client.get("/api/v1/routines", headers=headers(DESK_HEAD)).json()["items"]
+               if item["task_content"] == "Kiểm tra ticket #12 đã đóng chưa"]
+    assert len(created) == 1
+    routine = created[0]
+    assert (routine["frequency"], routine["state"], routine["schedule"]) == ("once", "active", "09:00")
+    with engine.connect() as conn:
+        conversation = conn.execute(select(runs.c.conversation_id).where(runs.c.run_id == processed.run_id)).scalar_one()
+    assert routine["conversation_id"] == conversation
+    # Xóa hẳn (xóa qua service chỉ đánh dấu): routine một lần còn lại làm downgrade ở file khác bị 0087 từ chối.
+    with engine.begin() as conn:
+        conn.execute(routine_occurrences.delete().where(routine_occurrences.c.routine_id == routine["routine_id"]))
+        conn.execute(routines.delete().where(routines.c.routine_id == routine["routine_id"]))
 
 
 def test_a_routine_run_does_not_create_routines(flow, engine):

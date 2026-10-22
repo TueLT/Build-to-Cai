@@ -6,10 +6,10 @@ Model scripted, dữ liệu tổng hợp; không gọi model/network thật.
 """
 
 import uuid
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from harness.coordination import runner
 from harness.runtime.types import FinalOutcome, HumanRequestOutcome
@@ -84,7 +84,9 @@ def test_only_role_with_agent_create_sees_options_limited_to_what_it_holds(sampl
     assert data["supervisor_roles"] == ["ops-manager"] and data["default_model_ref"] == "model-specialist"
     # Manager có template.propose nên gắn được cả template_request_change (agent gửi yêu cầu sửa Template thay người
     # chạy).
-    assert [t["tool_id"] for t in data["tool_options"]] == ["metrics_query", "memory", "template_request_change"]
+    assert [t["tool_id"] for t in data["tool_options"]] == [
+        "metrics_query", "memory", "template_request_change", "routine_list", "routine_create", "routine_update",
+        "routine_delete"]
     assert [c["corpus_id"] for c in data["corpus_options"]] == ["stock-policy"]
     assert {d["agent_id"] for d in data["delegate_options"]} == {ORCH, ANALYST, READER}
     assert [e["effect_type"] for e in data["effect_options"]] == ["assign_task"]
@@ -308,10 +310,17 @@ def test_queued_request_and_trigger_for_disabled_agent_are_skipped_with_audit(sa
     assert (processed.status, processed.reason) == ("denied", "agent_disabled")
     assert audits(engine, "worker.request_skipped")[-1]["reason_code"] == "agent_disabled"
 
-    # Routine (trigger của Template) nhắm agent bị tắt: occurrence bỏ qua + audit.
-    with engine.connect() as conn:
-        due = conn.execute(select(routines.c.next_scheduled_at).where(routines.c.routine_id == ROUTINE)).scalar_one()
-    assert RoutineServices(services).tick(due + timedelta(seconds=5), org_id=ORG) == []
+    # Routine (trigger của Template) nhắm agent bị tắt: occurrence bỏ qua + audit. Routine từ Template bắt đầu tắt (Spec 165
+    # RT-6): người dùng đã bật nó.
+    due = datetime.now(UTC).replace(microsecond=0) + timedelta(minutes=5)
+    with engine.begin() as conn:
+        conn.execute(update(routines).where(routines.c.routine_id == ROUTINE).values(enabled=True, next_scheduled_at=due))
+    try:
+        assert RoutineServices(services).tick(due + timedelta(seconds=5), org_id=ORG) == []
+    finally:  # module khác cùng database worker thấy routine của Template như mới seed (tắt)
+        with engine.begin() as conn:
+            conn.execute(update(routines).where(routines.c.routine_id == ROUTINE).values(
+                enabled=False, next_scheduled_at=None))
     with engine.connect() as conn:
         status = conn.execute(select(routine_occurrences.c.status).where(
             routine_occurrences.c.routine_id == ROUTINE, routine_occurrences.c.scheduled_at == due)).scalar_one()

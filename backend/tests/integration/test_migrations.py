@@ -793,8 +793,8 @@ def _artifact_template(tmp_path):
                      encoding="utf-8")
     agent = directory / "agents" / "sample-orchestrator.yaml"
     agent.write_text(agent.read_text(encoding="utf-8").replace(
-        "tools: [memory, template_request_change]",
-        "tools: [memory, template_request_change, artifact_render]\nskills: [rendering-artifacts]"), encoding="utf-8")
+        "routine_delete]",
+        "routine_delete, artifact_render]\nskills: [rendering-artifacts]"), encoding="utf-8")
     (directory / "skills" / "rendering-artifacts").mkdir()
     (directory / "skills" / "rendering-artifacts" / "SKILL.md").write_text(
         "---\nskill_id: rendering-artifacts\nname: Dựng artifact\ndescription: Dùng khi cần hiện số liệu thành artifact\n"

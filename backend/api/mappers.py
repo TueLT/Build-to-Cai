@@ -169,6 +169,8 @@ def conversation_view(row: dict[str, Any]) -> ConversationView:
         room_id=row.get("room_id"),
         waiting_reason=row.get("waiting_reason"),
         waiting_since=row.get("waiting_since"),
+        waiting_proposal_id=row.get("waiting_proposal_id"),
+        working=bool(row.get("working")),
     )
 
 

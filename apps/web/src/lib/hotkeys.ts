@@ -4,7 +4,7 @@
  */
 import { useEffect, useRef } from 'react';
 
-export type GoTarget = 'h' | 't' | 'm' | 's';
+export type GoTarget = 'h' | 'i' | 't' | 'm' | 's';
 
 export interface HotkeyHandlers {
   onPalette: () => void;
@@ -16,7 +16,7 @@ export interface HotkeyHandlers {
 
 /** "g" rồi chữ thứ hai trong khoảng này mới tính là một lệnh đi tới (như GitHub, Linear, Gmail). */
 export const SEQUENCE_MS = 1200;
-const GO_TARGETS: readonly string[] = ['h', 't', 'm', 's'];
+const GO_TARGETS: readonly string[] = ['h', 'i', 't', 'm', 's'];
 
 export const isMacPlatform = () => typeof navigator !== 'undefined'
   && /Mac|iPhone|iPad|iPod/i.test((navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform

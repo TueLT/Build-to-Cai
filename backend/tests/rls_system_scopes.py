@@ -53,7 +53,11 @@ SYSTEM_SCOPES: dict[str, tuple[str, ...]] = {
         "worker: tìm assignment đã xong của mọi org",
         "worker: nhận job tóm tắt hội thoại của mọi org",
     ),
-    "task_services/routines.py": ("scheduler: routine đến hạn của mọi org",),
+    # Spec 165 §3: webhook công khai — tìm routine theo id để so khóa trước khi biết org (chỉ đọc org_id + hash).
+    "task_services/routines.py": (
+        "scheduler: routine đến hạn của mọi org",
+        "routine webhook: tìm routine theo id và khóa trước khi biết org",
+    ),
     "task_services/task_result_turns.py": ("worker: task có kết quả chờ đánh thức agent ở mọi org",),
     "knowledge/corpus_autoload.py": ("corpus autoload: corpus Drive chưa nạp của mọi org",),
     # Dọn dẹp của leader: không đọc nội dung, chỉ khóa/ID hết hạn.

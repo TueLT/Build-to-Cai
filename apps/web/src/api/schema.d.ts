@@ -889,6 +889,10 @@ export interface paths {
      */
     get: operations["download_file"];
   };
+  "/api/v1/hooks/routines/{routine_id}": {
+    /** Fire Routine Webhook */
+    post: operations["fire_routine_webhook_api_v1_hooks_routines__routine_id__post"];
+  };
   "/api/v1/me/artifacts": {
     /**
      * Create Artifact
@@ -1128,6 +1132,19 @@ export interface paths {
   "/api/v1/routines/{routine_id}/trigger": {
     /** Trigger Routine */
     post: operations["trigger_routine"];
+  };
+  "/api/v1/routines/{routine_id}/webhook": {
+    /**
+     * Create Routine Webhook
+     * @description Spec 165 §3: bật webhook hoặc đổi khóa. Khóa chỉ có trong response này (không lưu thô), nên không nhận
+     * Idempotency-Key: gọi lại là đổi khóa lần nữa.
+     */
+    post: operations["create_routine_webhook"];
+    /**
+     * Delete Routine Webhook
+     * @description Spec 165 §3: tắt webhook (xóa khóa); lặp lại không đổi gì.
+     */
+    delete: operations["delete_routine_webhook"];
   };
   "/api/v1/runs/{run_id}": {
     /** Get Run */
@@ -4333,10 +4350,17 @@ export interface components {
       title: string | null;
       /** Version */
       version: number;
+      /** Waiting Proposal Id */
+      waiting_proposal_id?: string | null;
       /** Waiting Reason */
-      waiting_reason?: ("input" | "access") | null;
+      waiting_reason?: ("approval" | "access" | "input") | null;
       /** Waiting Since */
       waiting_since?: string | null;
+      /**
+       * Working
+       * @default false
+       */
+      working?: boolean;
     };
     /** CorpusErrorView */
     CorpusErrorView: {
@@ -4598,12 +4622,28 @@ export interface components {
       agent_id: string;
       /** Enabled */
       enabled: boolean;
+      /** Ends On */
+      ends_on?: string | null;
+      /** Every Hours */
+      every_hours?: number | null;
+      /**
+       * Frequency
+       * @default daily
+       * @enum {string}
+       */
+      frequency?: "daily" | "hourly" | "monthly" | "once";
+      /** Month Day */
+      month_day?: number | null;
+      /** Run On */
+      run_on?: string | null;
       /** Schedule */
       schedule: string;
       /** Task Content */
       task_content: string;
       /** Timezone */
       timezone: string;
+      /** Until Time */
+      until_time?: string | null;
       /** Weekdays */
       weekdays?: number[] | null;
     };
@@ -7068,32 +7108,105 @@ export interface components {
     RoutineView: {
       /** Agent Id */
       agent_id: string;
+      /** Completed At */
+      completed_at?: string | null;
       /** Conversation Id */
       conversation_id?: string | null;
       /** Creator Ref */
       creator_ref: string;
       /** Enabled */
       enabled: boolean;
+      /** Ends On */
+      ends_on?: string | null;
+      /** Every Hours */
+      every_hours?: number | null;
+      /**
+       * Frequency
+       * @default daily
+       * @enum {string}
+       */
+      frequency?: "daily" | "hourly" | "monthly" | "once";
       /** Last Occurrence At */
       last_occurrence_at?: string | null;
       /** Last Occurrence Status */
       last_occurrence_status?: string | null;
       /** Last Run Id */
       last_run_id?: string | null;
+      /** Month Day */
+      month_day?: number | null;
       /** Next Scheduled At */
       next_scheduled_at?: string | null;
       /** Routine Id */
       routine_id: string;
+      /** Run On */
+      run_on?: string | null;
       /** Schedule */
       schedule: string;
+      /**
+       * State
+       * @default active
+       * @enum {string}
+       */
+      state?: "active" | "paused" | "completed";
       /** Task Content */
       task_content: string;
       /** Timezone */
       timezone: string;
+      /** Until Time */
+      until_time?: string | null;
       /** Version */
       version: number;
+      webhook?: components["schemas"]["RoutineWebhookView"] | null;
       /** Weekdays */
       weekdays?: number[] | null;
+    };
+    /**
+     * RoutineWebhookFireReceipt
+     * @description Spec 165 §3: 202 = lần chạy đã vào hàng đợi (chưa chạy xong). Không trả id nội bộ của hội thoại hay request.
+     */
+    RoutineWebhookFireReceipt: {
+      /**
+       * Status
+       * @default queued
+       * @constant
+       */
+      status?: "queued";
+      /** Trigger Id */
+      trigger_id: string;
+    };
+    /**
+     * RoutineWebhookSecret
+     * @description Spec 165 §3: trả **một lần** khi tạo hoặc đổi khóa; server chỉ lưu SHA-256 và 4 ký tự cuối.
+     */
+    RoutineWebhookSecret: {
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Header */
+      header: string;
+      /** Key */
+      key: string;
+      /** Key Hint */
+      key_hint: string;
+      /** Path */
+      path: string;
+      /** Routine Id */
+      routine_id: string;
+    };
+    /**
+     * RoutineWebhookView
+     * @description Spec 165 §3: webhook đang bật; khóa không bao giờ trả lại, chỉ 4 ký tự cuối để nhận diện.
+     */
+    RoutineWebhookView: {
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Key Hint */
+      key_hint: string;
     };
     /**
      * RunActivityItemView
@@ -9373,21 +9486,34 @@ export interface components {
     };
     /**
      * UpdateRoutineCommand
-     * @description PATCH: chỉ field gửi lên được đổi; expected_version bắt buộc.
+     * @description PATCH: chỉ field gửi lên được đổi; expected_version bắt buộc. Đổi `frequency` thì field của dạng lịch cũ không gửi
+     * kèm được xóa; lịch sau khi gộp được kiểm ở server (422 `invalid_schedule`).
      */
     UpdateRoutineCommand: {
       /** Agent Id */
       agent_id?: string | null;
       /** Enabled */
       enabled?: boolean | null;
+      /** Ends On */
+      ends_on?: string | null;
+      /** Every Hours */
+      every_hours?: number | null;
       /** Expected Version */
       expected_version: number;
+      /** Frequency */
+      frequency?: ("daily" | "hourly" | "monthly" | "once") | null;
+      /** Month Day */
+      month_day?: number | null;
+      /** Run On */
+      run_on?: string | null;
       /** Schedule */
       schedule?: string | null;
       /** Task Content */
       task_content?: string | null;
       /** Timezone */
       timezone?: string | null;
+      /** Until Time */
+      until_time?: string | null;
       /** Weekdays */
       weekdays?: number[] | null;
     };
@@ -17024,6 +17150,51 @@ export interface operations {
       };
     };
   };
+  /** Fire Routine Webhook */
+  fire_routine_webhook_api_v1_hooks_routines__routine_id__post: {
+    parameters: {
+      header?: {
+        authorization?: string | null;
+      };
+      path: {
+        routine_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        content: {
+          "application/json": components["schemas"]["RoutineWebhookFireReceipt"];
+        };
+      };
+      /** @description Body không phải JSON */
+      400: {
+        content: never;
+      };
+      /** @description Khóa sai hoặc webhook tắt */
+      401: {
+        content: never;
+      };
+      /** @description Routine không chạy được */
+      409: {
+        content: never;
+      };
+      /** @description Body quá 16 KB */
+      413: {
+        content: never;
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Quá 30 lần mỗi giờ */
+      429: {
+        content: never;
+      };
+    };
+  };
   /**
    * Create Artifact
    * @description Lưu artifact từ file `artifact_render` (version 1); `add_to_layout` ghim lên đầu bố cục trong cùng transaction.
@@ -19112,6 +19283,135 @@ export interface operations {
       202: {
         content: {
           "application/json": components["schemas"]["RoutineTriggerReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Create Routine Webhook
+   * @description Spec 165 §3: bật webhook hoặc đổi khóa. Khóa chỉ có trong response này (không lưu thô), nên không nhận
+   * Idempotency-Key: gọi lại là đổi khóa lần nữa.
+   */
+  create_routine_webhook: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        routine_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        content: {
+          "application/json": components["schemas"]["RoutineWebhookSecret"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Delete Routine Webhook
+   * @description Spec 165 §3: tắt webhook (xóa khóa); lặp lại không đổi gì.
+   */
+  delete_routine_webhook: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        routine_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["RoutineView"];
         };
       };
       /** @description Unauthorized */

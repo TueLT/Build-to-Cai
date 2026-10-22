@@ -21,6 +21,7 @@ from api.connectors import router as connectors_router
 from api.corpora import router as corpora_router
 from api.evidence import router as evidence_router
 from api.health import router as health_router
+from api.hooks import router as hooks_router
 from api.me_sessions import router as me_sessions_router
 from api.dev_identity import assert_dev_identity_is_safe
 from api.org_context import OrgContextMiddleware
@@ -79,6 +80,8 @@ def build_app() -> FastAPI:
     app.include_router(connectors_router)
     app.include_router(computer_router)
     app.include_router(corpora_router)
+    # Spec 165 §3: webhook công khai của routine (xác thực bằng khóa riêng của routine, không phiên đăng nhập).
+    app.include_router(hooks_router)
     # Telegram gateway (Spec 027) là legacy từ 16/10/2026: `api.telegram` không gắn vào app.
     app.include_router(workspace_router)
     app.include_router(artifacts_router)

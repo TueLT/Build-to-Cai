@@ -11,6 +11,7 @@ from sqlalchemy import (
     CheckConstraint,
     Column,
     Computed,
+    Date,
     Double,
     ForeignKeyConstraint,
     Identity,
@@ -894,6 +895,32 @@ routines = Table(
 # routine đã xóa (tool `routine_delete`) — ẩn khỏi danh sách, không chạy; lịch sử occurrence giữ nguyên.
 routines.append_column(Column("weekdays", ARRAY(SmallInteger)))
 routines.append_column(Column("deleted_at", TIMESTAMP(timezone=True)))
+# Spec 165 (migration 0087): dạng lịch (`domain.routine_schedule`), lúc thành Đã xong, webhook (chỉ SHA-256 + 4 ký tự cuối
+# của khóa).
+for _column in (
+    Column("frequency", Text, nullable=False, server_default=text("'daily'")),
+    Column("every_hours", SmallInteger),
+    Column("until_time", Text),
+    Column("month_day", SmallInteger),
+    Column("run_on", Date),
+    Column("ends_on", Date),
+    Column("completed_at", TIMESTAMP(timezone=True)),
+    Column("webhook_token_hash", Text),
+    Column("webhook_token_hint", Text),
+    Column("webhook_created_at", TIMESTAMP(timezone=True)),
+):
+    routines.append_column(_column)
+for _check, _name in (
+    (_in("frequency", ("daily", "hourly", "monthly", "once")), "frequency"),
+    (("(frequency = 'hourly') = (every_hours IS NOT NULL) AND (every_hours IS NULL OR every_hours BETWEEN 1 AND 12) "
+      "AND (until_time IS NULL OR frequency = 'hourly')"), "hourly_fields"),
+    ("(frequency = 'monthly') = (month_day IS NOT NULL) AND (month_day IS NULL OR month_day BETWEEN 1 AND 31)",
+     "monthly_fields"),
+    ("(frequency = 'once') = (run_on IS NOT NULL) AND (ends_on IS NULL OR frequency <> 'once')", "once_fields"),
+    (("(webhook_token_hash IS NULL) = (webhook_token_hint IS NULL) "
+      "AND (webhook_token_hash IS NULL) = (webhook_created_at IS NULL)"), "webhook"),
+):
+    routines.append_constraint(CheckConstraint(_check, name=_name))
 
 routine_occurrences = Table(
     "routine_occurrences",
@@ -909,8 +936,9 @@ routine_occurrences = Table(
     _created(),
     _created_seq(),
     UniqueConstraint("org_id", "routine_id", "scheduled_at"),
-    CheckConstraint(_in("trigger_kind", ("scheduled", "manual")), name="trigger_kind"),
-    CheckConstraint("(trigger_kind = 'scheduled' AND scheduled_at IS NOT NULL) OR (trigger_kind = 'manual' AND scheduled_at IS NULL)", name="trigger_time"),
+    # Spec 165 §3: `webhook` như `manual` (không có giờ lịch).
+    CheckConstraint(_in("trigger_kind", ("scheduled", "manual", "webhook")), name="trigger_kind"),
+    CheckConstraint("(trigger_kind = 'scheduled' AND scheduled_at IS NOT NULL) OR (trigger_kind IN ('manual', 'webhook') AND scheduled_at IS NULL)", name="trigger_time"),
     CheckConstraint(_in("status", ("submitted", "skipped", "failed")), name="status"),
     _same_org_fk(["routine_id"], "routines", ["routine_id"]),
 )

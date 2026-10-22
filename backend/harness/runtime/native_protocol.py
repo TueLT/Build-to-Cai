@@ -697,13 +697,26 @@ class _RoutineListArgs(_Args):
     pass
 
 
+_RoutineFrequency = Literal["daily", "hourly", "monthly", "once"]
+
+
 class _RoutineCreateArgs(_Args):
     task_content: str = Field(description="Việc agent làm mỗi lần chạy, viết như tin nhắn requester gửi (đủ phạm vi, "
                                           "nói rõ khi nào cần notify)")
-    schedule: str = Field(description="Giờ chạy HH:MM (24 giờ)")
+    frequency: _RoutineFrequency | None = Field(
+        description="daily = hằng ngày (null cũng là daily); hourly = mỗi every_hours giờ; monthly = ngày month_day hằng "
+                    "tháng; once = một lần ngày run_on (nhắc việc / việc tiếp nối, chạy trong hội thoại này)")
+    schedule: str = Field(description="Giờ chạy HH:MM (24 giờ). daily có thể nhiều giờ cách dấu phẩy (tối đa 6, vd "
+                                      "\"08:00,17:00\"); hourly = giờ bắt đầu")
     timezone: str = Field(description="IANA timezone, vd Asia/Ho_Chi_Minh")
-    weekdays: list[int] | None = Field(description="Ngày trong tuần, 1 = thứ Hai … 7 = Chủ nhật (vd [1,2,3,4,5]); null "
-                                                   "= mọi ngày")
+    weekdays: list[int] | None = Field(description="daily/hourly: ngày trong tuần, 1 = thứ Hai … 7 = Chủ nhật (vd "
+                                                   "[1,2,3,4,5]); null = mọi ngày")
+    every_hours: int | None = Field(description="hourly: chạy mỗi 1–12 giờ; các dạng khác null")
+    until_time: str | None = Field(description="hourly: giờ cuối trong ngày HH:MM; null = tới hết ngày")
+    month_day: int | None = Field(description="monthly: ngày 1–31 (tháng ngắn hơn chạy ngày cuối tháng); khác null")
+    run_on: str | None = Field(description="once: ngày chạy YYYY-MM-DD; khác null")
+    ends_on: str | None = Field(description="Dạng lặp: ngày cuối YYYY-MM-DD (sau đó routine thành Đã xong); null = không "
+                                            "hạn")
     agent_id: str | None = Field(description="Agent chạy routine; null = chính bạn")
     enabled: bool | None = Field(description="null = bật ngay")
 
@@ -711,11 +724,18 @@ class _RoutineCreateArgs(_Args):
 class _RoutineUpdateArgs(_Args):
     routine_id: str = Field(description="routine_id lấy từ routine_list")
     task_content: str | None = Field(description="null = giữ nguyên")
-    schedule: str | None = Field(description="HH:MM; null = giữ nguyên")
+    frequency: _RoutineFrequency | None = Field(description="Đổi dạng lịch (gửi kèm field của dạng mới); null = giữ "
+                                                            "nguyên")
+    schedule: str | None = Field(description="HH:MM (daily: có thể nhiều giờ cách dấu phẩy); null = giữ nguyên")
     timezone: str | None = Field(description="null = giữ nguyên")
     weekdays: list[int] | None = Field(description="[] = mọi ngày; null = giữ nguyên")
+    every_hours: int | None = Field(description="hourly: 1–12; null = giữ nguyên")
+    until_time: str | None = Field(description="hourly: HH:MM; \"\" = bỏ; null = giữ nguyên")
+    month_day: int | None = Field(description="monthly: 1–31; null = giữ nguyên")
+    run_on: str | None = Field(description="once: YYYY-MM-DD; null = giữ nguyên")
+    ends_on: str | None = Field(description="YYYY-MM-DD; \"\" = bỏ ngày kết thúc; null = giữ nguyên")
     agent_id: str | None = Field(description="null = giữ nguyên")
-    enabled: bool | None = Field(description="null = giữ nguyên")
+    enabled: bool | None = Field(description="false = tạm dừng, true = bật lại; null = giữ nguyên")
 
 
 class _RoutineDeleteArgs(_Args):
@@ -739,13 +759,14 @@ def _routine_function(name: str, description: str, model: type[BaseModel]) -> Na
 
 # Spec 063 §3 (C4, C5): routine và thông báo cho requester.
 BUILTIN_FUNCTIONS["routine_list"] = lambda: _tool_function(
-    "routine_list", "Liệt kê routine (lịch chạy định kỳ) của chính requester: routine_id, agent, việc, giờ, timezone, ngày "
-    "trong tuần, bật/tắt, lần chạy gần nhất.", _RoutineListArgs, "routine_list",
+    "routine_list", "Liệt kê routine (lịch chạy) của chính requester: routine_id, agent, việc, lịch bằng lời, trạng thái "
+    "(active / paused / completed), lần chạy kế tiếp và gần nhất.", _RoutineListArgs, "routine_list",
     lambda args: {}, lambda query: {}, "routine_query")
 BUILTIN_FUNCTIONS["routine_create"] = lambda: _routine_function(
-    "routine_create", "Đề xuất tạo routine cho requester: agent chạy task_content mỗi ngày lúc schedule (HH:MM, timezone), "
-    "chỉ các ngày weekdays. Requester duyệt rồi mới tạo (như effect); kết quả về ở lượt sau. Phải là lời gọi duy nhất.",
-    _RoutineCreateArgs)
+    "routine_create", "Đề xuất tạo routine cho requester: agent chạy task_content theo lịch (hằng ngày một hoặc nhiều giờ, "
+    "mỗi N giờ, hằng tháng, hoặc một lần vào ngày giờ cụ thể; theo timezone). Dùng once cho việc tiếp nối hay nhắc việc "
+    "(chạy trong hội thoại này). Requester duyệt rồi mới tạo (như effect); kết quả về ở lượt sau. Phải là lời gọi duy "
+    "nhất.", _RoutineCreateArgs)
 BUILTIN_FUNCTIONS["routine_update"] = lambda: _routine_function(
     "routine_update", "Đề xuất sửa routine của requester (routine_id từ routine_list; field null = giữ nguyên). Requester "
     "duyệt rồi mới áp dụng. Phải là lời gọi duy nhất.", _RoutineUpdateArgs)

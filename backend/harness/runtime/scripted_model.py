@@ -21,7 +21,8 @@ Placeholder lấy từ context do harness dựng, không từ kịch bản:
 - trong chuỗi: `{objective}`, `{requested_skill}` (skill `/<id>` được yêu cầu và đang bind cho agent,
   hoặc `không có`), `{bound_skills}`, `{template_version}`, `{human_results}`, `{child_summaries}`,
   `{debate_question}`, `{debate_judgment}` (phân xử gần nhất của requester, Spec 019), `{attachments}` (mô tả file đính
-  kèm: tên, số dòng/cột, tên cột; hoặc `không có`, Spec 026).
+  kèm: tên, số dòng/cột, tên cột; hoặc `không có`, Spec 026), `{tomorrow}` (ngày mai theo UTC, YYYY-MM-DD: lịch một lần
+  của routine luôn ở tương lai, Spec 165).
 - `$debate_source_ids` → mọi source_id mà các bên tranh luận đã cite (Spec 019).
 
 Ngân sách (Spec 036): `usage` (tùy chọn) là token giả của lượt, báo vào ngân sách run/cây như usage thật; lượt cuối
@@ -62,6 +63,7 @@ import json
 import re
 import time
 import uuid
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
@@ -85,7 +87,7 @@ ContextField = Literal["child_results", "metrics_results", "knowledge_results", 
                        "history", "proposal", "feedback", "tools", "tool_results", "delegates", "debate_option",
                        "debate", "attachments", "plan"]
 _TOKEN = re.compile(r"\{(objective|requested_skill|bound_skills|template_version|human_results|child_summaries"
-                    r"|debate_question|debate_judgment|attachments)\}")
+                    r"|debate_question|debate_judgment|attachments|tomorrow)\}")
 
 
 class ScriptRule(BaseModel):
@@ -249,6 +251,7 @@ class ScriptedModelPort:
             "debate_question": context.debate.question if context.debate else "không có",
             "debate_judgment": _judgment_text(context),
             "attachments": _attachments_text(context),
+            "tomorrow": (datetime.now(UTC) + timedelta(days=1)).date().isoformat(),
         }
 
     def _skills(self, agent_id: str) -> list[tuple[str, str]]:

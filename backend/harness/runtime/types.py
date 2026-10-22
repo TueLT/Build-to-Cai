@@ -520,15 +520,25 @@ class RoutineListQuery(_Model):
     """`routine_list`: routine của chính requester (không đối số)."""
 
 
+_ROUTINE_TIMES = r"^([01]\d|2[0-3]):[0-5]\d(,([01]\d|2[0-3]):[0-5]\d){0,5}$"
+RoutineFrequencyName = Literal["daily", "hourly", "monthly", "once"]
+
+
 class RoutineCreateArgs(_Model):
-    """Đối số `routine_create` (cần requester duyệt): lịch chạy hằng ngày `HH:MM` theo timezone, lọc theo ngày trong tuần."""
+    """Đối số `routine_create` (cần requester duyệt). Spec 165 §1: bốn dạng lịch theo timezone của routine."""
 
     task_content: str = Field(min_length=1, max_length=4000, description="Việc agent làm mỗi lần chạy (như một tin nhắn)")
-    schedule: str = Field(pattern=_HHMM, description="Giờ chạy HH:MM (24 giờ)")
+    frequency: RoutineFrequencyName | None = Field(default=None, description="daily (mặc định) | hourly | monthly | once")
+    schedule: str = Field(pattern=_ROUTINE_TIMES, description="Giờ chạy HH:MM; daily có thể tới 6 giờ cách dấu phẩy")
     timezone: str = Field(min_length=1, max_length=64,
                           description="IANA timezone; mặc định múi giờ của org (ghi ở chỉ dẫn hệ thống)")
-    weekdays: list[int] | None = Field(default=None, description="Ngày trong tuần (1 = thứ Hai … 7 = Chủ nhật); null/rỗng "
-                                                                 "= mọi ngày")
+    weekdays: list[int] | None = Field(default=None, description="daily/hourly: ngày trong tuần (1 = thứ Hai … 7 = Chủ "
+                                                                 "nhật); null/rỗng = mọi ngày")
+    every_hours: int | None = Field(default=None, ge=1, le=12, description="hourly: mỗi 1–12 giờ")
+    until_time: str | None = Field(default=None, pattern=_HHMM, description="hourly: giờ cuối trong ngày")
+    month_day: int | None = Field(default=None, ge=1, le=31, description="monthly: ngày 1–31 (tháng ngắn: ngày cuối)")
+    run_on: date | None = Field(default=None, description="once: ngày chạy")
+    ends_on: date | None = Field(default=None, description="Dạng lặp: ngày cuối (sau đó routine Đã xong)")
     agent_id: str | None = Field(default=None, max_length=63, description="Agent chạy routine; null = chính agent này")
     enabled: bool | None = Field(default=None, description="Bật ngay; null = bật")
 
@@ -538,11 +548,17 @@ class RoutineUpdateArgs(_Model):
 
     routine_id: str = Field(min_length=1, max_length=128)
     task_content: str | None = Field(default=None, min_length=1, max_length=4000)
-    schedule: str | None = Field(default=None, pattern=_HHMM)
+    frequency: RoutineFrequencyName | None = None
+    schedule: str | None = Field(default=None, pattern=_ROUTINE_TIMES)
     timezone: str | None = Field(default=None, min_length=1, max_length=64)
     weekdays: list[int] | None = Field(default=None, description="[] = mọi ngày; null = giữ nguyên")
+    every_hours: int | None = Field(default=None, ge=1, le=12)
+    until_time: str | None = Field(default=None, description="HH:MM; \"\" = bỏ; null = giữ nguyên")
+    month_day: int | None = Field(default=None, ge=1, le=31)
+    run_on: date | None = None
+    ends_on: str | None = Field(default=None, description="YYYY-MM-DD; \"\" = bỏ; null = giữ nguyên")
     agent_id: str | None = Field(default=None, max_length=63)
-    enabled: bool | None = None
+    enabled: bool | None = Field(default=None, description="false = tạm dừng, true = bật lại")
 
 
 class RoutineDeleteArgs(_Model):

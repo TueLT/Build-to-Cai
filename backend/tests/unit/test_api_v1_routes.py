@@ -40,6 +40,11 @@ READ_ROUTES = [
     ("get", "/api/v1/agents/{agent_id}/memory/content"),
     ("get", "/api/v1/routines"),
     ("get", "/api/v1/routines/{routine_id}"),
+    # Spec 165 §3: tạo/xoay khóa webhook (mỗi lần gọi là một khóa mới, khóa cũ hết hiệu lực) và tắt webhook (lặp lại
+    # không đổi gì): không cần Idempotency-Key. Webhook công khai xác thực bằng khóa của routine, không phiên đăng nhập.
+    ("post", "/api/v1/routines/{routine_id}/webhook"),
+    ("delete", "/api/v1/routines/{routine_id}/webhook"),
+    ("post", "/api/v1/hooks/routines/{routine_id}"),
     ("get", "/api/v1/members"),
     ("get", "/api/v1/members/{member_id}"),
     ("get", "/api/v1/templates/current"),

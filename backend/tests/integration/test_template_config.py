@@ -17,10 +17,11 @@ Model scripted, dữ liệu tổng hợp; không gọi model/network thật.
 
 import copy
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from api.main import create_app
 from governance.auth.actions import Action, ResourceType
@@ -289,7 +290,11 @@ def test_triggers_sync_routines(config_env):
     assert response.status_code == 200, response.text[:300]
     rows = routine_rows(services)
     assert rows["routine_tpl_org-sample__daily-stock-review"]["schedule"] == "08:15"
-    assert rows["routine_tpl_org-sample__weekly-check"]["enabled"] is True
+    # Spec 165 (RT-6): routine mới từ Template bắt đầu tắt.
+    assert rows["routine_tpl_org-sample__weekly-check"]["enabled"] is False
+    with services.engine.begin() as conn:
+        conn.execute(update(routines).where(routines.c.routine_id == "routine_tpl_org-sample__weekly-check").values(
+            enabled=True, next_scheduled_at=datetime.now(UTC) + timedelta(hours=1)))
     # Bỏ trigger → routine bị tắt, không xóa.
     after = view(client)
     response = save(client, after["template_version"], triggers=[t for t in after["content"]["triggers"]

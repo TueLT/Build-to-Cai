@@ -21,7 +21,7 @@ async function assign(page: Page, text: string): Promise<void> {
   await expect(page.getByRole('button', { name: 'Agent nhận việc' })).toContainText('Điều phối rà soát kho');
   await page.getByRole('textbox', { name: 'Nội dung giao việc' }).fill(text);
   await page.getByRole('button', { name: 'Giao việc', exact: true }).click();
-  // Giao từ trang chủ thì URL hiện vẫn ở /conversations/new (lỗi có sẵn trên main), nên chờ tin nhắn đã gửi.
+  // Chờ tin nhắn đã gửi (URL chuyển sang /conversations/<id> sau khi tạo hội thoại, Spec 140 §12 PR 7).
   await expect(page.getByRole('log', { name: 'Nội dung cuộc trò chuyện' })).toContainText(text);
 }
 

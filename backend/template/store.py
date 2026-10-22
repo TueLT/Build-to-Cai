@@ -382,8 +382,12 @@ class TemplateStore:
 
     @staticmethod
     def _sync_routines(conn, template: Template, supervisors: dict[str, str | None]) -> None:
-        """Trigger → routine; creator là người giám sát agent đích (quyền creator kiểm lúc chạy)."""
-        from task_services.routines import next_daily
+        """Trigger → routine; creator là người giám sát agent đích (quyền creator kiểm lúc chạy).
+
+        Spec 165 (RT-6): routine mới từ Template bắt đầu TẮT (người dùng xem rồi bật), và đồng bộ không bao giờ tự bật lại
+        routine đã tắt. Trigger bị bỏ khỏi Template thì routine bị tắt (không xóa).
+        """
+        from domain.routine_schedule import Schedule
 
         org_id = template.org_id
         existing = {
@@ -416,22 +420,22 @@ class TemplateStore:
             row = existing.pop(routine_id, None)
             if row is None:
                 row = conn.execute(insert(routines).values(
-                    routine_id=routine_id, org_id=org_id, enabled=True,
-                    conversation_id=conversation(values["creator_id"], trigger.target),
-                    next_scheduled_at=next_daily(trigger.schedule, trigger.timezone, now), **values,
+                    routine_id=routine_id, org_id=org_id, enabled=False, next_scheduled_at=None,
+                    conversation_id=conversation(values["creator_id"], trigger.target), **values,
                 ).returning(routines)).mappings().one()
                 changed(row)
                 continue
             changes = {key: value for key, value in values.items() if row[key] != value}
-            if not row["enabled"]:
-                changes["enabled"] = True
             if not changes:
                 continue
             if {"creator_id", "agent_id"} & changes.keys():
                 # Conversation thuộc creator + agent cũ; routine đổi chủ thì mở conversation mới.
                 changes["conversation_id"] = conversation(values["creator_id"], trigger.target)
-            if {"schedule", "timezone", "enabled"} & changes.keys():
-                changes["next_scheduled_at"] = next_daily(trigger.schedule, trigger.timezone, now)
+            if row["enabled"] and {"schedule", "timezone"} & changes.keys():
+                upcoming = Schedule.from_row({**row, **changes}).next_after(now)
+                changes["next_scheduled_at"] = upcoming
+                if upcoming is None:
+                    changes.update(enabled=False, completed_at=now)
             row = conn.execute(update(routines).where(routines.c.routine_id == routine_id).values(
                 **changes, version=row["version"] + 1, updated_at=now).returning(routines)).mappings().one()
             changed(row)

@@ -66,12 +66,15 @@ test('đổi tên cuộc trò chuyện và tìm theo nội dung tin nhắn khôn
 
   // Đổi tên ở thanh bên: bút chì → ô nhập → Enter.
   await page.goto(`/conversations/${conversationId}`);
+  // Nút đổi tên/xóa chỉ hiện khi rê chuột hoặc focus trong dòng (Spec 140 §6).
+  await page.locator('aside.sidebar .conversation.active').hover();
   const rename = page.getByRole('button', { name: /^Đổi tên cuộc trò chuyện/ }).first();
   await rename.click();
   const nameInput = page.getByRole('textbox', { name: 'Tên cuộc trò chuyện' });
   await nameInput.fill(`Lô ${code}`);
   await nameInput.press('Enter');
-  await expect(page.getByRole('button', { name: `Lô ${code}`, exact: true })).toBeVisible();
+  // Tên dòng có thể kèm trạng thái (vd. "Đang chờ bạn duyệt", Spec 140 §6) sau tiêu đề.
+  await expect(page.getByRole('button', { name: new RegExp(`^Lô ${code}(\\s|$)`) })).toBeVisible();
 
   // Tìm "lo hang <mã> binh duong" (không dấu) ra tin nhắn; Enter mở đúng cuộc trò chuyện.
   await page.goto('/workspace');

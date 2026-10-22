@@ -20,6 +20,7 @@ export function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () 
     ] },
     { title: t('shortcuts.groups.goTo'), rows: [
       { keys: [['G'], ['H']], label: t('nav.workspace') },
+      { keys: [['G'], ['I']], label: t('nav.inbox') },
       { keys: [['G'], ['T']], label: t('nav.tasks') },
       { keys: [['G'], ['M']], label: t('nav.members') },
       { keys: [['G'], ['S']], label: t('nav.settings') },

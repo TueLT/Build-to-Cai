@@ -235,16 +235,18 @@ BUILTIN_TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
     # `agent.execute` trên agent ∩ agent bind tool ∩ quyền routine của requester.
     "routine_list": ToolDefinition(
         tool_id="routine_list", name="Xem lịch chạy định kỳ",
-        description="Liệt kê routine (lịch chạy định kỳ) của chính requester: id, agent, việc, giờ, ngày trong tuần, bật/tắt.",
+        description="Liệt kê routine (lịch chạy) của chính requester: id, agent, việc, lịch bằng lời, trạng thái, lần chạy "
+                    "kế tiếp.",
         parameters=RoutineListQuery.model_json_schema(), risk_tier=ToolRiskTier.R),
     "routine_create": ToolDefinition(
         tool_id="routine_create", name="Tạo lịch chạy định kỳ",
-        description="Đề xuất tạo routine cho requester (giờ HH:MM theo timezone, ngày trong tuần); chỉ tạo sau khi "
-                    "requester duyệt.",
+        description="Đề xuất tạo routine cho requester (hằng ngày một hoặc nhiều giờ, mỗi N giờ, hằng tháng hoặc một lần; "
+                    "theo timezone); chỉ tạo sau khi requester duyệt.",
         parameters=RoutineCreateArgs.model_json_schema(), risk_tier=ToolRiskTier.W),
     "routine_update": ToolDefinition(
         tool_id="routine_update", name="Sửa lịch chạy định kỳ",
-        description="Đề xuất sửa routine của requester (việc, giờ, ngày, bật/tắt); chỉ áp dụng sau khi requester duyệt.",
+        description="Đề xuất sửa routine của requester (việc, lịch, ngày kết thúc, tạm dừng/bật lại); chỉ áp dụng sau khi "
+                    "requester duyệt.",
         parameters=RoutineUpdateArgs.model_json_schema(), risk_tier=ToolRiskTier.W),
     "routine_delete": ToolDefinition(
         tool_id="routine_delete", name="Xóa lịch chạy định kỳ",

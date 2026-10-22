@@ -62,6 +62,11 @@ PUBLIC_ROUTES: dict[tuple[str, str], str] = {
     ("GET", "/api/v1/auth/signup"): "Email/tên của chính tài khoản Google trong cookie ký và cờ còn suất; không dữ liệu org.",
     ("POST", "/api/v1/auth/signup/orgs"): ("Tạo org mới cho chính tài khoản Google trong cookie ký (không vào org có "
                                            "sẵn), giới hạn mỗi ngày, có audit."),
+    # Spec 165 §3: hệ thống bên ngoài gọi webhook của routine, không có phiên. Danh tính là khóa riêng của routine
+    # (Bearer, so hash bằng compare_digest); khóa sai/thiếu → 401 như nhau. Khóa đúng thì lần chạy dùng quyền HIỆN HÀNH
+    # của người tạo (authorize như lần chạy theo lịch), chờ duyệt mọi hành động ghi (`plan_first`), có audit.
+    ("POST", "/api/v1/hooks/routines/{routine_id}"): ("Webhook routine: xác thực bằng khóa riêng của routine; lần chạy "
+                                                      "theo quyền hiện hành của người tạo, hành động ghi chờ duyệt."),
 }
 
 # Mã mong đợi khi gọi route công khai không tham số trong môi trường test (mặc định 200). Đăng nhập Google chưa cấu hình
@@ -74,6 +79,8 @@ PUBLIC_STATUS: dict[tuple[str, str], int] = {
     # tests/integration/test_self_signup.py).
     ("GET", "/api/v1/auth/signup"): 404,
     ("POST", "/api/v1/auth/signup/orgs"): 422,
+    # Không có khóa → 401 `invalid_webhook_key` (luồng thật ở tests/integration/test_routines.py).
+    ("POST", "/api/v1/hooks/routines/{routine_id}"): 401,
 }
 
 _CONFIGURATION = {
@@ -264,6 +271,10 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         404, f"{V1}/routines/{{routine_id}}", {"expected_version": 0, "enabled": False}, reason=HIDDEN),
     ("POST", f"{V1}/routines/{{routine_id}}/trigger"): Expectation(
         404, f"{V1}/routines/{{routine_id}}/trigger", reason=HIDDEN),
+    ("POST", f"{V1}/routines/{{routine_id}}/webhook"): Expectation(
+        404, f"{V1}/routines/{{routine_id}}/webhook", reason=HIDDEN),
+    ("DELETE", f"{V1}/routines/{{routine_id}}/webhook"): Expectation(
+        404, f"{V1}/routines/{{routine_id}}/webhook", reason=HIDDEN),
     # --- Dashboard quản trị chỉ đọc (Spec 013): cần admin.view trên org của viewer ---
     ("GET", f"{V1}/admin/overview"): Expectation(403, f"{V1}/admin/overview"),
     ("GET", f"{V1}/admin/agent-stats"): Expectation(403, f"{V1}/admin/agent-stats"),

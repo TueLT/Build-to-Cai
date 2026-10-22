@@ -52,7 +52,7 @@ def plan(context: dict) -> tuple[str, dict]:
     if agent == READER:
         return "final_answer", {"summary": "Đã đối chiếu quy định kho", "report": None}
     refs = sorted({ref for child in context["child_results"].values() for ref in child["citations"]})
-    (effect,) = context["effects"]
+    (effect,) = [item for item in context["effects"] if item["kind"] != "tool"]
     observation = report("Đơn xuất trễ ở kho-a tăng trong dữ liệu tổng hợp.", refs)["observations"]
     return "propose_effect", {"report": report("Đơn xuất trễ ở kho-a tăng trong dữ liệu tổng hợp.", refs), "proposal": {
         "action": effect["effect_type"], "recipient_ref": effect["candidates"][0]["principal_id"], "payload": {

@@ -1363,7 +1363,7 @@ button.entity-chip:hover, button.mention.entity-agent:hover { text-decoration: u
 .agent-toggle > .avatar {
   flex: 0 0 24px;
 }
-.agent-toggle > span:not(.avatar):not(.status):not(.agent-count):not(.mascot-grab) {
+.agent-toggle > span:not(.avatar):not(.status):not(.agent-count):not(.mascot-grab):not(.mascot-status) {
   flex: 1;
   min-width: 0;
   text-align: left;

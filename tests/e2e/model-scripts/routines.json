@@ -1,0 +1,45 @@
+{
+  "format_version": 1,
+  "rules": [
+    {
+      "agent": "sample-orchestrator",
+      "objective_contains": "FOLLOWUP-RUN-E2E",
+      "outcome": {"outcome_kind": "final", "summary": "FOLLOWUP-RUN-E2E: ticket kho-a đã đóng (dữ liệu tổng hợp)."}
+    },
+    {
+      "agent": "sample-orchestrator",
+      "objective_contains": "WEBHOOK-E2E",
+      "outcome": {"outcome_kind": "final", "summary": "WEBHOOK-E2E đã đọc dữ liệu webhook: {objective}"}
+    },
+    {
+      "agent": "sample-orchestrator",
+      "objective_contains": "ROUTINE-CHAT-E2E",
+      "when": ["tool_results"],
+      "outcome": {"outcome_kind": "final", "summary": "ROUTINE-CHAT-E2E: đã tạo lịch chạy, xem ở tab Routine của agent."}
+    },
+    {
+      "agent": "sample-orchestrator",
+      "objective_contains": "ROUTINE-CHAT-E2E",
+      "calls": [{"name": "routine_create", "arguments": {
+        "task_content": "Tổng hợp đơn xuất trễ của các kho (ROUTINE-CHAT-E2E, dữ liệu tổng hợp)",
+        "frequency": "daily", "schedule": "08:00,17:00", "timezone": "Asia/Ho_Chi_Minh", "weekdays": [1, 2, 3, 4, 5],
+        "every_hours": null, "until_time": null, "month_day": null, "run_on": null, "ends_on": null,
+        "agent_id": null, "enabled": null}}]
+    },
+    {
+      "agent": "sample-orchestrator",
+      "objective_contains": "FOLLOWUP-E2E",
+      "when": ["tool_results"],
+      "outcome": {"outcome_kind": "final", "summary": "FOLLOWUP-E2E: đã hẹn kiểm tra lại sáng mai trong cuộc trò chuyện này."}
+    },
+    {
+      "agent": "sample-orchestrator",
+      "objective_contains": "FOLLOWUP-E2E",
+      "calls": [{"name": "routine_create", "arguments": {
+        "task_content": "Kiểm tra lại ticket kho-a đã đóng chưa (FOLLOWUP-RUN-E2E)",
+        "frequency": "once", "schedule": "09:00", "timezone": "Asia/Ho_Chi_Minh", "weekdays": null,
+        "every_hours": null, "until_time": null, "month_day": null, "run_on": "{tomorrow}", "ends_on": null,
+        "agent_id": null, "enabled": null}}]
+    }
+  ]
+}

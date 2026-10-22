@@ -55,6 +55,8 @@ import { Sidebar } from './components/workspace/Sidebar';
 import { ShellChrome } from './components/workspace/ShellChrome';
 import { ScrollEdges } from './components/common/ScrollEdges';
 import { IntelligentWorkspaceView } from './components/workspace/intelligent/IntelligentWorkspaceView';
+import { attentionCount } from './components/workspace/intelligent/PlatformWidgets';
+import { InboxView } from './components/workspace/InboxView';
 import { ConversationView } from './components/workspace/ConversationView';
 import { threadIdFromPath, threadPath } from './components/workspace/AgentThreads';
 import { TasksView, type TaskScope } from './components/workspace/TasksView';
@@ -134,6 +136,7 @@ function navPageFromPath(pathname: string): NavPage {
   if (pathname.startsWith('/settings') || pathname.startsWith('/connections')) return 'settings';
   if (pathname.startsWith('/tickets')) return 'tickets';
   if (pathname.startsWith('/help')) return 'help';
+  if (pathname.startsWith('/inbox')) return 'inbox';
   return 'workspace';
 }
 
@@ -628,9 +631,14 @@ function WorkspaceApp({
 
   // "Giao việc mới" và composer workspace: luôn mở chat mới cho lượt giao việc, gửi tới agent đã chọn
   // (không truyền thì dùng agent đích hiện hành).
+  // Vào "new" từ nút trong app (đã dọn hội thoại đang mở): hội thoại có ngay sau đó là hội thoại mới. Điều hướng chạy trong
+  // transition nên lúc effect thấy trang "new", "Giao việc" ở Trang chính có thể đã tạo xong hội thoại; không có cờ này thì
+  // hội thoại vừa tạo bị coi là hội thoại cũ và URL kẹt ở /conversations/new (F5 mất hội thoại).
+  const freshNewEntryRef = useRef(false);
   const handleAssignWork = useCallback(
     (prompt: string, agentId?: string) => {
       chat.openConversation(null);
+      freshNewEntryRef.current = true;
       changePage('conversation');
       void sendMessage(prompt, { newConversation: true, targetAgentId: agentId });
     },
@@ -701,12 +709,16 @@ function WorkspaceApp({
     const entered = syncedParamRef.current !== param;
     syncedParamRef.current = param;
     if (param === 'new') {
-      if (entered) newEntryConversationRef.current = conversation?.conversation_id ?? null;
+      if (entered) {
+        newEntryConversationRef.current = freshNewEntryRef.current ? null : conversation?.conversation_id ?? null;
+        freshNewEntryRef.current = false;
+      }
       if (conversation && conversation.conversation_id !== newEntryConversationRef.current) {
         routerNavigate(`/conversations/${conversation.conversation_id}`, { replace: true });
       }
       return;
     }
+    freshNewEntryRef.current = false;
     if (entered && conversation?.conversation_id !== param) void openConversationById(param);
   }, [currentPage, conversationIdParam, conversation, routerNavigate, openConversationById]);
 
@@ -801,6 +813,7 @@ function WorkspaceApp({
   const conversationItems = conversationsResource.data?.items ?? NO_CONVERSATIONS;
   const startNewConversation = useCallback((agentId?: string) => {
     chat.openConversation(null);
+    freshNewEntryRef.current = true;
     if (agentId) setTargetAgentId(agentId);
     changePage('conversation');
   }, [chat.openConversation, setTargetAgentId, changePage]);
@@ -877,7 +890,7 @@ function WorkspaceApp({
   }, [goToConversation]);
   const openFileHit = useCallback((hit: FileSearchHit) => goToConversation(hit.conversation.conversation_id),
     [goToConversation]);
-  const GO_PATHS: Record<GoTarget, string> = { h: WORKSPACE_PATH, t: '/tasks', m: '/members', s: '/settings' };
+  const GO_PATHS: Record<GoTarget, string> = { h: WORKSPACE_PATH, i: '/inbox', t: '/tasks', m: '/members', s: '/settings' };
   useGlobalHotkeys({
     onPalette: () => (paletteOpen ? closePalette() : openPalette()),
     onShortcuts: showShortcuts,
@@ -937,6 +950,9 @@ function WorkspaceApp({
   const pendingTaskCount = tasks.filter(
     (task) => task.assignee_ref === devUser && (task.status === 'open' || task.status === 'waiting')
   ).length;
+  // Spec 140 §6: số trên mục "Cần bạn xử lý" — duyệt, agent đang hỏi/chờ quyền, ticket mới (việc đang chờ có số ở Công việc).
+  const inboxCount = useMemo(() => attentionCount(unreadNotifications,
+    conversationItems.filter((item) => item.waiting_reason)), [unreadNotifications, conversationItems]);
 
   return (
     <AccountContext.Provider value={account}>
@@ -973,6 +989,7 @@ function WorkspaceApp({
                   orgs={orgs}
                   onSwitchOrg={onSwitchOrg}
                   pendingTaskCount={pendingTaskCount}
+                  inboxCount={inboxCount}
                   agents={directory.agents}
                   activeConversationId={conversation?.conversation_id ?? null}
                   conversations={conversationItems}
@@ -1073,6 +1090,7 @@ function WorkspaceApp({
                                     libraryOpen={widgetLibraryShowing}
                                     onToggleLibrary={toggleWidgetLibrary}
                                     onStartWithAgent={startNewConversation}
+                                    onOpenProposal={setActiveProposalId}
                                   />
                                 }
                               />
@@ -1205,6 +1223,15 @@ function WorkspaceApp({
 
                               <Route path="/tickets" element={ticketAccess === 'no' ? <NoAccessPage /> : <TicketsRoute devUser={devUser} />} />
                               <Route path="/tickets/:number" element={ticketAccess === 'no' ? <NoAccessPage /> : <TicketsRoute devUser={devUser} />} />
+
+                              <Route path="/inbox" element={
+                                <InboxView devUser={devUser} unread={unreadNotifications} tasks={tasks}
+                                  conversations={conversationItems}
+                                  loading={unreadNotificationsResource.loading || conversationsResource.loading}
+                                  error={unreadNotificationsResource.error} onReload={reloadUnreadNotifications}
+                                  onOpenNotification={handleOpenNotificationTarget} onSelectTask={handleSelectTask}
+                                  onOpenConversation={goToConversation} onOpenProposal={setActiveProposalId} />
+                              } />
 
                               <Route path="/help" element={
                                 <HelpView userLabel={supportUser} orgLabel={currentOrgName} onSendFeedback={openFeedback}

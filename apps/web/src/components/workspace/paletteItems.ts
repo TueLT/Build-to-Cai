@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  Bot, CheckSquare, CircleHelp, FileCog, Keyboard, Languages, LayoutDashboard, LayoutGrid, LogOut, MessageSquare,
+  Bot, CheckSquare, CircleHelp, FileCog, Inbox, Keyboard, Languages, LayoutDashboard, LayoutGrid, LogOut, MessageSquare,
   MessageSquareHeart, MessageSquarePlus, Moon, Settings, ShieldCheck, Sun, Ticket, UserRound, Users,
 } from 'lucide';
 import type { ConversationView, MemberView, RoomView, TaskView } from '../../api/client';
@@ -62,6 +62,7 @@ export function usePaletteItems(sources: PaletteSources): { items: PaletteItem[]
       ...(canUseTickets ? [page('tickets', '/tickets', 'nav.tickets', Ticket, 'tickets phieu yeu cau')] : []),
     ] : [
       page('workspace', '/workspace', 'nav.workspace', LayoutGrid, 'workspace home trang chinh', 'G H'),
+      page('inbox', '/inbox', 'nav.inbox', Inbox, 'inbox needs you approvals can xu ly duyet cho toi', 'G I'),
       page('tasks', '/tasks', 'nav.tasks', CheckSquare, 'tasks cong viec viec', 'G T'),
       page('members', '/members', 'nav.members', Users, 'members thanh vien agents team doi', 'G M'),
       ...(canUseTickets ? [page('tickets', '/tickets', 'nav.tickets', Ticket, 'tickets phieu yeu cau')] : []),
