@@ -10219,6 +10219,14 @@
             },
             "title": "Skills",
             "type": "array"
+          },
+          "starters": {
+            "description": "Việc gợi ý ở hội thoại trống (TP-4)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Starters",
+            "type": "array"
           }
         },
         "required": [

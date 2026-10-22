@@ -5218,6 +5218,11 @@ export interface components {
       responsibilities: string;
       /** Skills */
       skills: string[];
+      /**
+       * Starters
+       * @description Việc gợi ý ở hội thoại trống (TP-4)
+       */
+      starters?: string[];
     };
     /** LibraryApp */
     LibraryApp: {

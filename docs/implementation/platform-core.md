@@ -104,6 +104,9 @@ Skill (F17, Project Lead chốt 25/09/2026 — [ADR 009, bổ sung 25/09](../dec
   giữa xem trước và thêm → `409 catalog_changed`), audit `template.added_from_library`. Tự đăng ký chọn mục `signup: true`
   (`SignupView.templates`, `CreateSignupOrgCommand.template`; mục bị gỡ → `422 template_not_available`). FE `/library`,
   `/library/catalog/:entry`, `/library/templates/:id` (chunk riêng), mục "Thư viện" ở thanh bên của admin org gốc.
+  Quy ước TP-4 (`catalog._convention_issues`): mục danh mục cần agent đang bật và agent đang bật nào cũng có `starters` hoặc
+  skill, không thì mục bị bỏ như mục lỗi; trang chi tiết trả `team[].starters` ("Việc đầu tiên nên thử") và ghi mỗi việc tự
+  chạy "Bắt đầu tắt" (routine của Template bắt đầu tắt, Spec 165).
 - Người được gắn vào role bằng **people file** theo môi trường: local là `configs/environments/local/people-green-sm.yaml` (org-green-sm, Template thật); Template fixture test dùng `backend/tests/fixtures/people/people.yaml` (người mẫu không kịch bản); môi trường thật dùng file ngoài git qua `--people` hoặc `CAI_PEOPLE_FILE`. Người giám sát agent là người duy nhất giữ `supervisor_role`; role có nhiều người thì phải chỉ định trong `supervisors` của people file, thiếu là lỗi (S3).
 - `GET /members`, `GET /members/{id}`: trường danh bạ (tên, vị trí, trách nhiệm, role, tuyến báo cáo, người giám sát, khả dụng) cho mọi member của org; chi tiết agent (instructions, model, tools, corpora, effects, delegation) chỉ khi viewer có `agent.read`. `GET /templates/current`: role, agent, `investigate_gate`; corpus/effect/chi tiết agent lọc theo quyền.
 - Context Builder (`backend/harness/runtime/member_context.py`) chỉ đưa vào context profile danh bạ của requester (cũng là người duyệt), delegate, ứng viên người nhận effect và người agent được giao việc (`task_candidate`), theo Template version run đã pin. Instructions/model/tools của agent khác không bao giờ vào context.

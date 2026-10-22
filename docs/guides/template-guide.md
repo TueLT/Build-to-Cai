@@ -1022,3 +1022,8 @@ version mới (xem trước kèm khác biệt). `npm run template:validate` và 
    `plan_update` / tài liệu trên Drive để người và agent khác đọc được; memory chỉ giữ sở thích và bài học.
 4. **Việc tự chạy (routine) của Template tắt cho tới khi người bật.** Ghi rõ trong mô tả routine nó làm gì, lúc nào; cơ
    chế bật/tắt theo Spec 165.
+
+Kiểm bằng máy (`test_library_catalog`, `npm run template:validate`): mục danh mục phải có ít nhất một agent đang bật, và
+agent đang bật nào cũng có `starters` hoặc skill (gợi ý ở hội thoại trống, Spec 140). Trang chi tiết của thư viện hiện
+"Việc đầu tiên nên thử" (starters) của từng agent và ghi mỗi việc tự chạy là "Bắt đầu tắt". Điều 2 và 3 nằm ở lời của
+skill, người duyệt Template kiểm khi đưa vào danh mục.

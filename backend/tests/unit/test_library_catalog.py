@@ -93,6 +93,25 @@ def test_signup_entry_needs_admin_role(tmp_path):
     assert any("org-admin" in issue.message for issue in raised.value.issues)
 
 
+def test_catalog_agents_need_a_first_task_suggestion(tmp_path):
+    """TP-4: agent đang bật trong danh mục có starters hoặc skill (tự giới thiệu, gợi ý việc đầu tiên)."""
+    directory = copy_entry(tmp_path)
+    path = directory / "agents" / "content-editor.yaml"
+    text = path.read_text()
+    bare = text.replace("skills: [getting-started]\n", "skills: []\n").split("starters:")[0] + "instructions:" \
+        + text.split("instructions:")[1]
+    path.write_text(bare)
+    with pytest.raises(TemplateError) as raised:
+        catalog.load_entry(directory)
+    assert [(issue.file, issue.path) for issue in raised.value.issues] == [("agents/content-editor.yaml", "starters")]
+    path.write_text(bare.replace("skills: []\n", "skills: []\nstarters: [Viết một bài đăng]\n"))
+    assert catalog.load_entry(directory).entry_id == "content_team"
+    path.write_text(bare.replace("skills: []\n", "skills: []\ndisabled: true\n"))
+    with pytest.raises(TemplateError) as raised:
+        catalog.load_entry(directory)
+    assert "ít nhất một agent đang bật" in raised.value.issues[0].message
+
+
 def test_broken_entry_is_left_out_and_reported(tmp_path, monkeypatch):
     directory = copy_entry(tmp_path, "broken_team")
     (directory / "library.yaml").write_text("title: x\n")

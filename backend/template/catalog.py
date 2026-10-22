@@ -9,7 +9,7 @@
   (discover + validate) ở chỗ gọi.
 - `source_digest`: digest của mọi file Template trong thư mục (trừ `library.yaml`), không cần mạng; ghi vào
   `template_defs.source` khi thêm để biết danh mục đã có bản mới hơn chưa.
-- Mục lỗi (metadata sai, Template không đọc được) bị bỏ khỏi danh mục và ghi log; `catalog_issues()` liệt kê để test bắt
+- Mục lỗi (metadata sai, Template không đọc được, trái quy ước TP-4 kiểm được bằng máy) bị bỏ khỏi danh mục và ghi log; `catalog_issues()` liệt kê để test bắt
   trước khi merge.
 """
 
@@ -127,6 +127,18 @@ def _meta_issues(meta: CatalogMeta, definition: TemplateDefinition) -> list[Issu
     return issues
 
 
+def _convention_issues(definition: TemplateDefinition) -> list[Issue]:
+    """Quy ước TP-4 kiểm được bằng máy (`docs/guides/template-guide.md`): có ít nhất một agent đang bật, và agent đang bật nào
+    cũng có việc gợi ý (`starters`) hoặc skill để tự giới thiệu và gợi ý việc đầu tiên ở hội thoại trống (Spec 140 ON-3/ON-4).
+    Routine của Template luôn bắt đầu tắt (Spec 165) nên không cần kiểm ở đây."""
+    agents = [agent for agent in definition.content.get("agents", []) if not agent.get("disabled")]
+    if not agents:
+        return [Issue(CATALOG_FILE, "agents", "Template trong danh mục phải có ít nhất một agent đang bật")]
+    return [Issue(f"agents/{agent.get('member_id')}.yaml", "starters",
+                  "agent trong danh mục cần starters hoặc skill để gợi ý việc đầu tiên (TP-4)")
+            for agent in agents if not agent.get("starters") and not agent.get("skills")]
+
+
 def load_entry(directory: Path) -> CatalogEntry:
     """Một mục danh mục; lỗi → TemplateError (file + trường)."""
     data, issues = read_yaml(directory / CATALOG_FILE, CATALOG_FILE)
@@ -137,7 +149,7 @@ def load_entry(directory: Path) -> CatalogEntry:
     except ValidationError as exc:
         raise TemplateError(pydantic_issues(CATALOG_FILE, exc)) from exc
     definition = load_definition_dir(directory, check=False)
-    issues = _meta_issues(meta, definition)
+    issues = _meta_issues(meta, definition) + _convention_issues(definition)
     if issues:
         raise TemplateError(issues)
     return CatalogEntry(directory.name, directory, meta, definition, source_digest(directory))
