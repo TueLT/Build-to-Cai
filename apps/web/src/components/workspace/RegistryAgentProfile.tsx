@@ -16,6 +16,7 @@ import { AGENT_STATUS_VIEW, agentMascotColor, type DiagramAgentStatus } from './
 import { previewText } from './displayText';
 import { RefName } from './identityDisplay';
 import { RoutinePanel } from './RoutinePanel';
+import { ActivityPanel } from './ActivityPanel';
 import { AgentMemoryPanel } from './AgentMemoryPanel';
 import { SkillName } from './EntityChips';
 
@@ -119,7 +120,7 @@ export function RegistryAgentProfile({
         {(['profile', 'work', 'routines', 'memory'] as const).map((item) => (
           <button key={item} type="button" role="tab" aria-selected={tab === item}
             onClick={() => setTab(item)} className={`tab ${tab === item ? 'active' : ''}`}>
-            {item === 'work' ? `${t('inspector.work')} (${agentTasks.length})` : t(`inspector.${item}`)}
+            {t(`inspector.${item}`)}
           </button>
         ))}
       </div>
@@ -218,8 +219,14 @@ export function RegistryAgentProfile({
         </div>
       </TabPanel>
 
+      {/* Spec 166 (AC-1): tab Hoạt động — việc của chính viewer với agent này; việc được giao (task) ở dưới. */}
       <TabPanel active={tab === 'work'}>
-        <div className="space-y-3">
+        {onOpenConversation && <ActivityPanel devUser={devUser} agentId={agentId} onOpenConversation={onOpenConversation}
+          onOpenRoutines={() => setTab('routines')} />}
+        <div className={`space-y-3 ${onOpenConversation ? 'mt-5' : ''}`}>
+          {onOpenConversation && <h3 className="text-xs font-semibold">
+            {t('activityView.assignedTasks')} <span className="font-normal text-[var(--muted-foreground)]">({agentTasks.length})</span>
+          </h3>}
           {agentTasks.length ? agentTasks.map((task) => (
             <button key={task.task_id} type="button" onClick={() => onSelectTask(task)} className="inspect-task text-left">
               <span className={`status ${TASK_STATUS_TONE[task.status]}`}>

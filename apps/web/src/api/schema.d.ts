@@ -19,6 +19,14 @@ export interface paths {
      */
     get: operations["ready_api_health_ready_get"];
   };
+  "/api/v1/activity": {
+    /**
+     * Get Activity
+     * @description Spec 166: việc chính viewer gửi đang làm, routine đang bật của viewer theo lần chạy tới, việc đã xong trong 7 ngày
+     * (`cursor`/`limit` chỉ cho Đã xong). `agent_id` lọc theo agent. Owner rule S2 `request.read` + `routine.read`.
+     */
+    get: operations["get_activity"];
+  };
   "/api/v1/admin/agent-stats": {
     /**
      * Get Admin Agent Stats
@@ -1402,6 +1410,60 @@ export interface components {
      * @enum {string}
      */
     Action: "conversation.read" | "conversation.create" | "conversation.write" | "agent.execute" | "agent.read" | "agent.configure" | "agent.create" | "routine.read" | "routine.configure" | "routine.trigger" | "request.read" | "request.cancel" | "request.reply" | "task.read" | "task.create" | "source.read" | "knowledge.retrieve" | "report.publish" | "approval.read" | "approval.decide" | "effect.read" | "notification.read" | "notification.create" | "notification.mark_read" | "tool.execute" | "admin.view" | "connector.manage" | "identity.read" | "identity.link" | "preference.read" | "preference.write" | "memory.read" | "memory.write" | "role.manage" | "template.propose" | "ticket.create" | "ticket.manage" | "space.manage" | "feedback.submit";
+    /**
+     * ActivityView
+     * @description Spec 166: việc đang làm, lịch đang bật (theo lần chạy tới), việc đã xong trong 7 ngày (phân trang).
+     */
+    ActivityView: {
+      /** Completed */
+      completed: components["schemas"]["ActivityWorkItem"][];
+      /** In Progress */
+      in_progress: components["schemas"]["ActivityWorkItem"][];
+      /** Next Cursor */
+      next_cursor?: string | null;
+      /** Scheduled */
+      scheduled: components["schemas"]["RoutineView"][];
+    };
+    /**
+     * ActivityWorkItem
+     * @description Một việc (turn request, việc `#n` của hội thoại) do chính viewer gửi.
+     */
+    ActivityWorkItem: {
+      /** Agent Id */
+      agent_id: string;
+      /** Conversation Id */
+      conversation_id: string;
+      /** Conversation Title */
+      conversation_title?: string | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Finished At */
+      finished_at?: string | null;
+      /** Request Id */
+      request_id: string;
+      /** Routine Id */
+      routine_id?: string | null;
+      /** Run Id */
+      run_id?: string | null;
+      /** Started At */
+      started_at?: string | null;
+      /**
+       * State
+       * @enum {string}
+       */
+      state: "queued" | "working" | "waiting_you" | "paused" | "finished" | "failed" | "cancelled";
+      /** Stop */
+      stop?: ("cancel" | "stop_run" | "cancel_waiting") | null;
+      /** Task Number */
+      task_number?: number | null;
+      /** Text */
+      text: string;
+      /** Version */
+      version: number;
+    };
     /**
      * AdminAgentStatView
      * @description Số liệu 24 giờ gần nhất của một agent (theo lúc tạo run). Chỉ đếm và thời lượng, không có nội dung.
@@ -9476,6 +9538,61 @@ export interface operations {
       503: {
         content: {
           "application/json": components["schemas"]["ReadinessResponse"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Activity
+   * @description Spec 166: việc chính viewer gửi đang làm, routine đang bật của viewer theo lần chạy tới, việc đã xong trong 7 ngày
+   * (`cursor`/`limit` chỉ cho Đã xong). `agent_id` lọc theo agent. Owner rule S2 `request.read` + `routine.read`.
+   */
+  get_activity: {
+    parameters: {
+      query?: {
+        agent_id?: string | null;
+        cursor?: string | null;
+        limit?: number | null;
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ActivityView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
         };
       };
     };

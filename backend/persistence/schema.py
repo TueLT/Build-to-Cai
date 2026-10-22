@@ -463,6 +463,9 @@ Index(
 )
 # Claim FIFO giữa các conversation theo `created_seq` (0017), không theo đồng hồ DB.
 Index("ix_turn_requests_queued_created_seq", turn_requests.c.created_seq, postgresql_where=text("status = 'queued'"))
+# Spec 166 (0088): việc của một người (màn Hoạt động), mới nhất trước.
+Index("ix_turn_requests_org_id_requester_id_created_seq", turn_requests.c.org_id, turn_requests.c.requester_id,
+      turn_requests.c.created_seq)
 # Reclaim request có lease hết hạn (worker chết giữa lượt).
 # Giới hạn request theo tenant (Spec 112 §7, migration 0084): đếm request của org trong 60 phút gần nhất.
 Index("ix_turn_requests_org_id_created_at", turn_requests.c.org_id, turn_requests.c.created_at)
@@ -944,6 +947,9 @@ routine_occurrences = Table(
 )
 Index("ix_routine_occurrences_org_id_routine_id_created_seq", routine_occurrences.c.org_id,
       routine_occurrences.c.routine_id, routine_occurrences.c.created_seq)
+# Spec 166 (0088): routine đã mở một request.
+Index("ix_routine_occurrences_org_id_request_id", routine_occurrences.c.org_id, routine_occurrences.c.request_id,
+      postgresql_where=text("request_id IS NOT NULL"))
 
 # Outbox cùng transaction với business mutation (Spec 003 §5). delivery_seq do dispatcher gán
 # SAU khi event đã commit, nên thứ tự replay không bị lệch bởi transaction commit đảo thứ tự.
