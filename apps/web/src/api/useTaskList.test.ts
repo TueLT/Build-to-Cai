@@ -15,7 +15,7 @@ function deferred<T>() {
 const failure = () => new ApiError(500, { code: 'internal_error', message: 'boom', correlation_id: 'req-1', retryable: true });
 
 describe('useTaskList', () => {
-  beforeEach(() => listPage.mockReset());
+  beforeEach(() => { listPage.mockReset(); });
 
   it('đọc lại ngầm sau lỗi (revision đổi) giữ lỗi tới khi có kết quả, không bật loading', async () => {
     listPage.mockRejectedValueOnce(failure());
