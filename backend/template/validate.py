@@ -748,9 +748,9 @@ def destructive_hint(annotations: dict) -> bool:
 def _sandbox_issues(file: str, path: str, agent, model_providers: dict[str, str] | None,
                     sandbox_on: bool | None) -> list[Issue]:
     """`sandbox_run` (Spec 024 §1, Spec 031 §2, acceptance 1, 6): backend hosted chỉ cho agent model OpenAI; backend
-    docker chạy trên hạ tầng platform nên không ràng buộc provider. Deployment tắt sandbox thì từ chối (không lặng lẽ
-    bỏ tool)."""
-    from harness.runtime.sandbox.config import DOCKER, sandbox_backend
+    docker/agentcore chạy trên hạ tầng platform nên không ràng buộc provider. Deployment tắt sandbox thì từ chối (không
+    lặng lẽ bỏ tool)."""
+    from harness.runtime.sandbox.config import EXEC_BACKENDS, sandbox_backend
 
     issues = []
     try:
@@ -758,7 +758,7 @@ def _sandbox_issues(file: str, path: str, agent, model_providers: dict[str, str]
     except ConfigurationError as exc:
         return [Issue(file, path, f"{SANDBOX_TOOL}: {exc}")]
     provider = (model_providers or {}).get(agent.model_ref)
-    if model_providers is not None and backend != DOCKER and provider is not None \
+    if model_providers is not None and backend not in EXEC_BACKENDS and provider is not None \
             and provider not in SANDBOX_MODEL_PROVIDERS:
         issues.append(Issue(file, path, f"{SANDBOX_TOOL} backend hosted chỉ bind được cho agent dùng model provider "
                                         f"openai (model_ref '{agent.model_ref}' là {provider})"))
@@ -766,7 +766,7 @@ def _sandbox_issues(file: str, path: str, agent, model_providers: dict[str, str]
         sandbox_on = backend != "off"
     if not sandbox_on:
         issues.append(Issue(file, path, f"{SANDBOX_TOOL} cần sandbox được bật ở deployment "
-                                        "(CAI_SANDBOX_BACKEND=openai_code_interpreter|docker); hiện là off"))
+                                        "(CAI_SANDBOX_BACKEND=docker|agentcore|openai_code_interpreter); hiện là off"))
     return issues
 
 

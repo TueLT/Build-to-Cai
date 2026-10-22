@@ -61,3 +61,8 @@ output "envelope_kms_key_arn" {
   description = "Khóa envelope của app (CAI_KMS_KEY_ID)."
   value       = aws_kms_key.envelope.arn
 }
+
+output "code_sandbox_interpreter_id" {
+  description = "Id của AgentCore Code Interpreter cho sandbox_run (null khi tắt)."
+  value       = var.code_sandbox.enabled ? aws_bedrockagentcore_code_interpreter.sandbox[0].code_interpreter_id : null
+}

@@ -39,6 +39,17 @@ locals {
       redirect     = "/oauth/google-marketing/callback"
       environment  = {}
     }
+    # Spec 124 §1: tìm (Brave Search API) và đọc web, không OAuth nên không có đường công khai. Khóa Brave
+    # (`CAI_BRAVE_SEARCH_API_KEY`) owner điền vào bundle `<env>/mcp/mcp-web`; chưa có khóa thì web_search báo lỗi rõ,
+    # web_fetch vẫn chạy. Chặn SSRF nằm trong server (mọi địa chỉ phải là địa chỉ công khai, gồm cả sau chuyển hướng).
+    "mcp-web" = {
+      port         = 8773
+      script       = "/app/tools/mcp_web/server.py"
+      env_prefix   = "CAI_WEB_MCP"
+      public_paths = []
+      redirect     = null
+      environment  = {}
+    }
   }
 
   mcp_servers = {
@@ -55,9 +66,12 @@ locals {
         local.connector_catalog[name].environment,
         var.connector_environment,
       )
+      # Connector không có OAuth (mcp-web) không có callback.
       url_environment = {
-        "${local.connector_catalog[name].env_prefix}_REDIRECT_URI" = local.connector_catalog[name].redirect
-        "${local.connector_catalog[name].env_prefix}_RETURN_URL"   = "/connections"
+        for key, value in {
+          "${local.connector_catalog[name].env_prefix}_REDIRECT_URI" = local.connector_catalog[name].redirect
+          "${local.connector_catalog[name].env_prefix}_RETURN_URL"   = "/connections"
+        } : key => value if local.connector_catalog[name].redirect != null
       }
     }
   }

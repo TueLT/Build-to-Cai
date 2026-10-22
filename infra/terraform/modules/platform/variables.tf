@@ -190,10 +190,11 @@ variable "connectors" {
     "mcp-meta"             = 1
     "mcp-tiktok"           = 1
     "mcp-google-marketing" = 1
+    "mcp-web"              = 1
   }
 
   validation {
-    condition     = alltrue([for name, count in var.connectors : contains(["mcp-google", "mcp-meta", "mcp-tiktok", "mcp-google-marketing"], name) && count >= 1])
+    condition     = alltrue([for name, count in var.connectors : contains(["mcp-google", "mcp-meta", "mcp-tiktok", "mcp-google-marketing", "mcp-web"], name) && count >= 1])
     error_message = "Tên connector phải có trong danh mục connectors.tf và số bản sao >= 1."
   }
 }
@@ -240,6 +241,23 @@ variable "agent_computer" {
     memory      = 4096
     port        = 7070
     environment = {}
+  }
+}
+
+variable "code_sandbox" {
+  description = "Sandbox chạy code của agent (Spec 124 §3): custom AgentCore Code Interpreter, VPC không egress."
+  type = object({
+    enabled                 = bool
+    session_timeout_seconds = number
+  })
+  default = {
+    enabled                 = true
+    session_timeout_seconds = 3600
+  }
+
+  validation {
+    condition     = var.code_sandbox.session_timeout_seconds >= 600 && var.code_sandbox.session_timeout_seconds <= 28800
+    error_message = "code_sandbox.session_timeout_seconds phải từ 600 tới 28800 (giới hạn của AWS)."
   }
 }
 

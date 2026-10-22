@@ -49,6 +49,7 @@ module "platform" {
     "mcp-meta"             = 2
     "mcp-tiktok"           = 2
     "mcp-google-marketing" = 2
+    "mcp-web"              = 2
   }
 
   connector_environment       = var.connector_environment

@@ -17,6 +17,9 @@
 //      `CAI_META_MCP_SHARED_TOKEN` (shell, `.local/mcp_meta/server.env` hoặc `.env` của cAI) và một chế độ: app Meta thật
 //      (`CAI_META_APP_ID`) hoặc fake (`CAI_META_MCP_FAKE=1`); thiếu thì bỏ qua (không cảnh báo: chỉ Template marketing
 //      cần). Biến khác server tự đọc từ file env riêng. Bỏ hẳn bằng `--no-meta`.
+//   3c. `mcp:web` (cổng 8773): MCP server tìm và đọc web (Spec 124). Chạy khi có token chia sẻ `CAI_WEB_MCP_SHARED_TOKEN`
+//      (shell hoặc `.env` của cAI); khóa `CAI_BRAVE_SEARCH_API_KEY` (không có thì web_search báo thiếu khóa, web_fetch vẫn
+//      chạy) hoặc `CAI_WEB_MCP_FAKE=1` (dữ liệu tổng hợp). Bỏ hẳn bằng `--no-web-mcp`.
 //   4. `dev:api` (cổng 8000), chờ cổng mở.
 //   5. `dev:worker` × `CAI_WORKER_COUNT` process (Spec 029 §1; mặc định 2 khi `CAI_ENV=local`, 1 ở môi trường khác;
 //      1..8, sai thì dừng). Log gắn nhãn [worker-1], [worker-2]…
@@ -119,6 +122,12 @@ const metaToken = metaVar('CAI_META_MCP_SHARED_TOKEN') || (caiEnv.CAI_META_MCP_S
 const metaMode = ['1', 'true'].includes(metaVar('CAI_META_MCP_FAKE').toLowerCase()) || metaVar('CAI_META_APP_ID') !== '';
 const withMeta = !process.argv.includes('--no-meta') && metaToken !== '' && metaMode;
 
+// Server tìm và đọc web (Spec 124): token, khóa Brave và cờ fake lấy từ shell > `.env`.
+const caiVar = (name) => (process.env[name] ?? '').trim() || (caiEnv[name] ?? '').trim();
+const webMcpEnv = Object.fromEntries(['CAI_WEB_MCP_SHARED_TOKEN', 'CAI_BRAVE_SEARCH_API_KEY', 'CAI_WEB_MCP_FAKE']
+  .map((name) => [name, caiVar(name)]).filter(([, value]) => value !== ''));
+const withWebMcp = !process.argv.includes('--no-web-mcp') && webMcpEnv.CAI_WEB_MCP_SHARED_TOKEN !== undefined;
+
 // Telegram gateway (Spec 027) là legacy từ 16/10/2026: không còn chạy cùng dev:all, kể cả khi `.env` có bot token.
 
 // Số process worker (Spec 029 §1, ADR 007): shell > `.env`; trần theo kết nối DB (mỗi worker một pool SQLAlchemy +
@@ -132,13 +141,14 @@ if (!/^\d+$/.test(String(workerCount)) || workerCount < 1 || workerCount > MAX_W
   process.exit(1);
 }
 
-const COLORS = { mcp: 35, google: 34, 'fleet-db': 95, meta: 94, api: 36, worker: 33, web: 32 };
+const COLORS = { mcp: 35, google: 34, 'fleet-db': 95, meta: 94, 'web-mcp': 96, api: 36, worker: 33, web: 32 };
 const SERVICES = [
   ...(withMcp ? [{ name: 'mcp', script: 'mcp:fixture', port: 8765 }] : []),
   ...(withGoogle ? [{ name: 'google', script: 'mcp:google', port: 8766,
     env: { CAI_GOOGLE_MCP_SHARED_TOKEN: sharedToken } }] : []),
   ...(withFleet ? [{ name: 'fleet-db', script: 'mcp:fleet-db', port: 8768, env: fleetEnv }] : []),
   ...(withMeta ? [{ name: 'meta', script: 'mcp:meta', port: 8770, env: { CAI_META_MCP_SHARED_TOKEN: metaToken } }] : []),
+  ...(withWebMcp ? [{ name: 'web-mcp', script: 'mcp:web', port: 8773, env: webMcpEnv }] : []),
   { name: 'api', script: 'dev:api', port: 8000 },
   ...Array.from({ length: workerCount }, (_, index) => ({ name: `worker-${index + 1}`, color: 'worker', script: 'dev:worker' })),
   { name: 'web', script: 'dev:web', port: 5173 },

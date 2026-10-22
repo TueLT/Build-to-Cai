@@ -93,6 +93,7 @@ aws secretsmanager put-secret-value --secret-id cai-staging/app --secret-string 
 | `cai-<env>/mcp/mcp-meta` | `CAI_META_APP_ID`, `CAI_META_APP_SECRET`, `CAI_META_LOGIN_CONFIG_ID` (cấu hình Facebook Login for Business cho Page/Instagram), `CAI_META_ADS_LOGIN_CONFIG_ID` (cấu hình cho quảng cáo); xem docs/guides/meta-connector-setup.md |
 | `cai-<env>/mcp/mcp-tiktok` | `CAI_TIKTOK_CLIENT_KEY`, `CAI_TIKTOK_CLIENT_SECRET`, `CAI_TIKTOK_ADS_APP_ID`, `CAI_TIKTOK_ADS_SECRET` |
 | `cai-<env>/mcp/mcp-google-marketing` | `CAI_GOOGLE_MARKETING_CLIENT_ID`, `CAI_GOOGLE_MARKETING_CLIENT_SECRET`, `CAI_GOOGLE_ADS_DEVELOPER_TOKEN`, tùy chọn `CAI_GOOGLE_ADS_LOGIN_CUSTOMER_ID` |
+| `cai-<env>/mcp/mcp-web` | `CAI_BRAVE_SEARCH_API_KEY` (khóa Brave Search API, api-dashboard.search.brave.com). Chưa có khóa thì điền `{}`: web_fetch chạy, web_search báo thiếu khóa |
 
 Token chia sẻ giữa api/worker và connector, khóa state OAuth và mật khẩu database do Terraform sinh (write-only), không
 cần điền. Redirect URI cần khai ở Google/Meta/TikTok: `https://<domain>/oauth/callback` (Google MCP),

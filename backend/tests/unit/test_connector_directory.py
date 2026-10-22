@@ -105,7 +105,7 @@ def test_local_directory_lists_fixture_google_and_fleet_db(monkeypatch):
     assert [(e.connector_id, e.origin) for e in directory.connectors] == [
         ("servicedesk", "http://127.0.0.1:8765"), ("google-workspace", "http://127.0.0.1:8766"),
         ("google-personal", "http://127.0.0.1:8766"), ("meta-pages", "http://127.0.0.1:8770"),
-        ("meta-ads", "http://127.0.0.1:8770"), ("fleet-db", "http://127.0.0.1:8768")]
+        ("meta-ads", "http://127.0.0.1:8770"), ("web", "http://127.0.0.1:8773"), ("fleet-db", "http://127.0.0.1:8768")]
     # MCP server fleet-db (Spec 028, Template green_sm_fleet): bearer chia sẻ, chỉ đọc, không OAuth theo org; export lớn
     # cần timeout riêng.
     fleet = directory.get("fleet-db")

@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy import delete, insert, select, update
 
-from harness.coordination.runner import _DockerCleanerBackend
+from harness.coordination.runner import _ExecCleanerBackend
 from harness.runtime.sandbox import ProducedFile
 from harness.runtime.sandbox import docker_backend
 from harness.runtime.sandbox.docker_backend import DockerExecBackend
@@ -243,7 +243,7 @@ def test_sandbox_cleaner_sweeps_orphan_trees_only(engine, tmp_path):
     runner = FakeDocker([f"cai-sbx-{alive}\t{alive}\t{ws / alive}", f"cai-sbx-{gone}\t{gone}\t{ws / gone}",
                          f"cai-sbx-run-ghost\trun-ghost\t{ws / 'run-ghost'}",
                          f"cai-sbx-run-foreign\trun-foreign\t{foreign}"])
-    cleaner = SandboxCleaner(engine, _DockerCleanerBackend(docker(tmp_path, runner)), retention_hours=0)
+    cleaner = SandboxCleaner(engine, _ExecCleanerBackend(docker(tmp_path, runner)), retention_hours=0)
     assert cleaner.sweep_orphans() == 2
     assert sorted(runner.removed()) == sorted([f"cai-sbx-{gone}", "cai-sbx-run-ghost"])
     assert (ws / alive).is_dir() and not (ws / gone).exists()
