@@ -60,10 +60,20 @@ def drain(engine, store, forget) -> None:
     raise AssertionError("còn lịch xóa tới hạn sau 20 lượt")
 
 
+# Code xóa dùng `now()` của Postgres; test đặt và so mốc giờ theo cùng đồng hồ đó. Đồng hồ Python có thể lệch đồng hồ DB
+# (Docker Postgres trên Windows lệch 0,4–0,9 s), so lẫn hai đồng hồ thì test đỏ ngẫu nhiên.
+PAST = text("now() - interval '1 second'")
+
+
+def db_now(engine) -> datetime:
+    with engine.connect() as conn:
+        return conn.execute(text("SELECT now()")).scalar_one()
+
+
 def make_due(engine, org: str) -> None:
     with engine.begin() as conn:
         conn.execute(update(org_deletions).where(org_deletions.c.org_id == org, org_deletions.c.status == "scheduled")
-                     .values(scheduled_for=datetime.now(UTC) - timedelta(seconds=1)))
+                     .values(scheduled_for=PAST))
 
 
 def deletion_row(engine, org: str) -> dict:
@@ -311,7 +321,7 @@ def test_purge_survives_a_crash_and_a_dead_worker_and_stops_after_max_attempts(r
     def expire_lease():
         with engine.begin() as conn:
             conn.execute(update(org_deletions).where(org_deletions.c.org_id == org, org_deletions.c.status == "purging")
-                         .values(lease_until=datetime.now(UTC) - timedelta(seconds=1)))
+                         .values(lease_until=PAST))
 
     # Lượt 1 chết sau khi đã xóa dòng, trước khi xóa blob: lần sau làm lại và xong.
     def crash(*_args):
@@ -322,7 +332,7 @@ def test_purge_survives_a_crash_and_a_dead_worker_and_stops_after_max_attempts(r
     assert run_purge(engine, store, first, forget=forget) == "error"
     row = deletion_row(engine, org)
     assert (row["status"], row["error_code"]) == ("purging", "RuntimeError")
-    assert row["lease_until"] > datetime.now(UTC)  # chờ RETRY_DELAY rồi mới nhận lại
+    assert row["lease_until"] > db_now(engine)  # chờ RETRY_DELAY rồi mới nhận lại
     monkeypatch.undo()
 
     # Worker 2 nhận lại sau lease; worker 2 "chết", worker 3 nhận lại và worker 2 không ghi được gì nữa.
@@ -344,8 +354,7 @@ def test_purge_survives_a_crash_and_a_dead_worker_and_stops_after_max_attempts(r
         conn.execute(insert(orgs).values(org_id=stuck, name="Kẹt", created_by="test"))
         conn.execute(insert(org_deletions).values(
             deletion_id=f"del_{uuid.uuid4().hex}", org_id=stuck, org_ids=[stuck], status="purging",
-            scheduled_for=datetime.now(UTC) - timedelta(days=1), attempts=MAX_ATTEMPTS - 1,
-            lease_until=datetime.now(UTC) - timedelta(seconds=1)))
+            scheduled_for=text("now() - interval '1 day'"), attempts=MAX_ATTEMPTS - 1, lease_until=PAST))
     monkeypatch.setattr(org_deletion, "_delete_blobs", crash)
     for _ in range(20):
         claimed = claim_deletion(engine)
@@ -357,8 +366,7 @@ def test_purge_survives_a_crash_and_a_dead_worker_and_stops_after_max_attempts(r
     assert (stuck_row["status"], stuck_row["attempts"], stuck_row["error_code"]) == ("purging", MAX_ATTEMPTS,
                                                                                      PURGE_FAILED)
     with engine.begin() as conn:
-        conn.execute(update(org_deletions).where(org_deletions.c.org_id == stuck).values(
-            lease_until=datetime.now(UTC) - timedelta(seconds=1)))
+        conn.execute(update(org_deletions).where(org_deletions.c.org_id == stuck).values(lease_until=PAST))
     claimed = claim_deletion(engine)
     assert claimed is None or claimed.org_id != stuck
 
@@ -386,7 +394,7 @@ def test_append_only_tables_still_refuse_changes_outside_the_purge(root, engine)
     with engine.begin() as conn:
         conn.execute(insert(org_deletions).values(
             deletion_id=f"del_{uuid.uuid4().hex}", org_id=org, org_ids=[org], status="purging",
-            scheduled_for=datetime.now(UTC), lease_until=datetime.now(UTC) + timedelta(hours=1), attempts=1))
+            scheduled_for=text("now()"), lease_until=text("now() + interval '1 hour'"), attempts=1))
     with pytest.raises(DBAPIError, match="audit_events is append-only"):
         attempt("DELETE FROM audit_events WHERE org_id = :org", None)
     with pytest.raises(DBAPIError, match="audit_events is append-only"):
@@ -411,12 +419,12 @@ def test_connector_forget_errors_are_retried_with_backoff_then_given_up(root, en
     row = deletion_row(engine, org)
     assert row["status"] == "purged" and row["summary"]["connector_errors"] == 1
     assert row["connectors_pending"] is True and row["connectors"][0]["error_code"] == "unavailable"
-    assert timedelta(minutes=59) < row["connectors_next_at"] - datetime.now(UTC) <= timedelta(hours=1)
+    assert timedelta(minutes=59) < row["connectors_next_at"] - db_now(engine) <= timedelta(hours=1)
 
     def make_retry_due():
         with engine.begin() as conn:
             conn.execute(update(org_deletions).where(org_deletions.c.deletion_id == row["deletion_id"]).values(
-                connectors_next_at=datetime.now(UTC) - timedelta(seconds=1)))
+                connectors_next_at=PAST))
 
     # Server vẫn lỗi: lùi 2 giờ; rồi server trở lại: hết việc.
     make_retry_due()
@@ -424,7 +432,7 @@ def test_connector_forget_errors_are_retried_with_backoff_then_given_up(root, en
     assert retry_connector_forgets(engine, forget=still) >= 1 and org in still.calls
     after = deletion_row(engine, org)
     assert after["connectors_pending"] is True and after["connectors_attempts"] == 1
-    assert timedelta(hours=1, minutes=59) < after["connectors_next_at"] - datetime.now(UTC) <= timedelta(hours=2)
+    assert timedelta(hours=1, minutes=59) < after["connectors_next_at"] - db_now(engine) <= timedelta(hours=2)
     make_retry_due()
     retry_connector_forgets(engine, forget=FakeForget())
     done = deletion_row(engine, org)
@@ -435,7 +443,7 @@ def test_connector_forget_errors_are_retried_with_backoff_then_given_up(root, en
     with engine.begin() as conn:
         conn.execute(update(org_deletions).where(org_deletions.c.deletion_id == row["deletion_id"]).values(
             connectors=row["connectors"], connectors_pending=True, connectors_attempts=CONNECTOR_RETRY_LIMIT - 1,
-            connectors_next_at=datetime.now(UTC) - timedelta(seconds=1)))
+            connectors_next_at=PAST))
     retry_connector_forgets(engine, forget=FakeForget(failing={org}))
     given_up = deletion_row(engine, org)
     assert (given_up["connectors_pending"], given_up["connectors_attempts"]) == (False, CONNECTOR_RETRY_LIMIT)
@@ -454,7 +462,7 @@ def test_operator_cli_schedules_expedites_cancels_and_retries(root, engine, data
     assert client.get(URL, headers=h(ADMIN, org)).json()["requested_by"] == "cli:owner"
     assert org_deletion_admin.main(["retry", "--org", org]) == 1
     assert org_deletion_admin.main(["expedite", "--org", org]) == 0
-    assert deletion_row(engine, org)["scheduled_for"] <= datetime.now(UTC)
+    assert deletion_row(engine, org)["scheduled_for"] <= db_now(engine)
     assert org_deletion_admin.main(["list", "--json"]) == 0
     assert org in capsys.readouterr().out
     assert org_deletion_admin.main(["cancel", "--org", org]) == 0
