@@ -209,8 +209,8 @@ Browser cho worker.
 | --- | --- | --- |
 | AZ / NAT | 2 / 1 | 3 / 3 |
 | RDS | db.t4g.medium, một AZ, PITR 7 ngày | db.m7g.large, Multi-AZ, PITR 35 ngày, chặn xóa |
-| api | 0,5 vCPU / 1 GB, 1–2 task | 1 vCPU / 2 GB, 2–6 task |
-| worker | 1 vCPU / 2 GB, 1 task Spot | 2 vCPU / 4 GB, 2 task |
+| api | 0,5 vCPU / 1 GB, 1–2 task | 1 vCPU / 2 GB, 2–8 task, autoscale giữ CPU quanh 50 % |
+| worker | 1 vCPU / 2 GB × 4 runner, 1 task Spot | 2 vCPU / 4 GB × 8 runner, 2–4 task theo hàng đợi (Spec 104 §7) |
 | connector | 4 × 1 task | 4 × 2 task |
 | Log | 30 ngày | 365 ngày |
 

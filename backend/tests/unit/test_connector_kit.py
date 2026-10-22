@@ -462,7 +462,11 @@ def test_state_sealer_expiry_and_tamper():
 
     state = sealer.seal(PendingLogin("notes", ORG, None, "verifier", "notes"))
     assert sealer.peek(state).org_id == ORG
+    assert sealer.peek(state).purpose == "login"
     assert sealer.consume(state[:-2] + "xx") is None
+    # Việc khác của server (Spec 131 §5: Picker) đi cùng state và giữ nguyên khi mở.
+    other = sealer.seal(PendingLogin("notes", ORG, None, "v", None, "a" * 16, "x@example.test", None, purpose="picker"))
+    assert (sealer.peek(other).purpose, sealer.peek(other).account_id, sealer.ttl_seconds) == ("picker", "a" * 16, 600)
     now[0] += 601
     assert sealer.consume(state) is None
 

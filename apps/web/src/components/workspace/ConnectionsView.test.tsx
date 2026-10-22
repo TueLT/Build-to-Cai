@@ -887,3 +887,95 @@ describe('ConnectionsView — nhiều tài khoản (Spec 130)', () => {
     await waitFor(() => expect(stub.calls.some((call) => call.method === 'DELETE')).toBe(true));
   });
 });
+
+/** Spec 131 §5: trang chọn file Google Drive (Google Picker) cho tài khoản dùng `drive.file`; dữ liệu tổng hợp. */
+const PICKER_ACCOUNT = { ...SHOP, label: MY_EMAIL, assets_count: 0 };
+const myPicker = (account: Record<string, unknown>, enabled = true) => {
+  const view = myWith({ status: 'connected', email: MY_EMAIL, write_access: true, accounts: [account], health: 'ok' }, enabled);
+  return { ...view, items: view.items.map((item) => ({ ...item, picker: true })) };
+};
+
+describe('ConnectionsView — chọn file cho cAI (Spec 131 §5)', () => {
+  it('Chọn file cho cAI: xin link trang chọn file, mở cửa sổ con, nhận kết quả thì báo và tải lại tài khoản', async () => {
+    const pickerUrl = 'http://127.0.0.1:8766/oauth/google/picker?state=p1';
+    const stub = stubFetch((url, init) => {
+      if (url.endsWith('/api/v1/connectors/my')) return jsonResponse(myPicker(PICKER_ACCOUNT));
+      if (url.includes(`/connectors/my/google-personal/accounts/${SHOP.account_id}/picker-link`) && init?.method === 'POST') {
+        return jsonResponse({ connector_id: 'google-personal', account_id: SHOP.account_id, picker_url: pickerUrl, expires_in: 600 });
+      }
+      return handler(url, init);
+    });
+    const popup = { closed: false } as Window;
+    const open = vi.spyOn(window, 'open').mockReturnValue(popup);
+    try {
+      renderWithToaster(<ConnectionsView devUser={ADMIN} />);
+      const card = await screen.findByRole('region', { name: 'Google Workspace cá nhân' });
+      const mine = within(card).getByRole('listitem', { name: MY_EMAIL });
+      expect(mine).toHaveTextContent('Chưa chọn file nào cho cAI.');
+      const choose = within(mine).getByRole('button', { name: `Chọn file Google Drive cho cAI bằng ${MY_EMAIL}` });
+      expect(choose).toHaveClass('primary');
+      fireEvent.click(choose);
+      expect(await within(mine).findByText('Đang chờ bạn chọn file ở cửa sổ mới…')).toBeInTheDocument();
+      expect(open).toHaveBeenCalledWith(pickerUrl, 'cai-connect', 'popup,width=1080,height=760');
+      expect(stub.callsTo('/picker-link')[0].headers['X-Dev-User']).toBe(ADMIN);
+      // Tin từ origin khác hoặc của connector khác bị bỏ qua.
+      window.dispatchEvent(new MessageEvent('message', { origin: 'http://evil.example', data: {
+        type: 'cai:oauth-return', connector: 'google-personal', result: 'picked', reason: null, count: 9 } }));
+      window.dispatchEvent(new MessageEvent('message', { origin: window.location.origin, data: {
+        type: 'cai:oauth-return', connector: 'google-personal', result: 'picked', reason: null, count: 2, skipped: 0,
+        account: SHOP.account_id } }));
+      expect(await toasts().findByText('Đã thêm 2 mục cho cAI.')).toBeInTheDocument();
+      expect(screen.queryByText('Đang chờ bạn chọn file ở cửa sổ mới…')).not.toBeInTheDocument();
+      await waitFor(() => expect(stub.callsTo('/api/v1/connectors/my').length).toBeGreaterThanOrEqual(2));
+    } finally {
+      open.mockRestore();
+    }
+  });
+
+  it('file đã chọn là tài sản của tài khoản cá nhân: loại, trạng thái thư mục và link Drive', async () => {
+    const stub = stubFetch((url, init) => {
+      if (url.endsWith('/api/v1/connectors/my')) return jsonResponse(myPicker({ ...PICKER_ACCOUNT, assets_count: 2 }));
+      if (url.includes('/connectors/my/google-personal/assets')) {
+        return jsonResponse({ connector_id: 'google-personal', account_id: SHOP.account_id, assets: [
+          { id: 'fake-doc-1', name: 'Quy trình (tổng hợp)', kind: 'drive_file', url: 'https://drive.example.invalid/file/fake-doc-1' },
+          { id: 'fake-folder-1', name: 'GSM (tổng hợp)', kind: 'drive_folder', status: 'listed' },
+          { id: 'fake-bad', name: 'Link lạ', kind: 'drive_file', url: 'javascript:alert(1)' },
+        ] });
+      }
+      return handler(url, init);
+    });
+    renderWithToaster(<ConnectionsView devUser={ADMIN} />);
+    const card = await screen.findByRole('region', { name: 'Google Workspace cá nhân' });
+    const mine = within(card).getByRole('listitem', { name: MY_EMAIL });
+    expect(within(mine).getByRole('button', { name: `Chọn file Google Drive cho cAI bằng ${MY_EMAIL}` })).not.toHaveClass('primary');
+    fireEvent.click(within(mine).getByRole('button', { name: 'Xem 2 mục đã chọn' }));
+    const assets = await within(mine).findByRole('list', { name: `Tài sản của ${MY_EMAIL}` });
+    expect(stub.callsTo('/connectors/my/google-personal/assets')[0].url).toContain(`account_id=${SHOP.account_id}`);
+    expect(within(assets).getByRole('link', { name: 'Quy trình (tổng hợp)' }))
+      .toHaveAttribute('href', 'https://drive.example.invalid/file/fake-doc-1');
+    expect(within(assets).queryByRole('link', { name: 'Link lạ' })).not.toBeInTheDocument();
+    expect(assets).toHaveTextContent('File Drive');
+    expect(assets).toHaveTextContent('Thư mục Drive');
+    expect(assets).toHaveTextContent('cAI đọc cả thư mục');
+    expect(mine).toHaveTextContent('Muốn thêm, bấm Chọn file cho cAI.');
+  });
+
+  it('quay về cùng tab sau trang chọn file: báo không thêm được mục nào, xóa tham số, không mở hộp thoại chọn tool', async () => {
+    window.history.replaceState(null, '', `/settings/connectors?connector=google-personal&picker=picked&count=0&skipped=1&account=${SHOP.account_id}`);
+    stubFetch((url, init) => url.endsWith('/api/v1/connectors/my') ? jsonResponse(myPicker(PICKER_ACCOUNT)) : handler(url, init));
+    renderWithToaster(<ConnectionsView devUser={ADMIN} />);
+    expect(await toasts().findByText(/Chưa thêm mục nào: tài khoản này không đọc được các mục đã chọn/)).toBeInTheDocument();
+    expect(window.location.search).toBe('');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('admin chưa bật connector cá nhân: nói rõ vì sao, không mời Kết nối; tài khoản đã có vẫn ngắt được', async () => {
+    stubFetch((url, init) => url.endsWith('/api/v1/connectors/my')
+      ? jsonResponse(myWith({ status: 'not_connected', email: null }, false)) : handler(url, init));
+    renderWithToaster(<ConnectionsView devUser={ADMIN} />);
+    const card = await screen.findByRole('region', { name: 'Google Workspace cá nhân' });
+    expect(within(card).getByRole('note')).toHaveTextContent('Quản trị viên chưa bật connector này cho tổ chức');
+    expect(within(card).queryByRole('button', { name: 'Kết nối' })).not.toBeInTheDocument();
+  });
+});

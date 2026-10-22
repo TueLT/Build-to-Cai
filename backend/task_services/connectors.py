@@ -64,7 +64,7 @@ from domain.payload_schema import schema_issues
 from governance.auth.actions import Action, ResourceType
 from integrations.mcp_account import (
     ConnectedAccount, SubjectAccount, account_status, linked_subjects, list_accounts, list_assets, set_default_account,
-    start_link, unlink, worst_health,
+    start_link, start_picker, unlink, worst_health,
 )
 from integrations.mcp_client import (
     McpCallError, check_egress, connector_settings, entry_limits, list_tools, resolve_server, tool_annotations,
@@ -186,7 +186,7 @@ class ConnectorServices:
                           for tool_id in bound],
                 "reachability": probe.reachability, "error_code": probe.error_code, "latency_ms": probe.latency_ms,
                 "checked_at": probe.checked_at, "account": _account_view(entry, connection),
-                "allow_write": entry.allow_write, "limits": entry_limits(entry),
+                "allow_write": entry.allow_write, "picker": entry.picker, "limits": entry_limits(entry),
                 "scope_kind": entry.resource_scope.kind if entry.resource_scope else None,
                 "scope_required": bool(entry.resource_scope and entry.resource_scope.required),
                 "agent_scopes": agent_scopes(template, entry.connector_id),
@@ -285,8 +285,14 @@ class ConnectorServices:
         context = self._manage(caller, _digest({"operation": "connector.assets", "connector_id": connector_id,
                                                 "account_id": account_id, "kind": kind}))
         entry = self._oauth_entry(connector_id, personal=False)
+        return self._assets(context, entry, account_id, kind, None)
+
+    def _assets(self, context, entry: DirectoryEntry, account_id: str | None, kind: str | None,
+                subject: str | None) -> dict[str, Any]:
+        connector_id = entry.connector_id
         try:
-            found, items = list_assets(entry, self._connection_org(context.org_id), account_id=account_id, kind=kind)
+            found, items = list_assets(entry, self._connection_org(context.org_id), account_id=account_id, kind=kind,
+                                       subject=subject)
         except McpCallError as error:
             if error.code == "not_found":
                 raise NotFound(f"{connector_id}:assets") from None
@@ -294,6 +300,56 @@ class ConnectorServices:
                 raise ApiError(409, "connector_account_not_connected", error.message) from None
             raise _api_error(error) from None
         return {"connector_id": connector_id, "account_id": found, "assets": items}
+
+    # --- Chọn file cho tài khoản (Spec 131 §5) ---
+
+    def picker_link(self, caller: str, connector_id: str, account_id: str) -> dict[str, Any]:
+        """URL trang chọn file của server (Google Picker) cho một tài khoản org; audit `connector.picker_opened`."""
+        context = self._manage(caller, _digest({"operation": "connector.picker", "connector_id": connector_id,
+                                                "account_id": account_id}))
+        entry = self._picker_entry(connector_id, personal=False)
+        return self._picker(context, caller, entry, account_id, None)
+
+    def my_picker_link(self, caller: str, connector_id: str, account_id: str) -> dict[str, Any]:
+        """Như `picker_link` cho tài khoản cá nhân của chính caller (identity.link trên chính mình)."""
+        context = self._self(caller, Action.IDENTITY_LINK, _digest(
+            {"operation": "connector.my.picker", "connector_id": connector_id, "account_id": account_id}))
+        entry = self._picker_entry(connector_id, personal=True)
+        return self._picker(context, caller, entry, account_id, context.initiator_user_id)
+
+    def my_assets(self, caller: str, connector_id: str, account_id: str | None, kind: str | None) -> dict[str, Any]:
+        """Tài sản của một tài khoản cá nhân của chính caller (file Drive đã chọn cho cAI)."""
+        context = self._self(caller, Action.IDENTITY_READ, _digest(
+            {"operation": "connector.my.assets", "connector_id": connector_id, "account_id": account_id, "kind": kind}))
+        entry = self._oauth_entry(connector_id, personal=True)
+        return self._assets(context, entry, account_id, kind, context.initiator_user_id)
+
+    def _picker_entry(self, connector_id: str, *, personal: bool) -> DirectoryEntry:
+        entry = self._oauth_entry(connector_id, personal=personal)
+        if not entry.picker:
+            raise ApiError(422, "connector_picker_unsupported",
+                           f"Connector '{connector_id}' không có trang chọn file (picker) trong danh mục.")
+        return entry
+
+    def _picker(self, context, caller: str, entry: DirectoryEntry, account_id: str,
+                subject: str | None) -> dict[str, Any]:
+        try:
+            link = start_picker(entry, self._connection_org(context.org_id), account_id=account_id,
+                                return_hint=entry.connector_id, subject=subject)
+        except McpCallError as error:
+            if error.code == "not_found":
+                raise NotFound(f"{entry.connector_id}:{account_id}") from None
+            if error.code == "not_connected":
+                raise ApiError(409, "connector_account_not_connected", error.message) from None
+            if error.code == "not_configured":
+                raise ApiError(409, "connector_picker_not_configured", error.message) from None
+            raise _api_error(error) from None
+        with self.engine.begin() as conn:
+            append_audit(conn, org_id=context.org_id, actor_id=caller, event="connector.picker_opened",
+                         resource_type="connector_account", resource_id=account_id, decision="allow",
+                         reason_code=entry.connector_id, connector="mcp", target_origin=entry.origin)
+        return {"connector_id": entry.connector_id, "account_id": account_id, "picker_url": link.url,
+                "expires_in": link.expires_in}
 
     def my_accounts(self, caller: str, connector_id: str) -> dict[str, Any]:
         context = self._self(caller, Action.IDENTITY_READ, _read_digest("connector.my.accounts", connector_id))
@@ -397,7 +453,8 @@ class ConnectorServices:
             bound = owned_tool_ids(template, entry)
             items.append({
                 "connector_id": entry.connector_id, "name": entry.name, "description": entry.description,
-                "risk_tier": entry.risk_tier, "allow_write": entry.allow_write, "enabled": bool(bound),
+                "risk_tier": entry.risk_tier, "allow_write": entry.allow_write, "picker": entry.picker,
+                "enabled": bool(bound),
                 "tool_ids": sorted(bound),
                 "account": _my_account_view(entry, connection, subject),
             })

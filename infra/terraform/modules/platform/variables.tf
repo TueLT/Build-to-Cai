@@ -148,13 +148,19 @@ variable "force_destroy_buckets" {
 # --- Ứng dụng ---
 
 variable "api" {
-  description = "Cỡ service api."
+  description = "Cỡ service api. `cpu_target_percent`: autoscale giữ CPU trung bình quanh mức này (mặc định 60)."
   type = object({
-    cpu       = number
-    memory    = number
-    min_count = number
-    max_count = number
+    cpu                = number
+    memory             = number
+    min_count          = number
+    max_count          = number
+    cpu_target_percent = optional(number, 60)
   })
+
+  validation {
+    condition     = var.api.cpu_target_percent >= 20 && var.api.cpu_target_percent <= 90
+    error_message = "api.cpu_target_percent phải từ 20 tới 90."
+  }
 }
 
 variable "worker" {

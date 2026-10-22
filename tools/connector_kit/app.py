@@ -53,8 +53,8 @@ from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Re
 
 from connector_kit import errors
 from connector_kit.accounts import (
-    ACCOUNT_ID_RE, ORG_ID_RE, RETURN_HINT_RE, SUBJECT_ID_RE, AccessSession, AccountManager, PendingLogin,
-    StateSealer, check_return_path, check_subject,
+    ACCOUNT_ID_RE, ORG_ID_RE, PURPOSE_LOGIN, RETURN_HINT_RE, SUBJECT_ID_RE, AccessSession, AccountManager,
+    PendingLogin, StateSealer, check_return_path, check_subject,
 )
 from connector_kit.vault import VAULT_ENV
 from connector_kit.errors import ConnectorError, OAuthFlowError
@@ -148,6 +148,9 @@ class ConnectorApp:
         if not SLUG_RE.match(self.slug):
             raise ValueError(f"slug không hợp lệ: {self.slug}")
         self.callback_path = f"/oauth/{self.slug}/callback"
+        # Đường không cần bearer (trình duyệt mở thẳng): callback OAuth, màn đồng ý giả, healthz; server thêm trang của
+        # mình (vd. Google Picker) trước khi gọi `asgi()`.
+        self.public_paths = set(PUBLIC_PATHS) | {self.callback_path}
         self.name = name
         self.products = products
         self.token = token
@@ -433,15 +436,18 @@ class ConnectorApp:
             lister = self.assets.get(manager.product.product_id)
             if lister is None:
                 return admin_error(404, "no_assets", "connector này không có danh sách tài sản")
+            subject = subject_from(request.query_params.get("subject"))
             account = account_from(request.query_params.get("account_id"))
-            if isinstance(account, Response):
-                return account
+            for value in (subject, account):
+                if isinstance(value, Response):
+                    return value
             kind = request.query_params.get("kind") or None
 
             def collect() -> dict[str, Any]:
-                session = manager.access(org, None, account)
+                session = manager.access(org, subject, account)
                 items = lister(session, kind)
-                manager.update_assets(session.key, items)
+                if kind is None:  # danh sách lọc theo loại không thay danh sách đầy đủ đã lưu
+                    manager.update_assets(session.key, items)
                 manager.note_ok(session.key)
                 return {"account_id": session.account_id, "assets": items}
 
@@ -473,7 +479,9 @@ class ConnectorApp:
             state = request.query_params.get("state", "")
             managers = {manager.product.product_id: manager for manager in self.products.values()}
             sealer = next(iter(managers.values())).sealer
-            pending = sealer.consume(state) if state else None
+            # State của việc khác (Picker) không bị tiêu ở đây: chỉ state đăng nhập mới được dùng.
+            peeked = sealer.peek(state) if state else None
+            pending = sealer.consume(state) if peeked is not None and peeked.purpose == PURPOSE_LOGIN else None
             if pending is None or pending.product not in managers:
                 back = html.escape(self.return_url, quote=True)
                 return page("Phiên kết nối không hợp lệ",
@@ -510,7 +518,7 @@ class ConnectorApp:
             state = request.query_params.get("state", "")
             managers = {manager.product.product_id: manager for manager in self.products.values()}
             pending = next(iter(managers.values())).sealer.peek(state) if state else None
-            if pending is None or pending.product not in managers:
+            if pending is None or pending.product not in managers or pending.purpose != PURPOSE_LOGIN:
                 return page("Phiên kết nối không hợp lệ", "<p>Phiên đăng nhập không hợp lệ hoặc đã hết hạn.</p>", 400)
             manager = managers[pending.product]
             scopes = manager.product.scopes
@@ -548,7 +556,7 @@ class ConnectorApp:
             else None
         app = self.server.streamable_http_app(streamable_http_path=MCP_PATH, stateless_http=True, json_response=True,
                                               transport_security=security, host="127.0.0.1")
-        return BearerGuard(app, self.token, public_paths=PUBLIC_PATHS | {self.callback_path})
+        return BearerGuard(app, self.token, public_paths=frozenset(self.public_paths))
 
 
 def who(pending: PendingLogin) -> str:

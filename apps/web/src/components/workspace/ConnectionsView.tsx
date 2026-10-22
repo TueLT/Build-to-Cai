@@ -26,9 +26,9 @@ import { toast } from '../common/Toaster';
 import { LoadingRegion } from '../common/Loading';
 import { Modal } from '../common/Modal';
 import { MorphIcon } from '../common/MorphIcon';
-import { accountName, ConnectedAccounts, HEALTH_TONE, isMultiAccount } from './ConnectedAccounts';
+import { accountName, ConnectedAccounts, HEALTH_TONE, isMultiAccount, pickerNotice } from './ConnectedAccounts';
 import { ConnectorTile } from './connectorLogo';
-import { relayOAuthReturn } from './connectWindow';
+import { relayOAuthReturn, type OAuthReturn } from './connectWindow';
 import { CorporaSection } from './CorporaSection';
 
 /**
@@ -65,7 +65,6 @@ interface ConnectionsViewProps {
  * yêu cầu (`expected_email` của `/connectors/my`) nên dựng lúc hiển thị. */
 type Notice = { tone: 'ok' | 'warn'; text: string; mismatch?: boolean };
 const ACCOUNT_MISMATCH = 'account_mismatch';
-interface OAuthReturn { connector: string; result: string; reason: string | null }
 
 const REACHABILITY_TONE: Record<string, string> = { reachable: 'green', unreachable: 'red', blocked: 'red', misconfigured: 'amber' };
 const UNUSABLE_REACHABILITY = ['unreachable', 'blocked', 'misconfigured'];
@@ -88,18 +87,24 @@ function defaultNavigate(url: string) {
   window.location.assign(url);
 }
 
-/** Kết quả luồng đăng nhập mà server của connector gắn trên URL khi đưa trình duyệt về trang này. */
+/** Kết quả mà server của connector gắn trên URL khi đưa trình duyệt về trang này: luồng đăng nhập (`oauth=…`) hoặc
+ * trang chọn file (`picker=picked&count=&skipped=&account=`, Spec 131 §5). */
 function readOAuthReturn(): OAuthReturn | null {
   const params = new URLSearchParams(window.location.search);
-  const result = params.get('oauth');
   const connector = params.get('connector');
+  if (connector && params.get('picker') === 'picked') {
+    const number = (key: string) => Math.max(0, Number.parseInt(params.get(key) ?? '0', 10) || 0);
+    return { connector, result: 'picked', reason: null, count: number('count'), skipped: number('skipped'),
+      account: params.get('account') };
+  }
+  const result = params.get('oauth');
   return result && connector ? { connector, result, reason: params.get('reason') } : null;
 }
 
 /** Xóa tham số kết quả khỏi thanh địa chỉ để tải lại trang không lặp thông báo. */
 function clearOAuthReturn() {
   const params = new URLSearchParams(window.location.search);
-  for (const key of ['oauth', 'connector', 'reason', 'account']) params.delete(key);
+  for (const key of ['oauth', 'connector', 'reason', 'account', 'picker', 'count', 'skipped']) params.delete(key);
   const query = params.toString();
   window.history.replaceState(window.history.state, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
 }
@@ -115,7 +120,10 @@ export function ConnectionsView({ devUser, navigateExternal = defaultNavigate }:
   // Kết quả quay về từ OAuth: toast một lần khi trang mở (câu "khác tài khoản" cần email nên chờ danh sách tải xong).
   const returnedOnOpen = useRef(returned);
   const announced = useRef(false);
-  const my = useApiResource((signal) => listMyConnectors({ devUser, signal }), [devUser]);
+  // Bản đệm theo người dùng (stale-while-revalidate): tải lại sau khi đổi tài khoản hay chọn file không thay cả mục
+  // bằng "đang tải" (mất trạng thái của dòng tài khoản, ví dụ danh sách file vừa chọn đang mở).
+  const my = useApiResource((signal) => listMyConnectors({ devUser, signal }), [devUser], undefined,
+    `connectors:my:${devUser}`);
   const admin = useConnectionsAccess(devUser);
 
   // Spec 137: trang mở trong cửa sổ đăng nhập của thẻ "Kết nối" ở hội thoại → kết quả về cửa sổ đó, cửa sổ này tự đóng.
@@ -151,6 +159,11 @@ export function ConnectionsView({ devUser, navigateExternal = defaultNavigate }:
   const [autoConnectId, setAutoConnectId] = useState<string | null>(null);
   useEffect(() => {
     if (!returned || !my.data) return;
+    // Quay về từ trang chọn file (cùng tab, khi trình duyệt chặn cửa sổ con): trang vừa tải nên dữ liệu đã mới.
+    if (returned.result === 'picked') {
+      setReturned(null);
+      return;
+    }
     if (inMy) {
       my.reload();
       setReturned(null);
@@ -170,6 +183,7 @@ export function ConnectionsView({ devUser, navigateExternal = defaultNavigate }:
 }
 
 function returnNotice(returned: OAuthReturn, t: (key: string, options?: Record<string, unknown>) => string): Notice {
+  if (returned.result === 'picked') return pickerNotice(returned, t);
   if (returned.result === 'connected') return { tone: 'ok', text: t('connections.account.returnConnected') };
   if (returned.result === 'denied') return { tone: 'warn', text: t('connections.account.returnDenied') };
   if (returned.reason === ACCOUNT_MISMATCH) return { tone: 'warn', text: '', mismatch: true };
@@ -208,7 +222,7 @@ function MyAccountsSection({ devUser, resource, navigate, onNotice }: {
                 <MyConnectorCard item={item} showName={data.items.length > 1} devUser={devUser}
                   onLink={(accountId) => setLinking({ connector: item, accountId })}
                   onUnlink={() => setUnlinking(item)}
-                  onAccountsChanged={(message) => { onNotice({ tone: 'ok', text: message }); resource.reload(); }} />
+                  onAccountsChanged={(message) => { if (message) onNotice({ tone: 'ok', text: message }); resource.reload(); }} />
               </li>
             ))}
           </ul>
@@ -260,7 +274,7 @@ function FreebusyToggle() {
 
 function MyConnectorCard({ item, showName, devUser, onLink, onUnlink, onAccountsChanged }: {
   item: MyConnectorView; showName: boolean; devUser: string; onLink: (accountId?: string) => void; onUnlink: () => void;
-  onAccountsChanged: (message: string) => void;
+  onAccountsChanged: (message: string | null) => void;
 }) {
   const { t } = useTranslation();
   const account = item.account;
@@ -290,15 +304,17 @@ function MyConnectorCard({ item, showName, devUser, onLink, onUnlink, onAccounts
           </p>
         </div>
         {/* Một tài khoản: nút nằm cùng hàng với trạng thái (điện thoại thì xuống dòng), không đứng riêng một hàng trống. */}
-        {!multi && (
+        {!multi && (item.enabled || account.status !== 'not_connected') && (
           <div className="ml-auto flex gap-2">
             {account.status !== 'not_connected' && (
               <button type="button" className="btn" onClick={onUnlink}>{t('connections.disconnect')}</button>
             )}
-            <button type="button" className="btn primary" onClick={() => onLink()}>
-              {account.status === 'reauth_required' ? t('connections.account.reconnect')
-                : writeMissing ? t('connections.account.reconnectForWrite') : t('connections.connect')}
-            </button>
+            {item.enabled && (
+              <button type="button" className="btn primary" onClick={() => onLink()}>
+                {account.status === 'reauth_required' ? t('connections.account.reconnect')
+                  : writeMissing ? t('connections.account.reconnectForWrite') : t('connections.connect')}
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -313,7 +329,12 @@ function MyConnectorCard({ item, showName, devUser, onLink, onUnlink, onAccounts
       )}
       {multi && (
         <ConnectedAccounts scope="my" connectorId={item.connector_id} connectorName={item.name}
-          accounts={account.accounts ?? []} devUser={devUser} onLink={onLink} onChanged={onAccountsChanged} />
+          accounts={account.accounts ?? []} devUser={devUser} onLink={onLink} onChanged={onAccountsChanged}
+          picker={item.picker} canAdd={item.enabled} />
+      )}
+      {/* Admin chưa bật: agent chưa dùng được tài khoản nên không mời kết nối; tài khoản đã có vẫn ngắt được. */}
+      {!multi && !item.enabled && (
+        <p role="note" className="text-xs text-[var(--muted-foreground)]">{t('connections.my.disabledNote')}</p>
       )}
     </section>
   );
@@ -485,7 +506,7 @@ function AdminConnectorsSection({ devUser, navigate, onNotice, autoConnectId, on
         <ConnectorDetailDialog item={detailItem} devUser={devUser} onClose={() => setDetail(null)}
           onConnect={() => connect(detailItem)} onReconnect={(accountId) => reconnect(detailItem, accountId)}
           onAddTools={() => addTools(detailItem)} onDisconnect={() => disconnect(detailItem)}
-          onAccountsChanged={(message) => { onNotice({ tone: 'ok', text: message }); listing.reload(); }} />
+          onAccountsChanged={(message) => { if (message) onNotice({ tone: 'ok', text: message }); listing.reload(); }} />
       )}
       <CorporaSection devUser={devUser} />
       {linking && (
@@ -570,7 +591,7 @@ function ConnectorSummary({ item, onOpen, onConnect }: { item: ConnectorView; on
 function ConnectorDetailDialog({ item, devUser, onClose, onConnect, onReconnect, onAddTools, onDisconnect, onAccountsChanged }: {
   item: ConnectorView; devUser: string; onClose: () => void; onConnect: () => void;
   onReconnect: (accountId?: string) => void; onAddTools: () => void; onDisconnect: () => void;
-  onAccountsChanged: (message: string) => void;
+  onAccountsChanged: (message: string | null) => void;
 }) {
   const { t } = useTranslation();
   const account = item.account ?? null;
@@ -681,7 +702,8 @@ function ConnectorDetailDialog({ item, devUser, onClose, onConnect, onReconnect,
           <div className="space-y-1.5">
             <p className="text-xs text-[var(--muted-foreground)]">{t('connections.account.label')}</p>
             <ConnectedAccounts scope="org" connectorId={item.connector_id} connectorName={item.name}
-              accounts={account.accounts ?? []} devUser={devUser} onLink={onReconnect} onChanged={onAccountsChanged} />
+              accounts={account.accounts ?? []} devUser={devUser} onLink={onReconnect} onChanged={onAccountsChanged}
+              picker={item.picker} />
           </div>
         )}
         {account && !userAccount && !multi && (

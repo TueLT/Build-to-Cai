@@ -288,6 +288,7 @@ module "api" {
   desired_count                 = var.api.min_count
   min_count                     = var.api.min_count
   max_count                     = var.api.max_count
+  cpu_target_percent            = var.api.cpu_target_percent
   target_group_arn              = module.loadbalancer.target_group_arns["api"]
   enable_execute_command        = var.enable_execute_command
   service_connect_namespace_arn = module.cluster.service_connect_namespace_arn
