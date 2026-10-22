@@ -14,6 +14,7 @@ import { TERMINAL_REQUEST_STATUSES, TERMINAL_RUN_STATUSES } from '../components/
 import { reuseItems, reuseRecord } from './sameData';
 import type { SentMessage } from '../components/workspace/ConversationView';
 import { rememberTargetAgent } from './useDirectory';
+import { dateOptions } from '../lib/locale';
 
 /** Đuôi file được nhận (Spec 026; PDF/DOCX: Spec 169); backend vẫn kiểm cả nội dung thật. */
 export const ALLOWED_UPLOAD_EXTENSIONS = ['csv', 'xlsx', 'txt', 'md', 'json', 'png', 'jpg', 'jpeg', 'pdf', 'docx'] as const;
@@ -297,7 +298,7 @@ export function useConversation(
     const followUpSend = !creating && !!options?.followUpAssignmentId && !!options.targetAgentId;
     const expectPosted = inRoom && !followUpSend && !(options?.mentions ?? []).some(ref => ref.startsWith('agent:'));
     setSending(true); setError(null);
-    setOutbox(items => [...items, { localId, text, sentAt: new Date().toLocaleTimeString(),
+    setOutbox(items => [...items, { localId, text, sentAt: new Date().toLocaleTimeString(undefined, dateOptions()),
       ...(expectPosted ? { posted: true } : {}),
       ...(options?.followUpAssignmentId ? { followUpAssignmentId: options.followUpAssignmentId } : {}) }]);
     try {

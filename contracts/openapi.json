@@ -21373,7 +21373,7 @@
       },
       "UpdateUserPreferencesCommand": {
         "additionalProperties": false,
-        "description": "PUT: đặt preference của chính mình; lệch `expected_version` → 409. Mỗi trường tùy chọn, không gửi = giữ.\n`approval_mode` áp cho request kế tiếp; `calendar_freebusy_shared` (Spec 057 Q14): cho đồng nghiệp xem lúc rảnh/bận;\n`locale`, `notification_preferences` (Spec 140 §5): gửi bản đầy đủ của nhóm/kênh muốn đổi (khóa thiếu = mặc định).",
+        "description": "PUT: đặt preference của chính mình; lệch `expected_version` → 409. Mỗi trường tùy chọn, không gửi = giữ.\n`approval_mode` áp cho request kế tiếp; `calendar_freebusy_shared` (Spec 057 Q14): cho đồng nghiệp xem lúc rảnh/bận;\n`locale`, `notification_preferences` (Spec 140 §5): gửi bản đầy đủ của nhóm/kênh muốn đổi (khóa thiếu = mặc định).\n`timezone` (Spec 140 §8c): tên IANA; chuỗi rỗng = bỏ múi giờ riêng (theo trình duyệt / org).",
         "properties": {
           "approval_mode": {
             "anyOf": [
@@ -21430,6 +21430,18 @@
                 "type": "null"
               }
             ]
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
           }
         },
         "required": [
@@ -21952,6 +21964,17 @@
             "default": false,
             "title": "Org Auto Mode Disabled",
             "type": "boolean"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
           },
           "updated_at": {
             "anyOf": [
@@ -37200,7 +37223,7 @@
         ]
       },
       "put": {
-        "description": "Đặt preference của chính mình (`preference.write`): chế độ duyệt, lúc rảnh/bận, ngôn ngữ, thông báo (Spec 140 §5);\nlệch `expected_version` → 409; audit `preference.updated`. Chế độ duyệt áp cho request kế tiếp.",
+        "description": "Đặt preference của chính mình (`preference.write`): chế độ duyệt, lúc rảnh/bận, ngôn ngữ, thông báo (Spec 140 §5),\nmúi giờ (Spec 140 §8c);\nlệch `expected_version` → 409; audit `preference.updated`. Chế độ duyệt áp cho request kế tiếp.",
         "operationId": "update_user_preferences",
         "parameters": [
           {

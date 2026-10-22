@@ -264,6 +264,18 @@ export const vi = {
     showShortcuts: 'Xem phím tắt',
     helpCenter: 'Trung tâm trợ giúp đầy đủ',
     opensInNewTab: '(mở trong thẻ mới)',
+    install: {
+      title: 'Cài cAI lên máy',
+      intro: 'Cài cAI như một ứng dụng: mở từ màn hình chính hoặc thanh tác vụ, trong cửa sổ riêng, không cần tìm tab.',
+      button: 'Cài cAI',
+      done: 'Đã cài cAI. Mở từ màn hình chính hoặc danh sách ứng dụng.',
+      installed: 'cAI đang chạy như ứng dụng trên máy này.',
+      ways: {
+        ios: 'iPhone, iPad: mở cAI bằng Safari, bấm nút Chia sẻ rồi chọn "Thêm vào MH chính".',
+        android: 'Android: trong Chrome, mở menu ⋮ rồi chọn "Cài đặt ứng dụng" hoặc "Thêm vào màn hình chính".',
+        desktop: 'Máy tính: trong Chrome hoặc Edge, bấm biểu tượng cài ở cuối thanh địa chỉ, hoặc menu ⋮ › "Cài đặt cAI".',
+      },
+    },
     contactTitle: 'Liên hệ',
     sendFeedback: 'Gửi góp ý',
     sendFeedbackHint: 'Báo lỗi hoặc đề xuất ý tưởng cho quản trị viên.',
@@ -2102,11 +2114,19 @@ export const vi = {
     },
     language: {
       title: 'Ngôn ngữ',
-      intro: 'Áp dụng ngay, chỉ trên trình duyệt này.',
+      intro: 'Áp dụng ngay và lưu vào tài khoản, nên máy khác, email và thông báo cũng theo ngôn ngữ này.',
       options: {
         vi: { label: 'Tiếng Việt' },
         en: { label: 'English' },
       },
+    },
+    timeZone: {
+      title: 'Múi giờ',
+      intro: 'Ngày giờ trong app, lịch chạy mới và giờ agent hẹn cho bạn theo múi giờ này. Lưu vào tài khoản nên áp dụng trên mọi máy.',
+      label: 'Múi giờ',
+      browser: 'Theo trình duyệt ({{zone}})',
+      now: 'Bây giờ là {{time}} ({{offset}})',
+      failed: 'Không lưu được múi giờ. Thử lại sau.',
     },
     appearance: {
       title: 'Giao diện chat',

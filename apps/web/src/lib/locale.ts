@@ -8,10 +8,107 @@ export function uiLocale(language: string = i18n.language): string {
   return language?.startsWith('en') ? 'en-GB' : 'vi-VN';
 }
 
+/**
+ * Múi giờ hiển thị (Spec 140 §8c, ST-3): múi giờ người dùng chọn trong Tùy chọn (lưu ở server), chưa chọn thì múi giờ của
+ * trình duyệt. `App` đặt giá trị khi đọc preference; mọi chỗ định dạng ngày giờ của app đi qua `dateOptions` để theo nó.
+ */
+let chosenTimeZone: string | undefined;
+
+/** Múi giờ của trình duyệt (IANA); trình duyệt không cho biết thì null. */
+export function browserTimeZone(): string | null {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Đặt múi giờ người dùng đã chọn (null/rỗng/tên trình duyệt không biết = theo trình duyệt). */
+export function setUserTimeZone(value: string | null | undefined): void {
+  if (!value) {
+    chosenTimeZone = undefined;
+    return;
+  }
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: value });
+    chosenTimeZone = value;
+  } catch {
+    chosenTimeZone = undefined;
+  }
+}
+
+/** Múi giờ đang dùng để hiển thị: đã chọn, không thì của trình duyệt, không nữa thì Asia/Ho_Chi_Minh. */
+export function userTimeZone(): string {
+  return chosenTimeZone ?? browserTimeZone() ?? 'Asia/Ho_Chi_Minh';
+}
+
+/** Tùy chọn `Intl.DateTimeFormat`/`toLocale*String` kèm múi giờ đã chọn (không chọn thì để trình duyệt tự dùng của nó). */
+export function dateOptions(options: Intl.DateTimeFormatOptions = {}): Intl.DateTimeFormatOptions {
+  return chosenTimeZone && !options.timeZone ? { ...options, timeZone: chosenTimeZone } : options;
+}
+
+export interface ZonedParts { year: number; month: number; day: number; hour: number; minute: number }
+
+// Một formatter cho mỗi múi giờ: danh sách tin dài gọi hàng trăm lần mỗi lần vẽ.
+const partsFormatters = new Map<string, Intl.DateTimeFormat>();
+
+/** Năm, tháng (1–12), ngày, giờ (0–23), phút của một thời điểm theo múi giờ hiển thị (thay cho `getHours()`…, vốn theo
+ * múi giờ của máy). */
+export function zonedParts(date: Date): ZonedParts {
+  const key = chosenTimeZone ?? '';
+  let format = partsFormatters.get(key);
+  if (!format) {
+    format = new Intl.DateTimeFormat('en-GB', dateOptions({ year: 'numeric', month: 'numeric', day: 'numeric',
+      hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }));
+    partsFormatters.set(key, format);
+  }
+  const values: Record<string, number> = {};
+  for (const part of format.formatToParts(date)) {
+    if (part.type !== 'literal') values[part.type] = Number(part.value);
+  }
+  return { year: values.year, month: values.month, day: values.day, hour: values.hour % 24, minute: values.minute };
+}
+
+const pad2 = (value: number) => String(value).padStart(2, '0');
+
+/** Ngày lịch "YYYY-MM-DD" của một thời điểm theo múi giờ hiển thị (so "hôm nay", gom theo ngày). */
+export function calendarDay(value: Date | string): string {
+  const date = typeof value === 'string' ? new Date(value) : value;
+  if (Number.isNaN(date.getTime())) return '';
+  const { year, month, day } = zonedParts(date);
+  return `${year}-${pad2(month)}-${pad2(day)}`;
+}
+
+/** Giờ "HH:mm" theo múi giờ hiển thị. */
+export function clockTime(date: Date): string {
+  const { hour, minute } = zonedParts(date);
+  return `${pad2(hour)}:${pad2(minute)}`;
+}
+
+/** Số ngày lịch từ `date` tới `now` theo múi giờ hiển thị (0 = cùng ngày, 1 = hôm qua). */
+export function calendarDaysBetween(date: Date, now: Date = new Date()): number {
+  const utcDay = (value: Date) => {
+    const { year, month, day } = zonedParts(value);
+    return Date.UTC(year, month - 1, day);
+  };
+  return Math.round((utcDay(now) - utcDay(date)) / 86_400_000);
+}
+
+/** Độ lệch so với UTC của một múi giờ lúc này, dạng "UTC+7", "UTC−3:30", "UTC". */
+export function timeZoneOffsetLabel(timeZone: string, at: Date = new Date()): string {
+  try {
+    const name = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'shortOffset' }).formatToParts(at)
+      .find((item) => item.type === 'timeZoneName')?.value ?? '';
+    return name.replace(/^GMT/, 'UTC').replace('-', '−') || 'UTC';
+  } catch {
+    return '';
+  }
+}
+
 /** Ngày giờ đầy đủ; chuỗi không phải ngày hợp lệ thì trả nguyên văn. */
 export function formatDateTime(value: string, language?: string): string {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString(uiLocale(language));
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString(uiLocale(language), dateOptions());
 }
 
 /** Ngày lịch "YYYY-MM-DD" (không múi giờ) theo locale giao diện; chuỗi khác trả nguyên văn. */
@@ -24,7 +121,7 @@ export function formatDay(value: string, language?: string): string {
 /** Giờ:phút(:giây) theo locale giao diện. */
 export function formatTime(value: Date | string, language?: string): string {
   const date = typeof value === 'string' ? new Date(value) : value;
-  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleTimeString(uiLocale(language));
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleTimeString(uiLocale(language), dateOptions());
 }
 
 /** "3 giờ trước", "hôm qua"… theo ngôn ngữ giao diện; chuỗi không phải ngày hợp lệ thì trả rỗng. */

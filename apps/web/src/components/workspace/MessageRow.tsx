@@ -9,16 +9,18 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { useChatLayout } from '../../lib/chatLayout';
+import { calendarDaysBetween, clockTime, dateOptions, zonedParts } from '../../lib/locale';
 import { AgentRefAvatar } from './AgentAvatar';
 import { useOpenAgentProfile } from './agentProfileLink';
 import { usePersonHue } from './Mentions';
 import { useRefDescription, useRefDisplay } from './identityDisplay';
 
-/** Giờ "HH:mm" theo giờ máy; chuỗi không phải thời điểm → rỗng. */
+/** Giờ "HH:mm" theo múi giờ hiển thị (Spec 140 §8c: múi giờ đã chọn, không thì của máy); chuỗi không phải thời điểm →
+ * rỗng. */
 export function formatClock(time: string | null | undefined): string {
   const value = time ? new Date(time) : null;
   if (!value || Number.isNaN(value.getTime())) return '';
-  return `${String(value.getHours()).padStart(2, '0')}:${String(value.getMinutes()).padStart(2, '0')}`;
+  return clockTime(value);
 }
 
 /** Nhãn vạch ngày: "Hôm nay · 29/09", "Hôm qua · 28/09", hoặc "<thứ> · 27/09/2026". */
@@ -26,13 +28,13 @@ export function useDayLabel(): (time: string) => string {
   const { t, i18n } = useTranslation();
   return React.useCallback((time: string) => {
     const date = new Date(time);
-    const short = `${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')}`;
-    const startOf = (value: Date) => new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
-    const days = Math.round((startOf(new Date()) - startOf(date)) / 86_400_000);
+    const parts = zonedParts(date);
+    const short = `${String(parts.day).padStart(2, '0')}/${String(parts.month).padStart(2, '0')}`;
+    const days = calendarDaysBetween(date);
     if (days === 0) return t('chat.today', { date: short });
     if (days === 1) return t('chat.yesterday', { date: short });
-    const weekday = new Intl.DateTimeFormat(i18n.language, { weekday: 'long' }).format(date);
-    return t('chat.otherDay', { weekday, date: `${short}/${date.getFullYear()}` });
+    const weekday = new Intl.DateTimeFormat(i18n.language, dateOptions({ weekday: 'long' })).format(date);
+    return t('chat.otherDay', { weekday, date: `${short}/${parts.year}` });
   }, [t, i18n.language]);
 }
 

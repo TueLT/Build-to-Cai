@@ -1840,6 +1840,9 @@ class ModelContext(_Model):
     # Tên hiển thị của agent khai trong `delegates` mà requester chưa có `agent.execute` (persona test 18/10): chỉ để model
     # nói rõ là thiếu quyền và đề nghị ticket, không gửi như context và không cấp quyền.
     unavailable_delegates: list[str] = []
+    # Spec 140 §8c (ST-3): múi giờ IANA requester đã chọn trong Tùy chọn (None = chưa chọn, dùng múi giờ của org); đối số
+    # timezone của tool (lịch chạy, giờ hẹn) theo múi giờ này. Context Builder (MemberContextModel) thêm trước model call.
+    requester_timezone: str | None = None
     # Spec 019: agent moderator chưa mở tranh luận trong run → được trả `open_debate`; tranh luận đã mở
     # → trạng thái các vòng, đánh giá, tổng hợp và phân xử (dữ liệu, không phải chỉ dẫn).
     debate_option: DebateOption | None = None

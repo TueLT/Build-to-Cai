@@ -39,6 +39,7 @@ import {
   applyCells, DEFAULT_PLATFORM_SIZES, defaultLayout, layoutBottom, matchTemplateCard, placeAt, placeAtTop, PLATFORM_REFS,
   removeItem, resizeItem, tidyLayout, type PlatformRef,
 } from './workspaceLayout';
+import { dateOptions } from '../../../lib/locale';
 
 /**
  * Workspace kiểu Intelligent UI (bản dựng thử; lưu ở server theo Spec 068).
@@ -452,7 +453,7 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
   };
 
   const locale = i18n.language === 'en' ? 'en-US' : 'vi-VN';
-  const today = new Date().toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'numeric', year: 'numeric' });
+  const today = new Date().toLocaleDateString(locale, dateOptions({ weekday: 'long', day: 'numeric', month: 'numeric', year: 'numeric' }));
 
   // Danh bạ agent chưa về (hoặc org chưa có agent): chưa biết giao cho ai, nên giữ nút gửi thay vì báo lỗi `no_target_agent`.
   const canSend = Boolean(prompt.trim()) && !sending && Boolean(targetAgentId);

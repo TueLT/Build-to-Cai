@@ -74,6 +74,7 @@ import { useSettingsSections } from './components/settings/sections';
 import { useGlobalHotkeys, type GoTarget } from './lib/hotkeys';
 import { focusMessageWhenReady } from './lib/messageFocus';
 import { setThemePreference, useResolvedTheme } from './lib/theme';
+import { setUserTimeZone } from './lib/locale';
 import { changeLanguage } from './i18n';
 import {
   AdminOverviewPage, AdminTemplatePage, AdminView, AgentThreadView, ApprovalPanel, ConversationView, HelpView, InboxView,
@@ -480,6 +481,9 @@ function WorkspaceApp({
   useEffect(() => {
     if (accountLocale && !i18n.language.startsWith(accountLocale)) void changeLanguage(accountLocale);
   }, [accountLocale, i18n]);
+  // Spec 140 §8c (ST-3): múi giờ đã chọn ở tài khoản cho mọi ngày giờ của app. Đặt ngay khi vẽ (gán lặp lại vô hại) để
+  // các màn con vẽ cùng lần đã theo múi giờ mới.
+  setUserTimeZone(approvalMode.timezone);
   // Menu "/" trong chat: skill đang bind của agent đích (skill_options của cấu hình), chỉ gọi khi gõ "/".
   const loadAgentSkills = useCallback(
     (agentId: string, signal: AbortSignal) => getAgentConfiguration(agentId, { devUser, signal }).then((config) => {

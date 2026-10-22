@@ -77,8 +77,9 @@ def timezone_line() -> str:
     """Múi giờ của org cho model (`CAI_MEETING_TIMEZONE`): skill/Template không ghi cứng múi giờ; tool cần IANA timezone
     (lịch họp, lịch chạy) dùng giá trị này. Ổn định theo deployment nên vẫn nằm trong prefix của prompt cache."""
     try:
-        return (f"Múi giờ của org: {org_timezone()} (giờ viết cho bạn theo múi giờ này; đối số timezone của tool dùng "
-                "giá trị này trừ khi requester nói khác).\n")
+        return (f"Múi giờ của org: {org_timezone()} (giờ viết cho bạn theo múi giờ này). Đối số timezone của tool (lịch "
+                "chạy, giờ hẹn) dùng requester_timezone trong message của yêu cầu nếu có (múi giờ requester đã chọn), "
+                "không có thì dùng múi giờ của org; requester nói khác thì theo lời requester.\n")
     except ConfigurationError:
         return ""
 
@@ -1363,12 +1364,14 @@ def _resolve_turn_refs(value: Any, refs: dict[str, str]) -> Any:
 # mỗi lượt (input chỉ nối thêm, `transcript`); `_payload_body`/`context_breakdown` còn dùng để đo kích thước context.
 _PAYLOAD_ORDER = (
     "agent_id", "knowledge_results", "tools", "corpora", "delegates", "effects", "members", "debate_option", "sources",
-    "history", "objective", "unavailable_delegates", "memory", "input_refs", "attachments", "conversation_files",
+    "history", "objective", "unavailable_delegates", "requester_timezone", "memory", "input_refs", "attachments",
+    "conversation_files",
     "child_results", "metrics_results", "retrieved_knowledge", "tool_results",
     "planning", "proposal", "plan", "debate", "handed_tasks", "running_tasks", "feedback", "phase", "budget",
 )
 # Field rỗng không gửi (agent không bind / chưa có kết quả).
 _OMIT_EMPTY = frozenset({"members", "effects", "corpora", "tools", "tool_results", "delegates", "unavailable_delegates",
+                         "requester_timezone",
                          "debate_option",
                          "debate", "attachments", "budget", "retrieved_knowledge", "planning", "plan", "sources",
                          "conversation_files", "running_tasks", "handed_tasks"})

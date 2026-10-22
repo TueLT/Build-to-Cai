@@ -260,6 +260,18 @@ export const en: Translations = {
     showShortcuts: 'See shortcuts',
     helpCenter: 'Full help center',
     opensInNewTab: '(opens in a new tab)',
+    install: {
+      title: 'Install cAI',
+      intro: 'Install cAI as an app: open it from your home screen or taskbar, in its own window, without looking for a tab.',
+      button: 'Install cAI',
+      done: 'cAI is installed. Open it from your home screen or app list.',
+      installed: 'cAI is running as an app on this device.',
+      ways: {
+        ios: 'iPhone, iPad: open cAI in Safari, tap Share, then choose "Add to Home Screen".',
+        android: 'Android: in Chrome, open the ⋮ menu, then choose "Install app" or "Add to Home screen".',
+        desktop: 'Computer: in Chrome or Edge, click the install icon at the end of the address bar, or ⋮ menu › "Install cAI".',
+      },
+    },
     contactTitle: 'Contact',
     sendFeedback: 'Send feedback',
     sendFeedbackHint: 'Report a problem or suggest an idea to your administrator.',
@@ -2091,11 +2103,19 @@ export const en: Translations = {
     },
     language: {
       title: 'Language',
-      intro: 'Applies immediately, on this browser only.',
+      intro: 'Applies immediately and is saved to your account, so other devices, emails and notifications use it too.',
       options: {
         vi: { label: 'Tiếng Việt' },
         en: { label: 'English' },
       },
+    },
+    timeZone: {
+      title: 'Time zone',
+      intro: 'Dates and times in the app, new routines and times the agent sets for you use this time zone. It is saved to your account, so it applies on every device.',
+      label: 'Time zone',
+      browser: 'Same as this browser ({{zone}})',
+      now: 'It is {{time}} now ({{offset}})',
+      failed: 'Couldn\'t save the time zone. Try again later.',
     },
     appearance: {
       title: 'Chat appearance',

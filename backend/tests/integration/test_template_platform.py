@@ -24,9 +24,10 @@ from harness.runtime.types import (
 from persistence.checkpoint import postgres_checkpointer
 from persistence.schema import (
     member_profiles, notifications, principals, role_memberships, routines, run_config_snapshots,
-    template_current, template_versions, turn_requests,
+    template_current, template_versions, turn_requests, user_preferences,
 )
 from task_services.platform import PlatformServices
+from tests.db_support import set_approval_mode
 from tests.template_fixtures import load_template_dir
 from template.model import Template
 from template.people import bind_people, load_people_file
@@ -347,7 +348,8 @@ class TemplateFlowModel:
                 requested_followup="Kiểm tra thực tế", source_refs=source_ids, fields={"due_date": "2026-09-30"})))
 
 
-def test_template_org_end_to_end_with_pinned_version_and_member_context(sample, engine, database_url, tmp_path, monkeypatch):
+def test_template_org_end_to_end_with_pinned_version_and_member_context(sample, engine, database_url, tmp_path, monkeypatch,
+                                                                       request):
     client, services, headers = sample
     monkeypatch.setenv("OPENAI_API_KEY", "test-only-not-sent")
     TemplateFlowModel.contexts, TemplateFlowModel.instructions = [], []
@@ -356,6 +358,13 @@ def test_template_org_end_to_end_with_pinned_version_and_member_context(sample, 
     pinned = current_version(engine)
     original = TemplateStore(engine).current(ORG).template
     original_instructions = next(a.instructions for a in original.agents if a.member_id == ORCH)
+
+    # Spec 140 §8c: múi giờ requester đã chọn tới agent trong message của yêu cầu.
+    set_approval_mode(engine, ORG, MANAGER, "auto")
+    with engine.begin() as conn:
+        conn.execute(update(user_preferences).where(user_preferences.c.org_id == ORG,
+                                                    user_preferences.c.principal_id == MANAGER).values(timezone="Asia/Tokyo"))
+    request.addfinalizer(lambda: set_approval_mode(engine, ORG, MANAGER, None))
 
     # Không có role → không mở được conversation với agent.
     assert client.post("/api/v1/conversations", json={"target_agent_id": ORCH}, headers=headers(NO_ROLE)).status_code == 403
@@ -384,6 +393,7 @@ def test_template_org_end_to_end_with_pinned_version_and_member_context(sample, 
         members = {m.principal_id: m for m in plan.members}
         assert set(members) == {MANAGER, ANALYST, READER}
         assert members[MANAGER].relations == ["requester", "approver"] and members[MANAGER].role_ids == ["ops-manager"]
+        assert plan.requester_timezone == "Asia/Tokyo"
         assert members[ANALYST].relations == ["delegate"] and members[ANALYST].kind == "agent"
         dumped = json.dumps(plan.model_dump(mode="json")["members"], ensure_ascii=False)
         assert "instructions" not in dumped and "model_ref" not in dumped

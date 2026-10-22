@@ -916,7 +916,8 @@ export interface paths {
     get: operations["get_user_preferences"];
     /**
      * Update User Preferences
-     * @description Đặt preference của chính mình (`preference.write`): chế độ duyệt, lúc rảnh/bận, ngôn ngữ, thông báo (Spec 140 §5);
+     * @description Đặt preference của chính mình (`preference.write`): chế độ duyệt, lúc rảnh/bận, ngôn ngữ, thông báo (Spec 140 §5),
+     * múi giờ (Spec 140 §8c);
      * lệch `expected_version` → 409; audit `preference.updated`. Chế độ duyệt áp cho request kế tiếp.
      */
     put: operations["update_user_preferences"];
@@ -9330,6 +9331,7 @@ export interface components {
      * @description PUT: đặt preference của chính mình; lệch `expected_version` → 409. Mỗi trường tùy chọn, không gửi = giữ.
      * `approval_mode` áp cho request kế tiếp; `calendar_freebusy_shared` (Spec 057 Q14): cho đồng nghiệp xem lúc rảnh/bận;
      * `locale`, `notification_preferences` (Spec 140 §5): gửi bản đầy đủ của nhóm/kênh muốn đổi (khóa thiếu = mặc định).
+     * `timezone` (Spec 140 §8c): tên IANA; chuỗi rỗng = bỏ múi giờ riêng (theo trình duyệt / org).
      */
     UpdateUserPreferencesCommand: {
       /** Approval Mode */
@@ -9341,6 +9343,8 @@ export interface components {
       /** Locale */
       locale?: ("vi" | "en") | null;
       notification_preferences?: components["schemas"]["NotificationPreferencesCommand"] | null;
+      /** Timezone */
+      timezone?: string | null;
     };
     /** UsageDayView */
     UsageDayView: {
@@ -9549,6 +9553,8 @@ export interface components {
        * @default false
        */
       org_auto_mode_disabled?: boolean;
+      /** Timezone */
+      timezone?: string | null;
       /** Updated At */
       updated_at?: string | null;
       /** Version */
@@ -17008,7 +17014,8 @@ export interface operations {
   };
   /**
    * Update User Preferences
-   * @description Đặt preference của chính mình (`preference.write`): chế độ duyệt, lúc rảnh/bận, ngôn ngữ, thông báo (Spec 140 §5);
+   * @description Đặt preference của chính mình (`preference.write`): chế độ duyệt, lúc rảnh/bận, ngôn ngữ, thông báo (Spec 140 §5),
+   * múi giờ (Spec 140 §8c);
    * lệch `expected_version` → 409; audit `preference.updated`. Chế độ duyệt áp cho request kế tiếp.
    */
   update_user_preferences: {

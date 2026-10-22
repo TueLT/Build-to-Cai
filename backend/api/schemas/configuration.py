@@ -655,6 +655,8 @@ class UserPreferencesView(ContractModel):
     calendar_freebusy_shared: bool = True
     # Spec 140 §5: ngôn ngữ của người dùng (null = theo trình duyệt) để email/thông báo gửi đúng ngôn ngữ.
     locale: LocaleValue | None = None
+    # Spec 140 §8c (ST-3): múi giờ IANA của người dùng (null = theo trình duyệt ở web, múi giờ của org ở agent).
+    timezone: str | None = None
     notification_preferences: NotificationPreferencesView
     version: Annotated[int, Field(ge=0)]
     updated_at: UtcDatetime | None = None
@@ -663,13 +665,25 @@ class UserPreferencesView(ContractModel):
 class UpdateUserPreferencesCommand(CommandModel):
     """PUT: đặt preference của chính mình; lệch `expected_version` → 409. Mỗi trường tùy chọn, không gửi = giữ.
     `approval_mode` áp cho request kế tiếp; `calendar_freebusy_shared` (Spec 057 Q14): cho đồng nghiệp xem lúc rảnh/bận;
-    `locale`, `notification_preferences` (Spec 140 §5): gửi bản đầy đủ của nhóm/kênh muốn đổi (khóa thiếu = mặc định)."""
+    `locale`, `notification_preferences` (Spec 140 §5): gửi bản đầy đủ của nhóm/kênh muốn đổi (khóa thiếu = mặc định).
+    `timezone` (Spec 140 §8c): tên IANA; chuỗi rỗng = bỏ múi giờ riêng (theo trình duyệt / org)."""
 
     approval_mode: ApprovalModeValue | None = None
     expected_version: Annotated[int, Field(ge=0)]
     calendar_freebusy_shared: bool | None = None
     locale: LocaleValue | None = None
+    timezone: Annotated[str, Field(max_length=64)] | None = None
     notification_preferences: NotificationPreferencesCommand | None = None
+
+    @field_validator("timezone")
+    @classmethod
+    def validate_timezone(cls, value):
+        if value:
+            try:
+                ZoneInfo(value)
+            except (ZoneInfoNotFoundError, ValueError) as exc:
+                raise ValueError("timezone phải là IANA timezone hợp lệ") from exc
+        return value
 
 
 # --- Agent ghim của người dùng (Spec 040) ---

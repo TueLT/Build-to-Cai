@@ -21,6 +21,8 @@ class UserPreferences:
     calendar_freebusy_shared: bool = True
     # Spec 140 §5: ngôn ngữ (None = theo trình duyệt) và preference thông báo đã chuẩn hóa (mặc định khi chưa lưu).
     locale: str | None = None
+    # Spec 140 §8c (ST-3): múi giờ IANA của người dùng; None = theo trình duyệt (web) / múi giờ của org (agent).
+    timezone: str | None = None
     notification_preferences: dict = field(default_factory=lambda: normalize_notification_preferences({}))
     version: int = 0
     updated_at: datetime | None = None
@@ -33,20 +35,23 @@ def load_preferences(conn, org_id: str, principal_id: str, *, lock: bool = False
     if row is None:
         return UserPreferences()
     return UserPreferences(approval_mode=row.approval_mode, calendar_freebusy_shared=row.calendar_freebusy_shared,
-                           locale=row.locale,
+                           locale=row.locale, timezone=row.timezone,
                            notification_preferences=normalize_notification_preferences(row.notification_preferences),
                            version=row.version, updated_at=row.updated_at)
 
 
 def save_preferences(conn, org_id: str, principal_id: str, *, current: UserPreferences,
                      approval_mode: ApprovalMode | None = None, calendar_freebusy_shared: bool | None = None,
-                     locale: str | None = None, notification_preferences: dict | None = None) -> UserPreferences:
-    """Ghi bản mới (caller đã khóa/kiểm `expected_version` với `current`); trường None = giữ giá trị hiện tại."""
+                     locale: str | None = None, timezone: str | None = None,
+                     notification_preferences: dict | None = None) -> UserPreferences:
+    """Ghi bản mới (caller đã khóa/kiểm `expected_version` với `current`); trường None = giữ giá trị hiện tại;
+    `timezone=""` = bỏ múi giờ riêng (NULL)."""
     values = {
         "approval_mode": current.approval_mode if approval_mode is None else approval_mode,
         "calendar_freebusy_shared": current.calendar_freebusy_shared if calendar_freebusy_shared is None
         else calendar_freebusy_shared,
         "locale": current.locale if locale is None else locale,
+        "timezone": current.timezone if timezone is None else (timezone or None),
         "notification_preferences": normalize_notification_preferences(
             current.notification_preferences if notification_preferences is None else notification_preferences),
     }
@@ -66,6 +71,12 @@ def freebusy_sharing(conn, org_id: str, principal_ids: list[str]) -> dict[str, b
         user_preferences.c.org_id == org_id, user_preferences.c.principal_id.in_(principal_ids))).all()
     shared = {row.principal_id: bool(row.calendar_freebusy_shared) for row in rows}
     return {principal_id: shared.get(principal_id, True) for principal_id in principal_ids}
+
+
+def user_timezone(conn, org_id: str, principal_id: str) -> str | None:
+    """Spec 140 §8c (ST-3): múi giờ riêng của người dùng, None khi chưa chọn."""
+    return conn.execute(select(user_preferences.c.timezone).where(
+        user_preferences.c.org_id == org_id, user_preferences.c.principal_id == principal_id)).scalar_one_or_none()
 
 
 def org_auto_mode_disabled(conn, org_id: str) -> bool:

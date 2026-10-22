@@ -262,6 +262,35 @@ Web hiện Markdown đã định dạng, JSON định dạng lại khi đủ, b�
 hoặc "Hiện N / M ký tự đầu". Không render PDF/DOCX dạng trang (chỉ chữ): đủ để biết file đúng chưa trước khi tải, không cần
 thư viện render tài liệu ở web.
 
+## 8c. Múi giờ riêng (ST-3)
+
+Tùy chọn có mục "Múi giờ": "Theo trình duyệt (…)" (mặc định) hoặc một múi giờ IANA trong danh sách của trình duyệt
+(`Intl.supportedValuesOf('timeZone')`), mỗi dòng kèm độ lệch UTC hiện tại; dòng "Bây giờ là HH:MM (UTC+X)" để kiểm. Lưu ở
+server (`user_preferences.timezone`, migration 0094; `PUT /me/preferences` với `timezone`, chuỗi rỗng = bỏ; tên không phải
+IANA → 422; audit `preference.updated` lý do `timezone`), nên áp dụng trên mọi máy.
+
+- Web: mọi ngày giờ của app theo múi giờ này (`lib/locale.ts`: `setUserTimeZone`, `dateOptions`, `zonedParts`,
+  `calendarDay`; giờ đầu tin nhắn, vạch ngày "Hôm nay/Hôm qua", dòng tạm dừng, mốc số liệu của artifact, ngày trên Trang
+  chính, biểu đồ giám sát, lịch sử Template). Báo cáo chi phí giữ UTC (kỳ tính tiền theo UTC). Thẻ giờ họp giữ múi giờ của
+  org (giờ họp là của cả nhóm).
+- Lịch chạy mới mặc định múi giờ này (trước ghi cứng `Asia/Ho_Chi_Minh`).
+- Agent: message của yêu cầu có `requester_timezone` khi requester đã chọn (Context Builder đọc preference); chỉ dẫn hệ
+  thống nói đối số timezone của tool (lịch chạy, giờ hẹn) dùng giá trị này, không có thì múi giờ của org. Không đặt trong
+  instructions, để prefix prompt cache vẫn chung giữa các requester. Giờ viết cho model (mốc file hội thoại) vẫn theo múi
+  giờ của org.
+
+## 8d. Cài cAI như ứng dụng (MO-2)
+
+`site.webmanifest` đủ điều kiện cài của Chromium: thêm `id`, `start_url` `/`, `scope`, `lang`, `description`, nền splash
+sáng, icon maskable 512 và lối tắt "Cuộc trò chuyện mới", "Cần bạn xử lý". Trước đó Chromium báo `start-url-not-valid` nên
+không cài được. Không thêm service worker cho việc cài (Chromium không còn đòi fetch handler); service worker duy nhất
+`/sw.js` vẫn là của thông báo (bước 7, §9).
+
+Trợ giúp có mục "Cài cAI lên máy": nút "Cài cAI" khi trình duyệt cho gọi hộp cài (`beforeinstallprompt`, giữ từ lúc khởi
+động trong `lib/install.ts`, không `preventDefault` để lối cài của trình duyệt vẫn hiện), cách cài tay cho iPhone/iPad
+(Safari › Chia sẻ › Thêm vào MH chính), Android và máy tính (nền tảng của máy đang dùng đứng đầu); đang chạy như ứng dụng
+thì chỉ báo vậy. Ứng dụng native để sau (north-star MO-2 "native apps later").
+
 ## 9. Hợp đồng với các bước khác (đã thống nhất 21/10)
 
 - **Bước 3 (phiên, dữ liệu):** `GET /api/v1/me/sessions` → `{items:[{session_id, current, auth_method, created_at,
@@ -425,3 +454,8 @@ Cập nhật theo từng PR.
   xuống". Template test `_sample`: điều phối bind thêm `files_save`. Test: `backend/tests/integration/test_file_preview.py`,
   `FilePreview.test.tsx`; browser test `tests/e2e/ux-file-preview.spec.ts` (`@ns:CV-12`, model scripted
   `model-scripts/file-preview.json`). Ảnh: `/mnt/project-files/reviews/step-8/pr9-preview/`.
+- PR 9c (D19; ST-3, MO-2, E1): múi giờ riêng (§8c; migration 0094, `requester_timezone` cho agent, `lib/locale.ts`) và cài
+  cAI như ứng dụng (§8d; manifest, `lib/install.ts`, mục Trợ giúp). Test: `test_user_preferences.py` (lưu, bỏ, 422, audit),
+  `test_template_platform.py` (agent nhận múi giờ requester), `test_org_timezone_prompt.py`, `lib/locale.test.ts`,
+  `lib/install.test.tsx`; browser test `tests/e2e/ux-timezone.spec.ts` (`@ns:ST-3`) và `tests/e2e/ux-install.spec.ts`
+  (`@ns:MO-2`, CDP `Page.getInstallabilityErrors`). Ảnh: `/mnt/project-files/reviews/step-8/pr9c-timezone-install/`.

@@ -1449,8 +1449,11 @@ user_preferences = Table(
     # thông báo theo kênh × nhóm (`{}` = mặc định của platform, xem task_services/notification_preferences.py).
     Column("locale", Text),
     Column("notification_preferences", JSONB(), nullable=False, server_default=text("'{}'::jsonb")),
+    # Spec 140 §8c (migration 0092, ST-3): múi giờ IANA của người dùng (NULL = theo trình duyệt / múi giờ của org).
+    Column("timezone", Text),
     CheckConstraint(_in("approval_mode", APPROVAL_MODES), name="approval_mode"),
     CheckConstraint("locale IS NULL OR locale IN ('vi', 'en')", name="locale"),
+    CheckConstraint("timezone IS NULL OR char_length(timezone) BETWEEN 1 AND 64", name="timezone"),
     CheckConstraint("version >= 1", name="version_positive"),
     _same_org_fk(["principal_id"], "principals", ["principal_id"]),
 )
