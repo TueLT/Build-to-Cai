@@ -3546,7 +3546,7 @@ flowchart LR
 - Lần lỡ không chạy bù (như trước); webhook không có hàng đợi riêng ngoài `turn_requests`.
 - Rate limit webhook đếm occurrence trong một giờ gần nhất theo đồng hồ DB; lần bị từ chối không tính.
 
-## 62. Xuất dữ liệu của tổ chức và xuất audit (Spec 113, migration 0088)
+## 62. Xuất dữ liệu của tổ chức và xuất audit (Spec 113, migration 0090)
 
 [Spec 113](../specs/113-org-data-export-deletion-and-retention.md), check B6 và hàng north-star DA-1, AD-14.
 
