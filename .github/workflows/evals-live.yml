@@ -1,0 +1,116 @@
+name: Eval agent trên model thật
+
+# Spec 123 §8: cùng 14 ca của `npm run eval` nhưng trên model thật (OpenAI và Anthropic), mỗi ca 3 lần, rubric chấm bằng
+# judge cố định. Chỉ chạy khi repo có secret OPENAI_API_KEY / ANTHROPIC_API_KEY (PR từ fork không nhận secret nên bỏ qua),
+# và chỉ khi PR đổi phần ảnh hưởng hành vi agent, để không tốn tiền model ở mọi PR. Cổng: một bộ tụt quá 5 điểm so với
+# baseline đã commit (evals/baselines/live-<model>.json) là regression; hai provider chênh quá 5 điểm là C1 đỏ.
+# Chưa có baseline thì chỉ báo cáo. Eval scripted (không tốn tiền) chạy trong ci.yml.
+
+on:
+  pull_request:
+    paths:
+      - backend/**
+      - configs/**
+      - evals/**
+      - tools/mcp_fixture/**
+      - tools/e2e/start-backend.mjs
+      - .github/workflows/evals-live.yml
+  push:
+    branches: [main]
+    paths:
+      - backend/**
+      - configs/**
+      - evals/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: evals-live-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  live:
+    name: Eval live (OpenAI, Anthropic)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.6-pg17-bookworm
+        env:
+          POSTGRES_USER: cai
+          POSTGRES_PASSWORD: cai-local-only
+          POSTGRES_DB: cai
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U cai -d cai"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      GOAL_REPORTS: ${{ github.workspace }}/.local/goal
+
+    steps:
+      - name: Có khóa provider?
+        id: keys
+        run: |
+          echo "openai=$([ -n "$OPENAI_API_KEY" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "anthropic=$([ -n "$ANTHROPIC_API_KEY" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          if [ -z "$OPENAI_API_KEY" ]; then
+            echo "Bỏ qua eval live: repo chưa có secret OPENAI_API_KEY (worker và judge cần khóa này)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.keys.outputs.openai == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.keys.outputs.openai == 'true'
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - uses: astral-sh/setup-uv@v5
+        if: steps.keys.outputs.openai == 'true'
+        with:
+          version: "0.9.26"
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - name: Cài dependency từ lockfile
+        if: steps.keys.outputs.openai == 'true'
+        run: |
+          npm ci
+          uv sync --directory backend --locked
+          mkdir -p "$GOAL_REPORTS"
+      - name: Eval live trên OpenAI
+        id: openai
+        if: steps.keys.outputs.openai == 'true'
+        run: npm run eval -- --live --provider openai --goal-report "$GOAL_REPORTS/pytest-eval-openai.json"
+      - name: Eval live trên Anthropic
+        id: anthropic
+        if: ${{ !cancelled() && steps.keys.outputs.openai == 'true' && steps.keys.outputs.anthropic == 'true' }}
+        run: npm run eval -- --live --provider anthropic --goal-report "$GOAL_REPORTS/pytest-eval-anthropic.json"
+      - name: So hai provider (C1, chênh tối đa 5 điểm)
+        if: ${{ !cancelled() && steps.keys.outputs.openai == 'true' && steps.keys.outputs.anthropic == 'true' }}
+        run: |
+          npm run eval:compare -- .local/evals/latest-live-model-specialist.json \
+            .local/evals/latest-live-model-claude-sonnet.json --goal-report "$GOAL_REPORTS/pytest-eval-compare.json"
+      - name: Tóm tắt
+        if: ${{ !cancelled() && steps.keys.outputs.openai == 'true' }}
+        run: |
+          node tools/goal/run.mjs --from-reports
+          cat "$GOAL_REPORTS/scorecard.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Lưu kết quả eval
+        if: ${{ !cancelled() && steps.keys.outputs.openai == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: evals-live
+          path: |
+            .local/evals/results/
+            .local/evals/latest-*.json
+            .local/evals/stack/backend.log
+            .local/goal/
+          retention-days: 30

@@ -193,6 +193,19 @@ Test chứng minh một check của scorecard production gắn mã check: pytest
 
 `test:api`/`test:db` chạy `pytest -n auto --dist loadfile` (Spec 030): số worker theo số CPU, tối đa 8 cho unit và 4 cho integration (`backend/tests/conftest.py`); đặt `PYTEST_XDIST_AUTO_NUM_WORKERS` để đổi, thêm `-n 0` để chạy một process (ví dụ `npm run test:db -- -n 0`). Integration dùng một database riêng mỗi worker, tên `<database của CAI_TEST_DATABASE_URL>_gw0`, `_gw1`…, tự tạo nếu chưa có và dựng lại schema mỗi phiên; chạy một process thì dùng đúng database của URL. Chạy một file khi đang sửa: `uv run --directory backend pytest tests/integration/test_queue.py`. Tìm test chậm: thêm `--durations=30` (ví dụ `npm run test:db -- --durations=30`).
 
+### Eval agent (Spec 123)
+
+```shell
+npm run eval                                         # 14 ca, model scripted, stack eval riêng; mọi ca phải đạt
+npm run eval -- --suite injection                    # một bộ; --case <bộ>/<ca> cho một ca
+npm run eval -- --live --provider anthropic          # model thật: cần OPENAI_API_KEY (worker, judge) và ANTHROPIC_API_KEY
+npm run eval:compare -- .local/evals/latest-live-model-specialist.json .local/evals/latest-live-model-claude-sonnet.json
+```
+
+Bộ ca ở `evals/suites/`, cấu hình (judge ghim, số lần chạy, dung sai) ở `evals/config.json`. Stack eval là backend E2E
+trên DB `cai_eval_e2e` và cổng lệch 100 (API 8100), nên chạy cùng lúc với E2E được; log ở `.local/evals/stack/backend.log`,
+kết quả ở `.local/evals/latest-<chế độ>.json`. Chi tiết, định dạng ca và cổng: [Spec 123](specs/123-agent-evals.md).
+
 ### Báo cáo usage để đặt ngân sách (Spec 036)
 
 ```shell

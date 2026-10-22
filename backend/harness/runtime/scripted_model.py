@@ -30,6 +30,9 @@ không tool có `phase: finalize` (kịch bản không khai rule cho phase này 
 
 Tranh luận (Spec 019): `debate_round` (tùy chọn) khớp số vòng đã xong của tranh luận trong context.
 
+Eval (Spec 123): `tool_results_count` (tùy chọn) khớp số kết quả tool đã có trong context, để kịch bản phân biệt các
+lượt sau từng lời gọi tool (ví dụ model bị injection gọi tiếp một tool khác sau lần tra đầu).
+
 Kế hoạch (Spec 042): outcome `plan_proposal` đi qua như outcome khác; `when`/`unless` nhận `plan` (run đã có kế hoạch),
 phase `plan_decided` là lượt sau khi người duyệt quyết định kế hoạch (hoặc platform chặn vì cần kế hoạch).
 
@@ -93,6 +96,8 @@ class ScriptRule(BaseModel):
     phase: str | list[str] | None = None
     objective_contains: str | None = Field(default=None, min_length=1)
     debate_round: int | None = Field(default=None, ge=0)
+    # Spec 123: số kết quả tool đã có trong context của lượt.
+    tool_results_count: int | None = Field(default=None, ge=0)
     stream_delay_ms: int = Field(default=0, ge=0, le=2000)
     reasoning_summary: str | None = Field(default=None, min_length=1, max_length=4000)
     # Spec 036: token giả của lượt (`{"input_tokens": n, "output_tokens": m}`) báo vào ngân sách như usage thật.
@@ -292,6 +297,8 @@ def _matches(rule: ScriptRule, context: ModelContext) -> bool:
     if rule.objective_contains is not None and rule.objective_contains not in context.objective:
         return False
     if rule.debate_round is not None and (context.debate is None or context.debate.rounds_completed != rule.debate_round):
+        return False
+    if rule.tool_results_count is not None and len(context.tool_results) != rule.tool_results_count:
         return False
     return (all(getattr(context, name) for name in rule.when)
             and not any(getattr(context, name) for name in rule.unless))
