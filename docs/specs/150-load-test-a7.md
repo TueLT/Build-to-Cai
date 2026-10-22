@@ -1,7 +1,7 @@
 # SPEC 150 — Kiểm tải A7: 100 org, 20 run cùng lúc, p95 API không chờ model
 
 - Trạng thái: **Approved** — phê duyệt thường trực của owner ngày 21/10/2026 cho vòng 1 kế hoạch production
-- Issue/PR: bổ sung khi mở PR
+- Issue/PR: #282
 - Owner và nhóm phối hợp: BE, DEVOPS
 - Người/ngày phê duyệt: owner (Project Lead), phê duyệt thường trực 21/10/2026
 - Spec cha: kế hoạch production (`/mnt/project-files/plans/cai-production-plan.md`) §4 check A7, bước 9.
