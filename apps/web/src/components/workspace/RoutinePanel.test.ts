@@ -40,6 +40,11 @@ describe('commandFromDraft', () => {
       run_on: '2026-10-22', ends_on: null, weekdays: null });
   });
 
+  it('lịch một lần mặc định là ngày mai (qua cả cuối tháng)', () => {
+    expect(emptyDraft('agent-a', TODAY).run_on).toBe('2026-10-22');
+    expect(emptyDraft('agent-a', new Date(2026, 9, 31)).run_on).toBe('2026-11-01');
+  });
+
   it('dựng lại bản nháp từ routine đã lưu', () => {
     const routine = { routine_id: 'r1', creator_ref: 'u', agent_id: 'agent-a', task_content: 'x', schedule: '08:00,17:00',
       timezone: 'Asia/Ho_Chi_Minh', frequency: 'daily', enabled: true, version: 2, weekdays: [1, 2, 3, 4, 5] } as RoutineView;

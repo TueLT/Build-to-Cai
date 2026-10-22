@@ -3491,7 +3491,7 @@ duyệt, effect, task) và audit giữ nguyên. Chưa có khôi phục, chưa c�
   gateway Telegram dùng key cố định; chưa xử lý, ngoài phạm vi).
 - Hội thoại của routine đã xóa (`routines.deleted_at`) hoặc Đã xong (`routines.completed_at`, Spec 165) thì xóa được.
 
-## 61. Routine v2: bốn dạng lịch, Đã xong, webhook, đặt lịch trong chat (Spec 165, migration 0084)
+## 61. Routine v2: bốn dạng lịch, Đã xong, webhook, đặt lịch trong chat (Spec 165, migration 0086)
 
 [Spec 165](../specs/165-routines-v2.md). North-star RT-2, RT-3, RT-4, RT-6, AC-8.
 

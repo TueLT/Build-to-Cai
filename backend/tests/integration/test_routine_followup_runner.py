@@ -115,7 +115,7 @@ class Case:
 
 
 def approval(case: Case, c, report: Report, sources: list[str]) -> HumanRequestOutcome:
-    (effect,) = c.effects
+    (effect,) = [item for item in c.effects if item.kind != "tool"]
     (candidate,) = effect.candidates  # recipient chọn trong ứng viên platform đưa vào, không chép từ prompt
     return HumanRequestOutcome(wait_reason="approval", report=report, proposal=ProposalDraft(
         action=effect.effect_type, recipient_ref=candidate.principal_id, payload=EffectPayload(

@@ -220,8 +220,10 @@ def test_agent_follow_up_runs_once_in_the_same_conversation(flow, engine):
     with engine.connect() as conn:
         conversation = conn.execute(select(runs.c.conversation_id).where(runs.c.run_id == processed.run_id)).scalar_one()
     assert routine["conversation_id"] == conversation
-    services = RoutineServices(PlatformServices(engine, policies=policy_repository(engine)))
-    services.delete(DESK_HEAD, routine["routine_id"], uuid.uuid4().hex)
+    # Xóa hẳn (xóa qua service chỉ đánh dấu): routine một lần còn lại làm downgrade ở file khác bị 0086 từ chối.
+    with engine.begin() as conn:
+        conn.execute(routine_occurrences.delete().where(routine_occurrences.c.routine_id == routine["routine_id"]))
+        conn.execute(routines.delete().where(routines.c.routine_id == routine["routine_id"]))
 
 
 def test_a_routine_run_does_not_create_routines(flow, engine):

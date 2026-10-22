@@ -144,10 +144,13 @@ def test_recipient_losing_availability_before_execution_blocks_effect(api, engin
         with engine.connect() as conn:
             orchestrator = catalog_view(conn, processed.run_id, ORCH)
             analyst = catalog_view(conn, processed.run_id, "stock-analyst")
-        assert set(orchestrator.effects) == {"assign_task"} and analyst.effects == {}
+        # Tool ghi của routine (Spec 165) cũng là effect (kind "tool") của điều phối.
+        assert set(orchestrator.effects) == {"assign_task", "routine_create", "routine_update", "routine_delete"}
+        assert analyst.effects == {}
         assert [c.principal_id for c in orchestrator.candidates["assign_task"]] == [REVIEWER]
         plan = next(c for c in TemplateFlowModel.contexts if c.agent_id == ORCH)
-        assert [(e.effect_type, [m.principal_id for m in e.candidates]) for e in plan.effects] == [("assign_task", [REVIEWER])]
+        assert [(e.effect_type, [m.principal_id for m in e.candidates]) for e in plan.effects if e.kind != "tool"] == [
+            ("assign_task", [REVIEWER])]
         assert plan.effects[0].candidates[0].relations == ["effect_candidate"]
 
         run = client.get(f"/api/v1/runs/{processed.run_id}", headers=headers(MANAGER)).json()
@@ -218,7 +221,7 @@ class SampleBModel:
             return FinalOutcome(summary="Đã tra sổ tay qua specialist (tổng hợp).")
         if c.agent_id == KB_RESEARCHER:
             return FinalOutcome(summary="Đã đọc thuật ngữ trong context; chưa cần tra sổ tay.")
-        (effect,) = c.effects
+        (effect,) = [item for item in c.effects if item.kind != "tool"]
         (candidate,) = effect.candidates
         return HumanRequestOutcome(wait_reason="approval", proposal=ProposalDraft(
             action=effect.effect_type, recipient_ref=candidate.principal_id, payload=EffectPayload(

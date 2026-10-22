@@ -22,6 +22,17 @@ from task_services.platform import NotFound
 VN = "Asia/Ho_Chi_Minh"
 
 
+@pytest.fixture(autouse=True)
+def drop_routines_after(routine_env):
+    """Xóa hẳn routine của test (xóa qua service chỉ đánh dấu): routine dạng mới hoặc occurrence webhook còn lại trong
+    database của worker làm downgrade ở file khác bị 0086 từ chối."""
+    yield
+    org = routine_env["org"]
+    with routine_env["engine"].begin() as conn:
+        conn.execute(routine_occurrences.delete().where(routine_occurrences.c.org_id == org))
+        conn.execute(routines.delete().where(routines.c.org_id == org))
+
+
 def make(e, **changes):
     return CreateRoutineCommand(**(e["body"].model_dump() | changes))
 

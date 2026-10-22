@@ -67,7 +67,7 @@ class HumanTaskModel:
             return FinalOutcome(summary="Kết quả hiện trường: " + "; ".join(f"{h.outcome} - {h.summary}" for h in human))
         if c.agent_id == KB_RESEARCHER:
             return FinalOutcome(summary="Đã đọc thuật ngữ trong context (tổng hợp).")
-        (effect,) = c.effects
+        (effect,) = [item for item in c.effects if item.kind != "tool"]
         (candidate,) = effect.candidates
         return HumanRequestOutcome(wait_reason="approval", proposal=ProposalDraft(
             action=effect.effect_type, recipient_ref=candidate.principal_id, payload=EffectPayload(

@@ -153,8 +153,9 @@ def test_two_spaces_from_one_template_each_with_own_slot_agents_and_routines(two
             assert statuses[ANALYST] == "active" and statuses[TEACHER_A] == "active" and ADMIN not in statuses
             routine = conn.execute(select(routines.c.creator_id, routines.c.enabled).where(
                 routines.c.org_id == space["org_id"])).one()
-            # Lớp B có hai người giữ ops-manager: người có id nhỏ nhất giám sát agent.
-            assert routine == (TEACHER_A, True)
+            # Lớp B có hai người giữ ops-manager: người có id nhỏ nhất giám sát agent. Routine từ Template bắt đầu tắt
+            # (Spec 165 RT-6).
+            assert routine == (TEACHER_A, False)
         # Org con không ghi định nghĩa: định nghĩa chỉ thuộc org cha.
         assert conn.execute(select(template_defs.c.owner_org_id).where(
             template_defs.c.owner_org_id.in_([a["org_id"], b["org_id"]]))).first() is None

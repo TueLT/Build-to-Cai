@@ -895,7 +895,7 @@ routines = Table(
 # routine đã xóa (tool `routine_delete`) — ẩn khỏi danh sách, không chạy; lịch sử occurrence giữ nguyên.
 routines.append_column(Column("weekdays", ARRAY(SmallInteger)))
 routines.append_column(Column("deleted_at", TIMESTAMP(timezone=True)))
-# Spec 165 (migration 0084): dạng lịch (`domain.routine_schedule`), lúc thành Đã xong, webhook (chỉ SHA-256 + 4 ký tự cuối
+# Spec 165 (migration 0086): dạng lịch (`domain.routine_schedule`), lúc thành Đã xong, webhook (chỉ SHA-256 + 4 ký tự cuối
 # của khóa).
 for _column in (
     Column("frequency", Text, nullable=False, server_default=text("'daily'")),
