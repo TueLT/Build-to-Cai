@@ -423,6 +423,15 @@ export function setTyping(conversationId: string, typing: boolean, options: Call
   });
 }
 
+export type ConversationReadView = Schemas['ConversationReadView'];
+/** Spec 140 §6 (AC-3): đã thấy tới tin `throughSequence`; danh sách hội thoại tính `unread` từ mốc này (mốc chỉ tăng). */
+export function markConversationRead(conversationId: string, throughSequence: number,
+  options: CallOptions): Promise<ConversationReadView> {
+  return request<ConversationReadView>(`/conversations/${encodeURIComponent(conversationId)}/read`, {
+    ...options, method: 'POST', body: { through_sequence: throughSequence },
+  });
+}
+
 export function listRequests(conversationId: string, options: CallOptions): Promise<RequestPage> {
   return listAllPages<RequestView>(`/conversations/${encodeURIComponent(conversationId)}/requests`, options);
 }
@@ -802,6 +811,12 @@ export type AgentPinsView = Schemas['AgentPinsView'];
 export const getAgentPins = (options: CallOptions) => request<AgentPinsView>('/agent-pins', options);
 export const saveAgentPins = (agentIds: string[], options: CallOptions) =>
   request<AgentPinsView>('/agent-pins', { ...options, method: 'PUT', body: { agent_ids: agentIds } });
+
+// Agent ẩn khỏi thanh bên (Spec 140 §6, AG-4): chỉ đổi thanh bên của chính mình.
+export type HiddenAgentsView = Schemas['HiddenAgentsView'];
+export const getHiddenAgents = (options: CallOptions) => request<HiddenAgentsView>('/hidden-agents', options);
+export const saveHiddenAgents = (agentIds: string[], options: CallOptions) =>
+  request<HiddenAgentsView>('/hidden-agents', { ...options, method: 'PUT', body: { agent_ids: agentIds } });
 
 // --- Memory bền của agent (F16): kho /memories theo (org, agent); cần memory.read/memory.write ---
 export type AgentMemoryPage = Schemas['MemoryPage'];

@@ -91,6 +91,17 @@ class ConversationView(ContractModel):
     # Spec 140 §6 (AC-3): hội thoại có request đang xếp hàng hoặc đang chạy, không tạm dừng; chỉ có khi đọc qua danh
     # sách. Thanh bên hiện "đang chạy" khi không chờ người xem.
     working: bool = False
+    # Spec 140 §6 (AC-3): có tin của người khác (agent, người được hỏi) ở luồng chính sau mốc đã đọc của người xem
+    # (`POST /conversations/{id}/read`); chỉ có khi đọc qua danh sách.
+    unread: bool = False
+
+
+class ConversationReadView(ContractModel):
+    """Mốc đã đọc của chính người xem trong một hội thoại (Spec 140 §6)."""
+
+    conversation_id: OpaqueId
+    last_read_sequence: int = Field(ge=0)
+    read_at: UtcDatetime
 
 
 class RoomMemberView(ContractModel):
