@@ -5,13 +5,18 @@ bucket file bật versioning nên blob bị xóa lấy lại được trong cùn
 
 ## Restore drill (check A5)
 
+Từ máy owner (mặc định; AWS CLI đăng nhập quản trị, uv):
+
 ```bash
-gh workflow run aws-restore-drill.yml -f environment=production     # production cần owner duyệt
+uv run --directory backend --no-dev python -m scripts.aws_release restore-drill --env production --report drill-production.json
 ```
 
-Staging tự chạy hàng tháng. Workflow khôi phục bản mới nhất sang instance tạm `cai-<env>-drill-*`, kiểm schema bằng task
-`admin`, đo RPO (≤ 5 phút) và RTO (≤ 1 giờ), luôn xóa instance tạm. Bằng chứng: bảng ở step summary và artifact
-`restore-drill-<env>-<run>` (JSON). Lỗi giữa chừng vẫn xóa instance; kiểm lại cho chắc:
+Qua GitHub Actions (tùy chọn): `gh workflow run aws-restore-drill.yml -f environment=production` (production cần owner
+duyệt; staging tự chạy hàng tháng khi Actions bật).
+
+Drill khôi phục bản mới nhất sang instance tạm `cai-<env>-drill-*`, kiểm schema bằng task `admin`, đo RPO (≤ 5 phút) và
+RTO (≤ 1 giờ), luôn xóa instance tạm. Bằng chứng: file JSON của `--report` (giữ lại), hoặc bảng ở step summary và
+artifact `restore-drill-<env>-<run>` của workflow. Lệnh thoát mã 1 khi không đạt. Lỗi giữa chừng vẫn xóa instance; kiểm lại cho chắc:
 
 ```bash
 aws rds describe-db-instances --query "DBInstances[?starts_with(DBInstanceIdentifier, 'cai-production-drill-')].DBInstanceIdentifier"
