@@ -74,8 +74,11 @@ FAKE_OTHER_EMAIL = "tro-ly-marketing@example.test"
 RATE_LIMIT_REASONS = frozenset({"rateLimitExceeded", "userRateLimitExceeded"})
 
 
-def scope_profile(value: str | None = None) -> str:
-    profile = (value if value is not None else os.environ.get(SCOPE_PROFILE_ENV, "")).strip().lower() or DEFAULT_PROFILE
+def scope_profile(value: str | None = None, *, picker: bool = False) -> str:
+    """Hồ sơ scope Drive: giá trị/biến môi trường nếu có; không đặt thì `picked` khi server có Google Picker (Spec 131
+    §5), `full` khi chưa có (không có cách chọn file thì `drive.file` không đọc được gì)."""
+    fallback = "picked" if picker else DEFAULT_PROFILE
+    profile = (value if value is not None else os.environ.get(SCOPE_PROFILE_ENV, "")).strip().lower() or fallback
     if profile not in PROFILES:
         raise SystemExit(f"{SCOPE_PROFILE_ENV} phải là một trong {', '.join(PROFILES)}")
     return profile

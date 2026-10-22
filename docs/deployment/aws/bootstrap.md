@@ -89,7 +89,7 @@ aws secretsmanager put-secret-value --secret-id cai-staging/app --secret-string 
 | Secret | Khóa |
 | --- | --- |
 | `cai-<env>/app` | `CAI_SESSION_SECRET` (chuỗi ngẫu nhiên ≥ 32 byte), `CAI_GOOGLE_SIGNIN_CLIENT_ID`, `CAI_GOOGLE_SIGNIN_CLIENT_SECRET`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` (khi bật model Anthropic), tùy chọn `LANGSMITH_API_KEY` |
-| `cai-<env>/mcp/mcp-google` | `CAI_GOOGLE_MCP_CLIENT_ID`, `CAI_GOOGLE_MCP_CLIENT_SECRET` |
+| `cai-<env>/mcp/mcp-google` | `CAI_GOOGLE_MCP_CLIENT_ID`, `CAI_GOOGLE_MCP_CLIENT_SECRET`, `CAI_GOOGLE_PICKER_API_KEY` và `CAI_GOOGLE_PICKER_APP_ID` (trang chọn file Google Picker, Spec 131 §5: API key giới hạn referrer `https://<domain>/*` và chỉ Picker API, app id = project number; có đủ hai khóa thì server mặc định hồ sơ `picked`, ADR 025; xem docs/guides/google-drive-mcp-setup.md A6) |
 | `cai-<env>/mcp/mcp-meta` | `CAI_META_APP_ID`, `CAI_META_APP_SECRET`, `CAI_META_LOGIN_CONFIG_ID` (cấu hình Facebook Login for Business cho Page/Instagram), `CAI_META_ADS_LOGIN_CONFIG_ID` (cấu hình cho quảng cáo); xem docs/guides/meta-connector-setup.md |
 | `cai-<env>/mcp/mcp-tiktok` | `CAI_TIKTOK_CLIENT_KEY`, `CAI_TIKTOK_CLIENT_SECRET`, `CAI_TIKTOK_ADS_APP_ID`, `CAI_TIKTOK_ADS_SECRET` |
 | `cai-<env>/mcp/mcp-google-marketing` | `CAI_GOOGLE_MARKETING_CLIENT_ID`, `CAI_GOOGLE_MARKETING_CLIENT_SECRET`, `CAI_GOOGLE_ADS_DEVELOPER_TOKEN`, tùy chọn `CAI_GOOGLE_ADS_LOGIN_CUSTOMER_ID` |
@@ -98,6 +98,8 @@ aws secretsmanager put-secret-value --secret-id cai-staging/app --secret-string 
 Token chia sẻ giữa api/worker và connector, khóa state OAuth và mật khẩu database do Terraform sinh (write-only), không
 cần điền. Redirect URI cần khai ở Google/Meta/TikTok: `https://<domain>/oauth/callback` (Google MCP),
 `https://<domain>/api/v1/auth/google/callback` (đăng nhập), `https://<domain>/oauth/<meta|tiktok|google-marketing>/callback`.
+OAuth client của Google MCP cần thêm *Authorized JavaScript origin* `https://<domain>` cho trang chọn file
+(`/oauth/google/picker`, cùng nhóm đường công khai `/oauth/google/*`).
 
 Sau khi điền secret: chạy lại deploy (task mới đọc secret lúc khởi động) — `gh workflow run aws-deploy.yml -f
 environment=staging -f sha=$(git rev-parse origin/main) -f migrate=false`.
