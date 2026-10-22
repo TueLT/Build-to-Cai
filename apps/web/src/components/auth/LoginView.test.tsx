@@ -23,7 +23,8 @@ describe('LoginView', () => {
       `${DEV_PERSONAS[id].initials}${DEV_PERSONAS[id].full}`));
     // Xếp theo org: org-green-sm (sản phẩm), org trống org-new (Spec 089), rồi org của Template fixture test (chỉ có ở Vitest/E2E).
     const orgOrder = [...new Set(ids.map((id) => DEV_PERSONAS[id].org))];
-    expect(orgOrder).toEqual(['org-green-sm', 'org-new', 'org-sample', 'org-sample-b', 'org-sample-debate', 'org-sample-sandbox', 'org-sample-files']);
+    expect(orgOrder).toEqual(['org-green-sm', 'org-new', 'org-sample', 'org-sample-b', 'org-sample-debate', 'org-sample-sandbox', 'org-sample-files',
+      'org-sample-computer']);
     for (const id of ['user-sample-no-role', 'user-b-no-role', 'user-b-tech-1', 'user-debate-owner', 'user-files-owner', 'user-fleet-manager', 'user-new-admin']) {
       expect(ids).toContain(id);
     }
