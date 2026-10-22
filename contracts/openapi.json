@@ -2977,8 +2977,16 @@
       },
       "AgentBudgetCeilings": {
         "additionalProperties": false,
-        "description": "Trần chung hiệu lực của một run (env ∩ thiết lập org): giới hạn trên của thanh trượt trong editor.",
+        "description": "Giới hạn của thanh trượt budget trong editor: `max_*` = trần platform (`CAI_AGENT_MAX_*_CEILING`), `default_*` = trần\nmột run của agent này khi không đặt riêng (trần chung env ∩ thiết lập org; agent có tool máy tính dùng trần máy tính).",
         "properties": {
+          "default_max_model_steps": {
+            "title": "Default Max Model Steps",
+            "type": "integer"
+          },
+          "default_max_tokens": {
+            "title": "Default Max Tokens",
+            "type": "integer"
+          },
           "max_model_steps": {
             "title": "Max Model Steps",
             "type": "integer"
@@ -2990,14 +2998,16 @@
         },
         "required": [
           "max_model_steps",
-          "max_tokens"
+          "max_tokens",
+          "default_max_model_steps",
+          "default_max_tokens"
         ],
         "title": "AgentBudgetCeilings",
         "type": "object"
       },
       "AgentBudgetValue": {
         "additionalProperties": false,
-        "description": "Trần riêng của agent cho một run (Spec 036): `max_model_steps` = số lượt gọi model, `max_tokens` = token vào + ra.\nKhông khai một trường = dùng trần chung. Chỉ hạ trần: hiệu lực = min(env, thiết lập org, giá trị này).",
+        "description": "Trần riêng của agent cho một run (Spec 036, Spec 170 §13): `max_model_steps` = số lượt gọi model, `max_tokens` =\ntoken vào + ra. Không khai một trường = trần mặc định của agent (`budget_ceilings.default_*`). Nâng hoặc hạ trần, tối đa\ntrần platform (`budget_ceilings.max_*`).",
         "properties": {
           "max_model_steps": {
             "anyOf": [

@@ -100,18 +100,22 @@ ReasoningEffort = Literal["minimal", "low", "medium", "high"]
 
 
 class AgentBudgetValue(ContractModel):
-    """Trần riêng của agent cho một run (Spec 036): `max_model_steps` = số lượt gọi model, `max_tokens` = token vào + ra.
-    Không khai một trường = dùng trần chung. Chỉ hạ trần: hiệu lực = min(env, thiết lập org, giá trị này)."""
+    """Trần riêng của agent cho một run (Spec 036, Spec 170 §13): `max_model_steps` = số lượt gọi model, `max_tokens` =
+    token vào + ra. Không khai một trường = trần mặc định của agent (`budget_ceilings.default_*`). Nâng hoặc hạ trần, tối đa
+    trần platform (`budget_ceilings.max_*`)."""
 
     max_model_steps: int | None = Field(default=None, ge=1)
     max_tokens: int | None = Field(default=None, ge=1)
 
 
 class AgentBudgetCeilings(ContractModel):
-    """Trần chung hiệu lực của một run (env ∩ thiết lập org): giới hạn trên của thanh trượt trong editor."""
+    """Giới hạn của thanh trượt budget trong editor: `max_*` = trần platform (`CAI_AGENT_MAX_*_CEILING`), `default_*` = trần
+    một run của agent này khi không đặt riêng (trần chung env ∩ thiết lập org; agent có tool máy tính dùng trần máy tính)."""
 
     max_model_steps: int
     max_tokens: int
+    default_max_model_steps: int
+    default_max_tokens: int
 
 
 class AgentConfigurationView(ContractModel):

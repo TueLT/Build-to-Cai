@@ -118,8 +118,8 @@ class Interaction(_Model):
 
 
 class AgentBudget(_Model):
-    """Budget một run riêng của agent (Spec 036): `max_model_steps` / `max_tokens` (token vào + ra). Chỉ hạ trần:
-    giá trị hiệu lực = min(env, thiết lập org, giá trị này). Validator kiểm không vượt trần env để lỗi rõ ràng."""
+    """Budget một run riêng của agent (Spec 036, Spec 170 §13): `max_model_steps` / `max_tokens` (token vào + ra). Thay trần
+    chung của một run cho agent này (nâng hoặc hạ); validator kiểm không vượt trần platform (`CAI_AGENT_MAX_*_CEILING`)."""
 
     max_model_steps: int | None = Field(default=None, ge=1)
     max_tokens: int | None = Field(default=None, ge=1)
@@ -190,7 +190,8 @@ class AgentMember(_Model):
     disabled: bool = False
     # Spec 019: agent là moderator của tranh luận có điều phối; không khai = hoạt động như Spec 015.
     interaction: Interaction | None = None
-    # Spec 036: budget một run riêng của agent (chỉ hạ trần env/org); không khai = dùng trần chung.
+    # Spec 036, Spec 170 §13: budget một run riêng của agent (nâng hoặc hạ tới trần platform); không khai = trần mặc
+    # định của agent (trần chung; agent có tool máy tính dùng trần máy tính).
     budget: AgentBudget | None = None
     # Spec 039: phạm vi tài nguyên theo connector (`connector_id` của danh mục → đọc/ghi). Tool khai một lần trong
     # tools.yaml; quyền theo tài nguyên gắn với agent, platform tính phạm vi hiệu lực mỗi lần gọi.

@@ -251,6 +251,61 @@ def tree_reserve_from_env() -> tuple[int, int]:
     return steps, tokens
 
 
+# --- Trần riêng của agent và agent dùng máy tính (Spec 170 §13) ---
+
+# Mỗi thao tác trên trình duyệt/desktop thường là một lượt model, nên trần chung (16 lượt) dừng agent sau ~16 thao tác dù
+# Spec 172 cho 300 thao tác mỗi run. Mặc định máy tính đủ cho việc nhiều trang (mở, đọc, điền vài form, gửi: 20–60 lượt);
+# trần platform cho phép Template nâng tới ~2,5 thao tác mỗi lượt của 300 thao tác. Token theo ~25k vào mỗi lượt (cây trang
+# rút gọn + ảnh chụp, phần lớn đã cache); thời gian theo ~15–30 giây mỗi lượt (model + thao tác + mở máy).
+DEFAULT_AGENT_MAX_MODEL_STEPS_CEILING = 120
+DEFAULT_AGENT_MAX_TOKENS_CEILING = 3_000_000
+DEFAULT_AGENT_MAX_SECONDS_CEILING = 3600
+DEFAULT_COMPUTER_RUN_MAX_MODEL_STEPS = 80
+DEFAULT_COMPUTER_RUN_MAX_TOKENS = 2_000_000
+
+
+@dataclass(frozen=True)
+class AgentLimitCeilings:
+    """Trần platform cho `budget` của agent và trần một run mặc định của agent có tool máy tính (Spec 170 §13)."""
+
+    steps: int = DEFAULT_AGENT_MAX_MODEL_STEPS_CEILING
+    tokens: int = DEFAULT_AGENT_MAX_TOKENS_CEILING
+    seconds: int = DEFAULT_AGENT_MAX_SECONDS_CEILING
+    computer_steps: int = DEFAULT_COMPUTER_RUN_MAX_MODEL_STEPS
+    computer_tokens: int = DEFAULT_COMPUTER_RUN_MAX_TOKENS
+
+
+def agent_limit_ceilings_from_env() -> AgentLimitCeilings:
+    """`CAI_AGENT_MAX_MODEL_STEPS_CEILING` / `CAI_AGENT_MAX_TOKENS_CEILING`: `budget` của agent trong Template nâng hoặc hạ
+    trần một run tới tối đa mức này; `CAI_AGENT_MAX_SECONDS_CEILING`: thời gian cây tối đa khi cây có agent như vậy.
+    `CAI_COMPUTER_RUN_MAX_MODEL_STEPS` / `CAI_COMPUTER_RUN_MAX_TOKENS`: trần một run của agent có tool `browser` hoặc
+    `computer` mà không khai `budget`. Trần platform không nhỏ hơn trần chung; mặc định máy tính không vượt trần platform."""
+    run_steps, _ = run_budgets_from_env()
+    run_tokens, _, tree_seconds = token_time_budgets_from_env()
+    limits = AgentLimitCeilings(
+        steps=positive_number("CAI_AGENT_MAX_MODEL_STEPS_CEILING", integer=True,
+                              default=str(DEFAULT_AGENT_MAX_MODEL_STEPS_CEILING)),
+        tokens=positive_number("CAI_AGENT_MAX_TOKENS_CEILING", integer=True, default=str(DEFAULT_AGENT_MAX_TOKENS_CEILING)),
+        seconds=positive_number("CAI_AGENT_MAX_SECONDS_CEILING", integer=True,
+                                default=str(DEFAULT_AGENT_MAX_SECONDS_CEILING)),
+        computer_steps=positive_number("CAI_COMPUTER_RUN_MAX_MODEL_STEPS", integer=True,
+                                       default=str(DEFAULT_COMPUTER_RUN_MAX_MODEL_STEPS)),
+        computer_tokens=positive_number("CAI_COMPUTER_RUN_MAX_TOKENS", integer=True,
+                                        default=str(DEFAULT_COMPUTER_RUN_MAX_TOKENS)))
+    for ceiling, shared, names in ((limits.steps, run_steps, "CAI_AGENT_MAX_MODEL_STEPS_CEILING/CAI_RUN_MAX_MODEL_STEPS"),
+                                   (limits.tokens, run_tokens, "CAI_AGENT_MAX_TOKENS_CEILING/CAI_RUN_MAX_TOKENS"),
+                                   (limits.seconds, tree_seconds,
+                                    "CAI_AGENT_MAX_SECONDS_CEILING/CAI_RUN_TREE_MAX_SECONDS")):
+        if ceiling < shared:
+            first, second = names.split("/")
+            raise ConfigurationError(f"{first} không được nhỏ hơn {second}")
+    if limits.computer_steps > limits.steps:
+        raise ConfigurationError("CAI_COMPUTER_RUN_MAX_MODEL_STEPS không được vượt CAI_AGENT_MAX_MODEL_STEPS_CEILING")
+    if limits.computer_tokens > limits.tokens:
+        raise ConfigurationError("CAI_COMPUTER_RUN_MAX_TOKENS không được vượt CAI_AGENT_MAX_TOKENS_CEILING")
+    return limits
+
+
 # --- Context gọn và trọng số token cache (Spec 041) ---
 
 # Giá đọc cache / giá token vào thường của model trong `configs/models.json` (GPT-5.6: 0,1×, tài liệu prompt caching

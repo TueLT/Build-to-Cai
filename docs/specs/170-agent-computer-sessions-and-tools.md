@@ -237,6 +237,8 @@ có câu tiếng Việt + tiếng Anh cho UI và câu hướng dẫn cho model.
 | `CAI_AGENTCORE_REGION`, `CAI_AGENTCORE_BROWSER_ID`, `CAI_COMPUTER_EGRESS_PROXY` | — | backend `agentcore` |
 | `CAI_ECS_CLUSTER`, `CAI_ECS_DESKTOP_TASK_DEFINITION`, `CAI_ECS_SUBNETS`, `CAI_ECS_SECURITY_GROUPS` | — | backend `ecs` |
 | `CAI_KMS_KEY_ID`, `CAI_LOCAL_ENVELOPE_KEY` (Spec 121 §2) | — | §4 |
+| `CAI_COMPUTER_RUN_MAX_MODEL_STEPS` / `CAI_COMPUTER_RUN_MAX_TOKENS` | 80 / 2000000 | §13 |
+| `CAI_AGENT_MAX_MODEL_STEPS_CEILING` / `_TOKENS_CEILING` / `_SECONDS_CEILING` | 120 / 3000000 / 3600 | §13 |
 
 ## 12. Máy tính cá nhân nối vào (thiết kế, không làm round 1)
 
@@ -246,6 +248,30 @@ khi người bật và duyệt. Hướng cho cAI: app helper desktop (Windows/ma
 và trace dùng lại nguyên. Mặc định mọi hành động cần duyệt, người thu hồi bất cứ lúc nào, không bao giờ dùng hồ sơ
 trình duyệt chính của người. Cần ký code và phát hành app: để sau khi máy cloud ổn định (kế hoạch bước 5).
 
+## 13. Ngân sách run của agent dùng máy tính
+
+Trần chung của một run (Spec 036: 16 lượt model, 400k token; cây 48 lượt, 1,2M token, 900 giây) hợp với hội thoại. Mỗi
+thao tác trên trang thường là một lượt model, nên với trần chung agent dừng sau khoảng 16 thao tác dù §5 cho 300 thao tác
+mỗi run. Quyết định theo phê duyệt chung của owner (21/10), từ đề xuất của bước 4 (Spec 125 §6):
+
+- Agent có tool `browser` hoặc `computer` không khai `budget` dùng trần một run của máy tính:
+  `CAI_COMPUTER_RUN_MAX_MODEL_STEPS` (80) và `CAI_COMPUTER_RUN_MAX_TOKENS` (2.000.000), không thấp hơn trần chung.
+  80 lượt đủ cho việc nhiều trang (mở, đọc, điền vài form, gửi thường 20–60 lượt).
+- `budget` của agent trong Template thay trần một run của agent đó, nâng hoặc hạ, tới trần platform
+  `CAI_AGENT_MAX_MODEL_STEPS_CEILING` (120, khoảng 2,5 thao tác mỗi lượt của 300 thao tác) và
+  `CAI_AGENT_MAX_TOKENS_CEILING` (3.000.000, khoảng 25k token vào mỗi lượt, phần lớn đã cache). Validator Template báo lỗi
+  khi vượt; editor agent kéo tới trần platform và hiện mức mặc định của agent.
+- Cây run nới theo agent rộng nhất của Template đã pin: lượt cây ≥ trần chung của run gốc + trần của agent đó + dự trữ;
+  token tương tự; thời gian cây tăng cùng tỉ lệ lượt (trần agent / trần chung), tối đa `CAI_AGENT_MAX_SECONDS_CEILING`
+  (3600 giây; mỗi lượt máy tính ~15–30 giây gồm model, thao tác và mở máy). Recursion limit của LangGraph theo agent dài
+  nhất, để budget lượt luôn chặn trước.
+- Chi phí vẫn có trần: hạn mức tháng của org (Spec 122) và giới hạn thao tác của Spec 172. Không có pool hay số liệu đo
+  thật: các mặc định là điểm xuất phát, operator chỉnh theo `npm run usage:report` (Spec 036 §4).
+
+Code: `agents/run_limits.py` (trần theo agent, cây nới), `runtime_config.agent_limit_ceilings_from_env`, `tree_limits` và
+recursion limit trong `harness/coordination/runner.py`, `template/validate.py` (`_budget_issues`),
+`task_services/agent_configuration.py` (`budget_ceilings` có `default_*`), `AgentTuningFields.tsx`.
+
 ## Kiểm thử
 
 - Unit: crypto (local provider, AAD sai → lỗi), mapper provider, phân loại (Spec 172), parse cây accessibility.
@@ -254,3 +280,5 @@ trình duyệt chính của người. Cần ký code và phát hành app: để 
 - Desktop thật (Xvfb + openbox + l3afpad): mở soạn thảo, gõ, lưu, `computer_export_file` (G2).
 - DB: vòng đời phiên, lease, bộ quét, xoá hồ sơ.
 - Vòng lặp agent với scripted model và fixture hai provider (G6).
+- Ngân sách (§13): trần theo agent (máy tính, `budget` nâng/hạ, trần platform), cây nới theo agent rộng nhất, validator
+  Template, `budget_ceilings` của editor (`tests/unit/test_run_budgets.py`, `tests/integration/test_template_changes.py`).

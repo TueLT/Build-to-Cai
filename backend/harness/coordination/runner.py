@@ -20,7 +20,7 @@ import threading
 import time
 from collections.abc import Callable, Mapping
 from contextlib import nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -42,12 +42,13 @@ from runtime_config import (
     DEFAULT_CONTEXT_CHILD_EVIDENCE_CHARS, DEFAULT_CONTEXT_CLEAR_TRIGGER_CHARS, DEFAULT_CONTEXT_KEEP_TOOL_RESULTS,
     reasoning_summary_max_chars, reasoning_summary_mode, model_protocol, DEFAULT_MODEL_PROTOCOL,
     upload_table_preview_rows, RetrievalSettings, retrieval_settings, ProviderRetrySettings, provider_retry_settings,
-    history_compaction_enabled,
+    history_compaction_enabled, AgentLimitCeilings, agent_limit_ceilings_from_env,
 )
 
 from agents.effective import agent_model_binding, effective_registry
 from agents.catalog import effective_tools
 from agents.registry import AgentRegistry, UnknownModelRef, fallback_chain
+from agents.run_limits import agent_run_limits, widened_tree
 from agents.snapshot import GRAPH_VERSION, RuntimeSnapshot, SnapshotAgentRegistry
 from persistence.run_configs import (
     GraphVersionRetired, MissingRunConfiguration, PgPinnedRunStore, PgTreeBudget, load_snapshot,
@@ -318,6 +319,8 @@ class RunnerSettings:
     tree_max_seconds: int = DEFAULT_RUN_TREE_MAX_SECONDS
     tree_reserve_steps: int = DEFAULT_RUN_TREE_RESERVE_STEPS
     tree_reserve_tokens: int = DEFAULT_RUN_TREE_RESERVE_TOKENS
+    # Spec 170 §13: trần platform cho `budget` của agent và trần mặc định của agent có tool máy tính.
+    agent_limits: AgentLimitCeilings = field(default_factory=AgentLimitCeilings)
     # Spec 041: trọng số token vào đã cache trong ngân sách; context gọn (kết quả tool giữ nguyên, trích evidence con).
     cached_input_weight: float = DEFAULT_BUDGET_CACHED_INPUT_WEIGHT
     context_keep_tool_results: int = DEFAULT_CONTEXT_KEEP_TOOL_RESULTS
@@ -380,6 +383,7 @@ class RunnerSettings:
             tree_max_seconds=tree_max_seconds,
             tree_reserve_steps=reserve_steps,
             tree_reserve_tokens=reserve_tokens,
+            agent_limits=agent_limit_ceilings_from_env(),
             cached_input_weight=cached_input_weight(),
             context_keep_tool_results=keep_results,
             context_child_evidence_chars=child_chars,
@@ -904,20 +908,17 @@ def run_activity(engine, settings: RunnerSettings, *, tree_budget: int | None = 
 
 def tree_limits(settings: RunnerSettings, snapshot: RuntimeSnapshot) -> TreeLimits:
     """Ngân sách cây của run (Spec 036): giá trị org đã pin trong snapshot, thiếu thì env của worker; phần dự trữ cho run
-    gốc lấy từ env (không pin)."""
-    return TreeLimits(steps=snapshot.tree_max_model_steps or settings.tree_max_model_steps,
-                      tokens=snapshot.tree_max_tokens or settings.tree_max_tokens,
-                      seconds=snapshot.tree_max_seconds or settings.tree_max_seconds,
-                      reserve_steps=settings.tree_reserve_steps, reserve_tokens=settings.tree_reserve_tokens,
-                      cached_input_weight=settings.cached_input_weight)
-
-
-def agent_run_limits(config, steps: int, tokens: int) -> tuple[int, int]:
-    """Trần một run của agent (Spec 036): min(env/org đã pin, `budget` Template của agent)."""
-    budget = getattr(config, "budget", None)
-    if budget is None:
-        return steps, tokens
-    return (min(steps, budget.max_model_steps or steps), min(tokens, budget.max_tokens or tokens))
+    gốc lấy từ env (không pin). Template có agent chạy dài hơn trần chung (agent máy tính, `budget` nâng trần) thì cây nới
+    theo agent rộng nhất (Spec 170 §13)."""
+    steps, tokens, seconds = widened_tree(
+        snapshot.agents, steps=snapshot.tree_max_model_steps or settings.tree_max_model_steps,
+        tokens=snapshot.tree_max_tokens or settings.tree_max_tokens,
+        seconds=snapshot.tree_max_seconds or settings.tree_max_seconds,
+        run_steps=snapshot.max_model_steps or settings.max_model_steps, run_tokens=snapshot.max_tokens or settings.max_tokens,
+        reserve_steps=settings.tree_reserve_steps, reserve_tokens=settings.tree_reserve_tokens,
+        ceilings=settings.agent_limits)
+    return TreeLimits(steps=steps, tokens=tokens, seconds=seconds, reserve_steps=settings.tree_reserve_steps,
+                      reserve_tokens=settings.tree_reserve_tokens, cached_input_weight=settings.cached_input_weight)
 
 
 def provider_router(settings: RunnerSettings, provider_client: Any, tracer: AnyTracer = NOOP_TRACER,
@@ -1099,10 +1100,13 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
             raise MissingRunConfiguration("snapshot không pin Template version; cần tạo request mới")
         registry = SnapshotAgentRegistry(snapshot)
         # Ngân sách (lượt model, token, thời gian) và tóm tắt suy nghĩ: giá trị org đã pin (Spec 033, 036), thiếu thì env
-        # của worker; Template có thể hạ trần một run theo agent (`budget`).
+        # của worker; trần một run theo agent: `budget` của Template, agent máy tính dùng trần máy tính (Spec 170 §13).
         steps = snapshot.max_model_steps or settings.max_model_steps
         run_tokens = snapshot.max_tokens or settings.max_tokens
-        recursion_limit = recursion_limit_for(steps)
+        # Recursion limit theo agent chạy dài nhất của snapshot, để budget lượt của agent máy tính chặn trước LangGraph.
+        recursion_limit = recursion_limit_for(max(
+            (agent_run_limits(agent, steps, run_tokens, settings.agent_limits)[0] for agent in snapshot.agents),
+            default=steps))
         limits = tree_limits(settings, snapshot)
         tree_budget = PgTreeBudget(engine, limits)
         if limits == default_limits:
@@ -1208,7 +1212,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
             knowledge_tools = KNOWLEDGE_TOOL_IDS.intersection(bound)
             files_tools = FILES_TOOL_IDS.intersection(bound)
             knowledge = traced(sources.knowledge_port(config.agent_id)) if knowledge_tools else None
-            agent_steps, agent_tokens = agent_run_limits(config, steps, run_tokens)
+            agent_steps, agent_tokens = agent_run_limits(config, steps, run_tokens, settings.agent_limits)
             return tracer.wrap_graph(build_agent_graph(
                 model=model, checkpointer=checkpointer, effect=effect, effect_catalog=effect_catalog,
                 evidence_rules=evidence_rules, context_loader=context_loader, max_model_steps=agent_steps,

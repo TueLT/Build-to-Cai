@@ -2583,9 +2583,14 @@ export interface components {
     };
     /**
      * AgentBudgetCeilings
-     * @description Trần chung hiệu lực của một run (env ∩ thiết lập org): giới hạn trên của thanh trượt trong editor.
+     * @description Giới hạn của thanh trượt budget trong editor: `max_*` = trần platform (`CAI_AGENT_MAX_*_CEILING`), `default_*` = trần
+     * một run của agent này khi không đặt riêng (trần chung env ∩ thiết lập org; agent có tool máy tính dùng trần máy tính).
      */
     AgentBudgetCeilings: {
+      /** Default Max Model Steps */
+      default_max_model_steps: number;
+      /** Default Max Tokens */
+      default_max_tokens: number;
       /** Max Model Steps */
       max_model_steps: number;
       /** Max Tokens */
@@ -2593,8 +2598,9 @@ export interface components {
     };
     /**
      * AgentBudgetValue
-     * @description Trần riêng của agent cho một run (Spec 036): `max_model_steps` = số lượt gọi model, `max_tokens` = token vào + ra.
-     * Không khai một trường = dùng trần chung. Chỉ hạ trần: hiệu lực = min(env, thiết lập org, giá trị này).
+     * @description Trần riêng của agent cho một run (Spec 036, Spec 170 §13): `max_model_steps` = số lượt gọi model, `max_tokens` =
+     * token vào + ra. Không khai một trường = trần mặc định của agent (`budget_ceilings.default_*`). Nâng hoặc hạ trần, tối đa
+     * trần platform (`budget_ceilings.max_*`).
      */
     AgentBudgetValue: {
       /** Max Model Steps */
