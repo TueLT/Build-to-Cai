@@ -386,6 +386,16 @@ def test_google_tools_are_limited_to_the_agent_folders(loaded, monkeypatch):
     assert not any(effect.startswith("sheet_") for effect in members[A05].effects)
     # A01 đọc cả cây GSM nhưng chỉ ghi vào nơi nộp phương án / báo cáo; không agent nào ghi vào quy định chung.
     assert "QUY_DINH_CHUNG" not in set().union(*map(set, WRITE_FOLDERS.values()))
+    # Spec 047 (AB-23): agent không tự khai phạm vi (trợ lý quản trị, agent tạo sau từ form) dùng mặc định của Template:
+    # đọc cả cây GSM như A01, chỉ ghi vào 08. Báo cáo.
+    read_params = McpParams.model_validate(bindings[sorted(drive(A01))[0]].params)
+    write_params = McpParams.model_validate(bindings[sorted(WRITE_TOOLS)[0]].params)
+    for agent_id in (PA, "agent-moi-tao"):
+        assert agent_id not in members or not members[agent_id].connector_scopes
+        read = effective_scope(template, agent_id, read_params, directory_entry(read_params))
+        write = effective_scope(template, agent_id, write_params, directory_entry(write_params))
+        assert (read.values, read.layers) == (ids(["ROOT"]), ("default",))
+        assert (write.values, write.layers) == (ids(["BAO_CAO"]), ("default",))
 
 
 def test_models_are_separate_per_role_and_switchable_in_catalog(loaded):

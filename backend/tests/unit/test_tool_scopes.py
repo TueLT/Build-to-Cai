@@ -1,4 +1,5 @@
-"""Spec 039: tool khai một lần, phạm vi tài nguyên theo agent, platform tính phạm vi hiệu lực mỗi lần gọi.
+"""Spec 039: tool khai một lần, phạm vi tài nguyên theo agent, platform tính phạm vi hiệu lực mỗi lần gọi. Spec 047:
+phạm vi mặc định của Template (`default_scopes`) cho agent không tự khai.
 
 Không DB, không MCP server thật: resolver thuần (`integrations.tool_scopes`), gate (`McpToolGateway`, `call_tool` bị
 thay để bắt header gửi đi), validate/cảnh báo Template, danh mục connector, round-trip nội dung/export.
@@ -45,9 +46,9 @@ def member(member_id: str, scopes: dict | None = None, **extra) -> AgentMember:
                        model_ref="model-specialist", instructions="test", connector_scopes=scopes or {}, **extra)
 
 
-def template(*agents: AgentMember, tools=(), manifests=(), effects=()) -> Template:
+def template(*agents: AgentMember, tools=(), manifests=(), effects=(), default_scopes=None) -> Template:
     return Template(format_version=2, template_id="t039", org_id="org-t039", name="Spec 039", agents=agents,
-                    tools=tools, tool_manifests=manifests, effects=effects)
+                    tools=tools, tool_manifests=manifests, effects=effects, default_scopes=default_scopes or {})
 
 
 @pytest.fixture
@@ -136,6 +137,59 @@ def test_misconfiguration_fails_closed(folders, monkeypatch):
     with pytest.raises(McpCallError) as error:
         effective_scope(SCOPED, CHILD, READ, ENTRY)
     assert error.value.code == "config_error" and "T039_TRAM" in error.value.message
+
+
+# --- Spec 047: phạm vi mặc định của Template cho agent không tự khai ---
+
+
+DEFAULTED = template(
+    member(CHILD, {GOOGLE: ConnectorScope(read=env("CHUNG", "TRAM"), write=env("TRAM"))}),
+    member(BARE),
+    default_scopes={GOOGLE: ConnectorScope(read=env("ROOT"), write=env("BAO_CAO"))},
+)
+
+
+def test_agent_without_own_entry_uses_template_default(folders):
+    read, write = effective_scope(DEFAULTED, BARE, READ, ENTRY), effective_scope(DEFAULTED, BARE, WRITE, ENTRY)
+    assert (read.values, read.layers) == (("id-root",), ("default",))
+    assert (write.values, write.layers) == (("id-bao_cao",), ("default",))
+    # Agent không có trong Template (vừa xóa) cũng chỉ có mặc định, không bao giờ không giới hạn.
+    assert effective_scope(DEFAULTED, "agent-la", READ, ENTRY).values == ("id-root",)
+
+
+def test_own_entry_replaces_default_without_intersecting(folders):
+    """Mục riêng thay hẳn mặc định: CHUNG/TRAM không nằm dưới ROOT theo id, giao sẽ rỗng (lỗi của Spec 039)."""
+    scope = effective_scope(DEFAULTED, CHILD, READ, ENTRY)
+    assert (scope.values, scope.layers) == (("id-chung", "id-tram"), ("agent",))
+    assert effective_scope(DEFAULTED, CHILD, WRITE, ENTRY).values == ("id-tram",)
+
+
+def test_empty_default_mode_denies_and_default_alone_opts_the_connector_in(folders):
+    read_only = template(member(BARE), default_scopes={GOOGLE: ConnectorScope(read=env("CHUNG"))})
+    assert effective_scope(read_only, BARE, READ, ENTRY).values == ("id-chung",)
+    with pytest.raises(ScopeDenied) as denied:
+        effective_scope(read_only, BARE, WRITE, ENTRY)
+    assert denied.value.code == "scope_denied"
+    with pytest.raises(McpCallError) as error:
+        effective_scope(read_only, BARE, READ, NO_SCOPE_ENTRY)
+    assert error.value.code == "config_error" and error.value.field == "default_scopes"
+
+
+def test_default_is_intersected_with_legacy_binding_scope(folders):
+    legacy = McpParams(server_ref=SERVER, remote_tool="drive_read", risk_tier="RX", allowed_folders=env("ROOT", "XE"))
+    scope = effective_scope(DEFAULTED, BARE, legacy, ENTRY)
+    assert (scope.values, scope.layers) == (("id-root",), ("binding", "default"))
+
+
+def test_changing_a_default_needs_configure_on_agents_that_use_it():
+    """Spec 047: màn Template đổi mặc định của connector → `agent.configure` trên agent dùng connector mà không tự khai."""
+    from task_services.template_config import _default_scope_agents
+
+    base = gateway_template(member(BARE, tools=("drive_read",)), member(OTHER), member(
+        CHILD, {GOOGLE: ConnectorScope(read=["x"])}, tools=("drive_read",)))
+    updated = base.model_copy(update={"default_scopes": {GOOGLE: ConnectorScope(read=["y"])}})
+    assert _default_scope_agents(base, updated) == [BARE]  # OTHER không dùng Google, CHILD có phạm vi riêng
+    assert _default_scope_agents(updated, updated) == []
 
 
 def test_directory_declares_scope_kind_and_header():
@@ -290,6 +344,22 @@ def test_scope_issues_need_directory_support(monkeypatch, tmp_path):
         tpl.tools[0].model_copy(update={"params": {**tpl.tools[0].params, "allowed_folders": ["f1"]}}),
         tpl.tools[1])})
     assert [issue.path for issue in scope_issues(legacy)] == ["tools[0].params.allowed_folders"]
+
+
+def test_default_scopes_need_directory_support_and_a_tool_of_the_connector(monkeypatch, tmp_path):
+    tpl = gateway_template(member(BARE, tools=("drive_read",))).model_copy(
+        update={"default_scopes": {GOOGLE: ConnectorScope(read=["x"])}})
+    use_directory(monkeypatch, tmp_path, {GOOGLE: URL})
+    assert scope_issues(tpl) == []
+    assert not any("default_scopes" in str(issue) for issue in template_warnings(tpl))
+    use_directory(monkeypatch, tmp_path, {GOOGLE: URL},
+                  **{GOOGLE: {k: v for k, v in GOOGLE_ENTRY.items() if k != "resource_scope"}})
+    assert [str(issue) for issue in scope_issues(tpl)] == [
+        f"template.yaml: default_scopes.{GOOGLE}: connector '{GOOGLE}' không khai resource_scope trong danh mục "
+        "connector của deployment: không giới hạn phạm vi được"]
+    unused = template(member(BARE), default_scopes={GOOGLE: ConnectorScope(read=["x"])})
+    assert [str(issue) for issue in template_warnings(unused)] == [
+        f"template.yaml: default_scopes.{GOOGLE}: Template không có tool nào của connector '{GOOGLE}'"]
 
 
 def test_content_without_scopes_keeps_digest_shape_and_round_trips(tmp_path):

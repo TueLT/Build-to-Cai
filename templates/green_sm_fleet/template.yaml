@@ -27,3 +27,9 @@ slots:
   ke_hoach: {type: drive_folder, description: "07. Kế hoạch - Phương án"}
   phuong_an: {type: drive_folder, description: "07. Kế hoạch - Phương án › Phương án đã trình"}
   bao_cao: {type: drive_folder, description: "08. Báo cáo"}
+# Spec 047: agent không tự khai phạm vi Drive (agent tạo sau này từ form, trợ lý quản trị khi được gắn tool Drive) đọc cả
+# cây GSM như A01 và chỉ ghi vào 08. Báo cáo (ghi vẫn qua duyệt). A01–A05 giữ phạm vi riêng trong file agent.
+default_scopes:
+  google-workspace:
+    read: ["slot:drive_root"]
+    write: ["slot:bao_cao"]

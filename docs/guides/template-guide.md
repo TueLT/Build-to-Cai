@@ -229,11 +229,23 @@ connector_scopes:
   dùng `connector_scopes` được (seed báo lỗi).
 - Platform tính phạm vi hiệu lực **mỗi lần gọi** theo agent đang gọi (giao với `allowed_folders` của binding nếu còn) và
   gửi cho server; model không sửa được. Agent đã khai connector mà thiếu `write` → không ghi được; rỗng → từ chối.
-- Template đã khai phạm vi cho một connector ở bất kỳ agent nào thì agent **không khai** (kể cả agent tạo từ UI) bị từ
-  chối khi gọi tool của connector đó (`scope_required`) — thêm `connector_scopes` cho agent đó.
+- **Phạm vi mặc định (Spec 047):** `default_scopes` trong `template.yaml`, cùng dạng (nhận `slot:NAME`), áp cho agent không
+  khai `connector_scopes` của connector đó, kể cả agent tạo sau từ UI hoặc trợ lý quản trị. Mục riêng của agent thay hẳn
+  mặc định (không giao). Sửa được ở màn Template, `template_update` của trợ lý quản trị (`template.yaml`), và ở tab Cấu
+  hình của hồ sơ agent (chọn tham chiếu mặc định, nút **Dùng mặc định**).
+
+  ```yaml
+  default_scopes:
+    google-workspace:
+      read: ["slot:drive_root"]
+      write: ["slot:bao_cao"]
+  ```
+- Không có mặc định mà Template đã khai phạm vi cho một connector ở bất kỳ agent nào thì agent **không khai** (kể cả agent
+  tạo từ UI) bị từ chối khi gọi tool của connector đó (`scope_required`) — thêm `connector_scopes` cho agent đó hoặc khai
+  `default_scopes`.
 - Agent con chỉ dùng phạm vi của chính nó (phạm vi agent cha không truyền xuống); người chạy vẫn cần `agent.execute` trên
   cả chuỗi.
-- Trình sửa ở tab Cấu hình của hồ sơ agent (trang Thành viên) sửa được phạm vi: đọc chọn trong các tham chiếu Template đã khai cho connector, ghi chỉ thu hẹp.
+- Trình sửa ở tab Cấu hình của hồ sơ agent (trang Thành viên) sửa được phạm vi: đọc chọn trong các tham chiếu Template đã khai cho connector, ghi chỉ thu hẹp (hoặc chọn phạm vi ghi mặc định).
 
 ### 4.3a. `interaction` — agent điều phối tranh luận (Spec 019)
 

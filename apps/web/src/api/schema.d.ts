@@ -3926,15 +3926,21 @@ export interface components {
     /**
      * ConnectorScopeOption
      * @description Lựa chọn phạm vi trong editor (Spec 039): đọc chọn trong các tham chiếu Template đã khai cho connector; ghi chỉ
-     * thu hẹp được trong phạm vi ghi hiện có của agent (editor không sửa effect nên không mở rộng quyền ghi).
+     * thu hẹp được trong phạm vi ghi hiện có của agent hoặc phạm vi ghi mặc định của Template (Spec 047).
      */
     ConnectorScopeOption: {
       /** Connector Id */
       connector_id: string;
+      default?: components["schemas"]["ConnectorScopeView"] | null;
       /** Kind */
       kind?: string | null;
       /** Read Refs */
       read_refs?: string[];
+      /**
+       * Uses Default
+       * @default false
+       */
+      uses_default?: boolean;
       /** Write Refs */
       write_refs?: string[];
     };
@@ -7436,6 +7442,13 @@ export interface components {
       corpora?: {
           [key: string]: unknown;
         }[] | null;
+      /**
+       * Default Scopes
+       * @description Spec 047: phạm vi mặc định theo connector; cần agent.configure trên agent bị ảnh hưởng
+       */
+      default_scopes?: {
+        [key: string]: unknown;
+      } | null;
       /** Description */
       description?: string | null;
       /** Effects */
@@ -8472,6 +8485,10 @@ export interface components {
       corpora: {
           [key: string]: unknown;
         }[];
+      /** Default Scopes */
+      default_scopes?: {
+        [key: string]: unknown;
+      };
       /** Description */
       description: string;
       /** Effects */

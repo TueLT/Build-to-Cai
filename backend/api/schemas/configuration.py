@@ -88,12 +88,16 @@ class ConnectorScopeView(ContractModel):
 
 class ConnectorScopeOption(ContractModel):
     """Lựa chọn phạm vi trong editor (Spec 039): đọc chọn trong các tham chiếu Template đã khai cho connector; ghi chỉ
-    thu hẹp được trong phạm vi ghi hiện có của agent (editor không sửa effect nên không mở rộng quyền ghi)."""
+    thu hẹp được trong phạm vi ghi hiện có của agent hoặc phạm vi ghi mặc định của Template (Spec 047)."""
 
     connector_id: OpaqueId
     kind: str | None = None
     read_refs: list[str] = Field(default_factory=list)
     write_refs: list[str] = Field(default_factory=list)
+    # Spec 047: phạm vi mặc định của Template cho connector (None = không có); `uses_default` = agent chưa có mục riêng
+    # nên đang dùng mặc định. Tham chiếu mặc định nằm trong `read_refs`/`write_refs`.
+    default: ConnectorScopeView | None = None
+    uses_default: bool = False
 
 
 ReasoningEffort = Literal["minimal", "low", "medium", "high"]

@@ -12,6 +12,8 @@ backend; không gọi Google/OpenAI.
    (không ghi); cho phép → ghi đúng một lần, kết quả có dữ liệu hoàn tác.
 4. Spec 039: cùng luồng với phạm vi khai ở agent (`connector_scopes`, binding không khai `allowed_folders`): server nhận
    phạm vi đọc/ghi của agent; agent không có phạm vi ghi → bị từ chối trước khi gọi (`scope_denied`), có audit.
+   Spec 047: cùng luồng với phạm vi mặc định của Template (`default_scopes`, agent không khai): agent tạo bằng API dùng
+   mặc định; màn cấu hình hiện mặc định, sửa thành mục riêng rồi "Dùng mặc định" trở lại (AB-23).
 5. Corpus Drive `indexed` (RAG cơ bản, tài liệu tĩnh): làm mới nạp snapshot rồi ingest vào pgvector (embedder giả);
    lệnh ingest một lần (`npm run google:ingest`) đọc snapshot đã nạp, không gọi lại Drive; corpus không nạp đầu run mà
    chỉ nằm trong danh sách corpus của knowledge_search.
@@ -93,10 +95,24 @@ def agent_scopes_yaml(write: bool) -> str:
     return "\n".join(lines) + "\n"
 
 
-def drive_template(tmp_path, *, agent_scopes: bool = False, write_scope: bool = True, indexed: bool = False):
+DEFAULT_SCOPES_YAML = f"""
+# Spec 047: agent không tự khai phạm vi Drive dùng phạm vi này.
+default_scopes:
+  google-workspace:
+    read: ["env:{FOLDER_ENV}"]
+    write: ["env:{FOLDER_ENV}"]
+"""
+
+
+def drive_template(tmp_path, *, agent_scopes: bool = False, write_scope: bool = True, indexed: bool = False,
+                   default_scopes: bool = False):
     directory = tmp_path / "_sample_b_drive"
     shutil.copytree(FIXTURE_TEMPLATES / "_sample_b", directory)
-    tools_yaml = TOOLS_YAML.replace(f', allowed_folders: ["env:{FOLDER_ENV}"]', "") if agent_scopes else TOOLS_YAML
+    unbound = agent_scopes or default_scopes
+    tools_yaml = TOOLS_YAML.replace(f', allowed_folders: ["env:{FOLDER_ENV}"]', "") if unbound else TOOLS_YAML
+    if default_scopes:
+        with open(directory / "template.yaml", "a", encoding="utf-8") as handle:
+            handle.write(DEFAULT_SCOPES_YAML)
     corpus_yaml = (CORPUS_YAML.replace("strategy: full_context\n    max_tokens: 4000",
                                        "strategy: indexed\n    top_k: 3\n    min_similarity: 0.1")
                    if indexed else CORPUS_YAML)
@@ -144,7 +160,7 @@ class DriveModel:
 @pytest.fixture
 def flow(request, api, engine, database_url, monkeypatch, tmp_path, google_fake_server):
     """`request.param` (tùy chọn, `indirect`): tham số của `drive_template` (Spec 039: `agent_scopes`, `write_scope`;
-    `indexed`)."""
+    Spec 047: `default_scopes`; `indexed`)."""
     client, headers = api
     fake = google_fake_server.workspace
     fake.data.reset()
@@ -287,9 +303,11 @@ def test_indexed_drive_corpus_ingests_once_and_is_retrieved_not_preloaded(flow, 
 
 
 AGENT_SCOPES = {"agent_scopes": True}
+DEFAULT_SCOPES = {"default_scopes": True}
 
 
-@pytest.mark.parametrize("flow", [{}, AGENT_SCOPES], indirect=True, ids=["binding-scope", "agent-scope"])
+@pytest.mark.parametrize("flow", [{}, AGENT_SCOPES, DEFAULT_SCOPES], indirect=True,
+                         ids=["binding-scope", "agent-scope", "template-default"])
 def test_google_read_tool_is_limited_to_binding_folders(flow, google_fake_server):
     client, headers, worker, _ = flow
     assert link_fake_account(google_fake_server, ORG_B).status_code == 303
@@ -395,7 +413,8 @@ def test_editor_edits_agent_scopes_within_template_catalog(flow, engine):
     scope = {"read": [f"env:{FOLDER_ENV}"], "write": [f"env:{FOLDER_ENV}"]}
     assert view["connector_scopes"] == {"google-workspace": scope}
     assert view["scope_options"] == [{"connector_id": "google-workspace", "kind": "folders",
-                                      "read_refs": [f"env:{FOLDER_ENV}"], "write_refs": [f"env:{FOLDER_ENV}"]}]
+                                      "read_refs": [f"env:{FOLDER_ENV}"], "write_refs": [f"env:{FOLDER_ENV}"],
+                                      "default": None, "uses_default": False}]
     fields = ("name", "description", "role", "instructions", "model_ref", "skill_ids", "tool_ids", "delegate_agent_ids")
 
     def save(scopes, version):
@@ -415,3 +434,58 @@ def test_editor_edits_agent_scopes_within_template_catalog(flow, engine):
     reopened = save({"google-workspace": {"read": [f"env:{FOLDER_ENV}"], "write": [f"env:{FOLDER_ENV}"]}},
                     after["version"])
     assert reopened.status_code == 422 and "thu hẹp" in reopened.json()["message"]
+
+
+@pytest.mark.parametrize("flow", [DEFAULT_SCOPES], indirect=True)
+def test_template_default_scope_covers_new_agents_and_editor_can_return_to_it(flow, engine, google_fake_server):
+    """Spec 047 (AB-23): agent không tự khai dùng phạm vi mặc định của Template, kể cả agent admin tạo sau; editor hiện
+    mặc định, sửa thành mục riêng (chỉ trong tham chiếu Template) và "Dùng mặc định" bỏ mục riêng."""
+    from integrations.tool_scopes import effective_scope
+    from integrations.mcp_directory import load_directory
+    from template.connectors import McpParams
+
+    client, headers, _, _ = flow
+    scope = {"read": [f"env:{FOLDER_ENV}"], "write": [f"env:{FOLDER_ENV}"]}
+    url = f"/api/v1/agents/{KB_RESEARCHER}/configuration"
+    view = client.get(url, headers=headers(ADMIN_B)).json()
+    assert view["connector_scopes"] == {}
+    assert view["scope_options"] == [{"connector_id": "google-workspace", "kind": "folders",
+                                      "read_refs": scope["read"], "write_refs": scope["write"], "default": scope,
+                                      "uses_default": True}]
+
+    # Agent admin tạo sau (form Agents) không khai phạm vi: dùng mặc định, không bị `scope_required`.
+    version = view["template_version"]
+    created = client.post("/api/v1/agents", headers=headers(ADMIN_B), json={
+        "expected_template_version": version, "member_id": "drive-helper", "display_name": "Trợ lý Drive",
+        "position": "Đọc tài liệu xe trên Drive", "supervisor_role": "org-admin", "instructions": "Đọc rồi tóm tắt.",
+        "tools": [READ_TOOL]})
+    assert created.status_code == 201, created.text
+    helper = client.get("/api/v1/agents/drive-helper/configuration", headers=headers(ADMIN_B)).json()
+    assert helper["scope_options"][0]["uses_default"] is True and helper["connector_scopes"] == {}
+    with engine.connect() as conn:
+        template = load_template(conn, ORG_B, current_pin(conn, ORG_B).version)
+    for tool_id in (READ_TOOL, WRITE_TOOL):
+        params = McpParams.model_validate(next(t for t in template.tools if t.tool_id == tool_id).params)
+        effective = effective_scope(template, "drive-helper", params, load_directory().get("google-workspace"))
+        assert (effective.values, effective.layers) == ((XE_FOLDER,), ("default",))
+
+    fields = ("name", "description", "role", "instructions", "model_ref", "skill_ids", "tool_ids", "delegate_agent_ids")
+
+    def save(scopes, current):
+        body = {key: current[key] for key in fields} | {"expected_version": current["version"], "connector_scopes": scopes}
+        return client.post(f"{url}-revisions", json=body, headers=headers(ADMIN_B) | {"Idempotency-Key": uuid4().hex})
+
+    view = client.get(url, headers=headers(ADMIN_B)).json()
+    widened = save({"google-workspace": {"read": ["folder-moi"], "write": []}}, view)
+    assert widened.status_code == 422 and "folder-moi" in widened.text
+    own = save({"google-workspace": {"read": scope["read"], "write": []}}, view)
+    assert own.status_code == 201, own.text
+    view = client.get(url, headers=headers(ADMIN_B)).json()
+    assert view["connector_scopes"] == {"google-workspace": {"read": scope["read"], "write": []}}
+    assert view["scope_options"][0]["uses_default"] is False and view["scope_options"][0]["default"] == scope
+    # Ghi mặc định vẫn chọn lại được (thuộc Template), và "Dùng mặc định" = bỏ mục của connector.
+    assert view["scope_options"][0]["write_refs"] == scope["write"]
+    back = save({}, view)
+    assert back.status_code == 201, back.text
+    view = client.get(url, headers=headers(ADMIN_B)).json()
+    assert view["connector_scopes"] == {} and view["scope_options"][0]["uses_default"] is True

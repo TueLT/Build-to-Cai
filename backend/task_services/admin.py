@@ -971,6 +971,9 @@ def template_files(template: Template) -> dict[str, Any]:
     files: dict[str, Any] = {
         TEMPLATE_FILE: {field: getattr(template, field) for field in TemplateMeta.model_fields},
     }
+    if template.default_scopes:  # Spec 047: khai trong template.yaml
+        files[TEMPLATE_FILE]["default_scopes"] = {connector: scope.model_dump(mode="json")
+                                                  for connector, scope in template.default_scopes.items()}
     for name, (_, field) in SECTION_FILES.items():
         value = getattr(template, field)
         files[name] = value.model_dump(mode="json") if field == "rules" else {

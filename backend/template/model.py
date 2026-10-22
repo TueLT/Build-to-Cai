@@ -835,6 +835,8 @@ class DefinitionMeta(_Model):
     name: NonEmpty
     description: str = ""
     slots: dict[SlotName, Slot] = Field(default_factory=dict)
+    # Spec 047: phạm vi mặc định theo connector cho agent không tự khai `connector_scopes` của connector đó.
+    default_scopes: dict[ConnectorId, ConnectorScope] = Field(default_factory=dict)
 
 
 class Template(TemplateMeta):
@@ -864,6 +866,9 @@ class Template(TemplateMeta):
     # Spec 068 §2: artifact dùng chung (`artifacts/`, tùy chọn). Rỗng thì không ghi, để Template cũ giữ nguyên nội
     # dung/digest; HTML nằm trong kho blob như file `assets/` của skill, ở đây chỉ manifest.
     artifacts: tuple[TemplateArtifact, ...] = ()
+    # Spec 047: phạm vi mặc định (`template.yaml`) cho agent không khai `connector_scopes` của connector. Rỗng thì không
+    # ghi, để Template cũ giữ nguyên nội dung/digest.
+    default_scopes: dict[ConnectorId, ConnectorScope] = Field(default_factory=dict)
     # Spec 063 §3 (C1) + Spec 068 §2: byte của file `scripts/`/`assets/` của skill và file `artifacts/` (sha256 → byte)
     # do loader đọc từ thư mục Template; không nằm trong nội dung (JSON) — lúc ghi version (`template.store`), byte vào kho
     # blob theo org. Template dựng từ DB không có byte (đã nằm trong kho).
@@ -899,4 +904,6 @@ class Template(TemplateMeta):
             value.pop("rooms", None)
         if not self.artifacts:
             value.pop("artifacts", None)
+        if not self.default_scopes:
+            value.pop("default_scopes", None)
         return value

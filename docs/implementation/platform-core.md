@@ -3732,3 +3732,46 @@ flowchart LR
 - Bỏ qua không lưu: tải lại trang thì thẻ của lượt đó hiện lại.
 - Routine chạy không người cần đồng ý `always` trước (không ai đồng ý hộ lúc không có người).
 - Thẻ ở lượt của routine vẫn có "Chỉ lần này" (chỉ dùng cho lượt nhắn tới của người đó, không cho lần chạy sau của routine).
+
+## 67. Phạm vi mặc định của Template cho agent không tự khai (Spec 047)
+
+[Spec 047](../specs/047-agent-resource-policy.md). Bổ sung §32 (Spec 039): Template khai `default_scopes` trong
+`template.yaml` (cùng dạng `connector_scopes`, nhận `slot:NAME` loại Drive). Agent không có mục riêng cho connector dùng mặc
+định thay vì bị `scope_required`, kể cả agent tạo sau (form Agents, trợ lý quản trị). Không migration, không bảng mới.
+
+```mermaid
+flowchart LR
+  call["Agent gọi tool connector"] --> own{"Agent có connector_scopes của connector?"}
+  own -->|"có"| agent["lớp agent: mục riêng (thay hẳn mặc định)"]
+  own -->|"không"| def{"Template có default_scopes của connector?"}
+  def -->|"có"| dflt["lớp default: mặc định của Template"]
+  def -->|"không"| none["không lớp: scope_required nếu connector đã được khai phạm vi, không thì không gửi header"]
+  agent --> bind["giao theo id với allowed_folders của binding (nếu có)"]
+  dflt --> bind
+  bind --> hdr["header phạm vi gửi server (X-Cai-Allowed-Folders)"]
+```
+
+- **Model và file** (`template/model.py`, `template/loader.py`, `template/definition.py`). `DefinitionMeta.default_scopes`
+  và `Template.default_scopes` (rỗng thì không ghi: nội dung và digest của Template cũ không đổi). `parse_definition_meta`
+  đổi `slot:` trong mặc định sang giá trị giả của bản dựng thử như file agent; `SLOT_POSITIONS` thêm
+  `default_scopes.<connector>.read|write[i]`; export ghi lại `slot:NAME`.
+- **Gateway** (`integrations/tool_scopes.py`). Lớp `agent` = mục riêng; không có thì lớp `default`
+  (`default_scope_refs`); danh sách rỗng → `scope_denied`; mục danh mục không có `resource_scope` → `config_error`
+  (`field = default_scopes`). `scoped_connectors` gồm connector có mặc định.
+- **Validate.** `scope_issues` (`template/discovery.py`): mặc định cho connector mà tool của Template dùng thì mục danh mục
+  phải có `resource_scope` (lỗi ở `template.yaml` `default_scopes.<id>`). Cảnh báo (`template_warnings`): mặc định cho connector
+  không tool nào của Template dùng.
+- **Sửa mặc định.** Màn Template (`PUT /admin/template-config`, mục `default_scopes`) và `template_update` của trợ lý quản trị
+  (`template.yaml`: sửa được `name`, `description`, `default_scopes`). Đổi mặc định của một connector cần `agent.configure` trên
+  mọi agent dùng connector đó mà không tự khai (`_default_scope_agents`).
+- **Màn cấu hình agent** (`task_services/agent_configuration.py`, `AgentConfigPanel.tsx`). `scope_options[]` thêm `default`
+  và `uses_default`; tham chiếu mặc định nằm trong `read_refs`/`write_refs`. Màn hiện "Đang dùng phạm vi mặc định của
+  Template" với chip của mặc định; sửa chip tạo mục riêng; **Dùng mặc định** bỏ mục riêng (body lưu không có connector đó).
+- **GSM.** `google-workspace`: đọc `slot:drive_root`, ghi `slot:bao_cao`; A01–A05 giữ phạm vi riêng.
+- **Test.** `tests/unit/test_tool_scopes.py`, `test_template_definitions.py`, `test_template_files.py`,
+  `test_green_sm_template.py`; `tests/integration/test_drive_corpus_and_sheet_preview.py` (đọc trong mặc định, agent tạo
+  bằng API, sửa rồi Dùng mặc định); `AgentConfigPanel.test.tsx`; E2E `tests/e2e/default-scopes.spec.ts`.
+
+### Hạn chế
+
+- Không có phạm vi theo role hay theo người hỏi; mục riêng thay hẳn mặc định (muốn thêm thì khai đủ trong mục riêng).

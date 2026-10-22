@@ -6763,12 +6763,22 @@
       },
       "ConnectorScopeOption": {
         "additionalProperties": false,
-        "description": "Lựa chọn phạm vi trong editor (Spec 039): đọc chọn trong các tham chiếu Template đã khai cho connector; ghi chỉ\nthu hẹp được trong phạm vi ghi hiện có của agent (editor không sửa effect nên không mở rộng quyền ghi).",
+        "description": "Lựa chọn phạm vi trong editor (Spec 039): đọc chọn trong các tham chiếu Template đã khai cho connector; ghi chỉ\nthu hẹp được trong phạm vi ghi hiện có của agent hoặc phạm vi ghi mặc định của Template (Spec 047).",
         "properties": {
           "connector_id": {
             "minLength": 1,
             "title": "Connector Id",
             "type": "string"
+          },
+          "default": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConnectorScopeView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "kind": {
             "anyOf": [
@@ -6787,6 +6797,11 @@
             },
             "title": "Read Refs",
             "type": "array"
+          },
+          "uses_default": {
+            "default": false,
+            "title": "Uses Default",
+            "type": "boolean"
           },
           "write_refs": {
             "items": {
@@ -16192,6 +16207,19 @@
             ],
             "title": "Corpora"
           },
+          "default_scopes": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Spec 047: phạm vi mặc định theo connector; cần agent.configure trên agent bị ảnh hưởng",
+            "title": "Default Scopes"
+          },
           "description": {
             "anyOf": [
               {
@@ -18829,6 +18857,11 @@
             },
             "title": "Corpora",
             "type": "array"
+          },
+          "default_scopes": {
+            "additionalProperties": true,
+            "title": "Default Scopes",
+            "type": "object"
           },
           "description": {
             "title": "Description",
