@@ -3,6 +3,7 @@ import { cleanup, configure } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
 import { loadLanguage } from '../i18n';
 import { clearApiResourceCache } from '../api/useApiResource';
+import { clearAccessReads } from '../api/useAccess';
 import { clearFinishedActivityCache } from '../components/workspace/liveStatus';
 import { clearPlanReads } from '../components/workspace/PlanCard';
 import { clearToasts } from '../components/common/Toaster';
@@ -24,6 +25,7 @@ afterEach(() => {
   window.history.pushState({}, '', '/');
   // Bản đệm của useApiResource sống theo module; mỗi test bắt đầu như lần mở trang đầu tiên.
   clearApiResourceCache();
+  clearAccessReads();
   // Dòng hoạt động đã xong của dòng tóm tắt (ActivityBlock) cũng đệm theo module.
   clearFinishedActivityCache();
   // Spec 062: lần đọc kế hoạch dùng chung giữa các mục của một kế hoạch.

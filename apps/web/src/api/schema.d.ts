@@ -830,6 +830,14 @@ export interface paths {
     /** Fire Routine Webhook */
     post: operations["fire_routine_webhook_api_v1_hooks_routines__routine_id__post"];
   };
+  "/api/v1/me/access": {
+    /**
+     * Get My Access
+     * @description Mục nào của app viewer dùng được (Spec 140 PR 8b), thay các lần gọi thử 403 khi mở app. Mỗi cờ chạy đúng kiểm quyền
+     * (có audit) của route tương ứng; cờ chỉ để ẩn/hiện, route vẫn tự kiểm quyền.
+     */
+    get: operations["get_my_access"];
+  };
   "/api/v1/me/artifacts": {
     /**
      * Create Artifact
@@ -1381,6 +1389,27 @@ export interface components {
       status: "queued" | "posted";
       /** Task Id */
       task_id?: string | null;
+    };
+    /**
+     * AccessView
+     * @description Mục người gọi dùng được, cho giao diện ẩn/hiện (Spec 140 PR 8b); route vẫn tự kiểm quyền. Mỗi cờ = route tương ứng
+     * không trả 403: `admin` (`/admin/overview`; cũng là `/admin/roles`, `/settings/usage`), `tickets` (`/tickets`: tạo hoặc
+     * xử lý), `model_settings` (`/settings/model`), `provider_keys` (`/settings/provider-keys`), `connectors_admin`
+     * (`/connectors`), `data_export` (`/org/exports`).
+     */
+    AccessView: {
+      /** Admin */
+      admin: boolean;
+      /** Connectors Admin */
+      connectors_admin: boolean;
+      /** Data Export */
+      data_export: boolean;
+      /** Model Settings */
+      model_settings: boolean;
+      /** Provider Keys */
+      provider_keys: boolean;
+      /** Tickets */
+      tickets: boolean;
     };
     /**
      * AccountLinkCommand
@@ -16238,6 +16267,56 @@ export interface operations {
       /** @description Quá 30 lần mỗi giờ */
       429: {
         content: never;
+      };
+    };
+  };
+  /**
+   * Get My Access
+   * @description Mục nào của app viewer dùng được (Spec 140 PR 8b), thay các lần gọi thử 403 khi mở app. Mỗi cờ chạy đúng kiểm quyền
+   * (có audit) của route tương ứng; cờ chỉ để ẩn/hiện, route vẫn tự kiểm quyền.
+   */
+  get_my_access: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AccessView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
       };
     };
   };

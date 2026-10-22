@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { ChevronLeft, ChevronRight } from 'lucide';
 import { getUsageReport, type UsageReportView, type UsageState } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
+import { useAccessFlag } from '../../api/useAccess';
 import { useDirectory } from '../../api/useDirectory';
 import { formatDateTime, uiLocale } from '../../lib/locale';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
@@ -13,10 +14,9 @@ import { MorphIcon } from '../common/MorphIcon';
 import { sectionClass, sectionHeadingClass } from '../workspace/AgentFormParts';
 import { AreaChart, Legend, type ChartSeries } from '../workspace/AreaChart';
 
+/** Chi phí và hạn mức: cùng quyền `admin.view` với dashboard Quản trị (`/me/access`, Spec 140 PR 8b). */
 export function useUsageAccess(devUser: string): boolean | null {
-  const probe = useApiResource((signal) => getUsageReport(null, { devUser, signal }).then(() => true), [devUser]);
-  if (probe.data === true) return true;
-  return probe.loading ? null : false;
+  return useAccessFlag(devUser, 'admin');
 }
 
 const TONE: Record<UsageState, string> = { ok: 'green', warning: 'amber', reached: 'red', exhausted: 'red', unlimited: '' };

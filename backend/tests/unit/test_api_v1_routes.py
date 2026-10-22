@@ -124,6 +124,8 @@ READ_ROUTES = [
     # Spec 140 §6 (AG-4): agent ẩn khỏi thanh bên của chính mình.
     ("get", "/api/v1/hidden-agents"),
     ("put", "/api/v1/hidden-agents"),
+    # Spec 140 PR 8b: mục dùng được của chính người dùng.
+    ("get", "/api/v1/me/access"),
     # Spec 054 §1: chế độ duyệt của chính người dùng.
     ("get", "/api/v1/me/preferences"),
     ("put", "/api/v1/me/preferences"),

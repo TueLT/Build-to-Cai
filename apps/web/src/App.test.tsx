@@ -135,7 +135,7 @@ describe('App — mục Phòng ở sidebar', () => {
   it('admin (có admin.view): không có phòng chat; thanh bên Tổng quan, Template, Thư viện, Quản trị; hội thoại ở lại', async () => {
     const stub = stubApi({ rooms: [ROOM], admin: true });
     await openConversationA();
-    await waitFor(() => expect(stub.callsTo('/api/v1/admin/overview').length).toBeGreaterThan(0));
+    await waitFor(() => expect(stub.callsTo('/api/v1/me/access').length).toBeGreaterThan(0));
     await settle();
     expect(window.location.pathname).toBe('/conversations/conv-a');
     expect(screen.queryByTestId('sidebar-rooms')).toBeNull();
@@ -150,7 +150,7 @@ describe('App — mục Phòng ở sidebar', () => {
     const stub = stubApi({ admin: true });
     window.history.pushState({}, '', '/tasks');
     render(<App />);
-    await waitFor(() => expect(stub.callsTo('/api/v1/admin/overview').length).toBeGreaterThan(0));
+    await waitFor(() => expect(stub.callsTo('/api/v1/me/access').length).toBeGreaterThan(0));
     await waitFor(() => expect(window.location.pathname).toBe('/overview'));
   });
 });
@@ -162,7 +162,7 @@ describe('App — nút Hỏi trợ lý trên màn Quản trị', () => {
     render(<App />);
     // Chunk Quản trị tải muộn (lazy): chờ hàng tab hiện rồi mới kiểm.
     await screen.findByRole('tab', { name: 'Lượt chạy & hàng đợi' }, { timeout: 5000 });
-    await waitFor(() => expect(stub.callsTo('/api/v1/admin/overview').length).toBeGreaterThan(0));
+    await waitFor(() => expect(stub.callsTo('/api/v1/me/access').length).toBeGreaterThan(0));
     expect(screen.queryByRole('button', { name: 'Hỏi Tro ly quan tri' })).not.toBeInTheDocument();
   });
 
@@ -170,7 +170,7 @@ describe('App — nút Hỏi trợ lý trên màn Quản trị', () => {
     const stub = stubApi({ admin: true });
     window.history.pushState({}, '', '/admin');
     render(<App />);
-    await waitFor(() => expect(stub.callsTo('/api/v1/admin/overview').length).toBeGreaterThan(0));
+    await waitFor(() => expect(stub.callsTo('/api/v1/me/access').length).toBeGreaterThan(0));
     await settle();
     expect(screen.queryByRole('button', { name: /^Hỏi / })).not.toBeInTheDocument();
   });

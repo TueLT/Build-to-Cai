@@ -629,6 +629,20 @@ class NotificationPreferencesCommand(CommandModel):
                      NotificationChannelsCommand] = Field(default_factory=dict)
 
 
+class AccessView(ContractModel):
+    """Mục người gọi dùng được, cho giao diện ẩn/hiện (Spec 140 PR 8b); route vẫn tự kiểm quyền. Mỗi cờ = route tương ứng
+    không trả 403: `admin` (`/admin/overview`; cũng là `/admin/roles`, `/settings/usage`), `tickets` (`/tickets`: tạo hoặc
+    xử lý), `model_settings` (`/settings/model`), `provider_keys` (`/settings/provider-keys`), `connectors_admin`
+    (`/connectors`), `data_export` (`/org/exports`)."""
+
+    admin: bool
+    tickets: bool
+    model_settings: bool
+    provider_keys: bool
+    connectors_admin: bool
+    data_export: bool
+
+
 class UserPreferencesView(ContractModel):
     """Preference của chính viewer. `approval_mode` là lựa chọn của người dùng (chưa chọn = `auto`, version 0);
     `effective_approval_mode` là chế độ request mới sẽ pin — `plan_first` khi admin org tắt `auto`

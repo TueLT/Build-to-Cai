@@ -163,6 +163,14 @@ class ProviderKeyServices:
         keys = list_keys(conn, org_id)
         return {"items": [self._item(provider, keys.get(provider)) for provider in BYOK_PROVIDERS]}
 
+    def can_list(self, caller: str) -> bool:
+        """Probe có audit cho `GET /me/access` (Spec 140 PR 8b): cùng kiểm quyền với `listing`."""
+        try:
+            self._manage(caller, {"operation": "provider_key.list"})
+        except Denied:
+            return False
+        return True
+
     def listing(self, caller: str) -> dict[str, Any]:
         context, _ = self._manage(caller, {"operation": "provider_key.list"})
         with self.engine.connect() as conn:

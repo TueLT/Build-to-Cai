@@ -104,7 +104,7 @@ hộp việc cần duyệt, trợ giúp và góp ý, và các check tự động
   mạng lại thì banner đổi sang "Đã kết nối lại" rồi ẩn, dữ liệu đọc lại một lần. Ô nhập vẫn gõ được; nút gửi tắt và nói lý
   do.
 - Trang 404 cho đường dẫn không tồn tại (thay chuyển hướng im lặng).
-- Không có quyền: route `/admin`, `/overview`, `/template`, `/tickets` khi probe trả 403 hiện trang "Bạn không có quyền
+- Không có quyền: route `/admin`, `/overview`, `/template`, `/tickets` khi `GET /me/access` báo không có quyền hiện trang "Bạn không có quyền
   xem trang này" kèm người có thể cấp quyền (admin của org) và nút quay lại; không hiện các bảng lỗi đỏ.
 - `ApiStateBanner`: chữ thân thiện theo mã lỗi, nút "Sao chép mã yêu cầu" và nút đóng; "Chi tiết kỹ thuật" (HTTP, mã lỗi)
   thu gọn mặc định cho mọi người, để người dùng gửi đủ thông tin cho quản trị viên (D20).
@@ -133,7 +133,8 @@ hộp việc cần duyệt, trợ giúp và góp ý, và các check tự động
 ## 4. Trung tâm tài khoản (D6–D9)
 
 Registry `apps/web/src/components/settings/sections.tsx`: mỗi mục `{ id, path, group: 'personal' | 'org', labelKey, icon,
-element, useVisible? }`. `useVisible` là hook probe quyền/API (trả `null` khi đang probe, `false` thì ẩn). Thứ tự hiện:
+element, useVisible? }`. `useVisible` là hook quyền (đọc `GET /me/access`, PR 8b; trả `null` khi chưa biết, `false` thì
+ẩn). Thứ tự hiện:
 
 | Nhóm | Mục | Đường dẫn | Ai thấy | Nguồn |
 |---|---|---|---|---|
@@ -376,3 +377,10 @@ Cập nhật theo từng PR.
   bind; `starters` trong model Template (validate, tài liệu ở `docs/guides/template-guide.md`), `starters` và `skills`
   trong `GET /agents`. Browser test `tests/e2e/ux-onboarding.spec.ts` (`@goal:E1`, `@ns:ON-2`…`@ns:ON-8`); cổng axe thêm
   thẻ Bắt đầu và hội thoại trống có gợi ý. Ảnh: `/mnt/project-files/reviews/step-8/pr6-onboarding/`.
+- PR 8b (D6, D11, D16; E1, E5): `GET /me/access` trả cờ mục dùng được của chính người gọi (`admin`, `tickets`,
+  `model_settings`, `provider_keys`, `connectors_admin`, `data_export`); mỗi cờ chạy đúng kiểm quyền (có audit) của route
+  nó đại diện, cờ chỉ để ẩn/hiện, route vẫn tự kiểm quyền. Web đọc một lần (`api/useAccess.ts`, các nơi dùng chung một
+  request) thay cho 6 lần gọi thử lúc mở app mà member không role nhận 403 (`/admin/overview`, `/tickets` hai lần,
+  `/settings/model`, `/settings/provider-keys`, `/settings/usage`, `/org/exports`); Thành viên chỉ đọc `/admin/roles` khi
+  có `admin`; phần quản trị Kết nối theo `connectors_admin`. Mục Model hiện cả khi danh mục model tạm lỗi (trước bị ẩn), để
+  trang báo lỗi thay vì mất mục. Test: `backend/tests/integration/test_me_access.py` (cờ khớp route cho 5 persona).

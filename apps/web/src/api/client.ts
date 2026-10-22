@@ -826,6 +826,10 @@ export const getHiddenAgents = (options: CallOptions) => request<HiddenAgentsVie
 export const saveHiddenAgents = (agentIds: string[], options: CallOptions) =>
   request<HiddenAgentsView>('/hidden-agents', { ...options, method: 'PUT', body: { agent_ids: agentIds } });
 
+// Mục dùng được của chính người dùng (Spec 140 PR 8b): một lần đọc thay các lần gọi thử 403 khi mở app.
+export type AccessView = Schemas['AccessView'];
+export const getAccess = (options: CallOptions) => request<AccessView>('/me/access', options);
+
 // --- Memory bền của agent (F16): kho /memories theo (org, agent); cần memory.read/memory.write ---
 export type AgentMemoryPage = Schemas['MemoryPage'];
 export type AgentMemoryFileView = Schemas['MemoryFileView'];

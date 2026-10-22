@@ -4,6 +4,7 @@ import {
   ApiError, asApiError, downloadOrgExport, listOrgExports, requestOrgExport, type OrgExportStatus, type OrgExportView,
 } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
+import { useAccessFlag } from '../../api/useAccess';
 import { formatDateTime } from '../../lib/locale';
 import { formatBytes } from '../../lib/numbers';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
@@ -22,9 +23,7 @@ const STATUS_TONE: Record<OrgExportStatus, string> = {
 };
 
 export function useDataSettingsAccess(devUser: string): boolean | null {
-  const probe = useApiResource((signal) => listOrgExports({ devUser, signal }).then(() => true), [devUser]);
-  if (probe.data === true) return true;
-  return probe.loading ? null : false;
+  return useAccessFlag(devUser, 'data_export');
 }
 
 const inProgress = (item: OrgExportView) => item.status === 'queued' || item.status === 'running';

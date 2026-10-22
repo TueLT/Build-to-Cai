@@ -83,6 +83,46 @@
         "title": "AcceptedRequest",
         "type": "object"
       },
+      "AccessView": {
+        "additionalProperties": false,
+        "description": "Mục người gọi dùng được, cho giao diện ẩn/hiện (Spec 140 PR 8b); route vẫn tự kiểm quyền. Mỗi cờ = route tương ứng\nkhông trả 403: `admin` (`/admin/overview`; cũng là `/admin/roles`, `/settings/usage`), `tickets` (`/tickets`: tạo hoặc\nxử lý), `model_settings` (`/settings/model`), `provider_keys` (`/settings/provider-keys`), `connectors_admin`\n(`/connectors`), `data_export` (`/org/exports`).",
+        "properties": {
+          "admin": {
+            "title": "Admin",
+            "type": "boolean"
+          },
+          "connectors_admin": {
+            "title": "Connectors Admin",
+            "type": "boolean"
+          },
+          "data_export": {
+            "title": "Data Export",
+            "type": "boolean"
+          },
+          "model_settings": {
+            "title": "Model Settings",
+            "type": "boolean"
+          },
+          "provider_keys": {
+            "title": "Provider Keys",
+            "type": "boolean"
+          },
+          "tickets": {
+            "title": "Tickets",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "admin",
+          "tickets",
+          "model_settings",
+          "provider_keys",
+          "connectors_admin",
+          "data_export"
+        ],
+        "title": "AccessView",
+        "type": "object"
+      },
       "AccountLinkCommand": {
         "additionalProperties": false,
         "description": "Body tùy chọn của account-link (Spec 130 §2): `account_id` = kết nối lại đúng tài khoản đó; bỏ trống = thêm\ntài khoản mới.",
@@ -35774,6 +35814,96 @@
         "summary": "Fire Routine Webhook",
         "tags": [
           "hooks"
+        ]
+      }
+    },
+    "/api/v1/me/access": {
+      "get": {
+        "description": "Mục nào của app viewer dùng được (Spec 140 PR 8b), thay các lần gọi thử 403 khi mở app. Mỗi cờ chạy đúng kiểm quyền\n(có audit) của route tương ứng; cờ chỉ để ẩn/hiện, route vẫn tự kiểm quyền.",
+        "operationId": "get_my_access",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Get My Access",
+        "tags": [
+          "preferences"
         ]
       }
     },

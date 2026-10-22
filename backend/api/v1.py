@@ -44,6 +44,7 @@ from task_services.model_settings import ModelSettingsServices
 from task_services.provider_keys import ProviderKeyServices
 from task_services.usage import UsageServices
 from task_services.agent_pins import AgentPinServices
+from task_services.access import AccessServices
 from task_services.agent_sidebar_hidden import AgentSidebarHiddenServices
 from task_services.user_preferences import UserPreferenceServices
 from task_services.activity import ActivityServices
@@ -96,7 +97,7 @@ from api.schemas.configuration import (
     AgentCreationOptions, AgentLifecycleReceipt, CreateAgentCommand, SetAgentStatusCommand,
     ModelSettingsRevisionPage, ModelSettingsView, UpdateModelSettingsCommand,
     ProviderKeysView, SaveProviderKeyCommand, UsageReportView,
-    AgentPinsView, UpdateAgentPinsCommand, HiddenAgentsView, UpdateHiddenAgentsCommand,
+    AgentPinsView, UpdateAgentPinsCommand, HiddenAgentsView, UpdateHiddenAgentsCommand, AccessView,
     ActivityView,
     AgentActivityView,
     MemoryDeletedReceipt, MemoryFileContent, MemoryPage, MemoryWriteCommand,
@@ -1188,6 +1189,13 @@ def update_hidden_agents(body: UpdateHiddenAgentsCommand, idempotency_key: Idemp
     """Lưu đè danh sách agent ẩn (tối đa 100, không trùng; owner rule S2 `preference.write`). Chỉ đổi thanh bên của
     chính mình, không đổi quyền. Lưu đè vốn idempotent: gửi lại cùng danh sách cho cùng kết quả."""
     return HiddenAgentsView.model_validate(AgentSidebarHiddenServices(services).save(caller, body.agent_ids))
+
+
+@router.get("/me/access", response_model=AccessView, responses=_READ_ERRORS, tags=["preferences"])
+def get_my_access(caller: Caller, services: Services) -> AccessView:
+    """Mục nào của app viewer dùng được (Spec 140 PR 8b), thay các lần gọi thử 403 khi mở app. Mỗi cờ chạy đúng kiểm quyền
+    (có audit) của route tương ứng; cờ chỉ để ẩn/hiện, route vẫn tự kiểm quyền."""
+    return AccessView.model_validate(AccessServices(services).get(caller))
 
 
 # --- Preference của người dùng (Spec 054 §1) ---

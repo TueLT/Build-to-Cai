@@ -4,6 +4,7 @@ import {
   ApiError, asApiError, listProviderKeys, removeProviderKey, saveProviderKey, type ProviderKeyView, type ProviderKeysView,
 } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
+import { useAccessFlag } from '../../api/useAccess';
 import { formatDateTime } from '../../lib/locale';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { InlineAlert } from '../common/InlineAlert';
@@ -19,9 +20,7 @@ const KEY_ERRORS = new Set([
 ]);
 
 export function useProviderKeysAccess(devUser: string): boolean | null {
-  const probe = useApiResource((signal) => listProviderKeys({ devUser, signal }).then(() => true), [devUser]);
-  if (probe.data === true) return true;
-  return probe.loading ? null : false;
+  return useAccessFlag(devUser, 'provider_keys');
 }
 
 /**

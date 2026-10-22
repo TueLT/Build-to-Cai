@@ -19,6 +19,7 @@ import {
   type MyConnectorView,
 } from '../../api/client';
 import { useApiResource, type ApiResource } from '../../api/useApiResource';
+import { useAccessFlag } from '../../api/useAccess';
 import { useApprovalMode } from '../../api/useApprovalMode';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { toast } from '../common/Toaster';
@@ -103,10 +104,9 @@ function clearOAuthReturn() {
   window.history.replaceState(window.history.state, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
 }
 
-/** Mục quản trị chỉ hiện khi API cho phép: thử GET /connectors, 403 thì ẩn (Spec 032: trang vẫn hiện phần cá nhân). */
+/** Phần quản trị chỉ hiện khi có `connector.manage` (`/me/access`, Spec 140 PR 8b); trang vẫn hiện phần cá nhân (Spec 032). */
 export function useConnectionsAccess(devUser: string): boolean {
-  const probe = useApiResource((signal) => listConnectors({ devUser, signal }).then(() => true), [devUser]);
-  return probe.data === true;
+  return useAccessFlag(devUser, 'connectors_admin') === true;
 }
 
 export function ConnectionsView({ devUser, navigateExternal = defaultNavigate }: ConnectionsViewProps) {
