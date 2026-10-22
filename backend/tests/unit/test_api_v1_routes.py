@@ -119,6 +119,9 @@ READ_ROUTES = [
     # Thiết lập model của org (Spec 033).
     ("get", "/api/v1/agent-pins"),
     ("put", "/api/v1/agent-pins"),
+    # Spec 140 §6 (AG-4): agent ẩn khỏi thanh bên của chính mình.
+    ("get", "/api/v1/hidden-agents"),
+    ("put", "/api/v1/hidden-agents"),
     # Spec 054 §1: chế độ duyệt của chính người dùng.
     ("get", "/api/v1/me/preferences"),
     ("put", "/api/v1/me/preferences"),
@@ -180,6 +183,8 @@ MUTATIONS = [
     ),
     # Spec 060: chỉ báo "đang nhập" (frame tạm, 204; header Idempotency-Key theo quy ước nhưng không dedupe).
     ("post", "/api/v1/conversations/{conversation_id}/typing", "/api/v1/conversations/c1/typing", {"typing": True}),
+    # Spec 140 §6 (AC-3): mốc đã đọc của chính mình (header Idempotency-Key theo quy ước nhưng không dedupe).
+    ("post", "/api/v1/conversations/{conversation_id}/read", "/api/v1/conversations/c1/read", {"through_sequence": 3}),
     # Xóa mềm hội thoại riêng (migration 0066): 204, chỉ người tạo.
     ("delete", "/api/v1/conversations/{conversation_id}", "/api/v1/conversations/c1", None),
     # Spec 140 §7: góp ý trong app.
@@ -388,6 +393,7 @@ IMPLEMENTED = {
     ("post", "/api/v1/conversations"),
     ("post", "/api/v1/conversations/{conversation_id}/messages"),
     ("post", "/api/v1/conversations/{conversation_id}/typing"),
+    ("post", "/api/v1/conversations/{conversation_id}/read"),
     ("delete", "/api/v1/conversations/{conversation_id}"),
     ("patch", "/api/v1/conversations/{conversation_id}"),
     ("get", "/api/v1/search"),

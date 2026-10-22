@@ -191,8 +191,16 @@ quay lại.
 - Thanh bên (AC-3): dòng hội thoại hiện "Đang chờ bạn trả lời / cấp quyền / duyệt" (màu quyết định), "Đã tạm dừng từ …"
   như cũ, hoặc "Đang chạy" (chấm nhấp nháy, tắt khi người dùng giảm chuyển động); dòng agent và thẻ ghim có chấm ở góc
   mascot (cần bạn > đang chạy), kèm chữ cho trình đọc màn hình và tooltip khi thanh bên thu gọn. `working` trong danh sách
-  hội thoại: có request đang xếp hàng hoặc đang chạy mà không có yêu cầu tạm dừng. "Chưa đọc" (vị trí đọc theo người, lưu
-  server) và ẩn agent khỏi thanh bên (AG-4) làm ở PR sau, cần migration. Nút đổi tên và xóa của dòng hội thoại không còn
+  hội thoại: có request đang xếp hàng hoặc đang chạy mà không có yêu cầu tạm dừng.
+- Chưa đọc (AC-3): mốc đã đọc theo người, lưu server (bảng `conversation_reads`, migration 0089, RLS; hội thoại có sẵn
+  backfill đã đọc tới tin cuối cho người tạo). `unread` trong danh sách hội thoại: có tin của người khác ở luồng chính
+  sau mốc. `POST /conversations/{id}/read {through_sequence}` (quyền như đọc history; mốc chỉ tăng, quá tin cuối thì lấy
+  tin cuối): web gửi khi hội thoại đang mở trên tab đang hiện, sau một nhịp ngắn, mỗi lần có tin mới. Thanh bên: tên hội
+  thoại đậm và chấm xanh ở góc icon của dòng; tên agent đậm; chữ "có tin chưa đọc" cho trình đọc màn hình.
+- Ẩn agent (AG-4): nút ẩn cạnh nút ghim khi rê chuột trên dòng agent (đang ghim thì bỏ ghim trước); agent ẩn vào nhóm
+  "Agent đã ẩn (N)" cuối mục, thu gọn sẵn, có chấm khi agent ẩn đang chờ bạn, mỗi dòng có nút "Hiện lại". Lưu theo tài
+  khoản (bảng `agent_sidebar_hidden`, `GET/PUT /hidden-agents`, tối đa 100, owner rule S2 `preference.*`); chỉ đổi thanh
+  bên của chính người đó, việc chờ của agent ẩn vẫn ở `/inbox` và chuông. Nút đổi tên và xóa của dòng hội thoại không còn
   giữ chỗ khi ẩn (chỉ hiện khi rê chuột hoặc focus trong dòng, luôn hiện trên màn cảm ứng), để tên và trạng thái đọc được.
 - Thời gian tương đối dưới một phút là "bây giờ" / "now" (trước là "phút này" / "this minute").
 
@@ -334,6 +342,9 @@ Cập nhật theo từng PR.
   nhận việc (danh bạ agent chưa về, hoặc org chưa có agent), kèm dòng "Đang tải danh sách agent…" hoặc "Tổ chức chưa có
   agent nào để giao việc."; `no_target_agent` có câu riêng thay cho câu 422 chung. Browser test thêm ở
   `tests/e2e/ux-errors.spec.ts`. Ảnh: `/mnt/project-files/reviews/step-8/pr5b-home-send/`.
+- PR 7b (D10; AC-3, AG-4, E1): chưa đọc theo người (`conversation_reads`, `unread`, `POST /conversations/{id}/read`) và
+  ẩn agent khỏi thanh bên (`agent_sidebar_hidden`, `GET/PUT /hidden-agents`), migration 0089. Browser test
+  `tests/e2e/ux-sidebar-unread.spec.ts` (`@ns:AC-3`, `@ns:AG-4`). Ảnh: `/mnt/project-files/reviews/step-8/pr7b-unread/`.
 - PR 7a (D10; AC-3, AC-4, E1): trang `/inbox` và mục "Cần bạn xử lý" có số, `g i`, bảng lệnh; trạng thái cần bạn / đang
   chạy ở thanh bên; danh sách hội thoại thêm `working`, `waiting_reason = approval` và `waiting_proposal_id`. Sửa thêm: giao
   việc ở Trang chính thì URL chuyển sang `/conversations/<id>` (trước kẹt ở `/conversations/new` vì điều hướng chạy trong

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Sidebar } from './Sidebar';
 import { formatPausedSince } from './pausedSince';
 import { PinnedAgentsContext, usePinnedAgentsState } from '../../api/usePinnedAgents';
+import { HiddenAgentsContext, useHiddenAgentsState } from '../../api/useHiddenAgents';
 import { DEV_PERSONAS } from '../../api/identities';
 import { jsonResponse, stubFetch } from '../../test/apiStub';
 import { ApiError, type ConversationView, type OrgMembership } from '../../api/client';
@@ -91,6 +92,71 @@ describe('trạng thái ở thanh bên (Spec 140 §6, AC-3)', () => {
     fireEvent.click(agent);
     expect(screen.getByTestId('conversation-paused')).toBeInTheDocument();
     expect(screen.queryByTestId('conversation-working')).toBeNull();
+  });
+});
+
+describe('chưa đọc và ẩn agent ở thanh bên (Spec 140 §6, AC-3, AG-4)', () => {
+  const AGENTS = [AGENT, { agent_id: 'policy-reader', name: 'Đọc quy định kho', description: '' }];
+
+  function Providers({ children }: { children: React.ReactNode }) {
+    return (
+      <PinnedAgentsContext.Provider value={usePinnedAgentsState(USER)}>
+        <HiddenAgentsContext.Provider value={useHiddenAgentsState(USER)}>{children}</HiddenAgentsContext.Provider>
+      </PinnedAgentsContext.Provider>
+    );
+  }
+
+  function renderSidebar(conversations: ConversationView[]) {
+    render(
+      <MemoryRouter>
+        <Providers>
+          <Sidebar
+            currentPage="workspace" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]}
+            onLogout={vi.fn()} pendingTaskCount={0} agents={AGENTS} conversations={conversations}
+            conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
+            onNewConversation={vi.fn()} onSelectConversation={vi.fn()}
+            isMobileOpen={false} onCloseMobile={vi.fn()} onToggleSidebar={vi.fn()}
+          />
+        </Providers>
+      </MemoryRouter>
+    );
+  }
+
+  it('hội thoại có tin mới chưa xem: tên agent đậm và đọc được "có tin chưa đọc", dòng hội thoại có chấm', () => {
+    stubFetch(() => undefined);
+    renderSidebar([{ ...conversation('conv-1', '2026-09-28T01:00:00Z', 'Kết quả tuần'), unread: true },
+      conversation('conv-0', '2026-09-27T01:00:00Z', 'Cũ')]);
+    const agent = screen.getByRole('button', { name: /^Điều phối rà soát kho\s*, có tin chưa đọc/ });
+    fireEvent.click(agent);
+    expect(screen.getAllByTestId('conversation-unread')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: /^Kết quả tuần\s*, có tin chưa đọc/ })).toBeInTheDocument();
+  });
+
+  it('ẩn agent: rời danh sách, vào nhóm "Agent đã ẩn" (có chấm nếu đang chờ bạn), lưu lên server; hiện lại thì về chỗ cũ', async () => {
+    let hidden: string[] = [];
+    const stub = stubFetch((url, init) => {
+      if (url.includes('/agent-pins')) return jsonResponse({ agent_ids: [], max_pins: 5 });
+      if (!url.includes('/hidden-agents')) return undefined;
+      if (init?.method === 'PUT') hidden = (JSON.parse(String(init.body)) as { agent_ids: string[] }).agent_ids;
+      return jsonResponse({ agent_ids: hidden, max_hidden: 100 });
+    });
+    renderSidebar([{ ...conversation('conv-1', '2026-09-28T01:00:00Z', 'Kho nào?'), target_agent_id: 'policy-reader',
+      waiting_reason: 'input' }]);
+    await waitFor(() => expect(stub.callsTo('/hidden-agents')).toHaveLength(1));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ẩn Đọc quy định kho khỏi thanh bên' }));
+    await waitFor(() => expect(hidden).toEqual(['policy-reader']));
+    expect(screen.queryByRole('button', { name: /^Đọc quy định kho/, expanded: false })).toBeNull();
+    const group = screen.getByRole('button', { name: 'Agent đã ẩn (1)' });
+    expect(group.querySelector('.rounded-full')).not.toBeNull();
+    fireEvent.click(group);
+    const list = screen.getByRole('list', { name: 'Agent đã ẩn (1)' });
+    expect(list).toHaveTextContent('Đọc quy định kho');
+
+    fireEvent.click(within(list).getByRole('button', { name: 'Hiện lại Đọc quy định kho ở thanh bên' }));
+    await waitFor(() => expect(hidden).toEqual([]));
+    expect(screen.getByRole('button', { name: /^Đọc quy định kho/, expanded: false })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Agent đã ẩn/ })).toBeNull();
   });
 });
 

@@ -103,6 +103,9 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     # Spec 060: cùng điều kiện đọc hội thoại như GET messages (thành viên + conversation.read) nên người ngoài nhận 403.
     ("POST", f"{V1}/conversations/{{conversation_id}}/typing"): Expectation(
         403, f"{V1}/conversations/{{conversation_id}}/typing", {"typing": True}),
+    # Spec 140 §6: mốc đã đọc cần quyền đọc history (thành viên + conversation.read) → người ngoài nhận 403.
+    ("POST", f"{V1}/conversations/{{conversation_id}}/read"): Expectation(
+        403, f"{V1}/conversations/{{conversation_id}}/read", {"through_sequence": 1}),
     # Xóa mềm hội thoại riêng (migration 0066): thành viên (chỉ người tạo) + conversation.write → người ngoài nhận 403.
     ("DELETE", f"{V1}/conversations/{{conversation_id}}"): Expectation(
         403, f"{V1}/conversations/{{conversation_id}}"),
@@ -249,6 +252,11 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     ("GET", f"{V1}/agent-pins"): Expectation(200, f"{V1}/agent-pins", reason=(
         "200: owner rule S2 — chỉ trả agent ghim của chính viewer; chưa ghim → agent_ids rỗng.")),
     ("PUT", f"{V1}/agent-pins"): Expectation(403, f"{V1}/agent-pins", {"agent_ids": ["{agent_id}"]}),
+    # Spec 140 §6 (AG-4): agent ẩn khỏi thanh bên của chính viewer (owner rule S2 preference.*), không kiểm agent.
+    ("GET", f"{V1}/hidden-agents"): Expectation(200, f"{V1}/hidden-agents", reason=(
+        "200: owner rule S2 — chỉ trả agent ẩn của chính viewer; chưa ẩn → agent_ids rỗng.")),
+    ("PUT", f"{V1}/hidden-agents"): Expectation(200, f"{V1}/hidden-agents", {"agent_ids": ["{agent_id}"]}, reason=(
+        "200: owner rule S2 — chỉ đổi thanh bên của chính viewer, không đổi quyền hay dữ liệu của người khác.")),
     # Spec 054 §1: preference của chính viewer (owner rule S2 preference.*); không có route cho preference người khác.
     ("GET", f"{V1}/me/preferences"): Expectation(200, f"{V1}/me/preferences", reason=(
         "200: owner rule S2 — chỉ trả preference của chính viewer; chưa chọn → approval_mode auto.")),

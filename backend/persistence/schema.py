@@ -1402,6 +1402,31 @@ agent_pins = Table(
     _same_org_fk(["principal_id"], "principals", ["principal_id"]),
 )
 
+# Agent mỗi người ẩn khỏi nhóm "Agent & cuộc trò chuyện" của thanh bên (Spec 140 §6, AG-4; migration 0089). Không FK tới
+# agent (agent sống trong Template version), như `agent_pins`.
+agent_sidebar_hidden = Table(
+    "agent_sidebar_hidden", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("principal_id", Text, primary_key=True),
+    Column("agent_id", Text, primary_key=True),
+    _created(),
+    _same_org_fk(["principal_id"], "principals", ["principal_id"]),
+)
+
+# Đã đọc tới đâu (Spec 140 §6, AC-3; migration 0089): `last_read_sequence` = `messages.sequence` lớn nhất người đó đã thấy
+# trong hội thoại; tin của người khác sau mốc là chưa đọc. Không có dòng = chưa đọc gì (hội thoại cũ đã được backfill).
+conversation_reads = Table(
+    "conversation_reads", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("conversation_id", Text, primary_key=True),
+    Column("principal_id", Text, primary_key=True),
+    Column("last_read_sequence", BigInteger, nullable=False),
+    Column("read_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now()),
+    CheckConstraint("last_read_sequence >= 0", name="last_read_sequence_non_negative"),
+    _same_org_fk(["conversation_id"], "conversations", ["conversation_id"]),
+    _same_org_fk(["principal_id"], "principals", ["principal_id"]),
+)
+
 # Preference chung của người dùng (Spec 054 §1, migration 0044): một dòng mỗi người trong org; không có dòng = mặc định
 # (`approval_mode = auto`). `version` tăng mỗi lần lưu (`expected_version`).
 user_preferences = Table(
