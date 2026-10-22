@@ -913,6 +913,13 @@ class FakeBackend:
             return str(repeat["text"]) * int(repeat["times"])
         return str(item.get("content", ""))
 
+    def all_items(self) -> list[dict[str, Any]]:
+        """Mọi file và thư mục của fixture (trang Picker giả, Spec 131 §5): thư mục trước, theo tên."""
+        with self._lock:
+            ordered = sorted(self._files.values(), key=lambda item: (item["mime_type"] != FOLDER_MIME, item["name"]))
+            ids = [item["file_id"] for item in ordered]
+        return [self.metadata(file_id) for file_id in ids]
+
     def search(self, query: str, limit: int, *, parents: list[str] | None = None) -> list[dict[str, Any]]:
         word = query.strip().casefold()
         with self._lock:

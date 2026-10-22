@@ -7,30 +7,35 @@ dependencies = [
     "alembic==1.20.0",
     "anthropic==1.16.0",
     "boto3==1.43.116",
-    "cryptography==50.0.1",
-    "fastapi==0.141.1",
+    "cryptography==50.0.2",
+    "fastapi==0.143.1",
     "http-ece==1.2.1",
-    "langgraph==1.2.11",
-    "langgraph-checkpoint-postgres==3.1.2",
-    "langsmith==0.12.6",
-    "mcp==2.2.0",
-    "openai==3.14.1",
+    "langgraph==1.2.15",
+    "langgraph-checkpoint-postgres==3.2.0",
+    "langsmith==0.14.8",
+    "mcp==2.3.0",
+    "openai==3.31.0",
     "opentelemetry-api==1.45.1",
     "opentelemetry-exporter-otlp-proto-http==1.45.1",
     "opentelemetry-instrumentation-fastapi==0.66b1",
     "opentelemetry-sdk==1.45.1",
-    "psycopg-pool==3.3.2",
+    "psycopg-pool==3.3.3",
     "psycopg[binary]==3.3.6",
-    "pydantic==2.13.5",
+    "pydantic==2.14.1",
     "pypdf==6.21.1",
     "python-multipart==0.0.32",
     "pyyaml==6.0.3",
-    "sqlalchemy==2.0.54",
-    "uvicorn==0.53.0",
+    "sqlalchemy==2.1.4",
+    "uvicorn==0.54.0",
 ]
 
 [tool.uv]
 package = false
+# Chặn rủi ro chuỗi cung ứng: chỉ lấy bản đã phát hành ít nhất 7 ngày (bản bị chiếm quyền thường bị gỡ trong vài ngày).
+# Ngoại lệ ghi ngày cụ thể, chỉ cho bản đã xem xét: certifi 2026.10.19 là bản vá eMudhra; các gói còn lại là bản main đang
+# dùng từ trước khi bật cooldown. Sau 2026-10-28 các ngoại lệ hết tác dụng, xoá ở lần cập nhật dependency kế tiếp.
+exclude-newer = "7 days"
+exclude-newer-package = { certifi = "2026-10-21T00:00:00Z", anthropic = "2026-10-21T00:00:00Z", boto3 = "2026-10-21T00:00:00Z", botocore = "2026-10-21T00:00:00Z", s3transfer = "2026-10-21T00:00:00Z", pypdf = "2026-10-18T00:00:00Z" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests/unit"]

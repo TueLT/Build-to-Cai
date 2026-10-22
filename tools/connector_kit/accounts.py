@@ -45,6 +45,7 @@ MAX_LABEL_CHARS = 320
 MAX_RETURN_PATH_CHARS = 2048
 MAX_ACCOUNT_ARG_CHARS = 320
 STATE_TTL_SECONDS = 600
+PURPOSE_LOGIN = "login"
 TOKEN_SKEW_SECONDS = 120
 # Ghi `last_ok_at` vào kho tối đa mỗi khoảng này (giây); đổi trạng thái lỗi ↔ thành công thì ghi ngay.
 OK_PERSIST_SECONDS = 600
@@ -163,6 +164,9 @@ class PendingLogin(NamedTuple):
     account_id: str | None = None
     expected_label: str | None = None
     return_path: str | None = None
+    # Việc của state: `login` (callback OAuth) hoặc việc khác của server (vd. `picker` của Google, Spec 131 §5). Callback
+    # chỉ nhận `login`, nên state của việc khác không đổi được thành một lần kết nối.
+    purpose: str = PURPOSE_LOGIN
 
 
 class StateSealer:
@@ -187,6 +191,8 @@ class StateSealer:
         body = {"p": pending.product, "o": pending.org_id, "s": pending.subject, "v": pending.verifier,
                 "h": pending.return_hint, "a": pending.account_id, "e": pending.expected_label,
                 "r": pending.return_path, "x": self._clock() + self._ttl, "n": secrets.token_hex(8)}
+        if pending.purpose != PURPOSE_LOGIN:
+            body["u"] = pending.purpose
         return self._fernet.encrypt(json.dumps(body, separators=(",", ":")).encode("utf-8")).decode("ascii")
 
     def _open(self, state: str) -> tuple[PendingLogin, float] | None:
@@ -199,8 +205,12 @@ class StateSealer:
         if not isinstance(body, dict) or float(body.get("x", 0)) <= self._clock():
             return None
         pending = PendingLogin(str(body["p"]), str(body["o"]), body.get("s"), str(body["v"]), body.get("h"),
-                               body.get("a"), body.get("e"), body.get("r"))
+                               body.get("a"), body.get("e"), body.get("r"), str(body.get("u") or PURPOSE_LOGIN))
         return pending, float(body["x"])
+
+    @property
+    def ttl_seconds(self) -> float:
+        return self._ttl
 
     def peek(self, state: str) -> PendingLogin | None:
         opened = self._open(state)

@@ -41,6 +41,8 @@ connectors:
     # hoặc env:NAME), cAI gửi phạm vi hiệu lực trong header này. required: false = agent/binding không khai phạm vi thì
     # gọi không giới hạn như trước (Template đã khai phạm vi cho connector ở một agent thì agent khác không khai bị từ chối).
     resource_scope: {kind: folders, header: X-Cai-Allowed-Folders, required: false}
+    # Spec 131 §5: nút "Chọn file cho cAI" trên dòng tài khoản (Google Picker; chế độ fake: trang chọn giả).
+    picker: true
 
   - connector_id: google-personal
     name: Google Workspace cá nhân
@@ -55,6 +57,7 @@ connectors:
     user_oauth: true
     risk_tier: RX
     allow_write: true
+    picker: true
 
   - connector_id: meta-pages
     name: Facebook Page và Instagram
