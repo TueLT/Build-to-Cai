@@ -2778,7 +2778,6 @@ export const vi = {
       connector: 'Connector',
       tool: 'Tool',
       remoteTool: 'Tool phía máy chủ',
-      server: 'Máy chủ',
       args: 'Đối số sẽ gửi',
       noArgs: 'Không có đối số.',
       statusTitle: 'Trạng thái gọi tool',

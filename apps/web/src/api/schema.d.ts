@@ -4758,6 +4758,7 @@ export interface components {
       proposal_id: string;
       /** Proposal Revision */
       proposal_revision: number;
+      status: components["schemas"]["ProposalStatus"];
     };
     /** DeleteAgentReceipt */
     DeleteAgentReceipt: {
@@ -8941,7 +8942,8 @@ export interface components {
      * ToolEffectView
      * @description Tool ghi mà effect `kind: tool` sẽ gọi sau khi duyệt (Spec 022): theo Template version run đã pin.
      *
-     * Không có URL hay credential; `server_origin` là origin đã pin trong manifest. Đối số tool là
+     * Không có URL, địa chỉ máy chủ connector hay credential: người duyệt là người dùng nghiệp vụ, không cần địa chỉ máy chủ,
+     * và địa chỉ nội bộ (vd. `http://10.0.x.x`) chỉ hiện ở trang quản trị (tab Kết nối). Đối số tool là
      * `canonical_payload.fields` (đã validate theo `input_schema`).
      */
     ToolEffectView: {
@@ -8965,8 +8967,6 @@ export interface components {
        * @enum {string}
        */
       risk_tier: "W" | "X";
-      /** Server Origin */
-      server_origin: string;
       /** Tool Id */
       tool_id: string;
     };

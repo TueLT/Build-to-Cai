@@ -9201,6 +9201,9 @@
             "minimum": 0.0,
             "title": "Proposal Revision",
             "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ProposalStatus"
           }
         },
         "required": [
@@ -9208,7 +9211,8 @@
           "proposal_id",
           "proposal_revision",
           "choice",
-          "processing_status"
+          "processing_status",
+          "status"
         ],
         "title": "DecisionReceipt",
         "type": "object"
@@ -20147,7 +20151,7 @@
       },
       "ToolEffectView": {
         "additionalProperties": false,
-        "description": "Tool ghi mà effect `kind: tool` sẽ gọi sau khi duyệt (Spec 022): theo Template version run đã pin.\n\nKhông có URL hay credential; `server_origin` là origin đã pin trong manifest. Đối số tool là\n`canonical_payload.fields` (đã validate theo `input_schema`).",
+        "description": "Tool ghi mà effect `kind: tool` sẽ gọi sau khi duyệt (Spec 022): theo Template version run đã pin.\n\nKhông có URL, địa chỉ máy chủ connector hay credential: người duyệt là người dùng nghiệp vụ, không cần địa chỉ máy chủ,\nvà địa chỉ nội bộ (vd. `http://10.0.x.x`) chỉ hiện ở trang quản trị (tab Kết nối). Đối số tool là\n`canonical_payload.fields` (đã validate theo `input_schema`).",
         "properties": {
           "connector": {
             "const": "mcp",
@@ -20202,10 +20206,6 @@
             "title": "Risk Tier",
             "type": "string"
           },
-          "server_origin": {
-            "title": "Server Origin",
-            "type": "string"
-          },
           "tool_id": {
             "minLength": 1,
             "title": "Tool Id",
@@ -20217,7 +20217,6 @@
           "connector",
           "remote_tool",
           "risk_tier",
-          "server_origin",
           "input_schema"
         ],
         "title": "ToolEffectView",

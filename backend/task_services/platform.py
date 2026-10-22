@@ -2416,7 +2416,7 @@ class PlatformServices:
         params, manifest = tool
         view = {"tool_id": definition.tool, "connector": "mcp", "connector_id": params.directory_id,
                 "remote_tool": params.remote_tool, "risk_tier": params.risk_tier,
-                "server_origin": manifest.server_origin, "input_schema": manifest.input_schema}
+                "input_schema": manifest.input_schema}
         if definition.attendee_field:
             fields = (payload or {}).get("fields") or {}
             try:

@@ -1112,7 +1112,8 @@ class MeetingEffectView(ContractModel):
 class ToolEffectView(ContractModel):
     """Tool ghi mà effect `kind: tool` sẽ gọi sau khi duyệt (Spec 022): theo Template version run đã pin.
 
-    Không có URL hay credential; `server_origin` là origin đã pin trong manifest. Đối số tool là
+    Không có URL, địa chỉ máy chủ connector hay credential: người duyệt là người dùng nghiệp vụ, không cần địa chỉ máy chủ,
+    và địa chỉ nội bộ (vd. `http://10.0.x.x`) chỉ hiện ở trang quản trị (tab Kết nối). Đối số tool là
     `canonical_payload.fields` (đã validate theo `input_schema`).
     """
 
@@ -1122,7 +1123,6 @@ class ToolEffectView(ContractModel):
     connector_id: str | None = None
     remote_tool: str
     risk_tier: Literal["W", "X"]
-    server_origin: str
     input_schema: dict[str, Any]
     # Spec 032 §3: diff trước → sau lúc đề xuất; None khi connector không có bản xem trước.
     preview: ToolWritePreviewView | None = None
@@ -1256,6 +1256,8 @@ class DecisionReceipt(ContractModel):
     proposal_revision: Revision
     choice: DecisionChoice
     processing_status: str = Field(min_length=1)
+    # Trạng thái phiếu ngay sau quyết định (approved, rejected, superseded…): web cập nhật thẻ mà không đọc lại.
+    status: ProposalStatus
 
 
 class EffectView(ContractModel):
