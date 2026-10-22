@@ -106,6 +106,18 @@ def test_no_matching_rule_is_failure_not_guess(tmp_path):
     assert (outcome.outcome_kind, outcome.code) == ("failure", "script_no_match")
 
 
+def test_latency_holds_the_turn_like_a_real_model(tmp_path, monkeypatch):
+    slept = []
+    monkeypatch.setattr("harness.runtime.scripted_model.time.sleep", slept.append)
+    path = write_script(tmp_path, "s.json", [{"agent": "coord", "latency_ms": 1500,
+                                              "outcome": {"outcome_kind": "final", "summary": "x"}}])
+    outcome = ScriptedModelPort(load_model_script(path), Registry()).decide(context())
+    assert (outcome.outcome_kind, slept) == ("final", [1.5])
+    with pytest.raises(ScriptError):
+        load_model_script(write_script(tmp_path, "slow.json", [{"agent": "coord", "latency_ms": 60001,
+                                                                "outcome": {"outcome_kind": "final", "summary": "x"}}]))
+
+
 def test_invalid_or_missing_script_is_rejected(tmp_path):
     with pytest.raises(ScriptError):
         load_model_script(tmp_path / "missing.json")
@@ -115,6 +127,12 @@ def test_invalid_or_missing_script_is_rejected(tmp_path):
 
 def test_repo_e2e_scripts_load():
     assert len(load_model_script(E2E_SCRIPTS).rules) >= 8
+
+
+def test_repo_load_scripts_load():
+    """Kịch bản kiểm tải A7 (Spec 150): mọi lượt có độ trễ giả."""
+    rules = load_model_script(E2E_SCRIPTS.parents[2] / "tools" / "load" / "model-scripts").rules
+    assert rules and all(rule.latency_ms > 0 for rule in rules)
 
 
 @pytest.mark.parametrize("environment", ["local", "demo", "production"])

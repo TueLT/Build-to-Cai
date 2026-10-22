@@ -109,7 +109,6 @@ const env = {
   CAI_GOOGLE_SIGNIN_CLIENT_SECRET: `e2e-${randomBytes(16).toString('hex')}`,
   CAI_GOOGLE_SIGNIN_REDIRECT_URI: `http://127.0.0.1:${webPort}/api/v1/auth/google/callback`,
   CAI_GOOGLE_SIGNIN_FAKE_URL: `http://127.0.0.1:${signinPort}`,
-  CAI_SESSION_SECRET: randomBytes(32).toString('hex'),
   CAI_META_MCP_FAKE: '1',
   CAI_META_MCP_SHARED_TOKEN: `e2e-${randomBytes(16).toString('hex')}`,
   CAI_META_MCP_RETURN_URL: `http://127.0.0.1:${webPort}/connections`,
