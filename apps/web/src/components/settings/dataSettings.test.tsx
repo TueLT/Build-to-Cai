@@ -27,7 +27,7 @@ describe('DataSettings (Spec 113)', () => {
     let state: Record<string, unknown>[] = [EXPIRED];
     const stub = stubFetch((url, init) => {
       if (url.endsWith(`/org/exports/${ID}/download`)) {
-        return new Response(new Blob(['PK']), { status: 200, headers: {
+        return new Response('PK', { status: 200, headers: {
           'content-type': 'application/zip', 'content-disposition': `attachment; filename="cai-export-org-sample-20261022.zip"` } });
       }
       if (!url.endsWith('/api/v1/org/exports')) return undefined;
