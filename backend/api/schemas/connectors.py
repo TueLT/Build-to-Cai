@@ -174,6 +174,8 @@ class ConnectorView(ContractModel):
     account: ConnectorAccountView | None = None
     # Spec 022: deployment cho Template bind tool ghi (W/X) của mục này; giới hạn đang áp.
     allow_write: bool = False
+    # Spec 131 §5: server có trang chọn file (nút "Chọn file cho cAI" trên dòng tài khoản).
+    picker: bool = False
     limits: ConnectorLimitsView | None = None
     # Spec 039: loại phạm vi tài nguyên của mục danh mục (None = không hỗ trợ), có bắt buộc không, và phạm vi theo agent.
     scope_kind: str | None = None
@@ -258,6 +260,17 @@ class ConnectorAccountLinkView(ContractModel):
     authorization_url: str
 
 
+class ConnectorPickerLinkView(ContractModel):
+    """Trang chọn file của server cho một tài khoản (Spec 131 §5): URL mang state niêm phong dùng một lần, hết hạn sau
+    `expires_in` giây; trình duyệt mở trong cửa sổ con, chọn xong server đưa về trang Kết nối
+    (`?picker=picked&count=&account=`)."""
+
+    connector_id: OpaqueId
+    account_id: AccountId
+    picker_url: str
+    expires_in: int
+
+
 # --- Tài khoản cá nhân của chính mình (Spec 032) ---
 
 
@@ -281,6 +294,7 @@ class MyConnectorView(ContractModel):
     description: str
     risk_tier: RiskTier
     allow_write: bool = False
+    picker: bool = False
     enabled: bool = False
     tool_ids: list[OpaqueId] = []
     account: MyAccountView

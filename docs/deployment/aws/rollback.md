@@ -2,12 +2,20 @@
 
 Cơ chế: [Spec 104 §3](../../specs/104-aws-delivery-and-recovery.md).
 
+Từ máy owner (mặc định; cần như [deploy.md](deploy.md): AWS CLI đăng nhập quản trị, uv; không cần Docker):
+
 ```bash
-gh workflow run aws-rollback.yml -f environment=production                # về release ngay trước
-gh workflow run aws-rollback.yml -f environment=production -f to=<sha>    # về một sha cụ thể
+uv run --directory backend --no-dev python -m scripts.aws_release rollback --env production              # về release ngay trước
+uv run --directory backend --no-dev python -m scripts.aws_release rollback --env production --to <sha>   # về một sha cụ thể
 ```
 
-Production cần owner duyệt như deploy. Rollback:
+Qua GitHub Actions (tùy chọn, production cần owner duyệt như deploy):
+
+```bash
+gh workflow run aws-rollback.yml -f environment=production [-f to=<sha>]
+```
+
+Rollback:
 
 - deploy lại image của bản đích cho mọi task definition và service, **không chạy migration**;
 - đổi khóa `release` của CloudFront về bản đích (web đổi ngay, không cần invalidation) nếu bản build web còn trên bucket;

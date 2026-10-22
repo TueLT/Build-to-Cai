@@ -16,8 +16,8 @@ Hai cách xác thực với Google:
 - **Một tài khoản Google cho cả org.** Agent thấy mọi thứ tài khoản đó thấy, và mọi người dùng được agent có tool Google cũng thấy như vậy. ACL Drive không được kiểm theo từng người; quyền cAI (ai chạy được agent nào, agent nào được gắn tool nào) là cổng duy nhất.
 - **Dùng tài khoản Google riêng cho agent** (Q3), ví dụ một tài khoản Gmail mới chỉ để chạy agent. Không kết nối tài khoản cá nhân. Chỉ share cho tài khoản đó các folder/sheet **dành cho agent**, tách theo audience. Trong thử nghiệm chỉ dùng tài liệu **tổng hợp**.
 - Scope (OAuth), theo hồ sơ `CAI_GOOGLE_DRIVE_SCOPE` ([ADR 025](../decisions/025-google-drive-scope.md)):
-  - `full` (mặc định hiện tại): đọc `drive.readonly`, `spreadsheets.readonly`, `calendar.readonly` (bắt buộc, kèm `openid`, `email` để hiện email đã kết nối); ghi `spreadsheets` (sửa Sheets mà tài khoản có quyền Editor), `drive.file` (tạo file mới) và `calendar.events` — Spec 023/057. `drive.readonly` là scope *restricted*: app public cần đánh giá CASA hằng năm.
-  - `picked`: đọc `drive.file` thay cho `drive.readonly` (chỉ file người dùng chọn cho cAI hoặc do cAI tạo), không cần CASA. Thành mặc định khi trang chọn file (Google Picker, Spec 131 phần 2) có mặt.
+  - `full` (mặc định khi chưa cấu hình Google Picker): đọc `drive.readonly`, `spreadsheets.readonly`, `calendar.readonly` (bắt buộc, kèm `openid`, `email` để hiện email đã kết nối); ghi `spreadsheets` (sửa Sheets mà tài khoản có quyền Editor), `drive.file` (tạo file mới) và `calendar.events` — Spec 023/057. `drive.readonly` là scope *restricted*: app public cần đánh giá CASA hằng năm.
+  - `picked`: đọc `drive.file` thay cho `drive.readonly` (chỉ file người dùng chọn cho cAI hoặc do cAI tạo), không cần CASA. Là mặc định khi server có đủ hai khóa Google Picker ([A6](#a6-chọn-file-cho-cai-bằng-google-picker-spec-131-5)); đặt `CAI_GOOGLE_DRIVE_SCOPE` thì giá trị đặt luôn thắng.
   - Tool ghi chỉ chạy qua effect đã được con người duyệt (xem [Tool ghi](#tool-ghi-spec-023)).
 - Secret nằm **phía MCP server**: OAuth client secret, khóa mã hóa, khóa state OAuth, refresh token (kho token của connector kit: file mã hóa `.local/mcp_google/accounts.enc`, gitignored, hoặc AWS Secrets Manager khi `CAI_CONNECTOR_VAULT=aws`), hoặc key service account. Không commit, không gửi qua chat, không đặt vào `.env` của cAI. cAI chỉ biết trạng thái, nhãn (email) và sức khỏe của từng tài khoản.
 - **Nâng cấp từ server cũ:** file token cũ `.local/mcp_google/tokens.enc` (`CAI_GOOGLE_MCP_STORE_FILE`) được chép sang kho mới một lần khi server khởi động (cùng khóa `CAI_GOOGLE_MCP_STORE_KEY`) rồi đổi tên thành `tokens.enc.imported`; org không phải kết nối lại.
@@ -29,7 +29,7 @@ Hai cách xác thực với Google:
 
 1. Mở Google Cloud Console bằng tài khoản làm chủ project (có thể khác tài khoản agent).
 2. Tạo project cho demo. Không đưa Project ID thật vào repo.
-3. **APIs & Services → Library**: bật **Google Drive API** và **Google Sheets API**.
+3. **APIs & Services → Library**: bật **Google Drive API** và **Google Sheets API** (thêm **Google Picker API** nếu dùng trang chọn file, [A6](#a6-chọn-file-cho-cai-bằng-google-picker-spec-131-5)).
 
 ### A2. Màn đồng ý OAuth (External, Testing)
 
@@ -43,7 +43,7 @@ Trong **Google Auth Platform** (tên cũ: *OAuth consent screen*):
 ### A3. OAuth client (Web application)
 
 1. **Google Auth Platform → Clients → Create client**, Application type **Web application**, tên ví dụ `cai-mcp-google-local`.
-2. **Authorized redirect URIs**: thêm đúng `http://127.0.0.1:8766/oauth/callback` (callback của MCP server local; Google cho phép `http` với địa chỉ loopback; server cũng nhận `/oauth/google/callback`). Chưa cần *Authorized JavaScript origins* (trang chọn file Picker ở Spec 131 phần 2 sẽ cần origin của server).
+2. **Authorized redirect URIs**: thêm đúng `http://127.0.0.1:8766/oauth/callback` (callback của MCP server local; Google cho phép `http` với địa chỉ loopback; server cũng nhận `/oauth/google/callback`). Dùng trang chọn file (A6) thì thêm origin của server vào *Authorized JavaScript origins* (local: `http://127.0.0.1:8766`).
 3. Tạo xong, lấy **Client ID** và **Client secret**. Client secret là secret: chỉ đặt ở env của MCP server.
 
 ### A4. Cấu hình và chạy MCP server
@@ -68,7 +68,9 @@ CAI_GOOGLE_MCP_SHARED_TOKEN=<token chia sẻ vừa tạo>
 # CAI_GOOGLE_MCP_REDIRECT_URI=http://127.0.0.1:8766/oauth/callback
 # CAI_GOOGLE_MCP_RETURN_URL=http://localhost:5173/connections
 # CAI_GOOGLE_MCP_ACCOUNTS_FILE=.local/mcp_google/accounts.enc
-# CAI_GOOGLE_DRIVE_SCOPE=full
+# CAI_GOOGLE_DRIVE_SCOPE=full   (để trống: picked khi có hai khóa Picker bên dưới, full khi không)
+# CAI_GOOGLE_PICKER_API_KEY=<API key của Picker, A6>
+# CAI_GOOGLE_PICKER_APP_ID=<số project Google Cloud, A6>
 ```
 
 Trong `.env` của cAI đặt **cùng** `CAI_GOOGLE_MCP_SHARED_TOKEN=<token chia sẻ>` (API/worker gửi bearer này tới server; danh mục local khai `auth_ref: env:CAI_GOOGLE_MCP_SHARED_TOKEN`).
@@ -83,7 +85,8 @@ Trong `.env` của cAI đặt **cùng** `CAI_GOOGLE_MCP_SHARED_TOKEN=<token chia
 | `CAI_CONNECTOR_VAULT` | `file` (mặc định) \| `aws` (Secrets Manager, mỗi tài khoản một secret; bắt buộc khi `CAI_ENV=production`) \| `memory` |
 | `CAI_CONNECTOR_STATE_KEY` | Khóa Fernet niêm phong state OAuth (để trống ở máy dev: khóa ngẫu nhiên mỗi lần chạy) |
 | `CAI_CONNECTOR_LEDGER_DSN` | PostgreSQL cho sổ chống trùng lệnh ghi dùng chung giữa replica (trống: trong bộ nhớ) |
-| `CAI_GOOGLE_DRIVE_SCOPE` | `full` (mặc định) \| `picked`, xem ADR 025 |
+| `CAI_GOOGLE_DRIVE_SCOPE` | `full` \| `picked`, xem ADR 025. Để trống: `picked` khi có đủ hai khóa Picker, `full` khi không |
+| `CAI_GOOGLE_PICKER_API_KEY`, `CAI_GOOGLE_PICKER_APP_ID` | API key của Google Picker và số project Google Cloud (A6). Phải có cả hai hoặc không có cái nào; chỉ một, hoặc sai dạng, thì server dừng khởi động |
 | `CAI_GOOGLE_MCP_STORE_FILE` | File token của server cũ, chỉ để nhập một lần (mặc định `.local/mcp_google/tokens.enc`) |
 | `CAI_GOOGLE_MCP_REDIRECT_URI` | Phải trùng redirect URI đã khai ở A3 |
 | `CAI_GOOGLE_MCP_RETURN_URL` | Trang Kết nối của cAI mà server đưa trình duyệt về sau khi đăng nhập. Mặc định `http://localhost:5173/connections` (web tự chuyển sang Cài đặt → Kết nối, giữ tham số kết quả); phải cùng origin với địa chỉ bạn mở web (localhost khác 127.0.0.1: persona đăng nhập tạm lưu theo origin) |
@@ -109,6 +112,24 @@ Nhiều tài khoản (Spec 130/131): **Thêm tài khoản** trong chi tiết con
 Ngắt: **Kết nối** → **Ngắt kết nối** → xác nhận. Server thu hồi token với Google và xóa token. Connector đang được dùng (Template có binding) thì agent giữ tool, chỉ tài khoản bị ngắt (Spec 092); kết nối lại là dùng được ngay. Server không truy cập được lúc ngắt: binding vẫn được gỡ, trang báo chưa thu hồi được tài khoản — bấm **Ngắt kết nối** lần nữa khi server chạy lại.
 
 Hết hạn 7 ngày (Testing) hoặc bị thu hồi ở <https://myaccount.google.com/permissions>: thẻ hiện **Cần kết nối lại** → **Kết nối lại** (binding giữ nguyên).
+
+### A6. Chọn file cho cAI bằng Google Picker (Spec 131 §5)
+
+Hồ sơ `picked` chỉ xin `drive.file`: cAI đọc được file và thư mục người dùng chọn cho cAI, cùng file cAI tạo. Trang chọn file là trang của chính server Google (`/oauth/google/picker`); trình duyệt tự lấy token `drive.file` bằng Google Identity Services, token của server không xuống trình duyệt.
+
+1. **APIs & Services → Library**: bật **Google Picker API**.
+2. **APIs & Services → Credentials → Create credentials → API key**. **Edit API key**: *Application restrictions* = **Websites**, thêm origin của server Google (local `http://127.0.0.1:8766/*`); *API restrictions* = **Restrict key** → chỉ **Google Picker API**. API key nằm trong trang của trình duyệt (Google thiết kế như vậy), nên giới hạn referrer và API là bắt buộc; không dùng key này cho việc khác.
+3. Lấy **Project number** (số, ở **IAM & Admin → Settings** hoặc trang chủ project): đây là *app id* của Picker. Không phải Project ID dạng chữ.
+4. OAuth client ở A3: thêm origin của server vào **Authorized JavaScript origins** (local `http://127.0.0.1:8766`).
+5. Env của server: `CAI_GOOGLE_PICKER_API_KEY=<API key>`, `CAI_GOOGLE_PICKER_APP_ID=<project number>`. Khởi động lại server; log ghi *hồ sơ scope Drive picked; Google Picker có*.
+6. Danh mục connector khai `picker: true` cho `google-workspace` và `google-personal` (danh mục local và AWS đã khai). Trang Kết nối hiện nút **Chọn file cho cAI** trên dòng tài khoản (chi tiết connector của admin, thẻ **Tài khoản của bạn**). Bấm → cửa sổ mới → đăng nhập Google nếu cần → chọn file và thư mục (chọn nhiều được, kể cả Drive dùng chung) → **Select**. Cửa sổ tự đóng, trang báo số mục đã thêm và mở sẵn danh sách mục đã chọn.
+
+Ghi chú:
+
+- Server kiểm từng mục bằng token của chính nó: chọn bằng một tài khoản Google khác với tài khoản đã kết nối thì mục bị bỏ qua và trang báo số mục bỏ qua.
+- Thư mục: server thử liệt kê con. Thấy con thì danh sách ghi *cAI đọc cả thư mục*; không thấy thì ghi *Chỉ thư mục: chọn từng file bên trong*. Hành vi thật của Google với file có sẵn trong thư mục đã chọn chưa được kiểm (ADR 025, owner action).
+- Server có hai khóa nhưng danh mục chưa khai `picker: true`: không có nút. Danh mục khai mà server thiếu khóa: bấm nút báo *Máy chủ connector chưa được cấu hình trang chọn file* (`connector_picker_not_configured`).
+- Chế độ fake: trang chọn file giả liệt kê file của fixture (ô đánh dấu, nút **Chọn**), không gọi Google.
 
 ## B. Service account (cách phụ, Spec 016)
 
@@ -138,7 +159,7 @@ Hết hạn 7 ngày (Testing) hoặc bị thu hồi ở <https://myaccount.googl
 - **Không bật trên trang Kết nối.** Template khai binding tier `W`/`X` + effect `kind: tool` ([hướng dẫn Template](template-guide.md)); danh mục phải `allow_write: true` (local đã bật). Agent đề xuất, con người duyệt đúng payload, platform gọi đúng một lần và lưu receipt (Spec 022).
 - **Chống trùng:** server nhớ `cai/idempotency_key` (effect_key) trong `_meta` theo org: cùng khóa + cùng đối số → trả lại kết quả cũ (`replayed: true`), cùng khóa khác đối số → `idempotency_conflict`. Sổ khóa là ledger của connector kit: PostgreSQL khi đặt `CAI_CONNECTOR_LEDGER_DSN` (dùng chung giữa replica), nếu không thì trong bộ nhớ (mất khi server khởi động lại). Lỗi chắc chắn không ghi (4xx) không vào sổ, nên duyệt lại và gọi lại được.
 - **Org kết nối trước Spec 023** (chỉ scope đọc): đọc vẫn chạy; tool ghi trả `insufficient_scope`; thẻ Google trên trang Kết nối báo *Tài khoản chưa cấp quyền ghi* với nút **Kết nối lại để cấp quyền ghi** (binding giữ nguyên).
-- **`drive.file` và thư mục có sẵn:** theo tài liệu Google, `drive.file` chỉ cho truy cập file app tạo hoặc người dùng mở/chia sẻ với app qua Google Picker (cAI không có Picker). Thư mục người dùng tạo sẵn ngoài app vì vậy không dùng được làm `folder_id` ở chế độ OAuth (Google trả 404 → `folder_not_accessible`); để trống `folder_id` (My Drive) rồi di chuyển thủ công, hoặc dùng service account (share thư mục quyền Editor). Scope `drive` (đầy đủ, *restricted*) sẽ gỡ giới hạn này nhưng cho agent sửa/xóa mọi file của tài khoản — không chọn. Lý do chi tiết: [Spec 023](../specs/023-google-workspace-write-tools.md).
+- **`drive.file` và thư mục có sẵn:** theo tài liệu Google, `drive.file` chỉ cho truy cập file app tạo hoặc người dùng mở/chia sẻ với app qua Google Picker. Thư mục người dùng tạo sẵn ngoài app phải được chọn cho cAI ở trang chọn file ([A6](#a6-chọn-file-cho-cai-bằng-google-picker-spec-131-5)) thì mới dùng được làm `folder_id` ở chế độ OAuth (không thì Google trả 404 → `folder_not_accessible`); hoặc để trống `folder_id` (My Drive), hoặc dùng service account (share thư mục quyền Editor). Scope `drive` (đầy đủ, *restricted*) sẽ gỡ giới hạn này nhưng cho agent sửa/xóa mọi file của tài khoản — không chọn. Lý do chi tiết: [Spec 023](../specs/023-google-workspace-write-tools.md).
 
 ## Kiểm tra nhanh khi lỗi
 
@@ -163,5 +184,8 @@ Hết hạn 7 ngày (Testing) hoặc bị thu hồi ở <https://myaccount.googl
 | Tool trả `unsupported_file_type` | File không phải Docs/Sheets/text |
 | Tool ghi trả `insufficient_scope`, thẻ báo chưa cấp quyền ghi | Org kết nối trước Spec 023 hoặc đã bỏ tick quyền ghi: **Kết nối lại để cấp quyền ghi**, tick đủ quyền |
 | Tool ghi trả `permission_denied` | Tài khoản agent / service account chỉ có quyền Viewer trên file: share quyền **Editor** |
-| `drive_create_file` trả `folder_not_accessible` | Thư mục không do app tạo (giới hạn `drive.file`) hoặc sai `folder_id`: để trống `folder_id`, hoặc dùng service account |
+| `drive_create_file` trả `folder_not_accessible` | Thư mục không do app tạo và chưa được chọn cho cAI (giới hạn `drive.file`) hoặc sai `folder_id`: chọn thư mục ở A6, để trống `folder_id`, hoặc dùng service account |
+| `drive_search` không thấy file có trong Drive | Hồ sơ `picked`: file chưa được chọn cho cAI; bấm **Chọn file cho cAI** (A6) |
+| Trang chọn file báo Google từ chối hoặc cửa sổ đăng nhập bị chặn | Origin của server chưa có trong *Authorized JavaScript origins* (A6 bước 4) hoặc referrer của API key (A6 bước 2); trình duyệt chặn cửa sổ bật lên |
+| Bấm **Chọn file cho cAI** báo chưa cấu hình trang chọn file | Server thiếu `CAI_GOOGLE_PICKER_API_KEY` / `CAI_GOOGLE_PICKER_APP_ID` |
 | Tool ghi trả `idempotency_conflict` | Cùng effect_key đã dùng cho đối số khác (không nên xảy ra với cAI); kiểm effect trên phiếu duyệt |

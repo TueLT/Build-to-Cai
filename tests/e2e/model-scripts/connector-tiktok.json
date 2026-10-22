@@ -1,0 +1,73 @@
+{
+  "format_version": 1,
+  "rules": [
+    {
+      "agent": "kb-researcher",
+      "objective_contains": "TIKTOK-E2E-POST",
+      "when": ["tool_results"],
+      "outcome": {
+        "outcome_kind": "final",
+        "summary": "Đã đăng video Tết lên TikTok @hoamai.shop (TIKTOK-E2E-POST); bài công khai, gắn nhãn nội dung quảng bá."
+      }
+    },
+    {
+      "agent": "kb-researcher",
+      "objective_contains": "TIKTOK-E2E-POST",
+      "unless": ["tool_results", "proposal"],
+      "text": "Tôi đề xuất đăng video Tết lên TikTok của shop.",
+      "outcome": {
+        "outcome_kind": "human_request",
+        "wait_reason": "approval",
+        "proposal": {
+          "action": "tiktok_publish_video",
+          "recipient_ref": "tool:tiktok_publish_video",
+          "payload": {
+            "title": "Đăng video Tết lên TikTok",
+            "summary": "Video bó hoa Tết, công khai, nội dung quảng bá của shop (dữ liệu tổng hợp, E2E).",
+            "fields": {
+              "video_url": "https://cdn.hoamai.example/video/bo-hoa-tet.mp4",
+              "title": "Bó hoa Tết giao trong ngày #hoatuoi",
+              "privacy_level": "PUBLIC_TO_EVERYONE",
+              "ai_generated": false,
+              "brand_organic": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "agent": "kb-researcher",
+      "objective_contains": "TIKTOK-E2E-ADS",
+      "when": ["tool_results"],
+      "outcome": {
+        "outcome_kind": "final",
+        "summary": "Đã tạo chiến dịch TikTok Hoa Tết 2027 ở trạng thái tắt (TIKTOK-E2E-ADS); chưa chi tiền cho tới khi bật."
+      }
+    },
+    {
+      "agent": "kb-researcher",
+      "objective_contains": "TIKTOK-E2E-ADS",
+      "unless": ["tool_results", "proposal"],
+      "text": "Tôi đề xuất tạo chiến dịch quảng cáo TikTok ở trạng thái tắt.",
+      "outcome": {
+        "outcome_kind": "human_request",
+        "wait_reason": "approval",
+        "proposal": {
+          "action": "tiktok_ads_create_campaign",
+          "recipient_ref": "tool:tiktok_ads_create_campaign",
+          "payload": {
+            "title": "Tạo chiến dịch TikTok Hoa Tết 2027 (tắt)",
+            "summary": "Chiến dịch lưu lượng 300.000 ₫/ngày trên Hoa Mai TikTok Ads, tạo ở trạng thái tắt (dữ liệu tổng hợp, E2E).",
+            "fields": {
+              "advertiser_id": "7300000000000000001",
+              "name": "Hoa Tết 2027 (E2E)",
+              "objective_type": "TRAFFIC",
+              "budget_mode": "BUDGET_MODE_DAY",
+              "budget": 300000
+            }
+          }
+        }
+      }
+    }
+  ]
+}
