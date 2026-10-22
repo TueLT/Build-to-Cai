@@ -7270,12 +7270,25 @@
             "title": "Version",
             "type": "integer"
           },
+          "waiting_proposal_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waiting Proposal Id"
+          },
           "waiting_reason": {
             "anyOf": [
               {
                 "enum": [
-                  "input",
-                  "access"
+                  "approval",
+                  "access",
+                  "input"
                 ],
                 "type": "string"
               },
@@ -7296,6 +7309,11 @@
               }
             ],
             "title": "Waiting Since"
+          },
+          "working": {
+            "default": false,
+            "title": "Working",
+            "type": "boolean"
           }
         },
         "required": [

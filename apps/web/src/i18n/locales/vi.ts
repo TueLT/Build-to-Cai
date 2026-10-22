@@ -278,6 +278,16 @@ export const vi = {
     },
   },
   // Spec 140 §1 (D3, D19): thẻ "Bắt đầu" đầu Trang chính cho người mới.
+  inbox: {
+    title: 'Cần bạn xử lý',
+    intro: 'Việc đang chờ chính bạn: duyệt, trả lời agent, cấp quyền, ticket mới và việc đang chờ. Bấm Mở để tới đúng chỗ.',
+    tabs: { pending: 'Đang chờ', pendingCount: 'Đang chờ ({{count}})', done: 'Đã xử lý' },
+    loading: 'Đang tải việc cần xử lý…',
+    empty: 'Không có việc nào đang chờ bạn.',
+    emptyHint: 'Khi agent cần bạn duyệt, trả lời hay cấp quyền, việc đó hiện ở đây và trên chuông.',
+    handled: 'đã xử lý',
+    doneEmpty: 'Chưa có việc nào bạn đã xử lý trong {{days}} ngày qua.',
+  },
   gettingStarted: {
     title: 'Bắt đầu với cAI',
     progress: 'Đã xong {{done}}/{{total}} bước',
@@ -462,6 +472,17 @@ export const vi = {
     pinnedAgents: 'Agent đã ghim',
     unpinAgent: 'Bỏ ghim {{name}}',
     workspace: 'Trang chính',
+    inbox: 'Cần bạn xử lý',
+    // Spec 140 §6 (AC-3): trạng thái của hội thoại và agent ở thanh bên.
+    status: {
+      input: 'Đang chờ bạn trả lời',
+      access: 'Đang chờ bạn cấp quyền',
+      approval: 'Đang chờ bạn duyệt',
+      working: 'Đang chạy',
+      agentNeedsYou_one: '{{count}} cuộc trò chuyện đang chờ bạn',
+      agentNeedsYou_other: '{{count}} cuộc trò chuyện đang chờ bạn',
+      agentWorking: 'Đang chạy',
+    },
     tasks: 'Công việc',
     members: 'Thành viên',
     conversations: 'Agent & cuộc trò chuyện',
@@ -662,6 +683,7 @@ export const vi = {
       answer: 'Chờ bạn trả lời',
       inputWait: '{{name}} đang chờ bạn trả lời',
       accessWait: '{{name}} đang chờ cấp quyền để làm tiếp',
+      approvalWait: '{{name}} đang chờ bạn duyệt đề xuất',
       total_one: 'việc cần bạn xử lý',
       total_other: 'việc cần bạn xử lý',
       approve: 'Cần duyệt',

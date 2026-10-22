@@ -117,13 +117,15 @@ interface IntelligentWorkspaceProps extends WorkspaceViewProps {
   onToggleLibrary: () => void;
   /** Spec 140 §1: mở hội thoại trống với agent (thẻ "Bắt đầu"); không truyền thì không có thẻ. */
   onStartWithAgent?: (agentId: string) => void;
+  /** Spec 140 §6: mở phiếu duyệt đang chờ của một hội thoại ("Cần bạn xử lý"). */
+  onOpenProposal?: (proposalId: string) => void;
 }
 
 export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (props) => {
   const {
     devUser, userName, tasks, notifications, onOpenNotificationTarget, conversations,
     onOpenConversation, onSelectTask, targetAgentId, onChangeTargetAgent, onAssignWork, sending,
-    selectedAgentId, onSelectAgent, libraryOpen, onToggleLibrary, onStartWithAgent,
+    selectedAgentId, onSelectAgent, libraryOpen, onToggleLibrary, onStartWithAgent, onOpenProposal,
   } = props;
   const { t, i18n } = useTranslation();
   const refDisplay = useRefDisplay();
@@ -423,7 +425,7 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
   const unread = notifications.filter((item) => !item.read_at);
   // Cùng tập với badge Công việc: việc đang chờ, cộng việc giao cho chính mình còn chờ nhận (plan UI/UX 14/10, T5).
   const waiting = tasks.filter((task) => task.status === 'waiting' || (task.status === 'open' && task.assignee_ref === devUser));
-  // Hội thoại có agent đang chờ chính mình trả lời / cấp quyền: luôn là việc cần làm, kể cả khi thông báo đã đọc.
+  // Hội thoại có agent đang chờ chính mình trả lời / cấp quyền / duyệt: luôn là việc cần làm, kể cả khi thông báo đã đọc.
   const asking = conversations.filter((item) => item.waiting_reason);
   const platformTitle = (ref: PlatformRef) => t(`intelligentWs.platform.${ref.split(':')[1]}`);
 
@@ -432,7 +434,7 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
       case 'platform:action':
         return <ActionWidget size={size} unread={unread} waiting={waiting} asking={asking} humanize={humanize}
           refLabel={(id) => refDisplay(id).label} onOpenNotification={onOpenNotificationTarget} onSelectTask={onSelectTask}
-          onOpenConversation={onOpenConversation} />;
+          onOpenConversation={onOpenConversation} onOpenProposal={onOpenProposal} />;
       case 'platform:overview':
         return <OverviewWidget size={size} tasks={tasks} refLabel={(id) => refDisplay(id).label} />;
       case 'platform:agents':

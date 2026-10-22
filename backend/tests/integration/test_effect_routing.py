@@ -154,6 +154,10 @@ def test_recipient_losing_availability_before_execution_blocks_effect(api, engin
         assert plan.effects[0].candidates[0].relations == ["effect_candidate"]
 
         run = client.get(f"/api/v1/runs/{processed.run_id}", headers=headers(MANAGER)).json()
+        # Spec 140 §6: run chờ chính người duyệt → danh sách hội thoại báo `approval` kèm phiếu đang chờ.
+        pending = next(item for item in client.get("/api/v1/conversations", headers=headers(MANAGER)).json()["items"]
+                       if item["waiting_proposal_id"] == run["proposal_id"])
+        assert pending["waiting_reason"] == "approval" and pending["waiting_since"] is not None
         proposal = approve(client, headers, MANAGER, run["proposal_id"])
         assert proposal["candidates"] == [REVIEWER]
         # Người nhận không còn khả dụng sau khi được duyệt: gate recipient chặn, không tạo task. Đếm task của người
@@ -172,6 +176,7 @@ def test_recipient_losing_availability_before_execution_blocks_effect(api, engin
                 runs.c.run_id == processed.run_id)).scalar_one()
         mine = next(item for item in listed if item["conversation_id"] == conversation_id)
         assert mine["waiting_reason"] == "access" and mine["waiting_since"] is not None
+        assert mine["waiting_proposal_id"] is None
         effect = client.get(f"/api/v1/approvals/{run['proposal_id']}/effect",
                             params={"revision": proposal["revision"]}, headers=headers(MANAGER)).json()
         assert (effect["status"], effect["reason"], effect["task_ref"]) == ("waiting_access", "recipient_not_eligible", None)

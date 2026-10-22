@@ -20,7 +20,7 @@ import { toastApiError, toastWarning } from '../common/Toaster';
 import {
   LayoutGrid, CheckSquare, Users, ChevronDown, ChevronRight, Plus, MessageSquare, ShieldCheck,
   Pin, PinOff, Pause, Ticket, LayoutDashboard, FileCog, LibraryBig, Trash2, PanelLeftClose, PanelLeftOpen, Pencil,
-  Search,
+  Search, Inbox, CircleHelp, AlertCircle,
 } from 'lucide';
 import { usePausedSinceLabel } from './pausedSince';
 import { previewText } from './displayText';
@@ -59,6 +59,28 @@ function setMascotDragImage(event: React.DragEvent<HTMLElement>): void {
 const PIN_TILE_WIDTH = '4.75rem';
 const MASCOT_BOX = { row: 'h-[25.2px] w-[36px]', tile: 'h-[33.6px] w-[48px]', hero: 'h-[49px] w-[70px]' } as const;
 const MASCOT_SCALE = { row: 4, tile: 5, hero: 7 } as const;
+
+/**
+ * Spec 140 §6 (AC-3): trạng thái gộp của một agent ở thanh bên — có hội thoại đang chờ chính người xem (trả lời, cấp quyền)
+ * thì "cần bạn", không thì có hội thoại đang chạy thì "đang chạy". Hội thoại tạm dừng đã có dòng riêng nên không tính.
+ */
+type AgentAttention = { kind: 'needs'; count: number } | { kind: 'working' } | null;
+
+function agentAttention(items: ConversationView[]): AgentAttention {
+  const needs = items.filter((item) => item.waiting_reason).length;
+  if (needs) return { kind: 'needs', count: needs };
+  return items.some((item) => item.working && !item.paused_at) ? { kind: 'working' } : null;
+}
+
+/** Chấm trạng thái đè góc mascot (cả khi thanh bên thu gọn); chữ cho trình đọc màn hình nằm ở nhãn của nút. */
+function AttentionDot({ attention }: { attention: AgentAttention }) {
+  if (!attention) return null;
+  return (
+    <span aria-hidden="true" data-attention={attention.kind}
+      className={`absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-[var(--sidebar)] ${
+        attention.kind === 'needs' ? 'bg-[var(--decide)]' : 'bg-[var(--info)] animate-pulse motion-reduce:animate-none'}`} />
+  );
+}
 
 const SidebarMascot: React.FC<{ color: CaiMascotColor; size?: 'row' | 'tile' | 'hero'; lifted?: boolean }> = ({ color, size = 'row', lifted = false }) => {
   const [anim, setAnim] = React.useState<CaiMascotAnim>('idle');
@@ -137,6 +159,8 @@ interface SidebarProps {
   currentPersona: Persona;
   onLogout: () => void;
   pendingTaskCount: number;
+  /** Spec 140 §6: số trên mục "Cần bạn xử lý" (App.tsx `inboxCount`). */
+  inboxCount?: number;
   /** Agent đích thật (GET /agents). */
   agents: AgentOption[];
   activeConversationId?: string | null;
@@ -187,6 +211,7 @@ const SidebarView: React.FC<SidebarProps> = ({
   currentPersona,
   onLogout,
   pendingTaskCount,
+  inboxCount,
   agents,
   activeConversationId,
   onSelectConversation, conversations, conversationsLoading, conversationsError, onReloadConversations, onNewConversation,
@@ -200,6 +225,8 @@ const SidebarView: React.FC<SidebarProps> = ({
   const rail = collapsed && isDesktop;
   const tooltip = useRailTooltip(rail);
   const pausedSince = usePausedSinceLabel();
+  const attentionLabel = (attention: AgentAttention) => (!attention ? ''
+    : attention.kind === 'needs' ? t('nav.status.agentNeedsYou', { count: attention.count }) : t('nav.status.agentWorking'));
   // Nhóm thu/mở bằng bấm tiêu đề (không mũi tên). Thanh thu gọn không có tiêu đề để bấm nên luôn hiện nội dung.
   const [agentsSectionToggled, setIsAgentsSectionOpen] = React.useState(true);
   const isAgentsSectionOpen = agentsSectionToggled || rail;
@@ -289,6 +316,8 @@ const SidebarView: React.FC<SidebarProps> = ({
   const inSpace = Boolean(orgs?.find((org) => org.current)?.parent_org_id);
   const allNavItems: { id: NavPage; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: 'workspace', label: t('nav.workspace'), icon: <MorphIcon icon={LayoutGrid} size={16} /> },
+    // Spec 140 §6 (AC-4): một chỗ cho việc chờ chính mình; số = duyệt, agent đang hỏi/chờ quyền, ticket mới.
+    { id: 'inbox', label: t('nav.inbox'), icon: <MorphIcon icon={Inbox} size={16} />, badge: inboxCount },
     { id: 'tasks', label: t('nav.tasks'), icon: <MorphIcon icon={CheckSquare} size={16} />, badge: pendingTaskCount },
     { id: 'members', label: t('nav.members'), icon: <MorphIcon icon={Users} size={16} /> },
     ...(showTickets ? [{ id: 'tickets' as NavPage, label: t('nav.tickets'), icon: <MorphIcon icon={Ticket} size={16} /> }] : []),
@@ -415,16 +444,28 @@ const SidebarView: React.FC<SidebarProps> = ({
                 onClick={() => onSelectConversation(c)}
                 className={`conversation min-w-0 ${activeConversationId === c.conversation_id && !activeThreadId ? 'active' : ''}`}
               >
-                <MorphIcon icon={c.paused_at ? Pause : MessageSquare} size={13}
-                  className={`flex-none ${c.paused_at ? 'text-[var(--amber)]' : 'text-[var(--muted-foreground)]'}`} />
+                <MorphIcon icon={c.waiting_reason === 'approval' ? AlertCircle : c.waiting_reason ? CircleHelp : c.paused_at ? Pause
+                  : MessageSquare} size={13}
+                  className={`flex-none ${c.waiting_reason ? 'text-[var(--decide)]' : c.paused_at ? 'text-[var(--amber)]'
+                    : 'text-[var(--muted-foreground)]'}`} />
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="title">{title}</span>
-                  {/* Spec 045 (02/10/2026): request tạm dừng không hết hạn — hiện rõ ngay trên mục hội thoại. */}
-                  {c.paused_at && (
+                  {/* Spec 140 §6 (AC-3): agent đang chờ chính người xem — nổi rõ hơn tạm dừng hay đang chạy. */}
+                  {c.waiting_reason ? (
+                    <span className="truncate text-xs font-medium text-[var(--decide)]" data-testid="conversation-needs-you">
+                      {t(`nav.status.${c.waiting_reason}`)}
+                    </span>
+                  ) : c.paused_at ? (
+                    // Spec 045 (02/10/2026): request tạm dừng không hết hạn — hiện rõ ngay trên mục hội thoại.
                     <span className="truncate text-xs font-medium text-[var(--amber)]" data-testid="conversation-paused">
                       {pausedSince(c.paused_at)}
                     </span>
-                  )}
+                  ) : c.working ? (
+                    <span className="flex items-center gap-1.5 truncate text-xs text-[var(--muted-foreground)]" data-testid="conversation-working">
+                      <span aria-hidden="true" className="h-1.5 w-1.5 flex-none rounded-full bg-[var(--info)] animate-pulse motion-reduce:animate-none" />
+                      {t('nav.status.working')}
+                    </span>
+                  ) : null}
                 </span>
               </button>
               {hasThreads && (
@@ -438,11 +479,14 @@ const SidebarView: React.FC<SidebarProps> = ({
                   <MorphIcon icon={open ? ChevronDown : ChevronRight} size={12} />
                 </button>
               )}
-              {/* Chỉ hội thoại riêng (danh sách này không có phòng); ẩn tới khi rê chuột/focus, luôn hiện trên màn cảm ứng. */}
+              {/* Chỉ hội thoại riêng (danh sách này không có phòng). Ẩn hẳn (không giữ chỗ, tên dài hơn) tới khi rê chuột hoặc
+                  focus trong dòng; luôn hiện trên màn cảm ứng. */}
+              {(onRenameConversation || onDeleteConversation) && (
+              <span className="hidden flex-none items-center group-focus-within:flex group-hover:flex [@media(hover:none)]:flex">
               {onRenameConversation && (
                 <button
                   type="button"
-                  className="icon-button flex-none opacity-0 focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
+                  className="icon-button flex-none"
                   aria-label={t('nav.renameConversationLabel', { title })}
                   title={t('nav.renameConversation')}
                   onClick={() => startRename(c, c.title ? title : '')}
@@ -453,13 +497,15 @@ const SidebarView: React.FC<SidebarProps> = ({
               {onDeleteConversation && (
                 <button
                   type="button"
-                  className="icon-button flex-none opacity-0 focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
+                  className="icon-button flex-none"
                   aria-label={t('nav.deleteConversationLabel', { title })}
                   title={t('nav.deleteConversation')}
                   onClick={() => setConfirmDeleteId(c.conversation_id)}
                 >
                   <MorphIcon icon={Trash2} size={12} />
                 </button>
+              )}
+              </span>
               )}
             </div>
             {open && (
@@ -638,6 +684,7 @@ const SidebarView: React.FC<SidebarProps> = ({
               {pinnedRows.map((row, position) => {
                 const open = openPinnedId === row.id;
                 const count = conversationsOf(row).length;
+                const attention = agentAttention(conversationsOf(row));
                 const big = pinnedRows.length === 1 || row.id === leadId;
                 // Khe chèn trước thẻ này; khe ngay trước/sau chính thẻ đang được dời thì bỏ (thả vào đó không đổi gì).
                 const fromIndex = draggingPinnedId ? pinnedRows.findIndex((r) => r.id === draggingPinnedId) : -1;
@@ -650,8 +697,8 @@ const SidebarView: React.FC<SidebarProps> = ({
                       <button
                         type="button"
                         aria-expanded={rail ? undefined : open}
-                        aria-label={row.name}
-                        data-rail-tip={row.name}
+                        aria-label={attention ? `${row.name}, ${attentionLabel(attention)}` : row.name}
+                        data-rail-tip={attention ? `${row.name} · ${attentionLabel(attention)}` : row.name}
                         data-agent-id={row.id}
                         onClick={() => (rail ? openLatest(row) : setOpenPinnedId(open ? null : row.id))}
                         draggable={!rail}
@@ -683,10 +730,20 @@ const SidebarView: React.FC<SidebarProps> = ({
                       >
                         {/* Khung cao bằng mascot lớn nhất, đáy thẳng hàng: chân các con đứng trên cùng một đường, tên bắt đầu cùng một dòng. */}
                         {rail ? (
-                          row.color && <SidebarMascot color={row.color} lifted={draggingPinnedId === row.id} />
+                          row.color && (
+                            <span className="relative flex-none">
+                              <SidebarMascot color={row.color} lifted={draggingPinnedId === row.id} />
+                              <AttentionDot attention={attention} />
+                            </span>
+                          )
                         ) : (
                           <span className="flex h-[49px] w-full items-end justify-center">
-                            {row.color && <SidebarMascot color={row.color} size={big ? 'hero' : 'tile'} lifted={draggingPinnedId === row.id} />}
+                            {row.color && (
+                              <span className="relative flex-none">
+                                <SidebarMascot color={row.color} size={big ? 'hero' : 'tile'} lifted={draggingPinnedId === row.id} />
+                                <AttentionDot attention={attention} />
+                              </span>
+                            )}
                           </span>
                         )}
                         {/* Chỉ hiện mã (A01…); tên đầy đủ nằm ở `aria-label`. Agent không có mã thì hiện tên (tối đa 2 dòng). */}
@@ -740,6 +797,7 @@ const SidebarView: React.FC<SidebarProps> = ({
             const isOpen = expandedAgentIds.has(agent.id);
             const pinBlocked = pinned.isFull;
             const agentConversations = conversationsOf(agent);
+            const attention = agentAttention(agentConversations);
             return (
               <div key={agent.id}>
                 <div className="group relative">
@@ -747,7 +805,7 @@ const SidebarView: React.FC<SidebarProps> = ({
                   type="button"
                   className="nav-item agent-toggle"
                   aria-expanded={rail ? undefined : isOpen}
-                  data-rail-tip={agent.name}
+                  data-rail-tip={attention ? `${agent.name} · ${attentionLabel(attention)}` : agent.name}
                   data-agent-id={agent.isAgent ? agent.id : undefined}
                   onClick={() => (rail ? openLatest(agent) : toggleAgent(agent.id))}
                   draggable={agent.isAgent && !pinBlocked && !rail}
@@ -764,12 +822,17 @@ const SidebarView: React.FC<SidebarProps> = ({
                   onDragEnd={() => { setDraggingAgentId(null); setDropActive(false); setInsertIndex(null); }}
                 >
                   <MorphIcon icon={isOpen ? ChevronDown : ChevronRight} size={12} className="rail-hide" />
-                  {agent.color ? (
-                    <SidebarMascot color={agent.color} lifted={draggingAgentId === agent.id} />
-                  ) : (
-                    <span className="avatar tiny purple">{agent.name.slice(0, 1)}</span>
-                  )}
-                  <span className="rail-label min-w-0 flex-1 truncate text-left">{agent.name}</span>
+                  <span className="mascot-status relative flex-none">
+                    {agent.color ? (
+                      <SidebarMascot color={agent.color} lifted={draggingAgentId === agent.id} />
+                    ) : (
+                      <span className="avatar tiny purple">{agent.name.slice(0, 1)}</span>
+                    )}
+                    <AttentionDot attention={attention} />
+                  </span>
+                  <span className="rail-label min-w-0 flex-1 truncate text-left">{agent.name}
+                    {attention && <span className="sr-only">, {attentionLabel(attention)}</span>}
+                  </span>
                   {agentConversations.length > 0 && (
                     <span className="rail-hide agent-count text-xs text-[var(--muted-foreground)]">
                       <span aria-hidden="true">{agentConversations.length}</span>
