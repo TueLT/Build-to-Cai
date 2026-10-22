@@ -1459,10 +1459,12 @@ class PlatformServices:
         if disabled:
             raise ApiError(409, "agent_disabled", "Agent đang bị tắt; không nhận yêu cầu mới.")
 
-    def is_conversation_member(self, org_id: str, conversation_id: str, verified_user_id: str) -> bool:
-        """Cùng điều kiện membership mà REST dùng; conversation không tồn tại → False."""
+    def is_conversation_member(self, org_id: str, conversation_id: str, verified_user_id: str, *,
+                               context: ExecutionContext | None = None) -> bool:
+        """Cùng điều kiện membership mà REST dùng; conversation không tồn tại → False. `context`: viewer vừa resolve trong
+        cùng lượt (lô event của stream), dùng lại thay vì resolve lần nữa."""
         try:
-            context = self.viewer(verified_user_id)
+            context = context if context is not None else self.viewer(verified_user_id)
             if context.org_id != org_id:
                 return False
             self._read_conversation(context, verified_user_id, conversation_id, audit_membership=False)

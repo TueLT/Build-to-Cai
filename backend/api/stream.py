@@ -163,7 +163,7 @@ async def _frame_loop(
 
     delivery_seq = start.delivery_seq
     deadline = monotonic() + settings.max_duration_seconds
-    last_frame_at = monotonic()
+    last_frame_at = identity_checked_at = monotonic()
     # Quyết định quyền của delta theo conversation, sống một nhịp poll (như kiểm quyền mỗi lô event).
     delta_access: dict[str, tuple[bool, float]] = {}
 
@@ -193,15 +193,21 @@ async def _frame_loop(
             if frame is not None:
                 yield frame
                 last_frame_at = monotonic()
+        # Nhịp im lặng không cần resolve danh tính (không có event để lộ, `StreamService.next_batch`); vẫn kiểm lại
+        # ít nhất mỗi heartbeat để người bị thu hồi quyền nhận `reset_required` cả khi org không có event.
+        recheck = monotonic() - identity_checked_at >= settings.heartbeat_seconds
         try:
             # DB/policy là code đồng bộ: chạy ở threadpool để không chặn event loop.
             batch = await run_in_threadpool(
-                service.next_batch, viewer_id, after_seq=delivery_seq, limit=settings.batch_limit
+                service.next_batch, viewer_id, after_seq=delivery_seq, limit=settings.batch_limit,
+                org_id=start.org_id, check_identity=recheck,
             )
         except Denied:
             # Danh tính/quyền không còn reconcile được: reset stream thay vì im lặng.
             yield sse_frame("reset_required", RESET_FRAME_DATA)
             return
+        if batch.identity_checked:
+            identity_checked_at = monotonic()
         delivery_seq = batch.delivery_seq
         emitted = False
         for item in batch.events:
