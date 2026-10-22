@@ -568,6 +568,25 @@ export interface paths {
      */
     get: operations["list_my_connectors"];
   };
+  "/api/v1/connectors/my/consents": {
+    /**
+     * List My Consents
+     * @description Agent được dùng tài khoản riêng của tôi (`always`); với `conversation_id` thêm đồng ý "một lần" trong hội thoại đó.
+     */
+    get: operations["list_my_consents"];
+    /**
+     * Revoke All My Consents
+     * @description Thu hồi mọi đồng ý của tôi trong tổ chức này: mọi agent hỏi lại.
+     */
+    delete: operations["revoke_all_my_consents"];
+  };
+  "/api/v1/connectors/my/consents/{consent_id}": {
+    /**
+     * Revoke My Consent
+     * @description Thu hồi một đồng ý của tôi; agent đó hỏi lại lần sau.
+     */
+    delete: operations["revoke_my_consent"];
+  };
   "/api/v1/connectors/my/{connector_id}/account": {
     /**
      * Unlink My Account
@@ -618,6 +637,13 @@ export interface paths {
      * @description Tài sản của một tài khoản cá nhân của chính mình (file và thư mục Drive đã chọn cho cAI).
      */
     get: operations["list_my_assets"];
+  };
+  "/api/v1/connectors/my/{connector_id}/consents": {
+    /**
+     * Grant My Consent
+     * @description Cho agent (hoặc mọi agent) dùng tài khoản riêng của tôi ở connector `user_oauth` này (thẻ "Cho phép" hoặc Cài đặt).
+     */
+    post: operations["grant_my_consent"];
   };
   "/api/v1/connectors/{connector_id}/account-link": {
     /**
@@ -3696,7 +3722,8 @@ export interface components {
      * ConnectionNeededView
      * @description Spec 137: tài khoản connector mà lời gọi tool cần nhưng chưa kết nối / cần kết nối lại / thiếu quyền. Web hiện thẻ
      * "Kết nối" dưới câu trả lời của lượt: `account: user` = người yêu cầu tự kết nối tài khoản của mình; `account: org` =
-     * admin kết nối tài khoản của tổ chức (người khác chỉ thấy câu nhờ admin).
+     * admin kết nối tài khoản của tổ chức (người khác chỉ thấy câu nhờ admin). `reason: consent` (Spec 164): người yêu cầu
+     * chưa cho phép agent `agent_id` dùng tài khoản riêng của họ; thẻ "Cho phép" chỉ hiện cho người yêu cầu.
      */
     ConnectionNeededView: {
       /**
@@ -3704,6 +3731,10 @@ export interface components {
        * @enum {string}
        */
       account: "org" | "user";
+      /** Agent Id */
+      agent_id?: string | null;
+      /** Agent Name */
+      agent_name?: string | null;
       /** Connector Id */
       connector_id: string;
       /** Connector Name */
@@ -3712,7 +3743,7 @@ export interface components {
        * Reason
        * @enum {string}
        */
-      reason: "not_connected" | "reauth_required" | "missing_scopes";
+      reason: "not_connected" | "reauth_required" | "missing_scopes" | "consent";
     };
     /**
      * ConnectorAccountLinkView
@@ -3822,6 +3853,55 @@ export interface components {
       product?: string | null;
       /** Tool Ids */
       tool_ids?: string[];
+    };
+    /** ConnectorConsentView */
+    ConnectorConsentView: {
+      /**
+       * Agent Id
+       * @description null = mọi agent
+       */
+      agent_id: string | null;
+      /** Agent Name */
+      agent_name?: string | null;
+      /** Connector Id */
+      connector_id: string;
+      /** Connector Name */
+      connector_name: string;
+      /** Consent Id */
+      consent_id: string;
+      /** Conversation Id */
+      conversation_id?: string | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Expires At */
+      expires_at?: string | null;
+      /**
+       * Scope
+       * @enum {string}
+       */
+      scope: "once" | "always";
+      /**
+       * Used
+       * @description `once` đã gắn vào một lượt (đã dùng)
+       * @default false
+       */
+      used?: boolean;
+    };
+    /** ConnectorConsentsView */
+    ConnectorConsentsView: {
+      /**
+       * Items
+       * @description Đồng ý `always` của tôi
+       */
+      items: components["schemas"]["ConnectorConsentView"][];
+      /**
+       * Once
+       * @description Đồng ý `once` của tôi trong hội thoại `conversation_id` (đã dùng hay chưa, mới nhất trước, tối đa 50; rỗng khi không truyền): thẻ "Cho phép" đã trả lời thì không vẽ lại
+       */
+      once: components["schemas"]["ConnectorConsentView"][];
     };
     /** ConnectorDirectoryView */
     ConnectorDirectoryView: {
@@ -4082,6 +4162,14 @@ export interface components {
        * @default []
        */
       used_elsewhere?: components["schemas"]["ConnectorUsageView"][];
+    };
+    /** ConsentsRevokedView */
+    ConsentsRevokedView: {
+      /**
+       * Revoked
+       * @description Số đồng ý đã thu hồi (0 = chưa có đồng ý nào)
+       */
+      revoked: number;
     };
     /**
      * ConversationFilePage
@@ -5072,6 +5160,24 @@ export interface components {
        * @default false
        */
       truncated?: boolean;
+    };
+    /** GrantConsentCommand */
+    GrantConsentCommand: {
+      /**
+       * Agent Id
+       * @description null = mọi agent (chỉ với `always`)
+       */
+      agent_id?: string | null;
+      /**
+       * Conversation Id
+       * @description Bắt buộc với `once`: hội thoại của thẻ
+       */
+      conversation_id?: string | null;
+      /**
+       * Scope
+       * @enum {string}
+       */
+      scope: "once" | "always";
     };
     /**
      * GuidanceReceipt
@@ -14235,6 +14341,157 @@ export interface operations {
     };
   };
   /**
+   * List My Consents
+   * @description Agent được dùng tài khoản riêng của tôi (`always`); với `conversation_id` thêm đồng ý "một lần" trong hội thoại đó.
+   */
+  list_my_consents: {
+    parameters: {
+      query?: {
+        conversation_id?: string | null;
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ConnectorConsentsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Revoke All My Consents
+   * @description Thu hồi mọi đồng ý của tôi trong tổ chức này: mọi agent hỏi lại.
+   */
+  revoke_all_my_consents: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ConsentsRevokedView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Revoke My Consent
+   * @description Thu hồi một đồng ý của tôi; agent đó hỏi lại lần sau.
+   */
+  revoke_my_consent: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        consent_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        content: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
    * Unlink My Account
    * @description Ngắt tài khoản Google cá nhân của chính mình: server thu hồi token với Google rồi xóa bản ghi (Spec 032).
    */
@@ -14648,6 +14905,64 @@ export interface operations {
       };
       /** @description Service Unavailable */
       503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Grant My Consent
+   * @description Cho agent (hoặc mọi agent) dùng tài khoản riêng của tôi ở connector `user_oauth` này (thẻ "Cho phép" hoặc Cài đặt).
+   */
+  grant_my_consent: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        connector_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["GrantConsentCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        content: {
+          "application/json": components["schemas"]["ConnectorConsentView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };

@@ -16,7 +16,7 @@
   [Spec 167](167-approvals-v2.md) (quy tắc duyệt), [policy decisions](../decisions/policy-framework-decisions.md) (quyền
   của run = requester ∩ agent ∩ task; delegation không tăng quyền).
 
-Đường dẫn code tính từ gốc repo, đối chiếu trên `main` tại `13f9803`. Hiện thực: [platform-core §66](../implementation/platform-core.md).
+Đường dẫn code tính từ gốc repo, đối chiếu trên `main` tại `13f9803`. Hiện thực: [platform-core §65](../implementation/platform-core.md).
 
 ## Hiện trạng (trước spec này)
 

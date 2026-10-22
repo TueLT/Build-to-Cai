@@ -6095,7 +6095,7 @@
       },
       "ConnectionNeededView": {
         "additionalProperties": false,
-        "description": "Spec 137: tài khoản connector mà lời gọi tool cần nhưng chưa kết nối / cần kết nối lại / thiếu quyền. Web hiện thẻ\n\"Kết nối\" dưới câu trả lời của lượt: `account: user` = người yêu cầu tự kết nối tài khoản của mình; `account: org` =\nadmin kết nối tài khoản của tổ chức (người khác chỉ thấy câu nhờ admin).",
+        "description": "Spec 137: tài khoản connector mà lời gọi tool cần nhưng chưa kết nối / cần kết nối lại / thiếu quyền. Web hiện thẻ\n\"Kết nối\" dưới câu trả lời của lượt: `account: user` = người yêu cầu tự kết nối tài khoản của mình; `account: org` =\nadmin kết nối tài khoản của tổ chức (người khác chỉ thấy câu nhờ admin). `reason: consent` (Spec 164): người yêu cầu\nchưa cho phép agent `agent_id` dùng tài khoản riêng của họ; thẻ \"Cho phép\" chỉ hiện cho người yêu cầu.",
         "properties": {
           "account": {
             "enum": [
@@ -6104,6 +6104,28 @@
             ],
             "title": "Account",
             "type": "string"
+          },
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "agent_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Name"
           },
           "connector_id": {
             "title": "Connector Id",
@@ -6124,7 +6146,8 @@
             "enum": [
               "not_connected",
               "reauth_required",
-              "missing_scopes"
+              "missing_scopes",
+              "consent"
             ],
             "title": "Reason",
             "type": "string"
@@ -6470,6 +6493,125 @@
           "kind"
         ],
         "title": "ConnectorColumnView",
+        "type": "object"
+      },
+      "ConnectorConsentView": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null = mọi agent",
+            "title": "Agent Id"
+          },
+          "agent_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Name"
+          },
+          "connector_id": {
+            "title": "Connector Id",
+            "type": "string"
+          },
+          "connector_name": {
+            "title": "Connector Name",
+            "type": "string"
+          },
+          "consent_id": {
+            "title": "Consent Id",
+            "type": "string"
+          },
+          "conversation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "scope": {
+            "enum": [
+              "once",
+              "always"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "used": {
+            "default": false,
+            "description": "`once` đã gắn vào một lượt (đã dùng)",
+            "title": "Used",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "consent_id",
+          "connector_id",
+          "connector_name",
+          "agent_id",
+          "scope",
+          "created_at"
+        ],
+        "title": "ConnectorConsentView",
+        "type": "object"
+      },
+      "ConnectorConsentsView": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "Đồng ý `always` của tôi",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorConsentView"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "once": {
+            "description": "Đồng ý `once` của tôi trong hội thoại `conversation_id` (đã dùng hay chưa, mới nhất trước, tối đa 50; rỗng khi không truyền): thẻ \"Cho phép\" đã trả lời thì không vẽ lại",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorConsentView"
+            },
+            "title": "Once",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "once"
+        ],
+        "title": "ConnectorConsentsView",
         "type": "object"
       },
       "ConnectorDirectoryView": {
@@ -7149,6 +7291,22 @@
           "reachability"
         ],
         "title": "ConnectorView",
+        "type": "object"
+      },
+      "ConsentsRevokedView": {
+        "additionalProperties": false,
+        "properties": {
+          "revoked": {
+            "description": "Số đồng ý đã thu hồi (0 = chưa có đồng ý nào)",
+            "minimum": 0.0,
+            "title": "Revoked",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revoked"
+        ],
+        "title": "ConsentsRevokedView",
         "type": "object"
       },
       "ConversationFilePage": {
@@ -9856,6 +10014,50 @@
           "chars"
         ],
         "title": "FileTextMeta",
+        "type": "object"
+      },
+      "GrantConsentCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null = mọi agent (chỉ với `always`)",
+            "title": "Agent Id"
+          },
+          "conversation_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bắt buộc với `once`: hội thoại của thẻ",
+            "title": "Conversation Id"
+          },
+          "scope": {
+            "enum": [
+              "once",
+              "always"
+            ],
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope"
+        ],
+        "title": "GrantConsentCommand",
         "type": "object"
       },
       "GuidanceReceipt": {
@@ -31607,6 +31809,294 @@
         ]
       }
     },
+    "/api/v1/connectors/my/consents": {
+      "delete": {
+        "description": "Thu hồi mọi đồng ý của tôi trong tổ chức này: mọi agent hỏi lại.",
+        "operationId": "revoke_all_my_consents",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsentsRevokedView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Revoke All My Consents",
+        "tags": [
+          "connectors"
+        ]
+      },
+      "get": {
+        "description": "Agent được dùng tài khoản riêng của tôi (`always`); với `conversation_id` thêm đồng ý \"một lần\" trong hội thoại đó.",
+        "operationId": "list_my_consents",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "conversation_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Conversation Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorConsentsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "List My Consents",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
+    "/api/v1/connectors/my/consents/{consent_id}": {
+      "delete": {
+        "description": "Thu hồi một đồng ý của tôi; agent đó hỏi lại lần sau.",
+        "operationId": "revoke_my_consent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "consent_id",
+            "required": true,
+            "schema": {
+              "pattern": "^ccon_[0-9a-f]{32}$",
+              "title": "Consent Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Revoke My Consent",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
     "/api/v1/connectors/my/{connector_id}/account": {
       "delete": {
         "description": "Ngắt tài khoản Google cá nhân của chính mình: server thu hồi token với Google rồi xóa bản ghi (Spec 032).",
@@ -32467,6 +32957,128 @@
           }
         },
         "summary": "List My Assets",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
+    "/api/v1/connectors/my/{connector_id}/consents": {
+      "post": {
+        "description": "Cho agent (hoặc mọi agent) dùng tài khoản riêng của tôi ở connector `user_oauth` này (thẻ \"Cho phép\" hoặc Cài đặt).",
+        "operationId": "grant_my_consent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector_id",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "minLength": 1,
+              "pattern": "^[a-z][a-z0-9-]{0,62}$",
+              "title": "Connector Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantConsentCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorConsentView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Grant My Consent",
         "tags": [
           "connectors"
         ]

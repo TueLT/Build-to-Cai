@@ -3679,7 +3679,7 @@ flowchart LR
 - Mỗi thông báo một email (chưa gom); trễ theo deployment, chưa theo người.
 - Một worker leader gửi tuần tự (50 người mỗi vòng 15 giây).
 
-## 66. Agent dùng tài khoản riêng của người hỏi khi người đó cho phép (Spec 164, migration 0095)
+## 65. Agent dùng tài khoản riêng của người hỏi khi người đó cho phép (Spec 164, migration 0093)
 
 [Spec 164](../specs/164-acting-as-the-person.md). North-star AG-13 (một agent cho cả đội, mỗi người tự quyết agent dùng tài
 khoản của mình).
@@ -3719,7 +3719,7 @@ flowchart LR
   Chỉ lần này / Luôn cho phép agent / Luôn cho phép mọi agent; chưa có tài khoản dùng được → Kết nối và cho phép (ghi đồng ý
   rồi mở cửa sổ `cai-connect`); xong → Làm tiếp; Bỏ qua không lưu. `MyConsents.tsx` ở Cài đặt › Kết nối. i18n
   `connections.consent.*`.
-- **Dữ liệu.** Migration 0095: bảng `connector_consents` (RLS theo org, FK cùng org tới `principals`, unique một phần cho
+- **Dữ liệu.** Migration 0093: bảng `connector_consents` (RLS theo org, FK cùng org tới `principals`, unique một phần cho
   `always`, check `once` có hội thoại, agent, hạn).
 - **Test.** `tests/unit/test_mcp_subject_account.py` (gateway), `tests/integration/test_connector_consents_flow.py` (API,
   run thật, quy tắc nhận `once`), `test_meeting_flow.py` (chỉ chính chủ duyệt), `ConsentCard.test.tsx`, E2E
@@ -3733,7 +3733,7 @@ flowchart LR
 - Routine chạy không người cần đồng ý `always` trước (không ai đồng ý hộ lúc không có người).
 - Thẻ ở lượt của routine vẫn có "Chỉ lần này" (chỉ dùng cho lượt nhắn tới của người đó, không cho lần chạy sau của routine).
 
-## 67. Phạm vi mặc định của Template cho agent không tự khai (Spec 047)
+## 66. Phạm vi mặc định của Template cho agent không tự khai (Spec 047)
 
 [Spec 047](../specs/047-agent-resource-policy.md). Bổ sung §32 (Spec 039): Template khai `default_scopes` trong
 `template.yaml` (cùng dạng `connector_scopes`, nhận `slot:NAME` loại Drive). Agent không có mục riêng cho connector dùng mặc
@@ -3776,7 +3776,7 @@ flowchart LR
 
 - Không có phạm vi theo role hay theo người hỏi; mục riêng thay hẳn mặc định (muốn thêm thì khai đủ trong mục riêng).
 
-## 68. Trợ lý quản trị dùng Google Drive của tổ chức (Spec 163)
+## 67. Trợ lý quản trị dùng Google Drive của tổ chức (Spec 163)
 
 [Spec 163](../specs/163-admin-assistant-org-drive.md). Template khởi đầu bind sẵn tool Drive của tổ chức (`drive_*`,
 connector `google-workspace`, tài khoản Google của org) cho `admin-assistant`, khai mục phạm vi `unrestricted`, và tab Kết
