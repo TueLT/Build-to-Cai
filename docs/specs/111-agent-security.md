@@ -2,7 +2,7 @@
 
 - Trạng thái: **Approved** — quyết định theo phê duyệt thường trực của owner ngày 21/10/2026 (plan production, bước 3,
   check B2, B3; hàng north-star AV-5, AV-8); phạm vi gọn theo quyết định 22/10 ("viable product first"). Phần 1 đã viết code.
-- Issue/PR: bổ sung khi mở PR
+- Issue/PR: #290 (phần 1)
 - Owner và nhóm phối hợp: BE (harness, connector); bước 7 dùng `rule_block` cho luật duyệt (Spec 167); bước 5 thêm ca
   trang web cho máy tính của agent vào cùng bộ test
 - Người/ngày phê duyệt: owner (Project Lead), phê duyệt thường trực 21/10/2026 ("Approve everything for me while executing
