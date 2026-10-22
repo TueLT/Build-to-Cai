@@ -34,6 +34,7 @@ from template.runtime import agent_config
 from template.validate import validate_template
 from test_unified_graph import MemoryTreeBudget
 from tests.template_fixtures import FIXTURE_TEMPLATES
+from tests.stream_support import StreamViaCall
 
 REPO = Path(__file__).resolve().parents[3]
 AGENT = "FIXTURE_agent"
@@ -421,7 +422,7 @@ def test_openai_final_step_uses_final_only_schema_and_reports_usage():
                                      REPO / "configs" / "models.json", revisions={},
                                      active_agent_ids={agent.member_id for agent in template.agents})
 
-    class Responses:
+    class Responses(StreamViaCall):
         def __init__(self):
             self.calls = []
 

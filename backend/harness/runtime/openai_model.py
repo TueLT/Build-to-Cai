@@ -602,10 +602,6 @@ class OpenAIModelPort:
     def _invoke(self, client: Any, request: dict[str, Any], sink: AnswerSink | None,
                 reasoning: ReasoningCapture | None) -> Any:
         summary = "summary" in (request.get("reasoning") or {})
-        if sink is None and (reasoning is None or not summary):
-            if "text_format" not in request:  # protocol native: function calling, không structured output
-                return client.responses.create(**request)
-            return client.responses.parse(**request)
         return self._stream(client, request, sink, reasoning if summary else None)
 
     def decide(self, context: ModelContext) -> Outcome:
@@ -787,12 +783,14 @@ class OpenAIModelPort:
         response, turn_refs, transcript = executed
         if catalog is not None:
             return self._native_outcome(context, catalog, response, turn_refs, transcript)
-        decision = response.output_parsed
+        decision = getattr(response, "output_parsed", None)  # response bị cắt (stream) không qua parse
         text = getattr(response, "output_text", None)
         if not isinstance(text, str) or not text:
             text = decision.model_dump_json() if decision is not None else ""
         publish_transcript(finish_with_response(
             transcript, response, fallback=[{"role": "assistant", "content": text}] if text else []))
+        if output_truncated(response):
+            return self._truncated_outcome(context)
         if decision is None:
             return FailureOutcome(code="model_output_missing", message="model không trả structured output")
         try:
@@ -819,13 +817,24 @@ class OpenAIModelPort:
                                                                              turn_refs, transcript))
         except Exception as exc:
             summary = str(exc) if isinstance(exc, nativep.NativeOutputError) else validation_summary(exc)
-            logger.warning("run %s agent %s: lời gọi function không hợp lệ (%s): %s", context.run_id, context.agent_id,
-                           ", ".join(call.name for call in calls) or "không có", summary)
-            outcome = FailureOutcome(code=MODEL_OUTPUT_INVALID, message=summary)
+            if output_truncated(response):
+                outcome = self._truncated_outcome(context)
+            else:
+                logger.warning("run %s agent %s: lời gọi function không hợp lệ (%s): %s", context.run_id,
+                               context.agent_id, ", ".join(call.name for call in calls) or "không có", summary)
+                outcome = FailureOutcome(code=MODEL_OUTPUT_INVALID, message=summary)
         publish_transcript(finish_with_response(
             transcript, response, fallback=nativep.call_items(calls),
             calls=nativep.pending_calls(calls, handled=outcome.outcome_kind not in ("tool_batch", "failure"))))
         return outcome
+
+    def _truncated_outcome(self, context: ModelContext) -> FailureOutcome:
+        """Spec 125 §3: output chạm trần token của lượt → đi đường sửa một lần như output sai, nhưng nói rõ lý do để
+        model viết ngắn lại thay vì lặp lại đúng lời gọi đó (lời gọi bị cắt không được thực hiện)."""
+        logger.warning("run %s agent %s: output_truncated (trần %s token output của lượt)", context.run_id,
+                       context.agent_id, self._max_output_tokens)
+        return FailureOutcome(code=MODEL_OUTPUT_INVALID,
+                              message=platform_message("model.output_truncated", limit=str(self._max_output_tokens)))
 
     def _input(self, transcript: dict[str, Any], breakpoints: bool = True) -> list[dict[str, Any]]:
         """Input của request từ transcript; ảnh đính kèm (Spec 026) đọc lúc gửi, không lưu trong state."""
@@ -946,6 +955,10 @@ class OpenAIModelPort:
                             raise ProviderUnusable(error) from exc
                     else:
                         breaker.release(route.key)
+                if route.fallback and classify(exc).kind == "APITimeoutError":
+                    # Spec 125 §4: provider im lặng quá `CAI_MODEL_TIMEOUT_SECONDS` (stream không có event) → còn model
+                    # dự phòng thì chuyển ngay; thử lại cùng model có thể chờ thêm 2 lần timeout trong lượt.
+                    raise ProviderUnavailable(classify(exc)) from exc
                 raise
             if breaker is not None:
                 breaker.success(route.key)
@@ -966,7 +979,12 @@ class OpenAIModelPort:
                 logger.warning("không bỏ được phần đã stream trước khi gửi lại", exc_info=True)
                 streaming["sink"] = None
 
-        return run_attempts(attempt, self._transient, turn, before_retry=before_retry, trace=self._trace)
+        try:
+            return run_attempts(attempt, self._transient, turn, before_retry=before_retry, trace=self._trace)
+        except (ProviderUnavailable, ProviderUnusable) as exc:
+            if route.fallback:
+                before_retry(exc.error)  # model dự phòng stream lại từ đầu: bỏ phần model này đã phát
+            raise
 
     def _step_instructions(self, context: ModelContext, turn: SandboxTurn | None = None) -> str:
         """Chỉ dẫn đổi theo lượt (Spec 041 §3): phase của bước và file đang có trong sandbox."""
@@ -993,9 +1011,13 @@ class OpenAIModelPort:
         plan_steps = 0
         if native:
             extractor.kind = FINAL_KIND  # đối số final_answer: object có `summary` ở cấp 1
+        incomplete: Any = None
         with client.responses.stream(**request) as stream:
             for event in stream:
                 kind = getattr(event, "type", None)
+                if kind == "response.incomplete":
+                    incomplete = getattr(event, "response", None)
+                    continue
                 if native and kind == "response.output_item.added":
                     item = getattr(event, "item", None)
                     name = getattr(item, "name", None) if getattr(item, "type", None) == "function_call" else None
@@ -1038,6 +1060,10 @@ class OpenAIModelPort:
                         sink.emit(text)
                     except Exception:  # chữ tạm không được làm hỏng lượt model
                         logger.warning("sink stream câu trả lời lỗi; bỏ qua phần tạm", exc_info=True)
+            if incomplete is not None:
+                # Spec 125 §3: response dừng giữa chừng (hết max_output_tokens) kết thúc bằng `response.incomplete`, không
+                # có `response.completed` nên SDK không dựng response cuối; trả response của sự kiện (chưa parse).
+                return incomplete
             return stream.get_final_response()
 
     def _instructions(self, agent_instructions: str, context: ModelContext, turn: SandboxTurn | None = None) -> str:
@@ -1189,6 +1215,17 @@ class OpenAIModelPort:
             )
         except Exception:  # observability không được chặn execution
             pass
+
+
+_TRUNCATED_STOPS = frozenset({"max_tokens", "length"})
+
+
+def output_truncated(response: Any) -> bool:
+    """Spec 125 §3: response dừng vì chạm `max_output_tokens` — Responses API: `status` incomplete với lý do
+    `max_output_tokens`; adapter Anthropic/Chat Completions: `stop_reason` max_tokens/length."""
+    if getattr(response, "status", None) == "incomplete":
+        return getattr(getattr(response, "incomplete_details", None), "reason", None) == "max_output_tokens"
+    return getattr(response, "stop_reason", None) in _TRUNCATED_STOPS
 
 
 def _tool_choice_note(choice: Any, allowed: list[str]) -> str:

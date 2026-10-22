@@ -225,6 +225,12 @@ PLATFORM_MESSAGES: dict[str, str] = {
         "chỉ điền field của outcome_kind đã chọn, các field khác để null."
     ),
     "model.action_invalid_retry": "Bước bạn chọn chưa được thực hiện: {error} Trả lại đúng một outcome hợp lệ.",
+    # Spec 125 §3: output chạm trần token output của lượt (CAI_MODEL_MAX_OUTPUT_TOKENS hoặc trần org).
+    "model.output_truncated": (
+        "output bị cắt vì chạm giới hạn {limit} token output của một lượt (tính cả phần suy nghĩ), lời gọi dở dang không "
+        "được thực hiện. Viết ngắn lại: chia việc thành nhiều lượt nhỏ, nội dung dài (tài liệu, code, bảng) lưu thành file "
+        "bằng tool lưu file nếu agent có tool đó, hoặc tóm tắt thay vì chép nguyên văn"
+    ),
     # Loop budget (B4, Spec 009 §6).
     "run.loop_budget_exceeded": "Run vượt giới hạn {limit} lượt gọi model/tool; đã dừng để tránh lặp vô hạn.",
     # Budget cả cây run (Spec 015 §2, CAI_RUN_TREE_MAX_MODEL_STEPS).
