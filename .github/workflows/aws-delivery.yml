@@ -1,6 +1,8 @@
 name: AWS delivery
 
 # Spec 104 §3 (check A2): build image một lần theo git sha (backend linux/arm64 và bản build web), đẩy lên ECR, rồi deploy.
+# Đường tùy chọn: mặc định owner build và release từ máy (`python -m scripts.aws_release release --env production`,
+# docs/deployment/aws/deploy.md); workflow này cho khi GitHub Actions có runner.
 # - Có staging (biến repository AWS_STAGING_ENABLED = 'true'): mỗi merge vào main build rồi deploy staging.
 # - Không có staging (mặc định, plan v3): merge không build gì; release production bằng một lệnh
 #   `gh workflow run aws-delivery.yml` (deploy_to = production): build image của sha mới nhất trên main rồi deploy,

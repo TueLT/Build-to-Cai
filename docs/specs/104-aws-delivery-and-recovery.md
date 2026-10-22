@@ -10,8 +10,9 @@
 ## Mục tiêu
 
 1. Check A1: một lệnh dựng một môi trường từ đầu (Terraform, database, bản đầu tiên).
-2. Check A2: deploy và rollback production mỗi việc một lệnh, chỉ chạy sau khi owner duyệt. Staging là tùy chọn (plan v3:
-   owner quyết theo ngân sách AWS); khi có (`AWS_STAGING_ENABLED`), mỗi merge vào `main` lên staging.
+2. Check A2: deploy và rollback production mỗi việc một lệnh, chỉ chạy khi owner chạy hoặc duyệt. Mặc định owner chạy
+   từ máy của mình (`aws_release release`, `rollback`), GitHub Actions là đường tùy chọn. Staging là tùy chọn (plan v3:
+   owner quyết theo ngân sách AWS); khi có và Actions bật (`AWS_STAGING_ENABLED`), mỗi merge vào `main` lên staging.
 3. Check A5: restore drill đo được RPO (mục tiêu ≤ 5 phút) và RTO (≤ 1 giờ), có bằng chứng lưu lại.
 4. Không có gì chạy lên AWS cho tới khi owner bật (`AWS_DEPLOY_ENABLED`); VPS cũ không bị deploy ngoài ý muốn.
 
@@ -22,7 +23,7 @@ Blue/green bằng CodeDeploy, canary theo phần trăm, hạ schema tự động
 
 ## Phạm vi file/module
 
-`Dockerfile.backend`, `Dockerfile.web-bundle`, `.github/workflows/{images,aws-delivery,aws-deploy,aws-rollback,
+`Dockerfile.backend`, `Dockerfile.web-bundle` (cùng `infra/computer/Dockerfile.desktop` của bước 5 khi build), `.github/workflows/{images,aws-delivery,aws-deploy,aws-rollback,
 aws-restore-drill}.yml`, `.github/actions/aws-release-env/`, `backend/scripts/aws_release.py`,
 `backend/scripts/restore_smoke.py`, `infra/terraform/env-up.sh`, `configs/environments/aws/mcp-directory.yaml`,
 `docs/deployment/aws/`, readiness trong `backend/api/health.py`, tham số SSM `deploy-config` trong Terraform;
@@ -33,9 +34,12 @@ worker trong `infra/terraform/modules/ecs_app` (§7).
 
 ```mermaid
 flowchart LR
-  M["merge vào main<br/>(khi có staging)"] --> B["aws-delivery: build image<br/>backend arm64 + web bundle"]
-  P["owner: gh workflow run aws-delivery<br/>deploy_to = production"] --> B
-  B --> E[("ECR<br/>tag = git sha, bất biến")]
+  E[("ECR<br/>tag = git sha, bất biến")]
+  O["máy owner (mặc định):<br/>aws_release release --env production"] --> BL["build: git archive của sha trên main,<br/>docker buildx, đẩy ECR"]
+  BL --> E
+  M["merge vào main<br/>(Actions, khi có staging)"] --> B["aws-delivery: build image<br/>backend arm64 + web bundle"]
+  P["owner: gh workflow run aws-delivery<br/>(Actions, tùy chọn)"] --> B
+  B --> E
   B --> D1["aws-deploy staging"]
   B --> R{"GitHub environment<br/>production: duyệt"}
   R --> D2["aws-deploy production"]
@@ -48,14 +52,17 @@ flowchart LR
     T5 --> T6["KeyValueStore release = sha"]
     T6 --> T7["smoke qua CloudFront"]
   end
+  BL --> deploy
   D1 --> deploy
   D2 --> deploy
   E --> deploy
 ```
 
-Workflow assume role deploy của môi trường bằng OIDC (chỉ GitHub environment cùng tên assume được, Spec 100 §3.10), đọc
-cấu hình từ tham số SSM `/cai-<env>/deploy-config` do Terraform ghi, rồi chạy `scripts.aws_release`. Nhờ vậy GitHub
-environment chỉ cần `AWS_REGION` và `AWS_DEPLOY_ROLE_ARN`; Terraform đổi tài nguyên thì workflow thấy ngay.
+Cấu hình của mọi lệnh là tham số SSM `/cai-<env>/deploy-config` do Terraform ghi. Từ máy owner, `aws_release --env <env>`
+đọc nó bằng credential quản trị (`AWS_PROFILE`), không cần Terraform hay jq; chạy được trong PowerShell. Workflow assume
+role deploy của môi trường bằng OIDC (chỉ GitHub environment cùng tên assume được, Spec 100 §3.10), nạp cùng tham số vào
+biến môi trường rồi chạy `scripts.aws_release`; GitHub environment chỉ cần `AWS_REGION` và `AWS_DEPLOY_ROLE_ARN`.
+Terraform đổi tài nguyên thì cả hai đường thấy ngay.
 
 ## 2. Image
 
@@ -64,6 +71,13 @@ environment chỉ cần `AWS_REGION` và `AWS_DEPLOY_ROLE_ARN`; Terraform đổi
 - `Dockerfile.web-bundle`: image `scratch` chỉ chứa `apps/web/dist` dưới `/web`. Bản build không phụ thuộc môi trường
   (API cùng origin), nên staging và production dùng cùng một bản; deploy kéo image, chép file ra rồi đưa lên S3.
 - ECR: tag là git sha, bất biến, quét khi đẩy. Build tắt provenance/SBOM attestation để mỗi tag là một manifest đơn.
+- Build từ máy owner (`aws_release build [--sha] [--only]`, mặc định đầu `origin/main`): chỉ commit đã có trên `main`
+  (`git merge-base --is-ancestor`). Context là `git archive` của commit giải nén vào thư mục tạm (`.dockerignore` vẫn áp
+  dụng), không phải thư mục làm việc: máy owner chạy app local nên có file đang sửa, `.env` và `var/data/` (file người
+  dùng); không file nào trong số đó được vào image, và tag = sha đúng nghĩa. `docker buildx build --push` với
+  `--provenance=false --sbom=false`: backend và desktop `linux/arm64` (Docker Desktop giả lập trên máy x86), web theo
+  nền tảng máy (chỉ chứa file tĩnh) với `CAI_BUILD_SHA`. Image đã có trên ECR thì bỏ qua; build xong kiểm lại ECR.
+  `docker login` lấy token bằng boto3 và đưa mật khẩu qua stdin (không pipe của shell, chạy được trên Windows).
 - PR đụng code: `images.yml` build cả hai image (không đẩy) và chạy smoke: user không phải root, import các lệnh của
   task dưới root filesystem chỉ đọc, heartbeat và runtime_secrets từ chối đúng, API trả `/api/health` 200 và
   `/api/health/ready` 503 khi chưa có DB, log JSON.
@@ -87,11 +101,15 @@ environment chỉ cần `AWS_REGION` và `AWS_DEPLOY_ROLE_ARN`; Terraform đổi
 - Migration theo kiểu expand/contract (parallel change): mỗi migration phải chạy được với code của bản trước; bước "bỏ cột
   cũ" là một migration của bản sau nữa. Readiness (Spec 103 §4) coi DB ở revision image không biết (mới hơn) là ready,
   nên task cũ không rớt khỏi ALB ngay sau bước migrate và rollback không cần hạ schema.
-- Một lệnh mỗi việc: production `gh workflow run aws-delivery.yml` (mặc định `deploy_to=production`: build image của sha
-  mới nhất trên `main` nếu chưa có, rồi deploy) và owner duyệt trong GitHub; sha đã có image thì
+- Một lệnh mỗi việc, từ máy owner (mặc định): `aws_release release --env production` (build image của đầu `origin/main`
+  nếu chưa có, rồi deploy; owner chạy lệnh là owner duyệt), `aws_release rollback --env production`; `deploy --sha
+  current --skip-migrations` deploy lại release đang chạy để nạp secret mới. `deploy` không có `--web-dir` thì lấy bản
+  build web từ image `WEB_IMAGE:<sha>` trước khi đổi gì.
+- Qua GitHub Actions (tùy chọn, khi `AWS_DEPLOY_ENABLED`): `gh workflow run aws-delivery.yml` (mặc định
+  `deploy_to=production`: build rồi deploy) và owner duyệt trong GitHub; sha đã có image thì
   `gh workflow run aws-deploy.yml -f environment=production -f sha=<sha>`; rollback
   `gh workflow run aws-rollback.yml -f environment=production`. Staging (khi `AWS_STAGING_ENABLED = 'true'`) tự chạy sau
-  mỗi merge; không có staging thì merge không build gì, không tốn phút GitHub Actions. Hai workflow cùng môi trường xếp hàng, không chạy song song
+  mỗi merge; không có staging thì merge không build gì. Hai workflow cùng môi trường xếp hàng, không chạy song song
   (`concurrency`).
 
 ## 4. Restore drill (check A5)
@@ -103,20 +121,23 @@ environment chỉ cần `AWS_REGION` và `AWS_DEPLOY_ROLE_ARN`; Terraform đổi
   của image, có pgvector, có bảng.
 - RPO = thời điểm yêu cầu − điểm khôi phục (RDS đẩy transaction log lên S3 mỗi 5 phút). RTO = từ lúc yêu cầu tới lúc
   smoke đạt. Đạt khi RPO ≤ 300 giây và RTO ≤ 3600 giây. Instance tạm luôn bị xóa (kể cả khi lỗi), không snapshot cuối.
-- Kết quả: bảng ở step summary và file JSON (artifact giữ 400 ngày) là bằng chứng của A5. Staging chạy hàng tháng theo
-  lịch; production chạy tay (cần người duyệt).
+- Kết quả: file JSON (`aws_release restore-drill --env <env> --report <file>` từ máy owner; hoặc bảng ở step summary và
+  artifact giữ 400 ngày của workflow) là bằng chứng của A5. Lệnh thoát mã 1 khi không đạt. Khi Actions bật, staging chạy
+  hàng tháng theo lịch.
 - Blob: bucket file bật versioning; sau khi khôi phục DB về một thời điểm, `python -m scripts.blob_tools undelete` lấy
   lại blob mà GC đã xóa sau thời điểm đó (Spec 101).
 
 ## 5. Dựng môi trường bằng một lệnh (check A1)
 
-`infra/terraform/env-up.sh <env> [SHA]`: `terraform init` + `apply` (release ban đầu = SHA khi môi trường mới tạo), đọc
-output `deploy_config`, kéo bản build web của SHA, rồi `aws_release deploy --bootstrap-db` (task `db-bootstrap` tạo
-role/extension/database connector trước migrate). Chạy lại trên môi trường có sẵn là cập nhật, không phá dữ liệu.
+`infra/terraform/env-up.sh <env> [SHA]` (Git Bash hoặc WSL trên Windows): `aws_release build --sha` (image đã có thì bỏ
+qua), `terraform init` + `apply` (release ban đầu = SHA khi môi trường mới tạo), rồi `aws_release deploy --env <env>
+--bootstrap-db` (task `db-bootstrap` tạo role/extension/database connector trước migrate; web lấy từ image). Chạy lại
+trên môi trường có sẵn là cập nhật, không phá dữ liệu.
 
 ## 6. Công tắc
 
-- Mọi workflow AWS chỉ chạy khi biến repository `AWS_DEPLOY_ENABLED = 'true'`.
+- Mọi workflow AWS chỉ chạy khi biến repository `AWS_DEPLOY_ENABLED = 'true'`. Lệnh từ máy chỉ chạy khi owner gõ nó, với
+  credential quản trị của owner.
 - Job deploy VPS trong `cd.yml` chỉ chạy khi `VPS_DEPLOY_ENABLED = 'true'`: VPS đóng băng cho tới khi chuyển xong sang
   AWS, và bật lại GitHub Actions không được vô tình deploy lên VPS.
 
@@ -171,6 +192,8 @@ flowchart LR
 | Schema khi rollback | Không hạ; expand/contract | Hạ schema dễ mất dữ liệu; readiness chấp nhận DB mới hơn |
 | KeyValueStore | Gọi qua AWS CLI | API ký SigV4A; boto3 cần thêm awscrt, CLI v2 có sẵn trên runner |
 | Không có staging | Merge không build; production build và deploy trong một lần chạy tay | Plan v3: staging là quyết định ngân sách của owner; build arm64 tốn phút Actions, chỉ build khi release |
+| Đường release mặc định | Máy owner (`aws_release build`/`release`), Actions tùy chọn | Owner không chạy GitHub Actions (22/10; runner GitHub không được cấp từ 21/10); một lệnh vẫn giữ: `release` = build + deploy; máy owner có Docker Desktop và credential quản trị |
+| Context build trên máy | `git archive` của commit đã có trên `main` | Thư mục làm việc của máy owner có file chưa commit và dữ liệu local (`.env`, `var/data/`); image phải đúng bằng commit mang tag |
 | Sức chứa worker | Nhiều runner mỗi task (supervisor), scale theo việc đang chạy + claim được | Runner chờ model nên CPU không phản ánh tải; process riêng tránh GIL và cô lập lỗi; supervisor tự viết nhỏ, không thêm phụ thuộc |
 
 ## Acceptance criteria
@@ -178,7 +201,10 @@ flowchart LR
 1. `images.yml` build được hai image và smoke đạt (đã chạy cục bộ bằng Docker; CI chạy khi Actions bật lại).
 2. `aws_release` có test cho: đăng ký revision giữ tag và sidecar; deploy đầy đủ (migrate, service, SSM, web có
    cache header đúng và mang theo asset cũ, KeyValueStore, smoke); image chưa build; migrate lỗi không đụng service;
-   circuit breaker quay lui; rollback (có và không có web); restore drill đạt, lỗi, AWS từ chối (instance tạm luôn bị xóa).
+   circuit breaker quay lui; rollback (có và không có web); restore drill đạt, lỗi, AWS từ chối (instance tạm luôn bị xóa);
+   build từ máy (chỉ commit trên `main`, context không có file chưa commit/gitignore, bỏ qua image đã có, desktop khi có
+   Dockerfile, build lỗi, thiếu repository ECR, mật khẩu ECR không lên dòng lệnh); cấu hình từ SSM; web lấy từ image;
+   `release` build rồi deploy; `deploy --sha current`.
 3. `restore_smoke` đạt trên PostgreSQL thật ở head, lỗi kết nối không in URL.
 4. Readiness: ready ở head và khi DB mới hơn image; not_ready khi DB cũ hơn hoặc trống.
 5. Workflow qua actionlint; mọi job AWS có điều kiện `AWS_DEPLOY_ENABLED`.
@@ -190,11 +216,16 @@ flowchart LR
 
 `npm run build`, `npm test`, `npm run test:api`, `npm run test:db`; `actionlint`; Terraform fmt/validate/tflint/checkov;
 build và smoke hai image bằng Docker cục bộ; chạy `db_bootstrap`, migrate bằng role migrator và `restore_smoke` từ image
-vào PostgreSQL cục bộ; chạy thử `env-up.sh` với công cụ giả.
+vào PostgreSQL cục bộ; chạy thử `env-up.sh` với công cụ giả; `aws_release build` thật với buildx và registry cục bộ
+(manifest đơn linux/arm64, `.dockerignore` áp dụng, chỉ nội dung commit) rồi lấy web từ image.
 
 ## Nguồn
 
 - ECS circuit breaker: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/deployment-circuit-breaker.html
+- `docker buildx build` (`--push`, `--platform`, attestation): https://docs.docker.com/reference/cli/docker/buildx/build/
+- Build đa nền tảng bằng giả lập QEMU (Docker Desktop có sẵn): https://docs.docker.com/build/building/multi-platform/
+- Đăng nhập registry ECR bằng token (`--password-stdin`): https://docs.aws.amazon.com/AmazonECR/latest/userguide/registry_auth.html
+- `git archive`: https://git-scm.com/docs/git-archive
 - RDS PITR, log lên S3 mỗi 5 phút: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_PIT.html
 - `RestoreDBInstanceToPointInTime`: https://docs.aws.amazon.com/cli/latest/reference/rds/restore-db-instance-to-point-in-time.html
 - CloudFront KeyValueStore với CloudFront Functions: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/kvs-with-functions.html
