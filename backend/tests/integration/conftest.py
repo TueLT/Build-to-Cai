@@ -25,6 +25,12 @@ LOCAL_COMPOSE_TEST_URL = "postgresql://cai:cai-local-only@127.0.0.1:5433/cai_tes
 # giữa các test dùng chung org mẫu). Test của việc song song tự đặt trần (`TurnQueue(max_active=…)` hoặc monkeypatch env
 # trước khi dựng worker).
 os.environ.setdefault("CAI_MAX_ACTIVE_REQUESTS_PER_REQUESTER", "1")
+# Spec 112 §7: các test dùng chung org mẫu, principal mẫu và IP của TestClient suốt phiên test (dữ liệu không xóa giữa
+# các test), nên giới hạn tần suất tắt mặc định ở test integration để kết quả không phụ thuộc thứ tự test. Test của giới
+# hạn (`test_rate_limits.py`) tự bật bằng monkeypatch.
+for _limit_env in ("CAI_SIGNIN_START_PER_10_MIN", "CAI_SIGNUP_PER_IP_PER_DAY", "CAI_ORG_REQUESTS_PER_HOUR",
+                   "CAI_WRITES_PER_MINUTE"):
+    os.environ.setdefault(_limit_env, "0")
 
 
 @pytest.fixture(scope="session")

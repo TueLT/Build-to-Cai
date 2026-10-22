@@ -758,6 +758,48 @@ def trusted_proxy_hops() -> int:
     return value
 
 
+SIGNIN_START_LIMIT_ENV = "CAI_SIGNIN_START_PER_10_MIN"
+DEFAULT_SIGNIN_START_LIMIT = 30
+SIGNUP_PER_IP_ENV = "CAI_SIGNUP_PER_IP_PER_DAY"
+DEFAULT_SIGNUP_PER_IP = 3
+ORG_REQUESTS_PER_HOUR_ENV = "CAI_ORG_REQUESTS_PER_HOUR"
+DEFAULT_ORG_REQUESTS_PER_HOUR = 600
+WRITES_PER_MINUTE_ENV = "CAI_WRITES_PER_MINUTE"
+DEFAULT_WRITES_PER_MINUTE = 120
+RATE_LIMIT_CEILING = 100000
+
+
+def _rate_limit(name: str, default: int) -> int:
+    value = _non_negative_int(name, default)
+    if value > RATE_LIMIT_CEILING:
+        raise ConfigurationError(f"{name} không được vượt {RATE_LIMIT_CEILING}")
+    return value
+
+
+def signin_start_limit() -> int:
+    """`CAI_SIGNIN_START_PER_10_MIN` (mặc định 30, 0 = tắt): số lần bắt đầu đăng nhập Google mỗi 10 phút của một IP rút
+    gọn (Spec 112 §7)."""
+    return _rate_limit(SIGNIN_START_LIMIT_ENV, DEFAULT_SIGNIN_START_LIMIT)
+
+
+def signup_per_ip_limit() -> int:
+    """`CAI_SIGNUP_PER_IP_PER_DAY` (mặc định 3, 0 = tắt): số org tự đăng ký tạo được mỗi ngày (giờ Việt Nam) từ một IP rút
+    gọn, ngoài trần `CAI_SIGNUP_DAILY_LIMIT` của cả deployment (Spec 112 §7)."""
+    return _rate_limit(SIGNUP_PER_IP_ENV, DEFAULT_SIGNUP_PER_IP)
+
+
+def org_requests_per_hour() -> int:
+    """`CAI_ORG_REQUESTS_PER_HOUR` (mặc định 600, 0 = tắt): số request mới một tenant (org gốc + các space) tạo được trong
+    60 phút gần nhất (Spec 112 §7, B7)."""
+    return _rate_limit(ORG_REQUESTS_PER_HOUR_ENV, DEFAULT_ORG_REQUESTS_PER_HOUR)
+
+
+def writes_per_minute() -> int:
+    """`CAI_WRITES_PER_MINUTE` (mặc định 120, 0 = tắt): số mutation mỗi phút của một principal trên một instance API
+    (Spec 112 §7, đếm trong process)."""
+    return _rate_limit(WRITES_PER_MINUTE_ENV, DEFAULT_WRITES_PER_MINUTE)
+
+
 def allowed_origins() -> frozenset[str]:
     """`CAI_ALLOWED_ORIGINS`: origin tin cậy khác origin của chính API (phân cách bằng dấu phẩy, ví dụ
     `https://app.example.com`), cho deployment tách domain web và API. Mặc định rỗng: chỉ cùng origin."""

@@ -24,7 +24,8 @@ from pydantic import ValidationError
 
 from domain.canonical import content_digest
 from integrations.mcp_client import (
-    ALLOWED_FOLDERS_HEADER, McpCallError, McpSettings, check_egress, check_write_allowed, connector_settings, directory_entry,
+    ALLOWED_FOLDERS_HEADER, McpCallError, McpSettings, check_egress, check_tool_family, check_write_allowed,
+    connector_settings, directory_entry,
     list_tools, resolve_server, tool_annotations,
 )
 from template.connectors import McpParams, default_tier
@@ -36,6 +37,7 @@ from template.validate import TOOLS_FILE, agent_connectors, agent_file, binding_
 def discover_manifest(tool_id: str, params: McpParams, *, environment: str | None = None,
                       settings: McpSettings | None = None) -> ToolManifest:
     """Manifest của một binding; lỗi → `McpCallError` (field = tham số binding liên quan)."""
+    check_tool_family(params)
     if params.risk_tier is not None:
         check_write_allowed(params)
     target = resolve_server(params, environment=environment)

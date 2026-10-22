@@ -772,6 +772,46 @@ describe('ConnectionsView — nhiều tài khoản (Spec 130)', () => {
     expect(stub.callsTo('/connectors/meta/account-link')[1].body).toBeNull();
   });
 
+  it('tài sản của tài khoản (Page, Instagram, ad account): mở thì tải, loại và trạng thái bằng chữ (Spec 132)', async () => {
+    const withAssets = { ...SHOP, assets_count: 3 };
+    const stub = stubFetch((requested, init) => {
+      if (requested.endsWith('/api/v1/connectors')) return jsonResponse(metaWith([withAssets, ADS]));
+      if (requested.includes('/connectors/meta/assets')) {
+        return jsonResponse({ connector_id: 'meta', account_id: SHOP.account_id, assets: [
+          { id: '1110000000000001', name: 'Hoa Mai Shop', kind: 'facebook_page' },
+          { id: '17841400000000001', name: 'hoamai.shop', kind: 'instagram_account' },
+          { id: 'act_1001', name: 'Hoa Mai Ads', kind: 'ad_account', currency: 'VND', status: 'disabled' },
+        ] });
+      }
+      return handler(requested, init);
+    });
+    renderWithToaster(<ConnectionsView devUser={ADMIN} />);
+    const card = await screen.findByRole('region', { name: 'Meta (Facebook, Instagram)' });
+    const details = await openDetails(card, 'Meta (Facebook, Instagram)');
+    const shop = within(details).getByRole('listitem', { name: 'Shop Hoa Mai' });
+    // Tài khoản không có tài sản (ADS) thì không có nút xem tài sản; chưa mở thì chưa gọi API.
+    expect(within(details).getAllByRole('button', { name: /tài sản/ })).toHaveLength(1);
+    expect(stub.callsTo('/connectors/meta/assets')).toHaveLength(0);
+    const toggle = within(shop).getByRole('button', { name: 'Xem 3 tài sản' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    const assets = await within(shop).findByRole('list', { name: 'Tài sản của Shop Hoa Mai' });
+    expect(stub.callsTo('/connectors/meta/assets')[0].url).toContain(`account_id=${SHOP.account_id}`);
+    const items = within(assets).getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('Hoa Mai Shop');
+    expect(items[0]).toHaveTextContent('Page Facebook');
+    expect(items[1]).toHaveTextContent('Instagram');
+    expect(items[2]).toHaveTextContent('Tài khoản quảng cáo');
+    expect(items[2]).toHaveTextContent('VND');
+    expect(items[2]).toHaveTextContent('Bị vô hiệu hóa');
+    expect(within(shop).getByRole('button', { name: 'Ẩn tài sản' })).toHaveAttribute('aria-expanded', 'true');
+    // Đóng rồi mở lại: không tải lại.
+    fireEvent.click(within(shop).getByRole('button', { name: 'Ẩn tài sản' }));
+    fireEvent.click(within(shop).getByRole('button', { name: 'Xem 3 tài sản' }));
+    expect(await within(shop).findByRole('list', { name: 'Tài sản của Shop Hoa Mai' })).toBeInTheDocument();
+    expect(stub.callsTo('/connectors/meta/assets')).toHaveLength(1);
+  });
+
   it('Đặt làm mặc định: POST rồi báo và tải lại danh sách', async () => {
     const ok = { ...ADS, status: 'connected', health: 'ok', problems: [], action: null };
     const stub = stubFetch((requested, init) => {

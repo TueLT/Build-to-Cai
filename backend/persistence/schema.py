@@ -463,6 +463,8 @@ Index(
 # Claim FIFO giữa các conversation theo `created_seq` (0017), không theo đồng hồ DB.
 Index("ix_turn_requests_queued_created_seq", turn_requests.c.created_seq, postgresql_where=text("status = 'queued'"))
 # Reclaim request có lease hết hạn (worker chết giữa lượt).
+# Giới hạn request theo tenant (Spec 112 §7, migration 0084): đếm request của org trong 60 phút gần nhất.
+Index("ix_turn_requests_org_id_created_at", turn_requests.c.org_id, turn_requests.c.created_at)
 Index("ix_turn_requests_active_lease", turn_requests.c.lease_expires_at,
       postgresql_where=text("status = 'active' AND lease_expires_at IS NOT NULL"))
 
@@ -1880,7 +1882,20 @@ Index("ix_email_outbox_finished", email_outbox.c.status, email_outbox.c.finished
       postgresql_where=text("status <> 'pending'"))
 Index("ix_email_outbox_org_id_created_at", email_outbox.c.org_id, email_outbox.c.created_at)
 
-# --- Máy tính của agent (Spec 170–172, ADR 032, migration 0084) ---
+# --- Giới hạn tần suất bền (Spec 112 §7, migration 0084) ---
+
+# Bộ đếm cửa sổ cố định dùng chung mọi instance API; `bucket` là HMAC của "<tên giới hạn>:<khóa>" (không lưu IP thô).
+# Không có cột org nên không thuộc RLS; dòng cũ hơn 2 ngày bị xóa khi ghi.
+rate_limit_windows = Table(
+    "rate_limit_windows", metadata,
+    Column("bucket", Text, primary_key=True),
+    Column("window_start", TIMESTAMP(timezone=True), primary_key=True),
+    Column("hits", Integer, nullable=False),
+    CheckConstraint("hits > 0", name="hits_positive"),
+)
+Index("ix_rate_limit_windows_window_start", rate_limit_windows.c.window_start)
+
+# --- Máy tính của agent (Spec 170–172, ADR 032, migration 0085) ---
 
 COMPUTER_KINDS = ("browser", "desktop")
 # `starting`: đang mở trên backend; `ready`: dùng được; `ending`: đang lưu hồ sơ rồi dừng (phiên mới của cùng khóa chờ,

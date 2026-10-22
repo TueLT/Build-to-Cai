@@ -25,7 +25,7 @@ import { toast } from '../common/Toaster';
 import { LoadingRegion } from '../common/Loading';
 import { Modal } from '../common/Modal';
 import { MorphIcon } from '../common/MorphIcon';
-import { ConnectedAccounts, HEALTH_TONE, isMultiAccount } from './ConnectedAccounts';
+import { accountName, ConnectedAccounts, HEALTH_TONE, isMultiAccount } from './ConnectedAccounts';
 import { ConnectorTile } from './connectorLogo';
 import { relayOAuthReturn } from './connectWindow';
 import { CorporaSection } from './CorporaSection';
@@ -280,8 +280,8 @@ function MyConnectorCard({ item, showName, devUser, onLink, onUnlink, onAccounts
               <>
                 <span className="text-[var(--muted-foreground)]">{t('connections.account.label')}:</span>
                 <span className={`badge ${ACCOUNT_TONE[account.status] ?? ''}`}>
-                  {account.status === 'connected' && account.email
-                    ? t('connections.account.connectedAs', { email: account.email })
+                  {account.status === 'connected' && accountName(account)
+                    ? t('connections.account.connectedAs', { email: accountName(account) })
                     : t(`connections.account.status.${account.status}`)}
                 </span>
               </>
@@ -686,8 +686,8 @@ function ConnectorDetailDialog({ item, devUser, onClose, onConnect, onReconnect,
           <p className="text-xs flex flex-wrap items-center gap-2">
             <span className="text-[var(--muted-foreground)]">{t('connections.account.label')}:</span>
             <span className={`badge ${ACCOUNT_TONE[account.status ?? 'not_connected'] ?? ''}`}>
-              {account.status === 'connected' && account.email
-                ? t('connections.account.connectedAs', { email: account.email })
+              {account.status === 'connected' && accountName(account)
+                ? t('connections.account.connectedAs', { email: accountName(account) })
                 : t(`connections.account.status.${account.status}`)}
             </span>
             {account.error_code && <span className="mono text-[var(--muted-foreground)]">{account.error_code}</span>}
@@ -879,8 +879,8 @@ function ConnectDialog({ devUser, connector, onClose, onDone }: {
             onClick={() => void confirm()}>{t('connections.confirm')}</button>
         </>
       )}>
-      {connector.account?.email && (
-        <p className="text-xs mb-2">{t('connections.account.connectedAs', { email: connector.account.email })}</p>
+      {accountName(connector.account) && (
+        <p className="text-xs mb-2">{t('connections.account.connectedAs', { email: accountName(connector.account) })}</p>
       )}
       {preview.error ? <ApiErrorBanner error={preview.error} onRetry={preview.reload} /> : !preview.data ? (
         <LoadingRegion loading label={t('connections.previewLoading')} />

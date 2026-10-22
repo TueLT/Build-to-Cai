@@ -28,6 +28,8 @@ from tests.template_fixtures import FIXTURE_TEMPLATES, load_template_dir
 from test_route_authorization_coverage import seeded  # noqa: F401 — fixture dùng chung (flow `_sample` thật)
 from test_template_platform import MANAGER, ORG, PEOPLE
 
+pytestmark = pytest.mark.goal("B1")  # Spec 110: mọi route, admin của tenant khác
+
 ORG_B, ATTACKER = "org-iso-b", "user-isob-admin"
 SPACE_A = f"{ORG}-iso-space"
 CANARY = f"CANARY-{uuid.uuid4().hex}"

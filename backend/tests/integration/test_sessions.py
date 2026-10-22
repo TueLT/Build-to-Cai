@@ -6,6 +6,7 @@ dùng và nhịp ghi `last_seen_at`. Phiên của người khác luôn là `sess
 
 from datetime import timedelta
 
+import pytest
 from sqlalchemy import func, select, update
 
 from persistence.schema import user_sessions
@@ -13,6 +14,8 @@ from task_services.auth import SESSION_COOKIE
 from test_google_sign_in import (MANAGER_EMAIL, REVIEWER_EMAIL, audits, cookies, dev, session, set_email, sign_in,
                                  signin)  # noqa: F401 (fixture)
 from test_template_platform import MANAGER, REVIEWER
+
+pytestmark = pytest.mark.goal("B5")  # Spec 112: xem và kết thúc phiên đăng nhập
 
 SESSIONS = "/api/v1/me/sessions"
 CHROME = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"

@@ -7,6 +7,7 @@ import { listConnectors, type ConnectorView, type TemplateSummaryView } from '..
 import { useApiResource } from '../../api/useApiResource';
 import { MorphIcon } from '../common/MorphIcon';
 import { Modal } from '../common/Modal';
+import { accountName } from './ConnectedAccounts';
 import { ConnectorTile } from './connectorLogo';
 
 type TemplateTool = NonNullable<TemplateSummaryView['tools']>[number];
@@ -114,8 +115,8 @@ function ConnectorCard({ entry, onOpen }: { entry: ConnectorEntry; onOpen: () =>
 function ConnectorDetail({ entry, onBack }: { entry: ConnectorEntry; onBack: () => void }) {
   const { t } = useTranslation();
   const account = entry.connector?.account;
-  const accountLine = account?.status === 'connected' && account.email
-    ? t('connections.account.connectedAs', { email: account.email })
+  const accountLine = account?.status === 'connected' && accountName(account)
+    ? t('connections.account.connectedAs', { email: accountName(account) })
     : account ? t(`connections.account.status.${account.status}`) : undefined;
   const reachability = entry.connector?.reachability;
   return (

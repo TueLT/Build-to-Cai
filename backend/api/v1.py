@@ -25,9 +25,11 @@ from api.errors import (
     forbidden,
     invalid_cursor,
     not_found,
+    rate_limited,
     template_not_configured,
 )
 from governance.auth.repository import PolicyNotFound
+from persistence.rate_limits import RateLimited
 from template.errors import TemplateNotConfigured
 from template.store import TemplateManagedByParent
 from task_services.pagination import InvalidCursor, InvalidLimit, resolve_limit, paginate_authorized
@@ -172,7 +174,8 @@ _READ_ERRORS: dict[int | str, dict[str, Any]] = {
     404: _ERROR,
     501: _ERROR,
 }
-_MUTATION_ERRORS: dict[int | str, dict[str, Any]] = {**_READ_ERRORS, 409: _ERROR}
+# 429: giới hạn mutation theo người và giới hạn request theo tenant (Spec 112 §7).
+_MUTATION_ERRORS: dict[int | str, dict[str, Any]] = {**_READ_ERRORS, 409: _ERROR, 429: _ERROR}
 
 router = APIRouter(prefix=API_V1_PREFIX, generate_unique_id_function=_operation_id)
 
@@ -1364,6 +1367,11 @@ async def _conflict_handler(request: Request, exc: Exception) -> JSONResponse:
     return await api_error_handler(request, conflict(str(exc)))
 
 
+async def _rate_limited_handler(request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, RateLimited)
+    return await api_error_handler(request, rate_limited(exc.code, exc.retry_after))
+
+
 async def _invalid_cursor_handler(request: Request, _: Exception) -> JSONResponse:
     return await api_error_handler(request, invalid_cursor())
 
@@ -1395,6 +1403,7 @@ def install(app: FastAPI) -> None:
     app.add_exception_handler(ApprovalRequired, _approval_required_handler)
     app.add_exception_handler(NotFound, _not_found_handler)
     app.add_exception_handler(Conflict, _conflict_handler)
+    app.add_exception_handler(RateLimited, _rate_limited_handler)
     app.add_exception_handler(InvalidCursor, _invalid_cursor_handler)
     app.add_exception_handler(InvalidLimit, _invalid_limit_handler)
     app.add_exception_handler(ConfigurationError, _configuration_handler)

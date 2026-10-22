@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { formatDateTime } from '../../lib/locale';
+import { formatDateTime, formatMoney } from '../../lib/locale';
 import {
   asApiError,
   ApiError,
@@ -201,11 +201,15 @@ function ToolEffectDetails({ tool, args }: { tool: ToolEffect; args: Record<stri
 }
 
 type ToolWritePreviewData = NonNullable<ToolEffect['preview']>;
+type ToolWriteSpend = NonNullable<ToolWritePreviewData['spend']>;
 const PREVIEW_KINDS = new Set(['format', 'note', 'insert_rows']);
+// Ô/vùng của Sheets (`B4`, `A1:C3`, dòng `5:6`): cột "Ô"; connector khác (bài đăng, chiến dịch…) dùng cột "Mục".
+const SHEET_CELL = /^([A-Z]{1,3}\d+(:[A-Z]{1,3}\d+)?|\d+:\d+)$/;
 
 /**
- * Bản xem trước (dry-run) của tool ghi do máy chủ trả lúc đề xuất (Spec 032 §3): diff theo ô trước → sau, ô công thức
- * bị ghi đè, cảnh báo và lý do máy chủ sẽ từ chối. Dữ liệu của máy chủ: chỉ hiển thị, không phải kết quả đã ghi.
+ * Bản xem trước (dry-run) của tool ghi do máy chủ trả lúc đề xuất (Spec 032 §3): diff trước → sau (theo ô với Sheets,
+ * theo mục với connector khác), ô công thức bị ghi đè, cảnh báo, lý do máy chủ sẽ từ chối, ai nhìn thấy kết quả và
+ * khoản chi cam kết của lệnh quảng cáo (Spec 132). Dữ liệu của máy chủ: chỉ hiển thị, không phải kết quả đã ghi.
  */
 function ToolWritePreview({ preview }: { preview: ToolWritePreviewData }) {
   const { t } = useTranslation();
@@ -219,6 +223,7 @@ function ToolWritePreview({ preview }: { preview: ToolWritePreviewData }) {
   const changes = preview.changes ?? [];
   const kindLabel = (kind: string | null | undefined) =>
     kind && PREVIEW_KINDS.has(kind) ? t(`approval.toolEffect.preview.kinds.${kind}`) : null;
+  const sheet = Boolean(preview.sheet) || (changes.length > 0 && changes.every((change) => SHEET_CELL.test(change.cell)));
   return (
     <section aria-label={t('approval.toolEffect.preview.title')} data-testid="tool-preview" className="space-y-1.5">
       <h5 className="text-xs font-semibold text-[var(--muted-foreground)]">{t('approval.toolEffect.preview.title')}</h5>
@@ -226,10 +231,17 @@ function ToolWritePreview({ preview }: { preview: ToolWritePreviewData }) {
       {preview.summary && <p className="text-2xs">{preview.summary}</p>}
       {preview.target && (
         <p className="text-xs">
-          {t('approval.toolEffect.preview.target')}: <span className="mono">{preview.target}</span>
+          {t(sheet ? 'approval.toolEffect.preview.target' : 'approval.toolEffect.preview.targetGeneric')}:{' '}
+          <span className="mono">{preview.target}</span>
           {preview.name ? <> · {preview.name}</> : null}
         </p>
       )}
+      {preview.visibility && (
+        <p className="text-xs" data-testid="tool-preview-visibility">
+          <span className="font-medium">{t('approval.toolEffect.preview.visibility')}:</span> {preview.visibility}
+        </p>
+      )}
+      {preview.spend && <PreviewSpend spend={preview.spend} />}
       {preview.blocked && (
         <p role="alert" className="text-xs text-[var(--red)]" data-testid="tool-preview-blocked">
           {t('approval.toolEffect.preview.blocked', { code: preview.blocked.code, message: preview.blocked.message })}
@@ -244,7 +256,9 @@ function ToolWritePreview({ preview }: { preview: ToolWritePreviewData }) {
         <table className="w-full text-xs" aria-label={t('approval.toolEffect.preview.title')}>
           <thead>
             <tr className="text-left text-[var(--muted-foreground)]">
-              <th scope="col" className="py-1 pr-2 font-medium">{t('approval.toolEffect.preview.cell')}</th>
+              <th scope="col" className="py-1 pr-2 font-medium">
+                {t(sheet ? 'approval.toolEffect.preview.cell' : 'approval.toolEffect.preview.field')}
+              </th>
               <th scope="col" className="py-1 pr-2 font-medium">{t('approval.toolEffect.preview.before')}</th>
               <th scope="col" className="py-1 font-medium">{t('approval.toolEffect.preview.after')}</th>
             </tr>
@@ -283,6 +297,32 @@ function ToolWritePreview({ preview }: { preview: ToolWritePreviewData }) {
         </p>
       )}
     </section>
+  );
+}
+
+/** Khoản chi cam kết nếu duyệt (Spec 132 §4): ngân sách ngày hoặc trọn đời, trần ước tính một tháng, trần của tài khoản. */
+function PreviewSpend({ spend }: { spend: ToolWriteSpend }) {
+  const { t, i18n } = useTranslation();
+  const money = (amount: number) => formatMoney(amount, spend.currency, i18n.language);
+  const lines = [
+    spend.daily_budget != null && t('approval.toolEffect.preview.spend.daily', { amount: money(spend.daily_budget) }),
+    spend.lifetime_budget != null && t('approval.toolEffect.preview.spend.lifetime', { amount: money(spend.lifetime_budget) }),
+    spend.monthly_max != null && t('approval.toolEffect.preview.spend.monthlyMax', { amount: money(spend.monthly_max) }),
+    spend.account_spend_cap != null && t('approval.toolEffect.preview.spend.cap', { amount: money(spend.account_spend_cap) }),
+    spend.amount_spent != null && t('approval.toolEffect.preview.spend.spent', { amount: money(spend.amount_spent) }),
+  ].filter((line): line is string => Boolean(line));
+  return (
+    <div role="group" aria-label={t('approval.toolEffect.preview.spend.title')} data-testid="tool-preview-spend"
+      className="space-y-0.5 rounded-md border border-[var(--amber)]/40 bg-[var(--amber)]/5 p-2 text-xs">
+      <p className="font-semibold">{t('approval.toolEffect.preview.spend.title')}</p>
+      {spend.ad_account_id && (
+        <p className="text-[var(--muted-foreground)]">
+          {t('approval.toolEffect.preview.spend.account')}: <span className="mono">{spend.ad_account_id}</span>
+        </p>
+      )}
+      {lines.map((line) => <p key={line}>{line}</p>)}
+      {spend.note && <p className="text-[var(--muted-foreground)]">{spend.note}</p>}
+    </div>
   );
 }
 

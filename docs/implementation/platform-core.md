@@ -631,6 +631,19 @@ Trang "Kết nối" (`/connections`, `ConnectionsView.tsx`): chỉ hiện khi `G
 - **Fake.** Màn đồng ý giả của kit (một dòng mỗi danh tính, "chỉ quyền đọc", "Từ chối"); `GoogleOAuthSim` là token/revoke endpoint giả sau adapter thật; dữ liệu vẫn là `FakeBackend`.
 - **Test.** `test_mcp_google_oauth.py` (luồng kit, nhiều tài khoản, `invalid_grant`, kết nối lại đúng danh tính, `forget-org`, hồ sơ scope, nhập kho cũ, adapter thật trên transport giả), `test_mcp_google_contract.py` (cassette `tools/mcp_google/cassettes/workspace.json`: Drive, Docs export, Sheets đọc/ghi, Calendar đọc/tạo, thu hồi; thử lại 403 rate limit, 401 → làm mới → `invalid_grant`, 5xx; smoke plan trên fake), `test_mcp_google_write.py`, `test_connector_accounts_platform.py` (client v2 trên server Google), các test tích hợp Google; E2E `connections.spec.ts`, `connect-card.spec.ts`. Smoke sống: `tools/mcp_google/smoke.py`, `npm run connectors:smoke -- --connector google-workspace`.
 
+### Server Meta trên connector kit (Spec 132)
+
+[Spec 132](../specs/132-meta-connector.md), [hướng dẫn cài](../guides/meta-connector-setup.md). `tools/mcp_meta` (cổng 8770) là connector thứ hai trên kit: Facebook Page, Instagram chuyên nghiệp và Marketing API, Graph v26.0.
+
+- **Hai product, một server.** `meta-pages` (tool `facebook_*`, `instagram_*`, `meta_pages_*`) và `meta-ads` (`meta_ads_*`). Mục danh mục khai `tool_prefixes`; `connectors.enable` từ chối tool khác họ (422 `connector_family_mismatch`), `check_tool_family` (`integrations/mcp_client.py`) chặn ở pin manifest (`discover_manifest`), lời gọi và bản xem trước của gateway (`not_allowed`, field `remote_tool`). Tài khoản, mặc định, sức khỏe và tài sản theo từng product.
+- **Đăng nhập.** Facebook Login for Business với `config_id` của từng product (không có thì gửi `scope`); `/debug_token` cho loại token và quyền. Token hệ thống của doanh nghiệp (BISU) không hết hạn, nhãn là tên doanh nghiệp; token người dùng đổi sang dài hạn (~60 ngày), nhãn là tên người, kit báo `expiring` trước 7 ngày. Kho chỉ giữ token tài khoản đã mã hóa; Page token lấy khi cần, cache 1 giờ trong bộ nhớ. Mọi lời gọi mang `appsecret_proof`. Lỗi 190 → `AccountManager.verify`: token hỏng → `reauth_required`, token còn tốt → `permission_denied`. Ngắt kết nối không thu hồi phía Meta (quyền gắn với người dùng, dùng chung giữa org).
+- **Duyệt (luật B3).** Field danh mục `human_approval: true` là sàn của deployment: `approval_route` (`template/effects.py` `human_only`) trả `human` cho mọi tool ghi của mục, trước `approval` của effect/binding; danh mục lỗi → `human`. Xem trước tool trên trang Kết nối cũng ghi "người duyệt". Chiến dịch mới luôn `PAUSED`; `meta_ads_create_campaign` có `validate_only` (Meta chỉ kiểm, không tạo).
+- **Bản xem trước.** `ToolWritePreviewView` thêm `visibility` (ai nhìn thấy) và `spend` (`ToolWriteSpendView`: `ad_account_id`, `currency` ISO 4217, `daily_budget`, `lifetime_budget`, `monthly_max`, `account_spend_cap`, `amount_spent`, `note`), hợp đồng chung cho mọi connector quảng cáo; `tool_write_preview` (`task_services/platform.py`) chỉ giữ số hữu hạn không âm, tiền tệ sai dạng → `null`, không còn số → bỏ khối. Thẻ duyệt hiện khoản chi bằng `formatMoney` theo tiền tệ của tài khoản; nhãn "Ô/Vùng" chỉ dùng cho ô Sheets, còn lại "Mục/Đích".
+- **Tài sản.** `/admin/assets` trả `{id, kind, name, currency?, timezone?, status?}` (`facebook_page`, `instagram_account`, `ad_account`; trạng thái ad account là chữ). Trang Kết nối có "Xem tài sản" dưới mỗi tài khoản org (tải khi mở).
+- **Lỗi, tốc độ.** Mã Graph → mã kit theo Spec 132 §6; 4/17/32/613/80000–80014 → `rate_limited` với `retry_after` từ header `x-business-use-case-usage`; quota Instagram 100 bài/24 giờ kiểm trước khi đăng. Đọc thử lại qua 5xx; ghi không gửi lại khi kết quả không rõ (`outcome_unknown`), trừ lệnh có giá trị tuyệt đối.
+- **Chạy.** `npm run mcp:meta`; `npm run dev:all` chạy kèm khi có `CAI_META_MCP_SHARED_TOKEN` và `CAI_META_APP_ID` hoặc `CAI_META_MCP_FAKE=1` (`--no-meta` để bỏ). Stack E2E chạy server fake ở `CAI_E2E_META_PORT` (8770). AWS: service `mcp-meta`, secret `cai-<env>/mcp/mcp-meta`.
+- **Test.** `test_mcp_meta.py` (server thật trên Graph giả `meta_sim.py`), `test_mcp_meta_contract.py` (cassette `tools/mcp_meta/cassettes/graph.json` qua adapter và `ProviderClient` thật; smoke plan trên fake), `test_connector_directory.py` (`tool_prefixes`), `test_mcp_write_tools.py` (sàn `human_approval`), `test_connectors_meta.py` (PostgreSQL + HTTP: tài khoản và tài sản theo product, mọi tool ghi Meta đi người duyệt, bật khác họ → 422); web `ApprovalPanel.test.tsx`, `ConnectionsView.test.tsx`, `ConnectedAccounts.test.tsx`, `connectorLogo.test.tsx`; E2E `connections-meta.spec.ts` (kết nối, tài khoản thứ hai, tài sản, thẻ duyệt tạo chiến dịch có khoản chi). Smoke sống: `tools/mcp_meta/smoke.py`, `npm run connectors:smoke -- --connector meta-pages|meta-ads` (bài ẩn rồi xóa; `validate_only`).
+
 ## 19. Độ bền harness (Spec 017)
 
 [Spec 017](../specs/017-harness-reliability.md): năm sửa lỗi độ bền của PR #61 (tác giả Tri Tue) làm lại trên graph hợp nhất (§16). Không mang sang budget/dispatch/context-limit của PR #61; giới hạn kích thước kết quả tool/context để spec riêng.
@@ -2935,7 +2948,7 @@ Vận hành Google Cloud: [google-workspace-setup.md §11](../guides/google-work
 
 ### Phiên đăng nhập, CSRF và header bảo mật (Spec 112)
 
-[Spec 112](../specs/112-sign-in-sessions-and-request-hardening.md) §1–§6.
+[Spec 112](../specs/112-sign-in-sessions-and-request-hardening.md) §1–§7.
 
 - Hạn phiên: tuyệt đối 7 ngày + không dùng quá `CAI_SESSION_IDLE_SECONDS` (mặc định 86400, 900–604800). `resolve_session`
   lọc `last_seen_at`, kéo `last_seen_at` tối đa 5 phút một lần (`SESSION_TOUCH_SECONDS`). Migration 0083 thêm
@@ -2955,6 +2968,27 @@ Vận hành Google Cloud: [google-workspace-setup.md §11](../guides/google-work
   `CAI_ENV=production`.
 - E2E: `start-backend.mjs` đặt `CAI_SESSION_SECRET` ngẫu nhiên mỗi lần chạy (ghi `.local/e2e/session-secret`);
   `tools/e2e/seed_session.py` chèn phiên Google cho test `sessions.spec.ts` (`@ns:ST-5`).
+- Giới hạn tần suất (§7, `persistence/rate_limits.py`, migration 0084). Mọi 429 có `retryable: true` và `Retry-After`
+  (`ApiError.retry_after`; `RateLimited` → handler chung ở `api/v1.py`):
+  - `FixedWindow` trên bảng `rate_limit_windows(bucket, window_start, hits)`: một câu upsert `hits + 1 RETURNING`, dùng
+    chung mọi instance. `bucket` = HMAC-SHA256 (`CAI_SESSION_SECRET`) của `"<tên>:<khóa>"`, không lưu IP thô; không thuộc
+    RLS (`RLS_EXEMPT_TABLES`), ghi được ở route công khai chưa có phạm vi tenant; dòng cũ hơn 2 ngày xóa khi ghi (1/100).
+    `GET /auth/google/start`: `CAI_SIGNIN_START_PER_10_MIN` (30) mỗi IP rút gọn, quá → 302 `/login?error=rate_limited`
+    và log `security.signin_rate_limited`; lần bị chặn rollback nên không đếm. `POST /auth/signup/orgs`:
+    `CAI_SIGNUP_PER_IP_PER_DAY` (3) org mỗi ngày giờ Việt Nam mỗi IP rút gọn, đếm sau khi seed xong dưới khóa advisory
+    của tự đăng ký (lần lỗi không tốn suất), quá → 429 `signup_rate_limited` + audit deny; `GET /auth/signup`
+    `available` tính cả suất của IP.
+  - Theo tenant (B7): `TurnQueue.enqueue` (tin có agent đích) và `RoutineServices._enqueue` gọi `reserve_org_requests`:
+    khóa advisory của org gốc tới hết transaction, đếm `turn_requests` của org gốc + các space trong 60 phút
+    (`ix_turn_requests_org_id_created_at`); quá `CAI_ORG_REQUESTS_PER_HOUR` (600) → `RateLimited`
+    (`org_request_limit_reached`, `Retry-After` = giây tới khi đủ request cũ ra khỏi cửa sổ). Khóa tenant lấy trước khóa
+    conversation ở mọi đường; gửi lại cùng Idempotency-Key vẫn trả kết quả cũ. Routine đến hạn khi hết suất: occurrence
+    `skipped` + audit `routine.skipped` (`reason_code=org_request_limit_reached`), không chạy bù; bấm tay → 429. Lượt
+    kết quả task (Spec 085) không bị chặn.
+  - Trong process (`api/request_guard.WriteLimiter`, gọi từ `verified_user_id`): token bucket theo principal,
+    `CAI_WRITES_PER_MINUTE` (120) mutation mỗi phút mỗi instance → 429 `rate_limited`.
+  - Web: `ApiError.retryAfter` (header `Retry-After`), `describeApiError` nói thời gian chờ ("Thử lại sau 13 phút");
+    màn đăng nhập hiểu `?error=rate_limited`; màn tạo tổ chức báo riêng khi mạng này hết suất.
 
 ### Liên kết Google ↔ người (`task_services/google_identity.py`)
 

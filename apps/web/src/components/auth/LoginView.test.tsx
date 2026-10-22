@@ -131,6 +131,14 @@ describe('LoginView', () => {
     expect(await screen.findByTestId('signin-error')).toHaveTextContent('Phiên tạo tổ chức đã hết hạn');
   });
 
+  it('?error=rate_limited: quá nhiều lần đăng nhập từ một mạng (Spec 112 §7)', async () => {
+    window.history.pushState({}, '', '/login?error=rate_limited');
+    stubConfig({ google_enabled: true, dev_identity_enabled: false });
+    render(<LoginView onSuccess={vi.fn()} />);
+    expect(await screen.findByTestId('signin-error')).toHaveTextContent(
+      'Có quá nhiều lần đăng nhập từ mạng này. Đợi khoảng 10 phút rồi thử lại.');
+  });
+
   it('backend chưa có /auth/config: giữ luồng người mẫu, ẩn nút Google', async () => {
     stubConfig('missing');
     render(<LoginView onSuccess={vi.fn()} />);

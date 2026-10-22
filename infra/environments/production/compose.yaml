@@ -39,6 +39,9 @@ services:
       CAI_ENV: production
       # Spec 064: byte của file trên named volume `cai-data` (chung với worker). Backup = dump PostgreSQL + volume này.
       CAI_DATA_DIR: /data
+      # Spec 112: Cloudflare + Nginx trên host là hai proxy nối vào X-Forwarded-For; IP người dùng (phiên đăng nhập, giới
+      # hạn tần suất theo IP) là phần tử thứ 2 từ phải. Đặt sai thì mọi người dùng chung IP của proxy.
+      CAI_TRUSTED_PROXY_HOPS: "2"
     volumes:
       - cai-data:/data
     ports:

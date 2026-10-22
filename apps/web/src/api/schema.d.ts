@@ -489,7 +489,8 @@ export interface paths {
     /**
      * Start Google Signin
      * @description Công khai: chuyển tới trang đăng nhập Google (Authorization Code + PKCE S256, `state` + `nonce` một lần, TTL 10
-     * phút, `prompt=select_account`, chỉ `openid email profile`). `next`: đường dẫn tương đối của web để quay về.
+     * phút, `prompt=select_account`, chỉ `openid email profile`). `next`: đường dẫn tương đối của web để quay về. Quá
+     * `CAI_SIGNIN_START_PER_10_MIN` lần trong 10 phút từ một IP rút gọn → về `/login?error=rate_limited` (Spec 112 §7).
      */
     get: operations["start_google_signin"];
   };
@@ -518,7 +519,8 @@ export interface paths {
   "/api/v1/auth/signup": {
     /**
      * Get Signup
-     * @description Công khai (cookie `cai_signup`, Spec 098 §2): email Google chưa thuộc org nào, tên gợi ý, còn suất hôm nay không.
+     * @description Công khai (cookie `cai_signup`, Spec 098 §2): email Google chưa thuộc org nào, tên gợi ý, còn suất hôm nay không
+     * (của cả deployment và của IP rút gọn này, Spec 112 §7).
      */
     get: operations["get_signup"];
   };
@@ -528,7 +530,8 @@ export interface paths {
      * @description Công khai (cookie `cai_signup`, Spec 098 §3): tạo org mới từ Template đã chọn (Spec 162; mặc định Template khởi
      * đầu), người gửi là admin; 422 `template_not_available` khi Template không dùng được khi đăng ký; đặt phiên
      * `cai_session`, xóa `cai_signup`. 429 `signup_limit_reached` khi hôm nay (giờ Việt Nam) đã đủ
-     * `CAI_SIGNUP_DAILY_LIMIT` org; 409 `google_email_taken` khi tài khoản Google đã thuộc một người.
+     * `CAI_SIGNUP_DAILY_LIMIT` org; 429 `signup_rate_limited` (kèm `Retry-After`) khi IP rút gọn này hôm nay đã tạo đủ
+     * `CAI_SIGNUP_PER_IP_PER_DAY` org (Spec 112 §7); 409 `google_email_taken` khi tài khoản Google đã thuộc một người.
      */
     post: operations["create_signup_org"];
   };
@@ -9176,7 +9179,8 @@ export interface components {
      * @description Bản xem trước (dry-run) của tool ghi do server trả lúc đề xuất (Spec 032 §3); dữ liệu của server, chỉ hiển thị.
      *
      * `unavailable`: không lấy được (mã ở `code`); `blocked`: lời gọi sẽ bị server từ chối nếu duyệt (ví dụ
-     * `formula_protected`). Sheet có thể đổi giữa lúc xem trước và lúc ghi.
+     * `formula_protected`). Sheet có thể đổi giữa lúc xem trước và lúc ghi. `visibility` (Spec 132): ai nhìn thấy kết quả
+     * (bài công khai, chỉ quản trị viên…); `spend`: khoản chi cam kết của lệnh quảng cáo.
      */
     ToolWritePreviewView: {
       blocked?: components["schemas"]["ToolWriteBlockView"] | null;
@@ -9205,6 +9209,7 @@ export interface components {
       name?: string | null;
       /** Sheet */
       sheet?: string | null;
+      spend?: components["schemas"]["ToolWriteSpendView"] | null;
       /**
        * Status
        * @enum {string}
@@ -9214,11 +9219,36 @@ export interface components {
       summary?: string | null;
       /** Target */
       target?: string | null;
+      /** Visibility */
+      visibility?: string | null;
       /**
        * Warnings
        * @default []
        */
       warnings?: string[];
+    };
+    /**
+     * ToolWriteSpendView
+     * @description Khoản chi cam kết nếu lời gọi được duyệt (Spec 132 §4, Spec 135): theo tiền tệ của tài khoản quảng cáo, đơn vị
+     * chính (25.5 USD, 200000 VND). `monthly_max` = trần một tháng (ngân sách ngày × 30,4, hoặc ngân sách trọn đời).
+     */
+    ToolWriteSpendView: {
+      /** Account Spend Cap */
+      account_spend_cap?: number | null;
+      /** Ad Account Id */
+      ad_account_id?: string | null;
+      /** Amount Spent */
+      amount_spent?: number | null;
+      /** Currency */
+      currency?: string | null;
+      /** Daily Budget */
+      daily_budget?: number | null;
+      /** Lifetime Budget */
+      lifetime_budget?: number | null;
+      /** Monthly Max */
+      monthly_max?: number | null;
+      /** Note */
+      note?: string | null;
     };
     /**
      * UpdateAgentPinsCommand
@@ -12507,6 +12537,12 @@ export interface operations {
           "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
       /** @description Not Implemented */
       501: {
         content: {
@@ -12616,6 +12652,12 @@ export interface operations {
       422: {
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
         };
       };
       /** @description Not Implemented */
@@ -12779,6 +12821,12 @@ export interface operations {
           "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
       /** @description Not Implemented */
       501: {
         content: {
@@ -12839,6 +12887,12 @@ export interface operations {
       422: {
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
         };
       };
       /** @description Not Implemented */
@@ -13013,6 +13067,12 @@ export interface operations {
           "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
       /** @description Not Implemented */
       501: {
         content: {
@@ -13073,6 +13133,12 @@ export interface operations {
       422: {
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
         };
       };
       /** @description Not Implemented */
@@ -13137,6 +13203,12 @@ export interface operations {
       422: {
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
         };
       };
       /** @description Not Implemented */
@@ -13253,6 +13325,12 @@ export interface operations {
       422: {
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
         };
       };
       /** @description Not Implemented */
@@ -13429,7 +13507,8 @@ export interface operations {
   /**
    * Start Google Signin
    * @description Công khai: chuyển tới trang đăng nhập Google (Authorization Code + PKCE S256, `state` + `nonce` một lần, TTL 10
-   * phút, `prompt=select_account`, chỉ `openid email profile`). `next`: đường dẫn tương đối của web để quay về.
+   * phút, `prompt=select_account`, chỉ `openid email profile`). `next`: đường dẫn tương đối của web để quay về. Quá
+   * `CAI_SIGNIN_START_PER_10_MIN` lần trong 10 phút từ một IP rút gọn → về `/login?error=rate_limited` (Spec 112 §7).
    */
   start_google_signin: {
     parameters: {
@@ -13601,7 +13680,8 @@ export interface operations {
   };
   /**
    * Get Signup
-   * @description Công khai (cookie `cai_signup`, Spec 098 §2): email Google chưa thuộc org nào, tên gợi ý, còn suất hôm nay không.
+   * @description Công khai (cookie `cai_signup`, Spec 098 §2): email Google chưa thuộc org nào, tên gợi ý, còn suất hôm nay không
+   * (của cả deployment và của IP rút gọn này, Spec 112 §7).
    */
   get_signup: {
     responses: {
@@ -13654,7 +13734,8 @@ export interface operations {
    * @description Công khai (cookie `cai_signup`, Spec 098 §3): tạo org mới từ Template đã chọn (Spec 162; mặc định Template khởi
    * đầu), người gửi là admin; 422 `template_not_available` khi Template không dùng được khi đăng ký; đặt phiên
    * `cai_session`, xóa `cai_signup`. 429 `signup_limit_reached` khi hôm nay (giờ Việt Nam) đã đủ
-   * `CAI_SIGNUP_DAILY_LIMIT` org; 409 `google_email_taken` khi tài khoản Google đã thuộc một người.
+   * `CAI_SIGNUP_DAILY_LIMIT` org; 429 `signup_rate_limited` (kèm `Retry-After`) khi IP rút gọn này hôm nay đã tạo đủ
+   * `CAI_SIGNUP_PER_IP_PER_DAY` org (Spec 112 §7); 409 `google_email_taken` khi tài khoản Google đã thuộc một người.
    */
   create_signup_org: {
     parameters: {
@@ -15662,6 +15743,12 @@ export interface operations {
           "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
       /** @description Not Implemented */
       501: {
         content: {
@@ -15719,6 +15806,12 @@ export interface operations {
       422: {
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
         };
       };
       /** @description Not Implemented */
@@ -15785,6 +15878,12 @@ export interface operations {
       422: {
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
         };
       };
       /** @description Not Implemented */
@@ -15932,6 +16031,12 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
       /** @description Not Implemented */
       501: {
         content: {
@@ -16058,6 +16163,12 @@ export interface operations {
       422: {
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
         };
       };
       /** @description Not Implemented */
@@ -16396,6 +16507,12 @@ export interface operations {
           "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
       /** @description Not Implemented */
       501: {
         content: {
@@ -16636,6 +16753,12 @@ export interface operations {
       422: {
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
         };
       };
       /** @description Not Implemented */
@@ -17301,6 +17424,12 @@ export interface operations {
           "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
       /** @description Not Implemented */
       501: {
         content: {
@@ -17761,6 +17890,12 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
       /** @description Not Implemented */
       501: {
         content: {
@@ -17819,6 +17954,12 @@ export interface operations {
       422: {
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
         };
       };
       /** @description Not Implemented */
@@ -17885,6 +18026,12 @@ export interface operations {
       422: {
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
         };
       };
       /** @description Not Implemented */
@@ -17999,6 +18146,12 @@ export interface operations {
           "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
       /** @description Not Implemented */
       501: {
         content: {
@@ -18107,6 +18260,12 @@ export interface operations {
           "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
       /** @description Not Implemented */
       501: {
         content: {
@@ -18166,6 +18325,12 @@ export interface operations {
       422: {
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
         };
       };
       /** @description Not Implemented */
@@ -18234,6 +18399,12 @@ export interface operations {
           "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
       /** @description Not Implemented */
       501: {
         content: {
@@ -18300,6 +18471,12 @@ export interface operations {
           "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
       /** @description Not Implemented */
       501: {
         content: {
@@ -18364,6 +18541,12 @@ export interface operations {
       422: {
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
         };
       };
       /** @description Not Implemented */
@@ -18476,6 +18659,12 @@ export interface operations {
           "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
       /** @description Not Implemented */
       501: {
         content: {
@@ -18582,6 +18771,12 @@ export interface operations {
       422: {
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
         };
       };
       /** @description Not Implemented */
@@ -18694,6 +18889,12 @@ export interface operations {
           "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
       /** @description Not Implemented */
       501: {
         content: {
@@ -18748,6 +18949,12 @@ export interface operations {
       422: {
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
         };
       };
       /** @description Not Implemented */
@@ -18976,6 +19183,12 @@ export interface operations {
           "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
       /** @description Not Implemented */
       501: {
         content: {
@@ -19098,6 +19311,12 @@ export interface operations {
           "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
       /** @description Not Implemented */
       501: {
         content: {
@@ -19212,6 +19431,12 @@ export interface operations {
       422: {
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
         };
       };
       /** @description Not Implemented */
@@ -19377,6 +19602,12 @@ export interface operations {
       422: {
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
         };
       };
       /** @description Not Implemented */
@@ -19622,6 +19853,12 @@ export interface operations {
       422: {
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
         };
       };
       /** @description Not Implemented */
@@ -19908,6 +20145,12 @@ export interface operations {
           "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
       /** @description Not Implemented */
       501: {
         content: {
@@ -20027,6 +20270,12 @@ export interface operations {
       422: {
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
         };
       };
       /** @description Not Implemented */

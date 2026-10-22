@@ -5,8 +5,15 @@ from fastapi import FastAPI
 from fastapi.responses import Response
 from fastapi.testclient import TestClient
 
-from api.request_guard import RequestGuardMiddleware, csrf_rejection
-from runtime_config import ConfigurationError, allowed_origins
+import asyncio
+import json
+
+from api.errors import ApiError, api_error_handler, rate_limited
+from api.request_guard import RequestGuardMiddleware, WriteLimiter, csrf_rejection
+from runtime_config import (
+    ConfigurationError, allowed_origins, org_requests_per_hour, signin_start_limit, signup_per_ip_limit,
+    writes_per_minute,
+)
 
 HOST = "cai.example.com"
 
@@ -111,3 +118,62 @@ def test_allowed_origins_validated(monkeypatch):
     monkeypatch.setenv("CAI_ALLOWED_ORIGINS", "app.example.com")
     with pytest.raises(ConfigurationError):
         allowed_origins()
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def test_write_limiter_allows_a_burst_then_refills_at_the_rate():
+    clock = Clock()
+    limiter = WriteLimiter(clock)
+    assert [limiter.take("u-1", 3) for _ in range(3)] == [None, None, None]
+    assert limiter.take("u-1", 3) == 20  # 3 lượt mỗi phút: một lượt mỗi 20 giây
+    assert limiter.take("u-2", 3) is None  # bucket riêng mỗi người
+    clock.now += 15
+    assert limiter.take("u-1", 3) == 5
+    clock.now += 5
+    assert limiter.take("u-1", 3) is None
+    clock.now += 3600
+    assert [limiter.take("u-1", 3) for _ in range(4)] == [None, None, None, 20]  # dồn tối đa bằng mức mỗi phút
+
+
+def test_write_limiter_drops_full_buckets_when_it_grows(monkeypatch):
+    clock = Clock()
+    limiter = WriteLimiter(clock)
+    monkeypatch.setattr(WriteLimiter, "MAX_KEYS", 3)
+    for key in ("a", "b", "c"):
+        limiter.take(key, 60)
+    clock.now += 120
+    limiter.take("d", 60)
+    assert set(limiter._buckets) == {"d"}
+
+
+def test_rate_limit_error_carries_retry_after_header():
+    response = asyncio.run(api_error_handler(None, rate_limited("org_request_limit_reached", 42)))
+    assert response.status_code == 429 and response.headers["retry-after"] == "42"
+    body = json.loads(response.body)
+    assert body["code"] == "org_request_limit_reached" and body["retryable"] is True
+    plain = asyncio.run(api_error_handler(None, ApiError(409, "conflict", "x")))
+    assert "retry-after" not in plain.headers
+
+
+@pytest.mark.parametrize(("name", "read", "default"), [
+    ("CAI_SIGNIN_START_PER_10_MIN", signin_start_limit, 30),
+    ("CAI_SIGNUP_PER_IP_PER_DAY", signup_per_ip_limit, 3),
+    ("CAI_ORG_REQUESTS_PER_HOUR", org_requests_per_hour, 600),
+    ("CAI_WRITES_PER_MINUTE", writes_per_minute, 120),
+])
+def test_rate_limit_settings_default_disable_and_validate(monkeypatch, name, read, default):
+    monkeypatch.delenv(name, raising=False)
+    assert read() == default
+    monkeypatch.setenv(name, "0")
+    assert read() == 0
+    for bad in ("-1", "abc", "100001"):
+        monkeypatch.setenv(name, bad)
+        with pytest.raises(ConfigurationError):
+            read()

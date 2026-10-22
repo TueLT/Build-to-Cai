@@ -199,6 +199,33 @@ describe('ApprovalPanel', () => {
     expect(within(preview).getByText('Chỉ hiện 3 / 5 thay đổi.')).toBeInTheDocument();
   });
 
+  it('effect quảng cáo Meta: thẻ duyệt hiện ai nhìn thấy, khoản chi theo tiền tệ và cột "Mục" (Spec 132)', async () => {
+    renderPanel(approval({
+      proposal_id: 'run-12:proposal', action: 'meta_ads_set_status', recipient_ref: 'tool:meta_ads_set_status',
+      canonical_payload: { title: 'Bật quảng cáo', summary: 'Bật chiến dịch Tết',
+        fields: { object_id: '238000000000001', status: 'ACTIVE' } },
+      tool_effect: { tool_id: 'meta_ads_set_status', connector: 'mcp', connector_id: 'meta-ads',
+        remote_tool: 'meta_ads_set_status', risk_tier: 'W', server_origin: 'http://127.0.0.1:8770',
+        input_schema: { type: 'object' },
+        preview: { status: 'ok', summary: 'Bật quảng cáo (bắt đầu chi tiền)', target: '238000000000001',
+          name: 'Tết 2027 - nhận diện', visibility: 'Quảng cáo hiển thị với người xem theo nhắm mục tiêu',
+          changes: [{ cell: 'status', before: 'PAUSED', after: 'ACTIVE' }], changes_total: 1, changes_truncated: false,
+          warnings: [], blocked: null,
+          spend: { ad_account_id: 'act_2002', currency: 'USD', daily_budget: 25.5, lifetime_budget: null,
+            monthly_max: 775.2, account_spend_cap: null, amount_spent: 120, note: 'Chi theo ngân sách ngày' } } },
+    }));
+    const preview = await screen.findByTestId('tool-preview');
+    expect(within(preview).getByTestId('tool-preview-visibility')).toHaveTextContent('Ai nhìn thấy: Quảng cáo hiển thị');
+    expect(within(preview).getByText(/^Đích:/)).toBeInTheDocument();
+    const table = within(preview).getByRole('table', { name: 'Xem trước thay đổi' });
+    expect(within(table).getByRole('columnheader', { name: 'Mục' })).toBeInTheDocument();
+    const spend = within(preview).getByRole('group', { name: 'Khoản chi nếu duyệt' });
+    expect(spend).toHaveTextContent('act_2002');
+    expect(spend).toHaveTextContent(/25,50\s?US\$ mỗi ngày/);
+    expect(spend).toHaveTextContent(/Tối đa khoảng 775,20\s?US\$ mỗi tháng/);
+    expect(spend).toHaveTextContent('Chi theo ngân sách ngày');
+  });
+
   it('không lấy được bản xem trước: báo rõ, vẫn hiện đối số', async () => {
     renderPanel(approval({
       proposal_id: 'run-11:proposal', action: 'sheets_set_note', recipient_ref: 'tool:sheets_set_note',

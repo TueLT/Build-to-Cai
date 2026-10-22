@@ -1,0 +1,38 @@
+{
+  "format_version": 1,
+  "rules": [
+    {
+      "agent": "kb-researcher",
+      "objective_contains": "META-E2E",
+      "when": ["tool_results"],
+      "outcome": {
+        "outcome_kind": "final",
+        "summary": "Đã tạo chiến dịch Thu 2026 ở trạng thái tạm dừng trên tài khoản Hoa Mai Ads (META-E2E); chưa chi tiền cho tới khi bật."
+      }
+    },
+    {
+      "agent": "kb-researcher",
+      "objective_contains": "META-E2E",
+      "unless": ["tool_results", "proposal"],
+      "text": "Tôi đề xuất tạo chiến dịch quảng cáo Meta ở trạng thái tạm dừng.",
+      "outcome": {
+        "outcome_kind": "human_request",
+        "wait_reason": "approval",
+        "proposal": {
+          "action": "meta_ads_create_campaign",
+          "recipient_ref": "tool:meta_ads_create_campaign",
+          "payload": {
+            "title": "Tạo chiến dịch Thu 2026 (tạm dừng)",
+            "summary": "Chiến dịch lưu lượng 200.000 ₫/ngày trên Hoa Mai Ads, tạo ở trạng thái tạm dừng (dữ liệu tổng hợp, E2E).",
+            "fields": {
+              "ad_account_id": "act_1001",
+              "name": "Thu 2026 - lưu lượng (E2E)",
+              "objective": "OUTCOME_TRAFFIC",
+              "daily_budget": 200000
+            }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -12,6 +12,9 @@
   liên kết email và `sub` trong cùng transaction, audit `org.self_signup`; rồi phiên `cai_session` và `next` như một lần
   đăng nhập đầu (mời kết nối Calendar nếu org bật tài khoản cá nhân, không thì `/overview`).
 - Org tạo bằng lệnh không tính vào giới hạn (`created_by` khác).
+- Spec 112 §7: thêm trần theo IP rút gọn, `CAI_SIGNUP_PER_IP_PER_DAY` org mỗi ngày (giờ Việt Nam) trên bộ đếm bền
+  `rate_limit_windows`; chỉ lần tạo thành công được đếm (đếm sau khi seed xong, dưới cùng khóa advisory) → hết suất thì
+  `SignupRateLimited` (429 `signup_rate_limited`, `Retry-After` tới nửa đêm giờ Việt Nam).
 """
 
 import re
@@ -28,8 +31,9 @@ from sqlalchemy.exc import IntegrityError
 
 from persistence.audit import UNKNOWN_ORG_ID, append_audit
 from persistence.google_identities import normalize_email
+from persistence.rate_limits import VIETNAM_OFFSET_SECONDS, FixedWindow
 from persistence.schema import google_identities, orgs, principals
-from runtime_config import google_signin_settings, session_secret, signup_daily_limit
+from runtime_config import google_signin_settings, session_secret, signup_daily_limit, signup_per_ip_limit
 from task_services.auth import (
     CALENDAR_RETURN_PATH, AuthServices, Device, SignupTicket, mask_email, read_signup_ticket,
 )
@@ -46,6 +50,9 @@ SIGNUP_TIMEZONE = ZoneInfo("Asia/Ho_Chi_Minh")
 NEXT_PATH = "/overview"
 MAX_SLUG_CHARS = 40
 _LOCK_KEY = "signup:self-serve"
+# Org tự đăng ký theo IP rút gọn mỗi ngày giờ Việt Nam (Spec 112 §7); không có IP thì gom chung một khóa.
+SIGNUP_IP_WINDOW = FixedWindow("signup-org", 86400, offset=VIETNAM_OFFSET_SECONDS)
+UNKNOWN_IP = "unknown"
 
 
 class SignupDisabled(Exception):
@@ -58,6 +65,14 @@ class SignupTicketInvalid(Exception):
 
 class SignupLimitReached(Exception):
     """Hôm nay (giờ Việt Nam) đã đủ số org tự đăng ký → 429."""
+
+
+class SignupRateLimited(Exception):
+    """IP rút gọn này hôm nay (giờ Việt Nam) đã tạo đủ `CAI_SIGNUP_PER_IP_PER_DAY` org → 429 `signup_rate_limited`."""
+
+    def __init__(self, retry_after: float) -> None:
+        super().__init__("signup_rate_limited")
+        self.retry_after = retry_after
 
 
 class SignupEmailTaken(Exception):
@@ -140,14 +155,22 @@ class SignupServices:
             raise SignupTicketInvalid()
         return ticket
 
+    def _ip_key(self) -> str:
+        return (self._device.ip_hint if self._device is not None else None) or UNKNOWN_IP
+
+    def _ip_full(self, conn: Connection, now: datetime) -> bool:
+        per_ip = signup_per_ip_limit()
+        return bool(per_ip) and SIGNUP_IP_WINDOW.hits(conn, self._ip_key(), now) >= per_ip
+
     def view(self, token: str | None) -> dict[str, Any]:
-        """Màn `/signup`: email Google, tên gợi ý, còn suất hôm nay không (đọc không khóa)."""
+        """Màn `/signup`: email Google, tên gợi ý, còn suất hôm nay không (cả deployment và IP rút gọn; đọc không khóa)."""
         limit = self._enabled()
         ticket = self._ticket(token)
+        now = utcnow()
         with system_scope("signup: đếm org tự đăng ký hôm nay (mọi tenant)"), self.engine.connect() as conn:
-            created = _created_today(conn, utcnow())
+            available = _created_today(conn, now) < limit and not self._ip_full(conn, now)
         return {"email": ticket.email, "display_name": ticket.name or ticket.email.partition("@")[0],
-                "available": created < limit, "templates": [_template_card(entry) for entry in signup_templates()]}
+                "available": available, "templates": [_template_card(entry) for entry in signup_templates()]}
 
     def create_org(self, token: str | None, *, org_name: str, display_name: str,
                    template: str | None = None) -> SignupCreated:
@@ -159,24 +182,31 @@ class SignupServices:
             raise SignupTemplateUnavailable()
         # Discover tool MCP của Template đã chọn (mạng) trước khi khóa.
         starter = load_full(entry)
-        full = False
+        refused: str | None = None
+        now = utcnow()
         try:
             # Khóa giữ tới hết transaction này, tức tới khi org mới đã commit: yêu cầu sau đếm thấy nó. Đếm org tạo hôm
             # nay và tạo tenant mới đi qua mọi tenant (Spec 110).
             with system_scope("signup: đếm org tự đăng ký hôm nay và tạo tenant mới"), self.engine.begin() as lock:
                 lock.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": _LOCK_KEY})
-                if _created_today(lock, utcnow()) >= limit:
-                    full = True
+                if _created_today(lock, now) >= limit:
+                    refused = "signup_limit_reached"
+                elif self._ip_full(lock, now):
+                    refused = "signup_rate_limited"
                 else:
                     org_id, admin_id = self._create(lock, starter, entry, ticket, email, org_name, display_name)
+                    if signup_per_ip_limit():
+                        SIGNUP_IP_WINDOW.hit(lock, self._ip_key(), now)
         except IntegrityError:
             # Email/`sub` vừa được liên kết ở chỗ khác giữa lúc kiểm và lúc ghi: transaction seed đã rollback.
             raise SignupEmailTaken() from None
-        if full:
+        if refused is not None:
             with system_scope("signup: audit từ chối khi hết suất (org _unknown)"), self.engine.begin() as conn:
                 append_audit(conn, org_id=UNKNOWN_ORG_ID, actor_id="anonymous", event="org.self_signup",
                              resource_type="google_account", resource_id=mask_email(email), decision="deny",
-                             reason_code="signup_limit_reached")
+                             reason_code=refused)
+            if refused == "signup_rate_limited":
+                raise SignupRateLimited(SIGNUP_IP_WINDOW.retry_after(now))
             raise SignupLimitReached()
         bind_request_org(org_id)
         session_token = AuthServices(self.services, device=self._device).new_session(org_id, admin_id)

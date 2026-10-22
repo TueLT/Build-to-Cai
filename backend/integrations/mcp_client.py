@@ -13,6 +13,7 @@ cAI kết nối trực tiếp từng MCP server bằng SDK chính thức; mọi 
   trong origin; transport ở đây chặn lần nữa).
 - Timeout tổng (`CAI_MCP_TIMEOUT_SECONDS`) và trần byte response (`CAI_MCP_MAX_RESPONSE_BYTES`); mục danh mục
   khai được giới hạn riêng (Spec 022 §3, `connector_settings`).
+- Mục danh mục khai `tool_prefixes` (Spec 132) chỉ bind/gọi tool cùng họ tiền tố (`check_tool_family`).
 - Tool ghi (Spec 022): chỉ mục danh mục `allow_write: true` (`check_write_allowed`); lời gọi mang `effect_key`
   làm idempotency key trong `_meta` của request `tools/call` (`IDEMPOTENCY_META_KEY`, SDK 2.2 hỗ trợ `meta`)
   để server tự chống trùng nếu muốn. Lỗi sau khi đã gửi `tools/call` mang `dispatched = True`: kết quả không rõ.
@@ -162,6 +163,16 @@ def check_write_allowed(params: McpParams) -> None:
         raise McpCallError("not_allowed", f"connector '{connector_id}' không cho ghi (allow_write: false trong "
                                           f"danh mục); không bind/gọi được tool tier {params.risk_tier}",
                            field="risk_tier")
+
+
+def check_tool_family(params: McpParams) -> None:
+    """Spec 132 §1: mục danh mục khai `tool_prefixes` (một server nhiều product) chỉ bind/gọi được tool có tên bắt đầu
+    bằng một trong các tiền tố đó, để tool quảng cáo không chạy qua mục Page (bật/tắt và quyền theo từng mục)."""
+    entry = directory_entry(params)
+    if entry is not None and entry.tool_prefixes and not params.remote_tool.startswith(entry.tool_prefixes):
+        raise McpCallError("not_allowed", f"tool '{params.remote_tool}' không thuộc connector '{params.directory_id}' "
+                                          f"(chỉ tool bắt đầu bằng {', '.join(entry.tool_prefixes)})",
+                           field="remote_tool")
 
 
 @dataclass(frozen=True)
