@@ -9,7 +9,8 @@ Phạm vi hiệu lực = giao (theo id đã resolve) của các lớp có khai:
 1. Agent gọi tool: `connector_scopes[<connector_id>].read` cho tool đọc (R/RX), `.write` cho tool ghi (W/X, kể cả bản
    xem trước của tool ghi). Agent đã khai connector nhưng danh sách của chế độ đó rỗng → từ chối. Agent không khai
    connector thì dùng `default_scopes[<connector_id>]` của Template (Spec 047, lớp `default`); mục riêng thay hẳn mặc
-   định, không giao với mặc định.
+   định, không giao với mặc định. Mục `unrestricted: true` (Spec 163 §2) = agent cố ý không giới hạn: không lớp agent,
+   không dùng mặc định, và không tính là "Template đã khai phạm vi" cho connector.
 2. Binding (cách cũ, Spec 032): `allowed_folders` của binding vẫn áp như trước.
 
 Requester và task không mang phạm vi tài nguyên riêng: chúng là cổng quyền `tool.execute`/`source.read` (requester ∩
@@ -17,9 +18,9 @@ agent ∩ scope, kiểm trước bước này). Delegation không tăng quyền 
 requester phải có `agent.execute` trên agent con; phạm vi của agent cha không được truyền xuống.
 
 Fail closed:
-- Không lớp nào khai mà connector bắt buộc phạm vi (danh mục `required: true`) hoặc Template đã khai phạm vi cho
-  connector ở bất kỳ agent nào (hoặc ở `default_scopes`) → `scope_required` (agent mới tạo/chưa khai không được gọi
-  không giới hạn).
+- Không lớp nào khai mà connector bắt buộc phạm vi (danh mục `required: true`, thắng cả `unrestricted`) hoặc Template
+  đã khai phạm vi cho connector ở bất kỳ agent nào (hoặc ở `default_scopes`) mà agent không khai `unrestricted` →
+  `scope_required` (agent mới tạo/chưa khai không được gọi không giới hạn).
 - Giao rỗng → `scope_denied`.
 - Agent khai phạm vi cho connector mà mục danh mục không khai `resource_scope`, hoặc biến `env:` chưa đặt →
   `config_error`.
@@ -60,9 +61,17 @@ def access_mode(params: McpParams) -> str:
 
 
 def scoped_connectors(template: Template) -> frozenset[str]:
-    """Connector mà Template đã khai phạm vi ở ít nhất một agent hoặc ở `default_scopes` (opt-in theo Template)."""
-    return frozenset({connector for agent in template.agents for connector in agent.connector_scopes}
+    """Connector mà Template đã khai phạm vi (có giới hạn) ở ít nhất một agent hoặc ở `default_scopes` (opt-in theo
+    Template); mục `unrestricted` không tính (Spec 163 §2)."""
+    return frozenset({connector for agent in template.agents
+                      for connector, scope in agent.connector_scopes.items() if not scope.unrestricted}
                      | set(template.default_scopes))
+
+
+def unrestricted(agent: AgentMember | None, connector_id: str | None) -> bool:
+    """Agent khai `connector_scopes.<connector>.unrestricted: true` (Spec 163 §2)."""
+    scope = agent.connector_scopes.get(connector_id) if agent is not None and connector_id is not None else None
+    return scope is not None and scope.unrestricted
 
 
 def agent_scope_refs(agent: AgentMember | None, connector_id: str | None, mode: str) -> tuple[str, ...] | None:
@@ -70,7 +79,7 @@ def agent_scope_refs(agent: AgentMember | None, connector_id: str | None, mode: 
     if agent is None or connector_id is None:
         return None
     scope = agent.connector_scopes.get(connector_id)
-    if scope is None:
+    if scope is None or scope.unrestricted:
         return None
     return tuple(scope.write if mode == WRITE else scope.read)
 
@@ -95,8 +104,9 @@ def effective_scope(template: Template, agent_id: str, params: McpParams, entry=
     layers: list[tuple[str, tuple[str, ...]]] = []
     if params.allowed_folders:
         layers.append(("binding", resolve_drive_refs(params.allowed_folders)))
+    open_scope = unrestricted(agent, connector_id)
     refs, layer, field = agent_scope_refs(agent, connector_id, mode), "agent", "connector_scopes"
-    if refs is None:
+    if refs is None and not open_scope:
         refs, layer, field = default_scope_refs(template, connector_id, mode), "default", "default_scopes"
     if refs is not None:
         if declaration is None:
@@ -107,7 +117,8 @@ def effective_scope(template: Template, agent_id: str, params: McpParams, entry=
                                               f"'{connector_id}'")
         layers.append((layer, resolve_drive_refs(refs, field=f"{field}.{connector_id}.{mode}")))
     if not layers:
-        if declaration is not None and (declaration.required or connector_id in scoped_connectors(template)):
+        if declaration is not None and (declaration.required
+                                        or (not open_scope and connector_id in scoped_connectors(template))):
             raise ScopeDenied("scope_required", f"agent '{agent_id}' chưa khai phạm vi {declaration.kind} cho connector "
                                                 f"'{connector_id}' (connector này bắt buộc phạm vi)")
         return EffectiveScope(header=header, values=None)

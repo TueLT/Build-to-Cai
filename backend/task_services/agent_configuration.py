@@ -60,7 +60,7 @@ def agent_models(models: dict, keep: str | None = None) -> dict:
 
 
 def scope_views(member: AgentMember) -> dict:
-    return {connector: {"read": list(scope.read), "write": list(scope.write)}
+    return {connector: {"read": list(scope.read), "write": list(scope.write), "unrestricted": scope.unrestricted}
             for connector, scope in member.connector_scopes.items()}
 
 
@@ -99,7 +99,8 @@ def scope_options(template: Template, member: AgentMember) -> list[dict]:
         options.append({"connector_id": connector, "kind": kind, "read_refs": _unique(reads),
                         "write_refs": _unique(writes),
                         "default": {"read": list(default.read), "write": list(default.write)} if default else None,
-                        "uses_default": own is None and default is not None})
+                        "uses_default": own is None and default is not None,
+                        "unrestricted": own is not None and own.unrestricted})
     return options
 
 
@@ -107,9 +108,17 @@ def check_scope_edit(template: Template, member: AgentMember, requested: dict) -
     """Phạm vi mới phải nằm trong lựa chọn của editor; vượt → ValueError (422 invalid_configuration)."""
     options = {option["connector_id"]: option for option in scope_options(template, member)}
     for connector, scope in requested.items():
+        current = member.connector_scopes.get(connector)
+        if current is not None and (tuple(scope.read), tuple(scope.write), scope.unrestricted) == (
+                current.read, current.write, current.unrestricted):
+            continue  # giữ nguyên mục hiện có (kể cả `unrestricted` khi connector chưa có phạm vi nào) không mở rộng gì
         option = options.get(connector)
         if option is None:
             raise ValueError(f"connector '{connector}' chưa có phạm vi nào trong Template; khai trong Template (seed)")
+        if scope.unrestricted and not option["unrestricted"]:
+            # Spec 163 §2: bỏ giới hạn thư mục là mở rộng quyền; chỉ Template author khai được.
+            raise ValueError(f"editor không bỏ được giới hạn thư mục của connector '{connector}' (unrestricted chỉ khai "
+                             "trong Template)")
         extra_read = [ref for ref in scope.read if ref not in option["read_refs"]]
         extra_write = [ref for ref in scope.write if ref not in option["write_refs"]]
         if extra_read:

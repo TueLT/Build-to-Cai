@@ -2211,6 +2211,7 @@ export const en: Translations = {
     enableTools: 'Enable tools…',
     // Spec 092: the tool picker only adds tools to the Template the org runs, unlike signing in again.
     addTools: 'Add tools to this Template',
+    addMoreTools: 'Add tools',
     usedElsewhere: 'Used by another Template',
     usedIn: {
       title: 'Used in',
@@ -2232,6 +2233,7 @@ export const en: Translations = {
     scopesRequired: 'scope required',
     agentScope: '{{agent}} — read: {{read}}; write: {{write}}',
     scopeNone: 'none',
+    agentScopeUnrestricted: '{{agent}} — no folder limit (set in the Template)',
     allowWrite: 'Write tools allowed',
     limits: 'Limits: {{chars}} result characters · {{bytes}} response bytes · {{seconds}} s timeout',
     limitsCustom: '(connector-specific: {{names}})',
@@ -2244,6 +2246,7 @@ export const en: Translations = {
     connect: 'Connect',
     disconnect: 'Disconnect',
     previewTitle: 'Connect {{name}}',
+    addToolsTitle: 'Add tools to {{name}}',
     previewLoading: 'Asking the server for its tools…',
     previewIntro: 'Choose the tools to enable for the org. Tools marked as not bindable cannot be enabled.',
     toolsLabel: 'Server tools',
@@ -2254,6 +2257,7 @@ export const en: Translations = {
       unsupported_schema: 'parameters outside what cAI supports',
       tool_id_invalid: 'invalid tool name',
       tool_id_conflict: 'conflicts with an existing Template tool',
+      already_enabled: 'already enabled',
     },
     approval: {
       auto: 'auto-approver',
@@ -2265,6 +2269,7 @@ export const en: Translations = {
       hint: 'Agents only propose; each write runs after it is approved. Off by default.',
     },
     confirm: 'Confirm connection',
+    confirmAdd: 'Add selected tools',
     cancel: 'Cancel',
     disconnectTitle: 'Disconnect {{name}}?',
     disconnectBody: 'A new Template version will remove these tools and detach them from every agent using them. Running runs keep their pinned version.',
@@ -2667,6 +2672,8 @@ export const en: Translations = {
     scopeUsesDefault: 'Using the Template default scope.',
     scopeUsesDefaultEdit: 'Editing here gives the agent its own scope.',
     scopeOwn: 'The agent has its own scope (replaces the Template default).',
+    scopeUnrestricted: 'No folder limit (set in the Template): the agent can use everything the connector account sees.',
+    scopeUnrestrictedEdit: 'Picking folders here limits it again.',
     scopeUseDefault: 'Use default',
     scopeUseDefaultLabel: 'Use the Template default scope for connector {{connector}}',
     selected: 'Selected {{label}}',

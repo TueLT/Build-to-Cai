@@ -410,11 +410,12 @@ def test_editor_edits_agent_scopes_within_template_catalog(flow, engine):
     response = client.get(url, headers=headers(ADMIN_B))
     assert response.status_code == 200, response.text
     view = response.json()
-    scope = {"read": [f"env:{FOLDER_ENV}"], "write": [f"env:{FOLDER_ENV}"]}
+    # Spec 163 §2: view ghi rõ `unrestricted` (mục có giới hạn thư mục là false).
+    scope = {"read": [f"env:{FOLDER_ENV}"], "write": [f"env:{FOLDER_ENV}"], "unrestricted": False}
     assert view["connector_scopes"] == {"google-workspace": scope}
     assert view["scope_options"] == [{"connector_id": "google-workspace", "kind": "folders",
                                       "read_refs": [f"env:{FOLDER_ENV}"], "write_refs": [f"env:{FOLDER_ENV}"],
-                                      "default": None, "uses_default": False}]
+                                      "default": None, "uses_default": False, "unrestricted": False}]
     fields = ("name", "description", "role", "instructions", "model_ref", "skill_ids", "tool_ids", "delegate_agent_ids")
 
     def save(scopes, version):
@@ -425,7 +426,8 @@ def test_editor_edits_agent_scopes_within_template_catalog(flow, engine):
     assert widened.status_code == 422 and "folder-moi" in widened.text
     narrowed = save({"google-workspace": {"read": [f"env:{FOLDER_ENV}"], "write": []}}, view["version"])
     assert narrowed.status_code == 201, narrowed.text
-    assert narrowed.json()["connector_scopes"] == {"google-workspace": {"read": [f"env:{FOLDER_ENV}"], "write": []}}
+    assert narrowed.json()["connector_scopes"] == {"google-workspace": {"read": [f"env:{FOLDER_ENV}"], "write": [],
+                                                                        "unrestricted": False}}
     with engine.connect() as conn:
         version = conn.execute(select(template_current.c.version).where(template_current.c.org_id == ORG_B)).scalar_one()
     after = client.get(url, headers=headers(ADMIN_B)).json()
@@ -445,13 +447,13 @@ def test_template_default_scope_covers_new_agents_and_editor_can_return_to_it(fl
     from template.connectors import McpParams
 
     client, headers, _, _ = flow
-    scope = {"read": [f"env:{FOLDER_ENV}"], "write": [f"env:{FOLDER_ENV}"]}
+    scope = {"read": [f"env:{FOLDER_ENV}"], "write": [f"env:{FOLDER_ENV}"], "unrestricted": False}
     url = f"/api/v1/agents/{KB_RESEARCHER}/configuration"
     view = client.get(url, headers=headers(ADMIN_B)).json()
     assert view["connector_scopes"] == {}
     assert view["scope_options"] == [{"connector_id": "google-workspace", "kind": "folders",
                                       "read_refs": scope["read"], "write_refs": scope["write"], "default": scope,
-                                      "uses_default": True}]
+                                      "uses_default": True, "unrestricted": False}]
 
     # Agent admin tạo sau (form Agents) không khai phạm vi: dùng mặc định, không bị `scope_required`.
     version = view["template_version"]
@@ -481,7 +483,7 @@ def test_template_default_scope_covers_new_agents_and_editor_can_return_to_it(fl
     own = save({"google-workspace": {"read": scope["read"], "write": []}}, view)
     assert own.status_code == 201, own.text
     view = client.get(url, headers=headers(ADMIN_B)).json()
-    assert view["connector_scopes"] == {"google-workspace": {"read": scope["read"], "write": []}}
+    assert view["connector_scopes"] == {"google-workspace": {"read": scope["read"], "write": [], "unrestricted": False}}
     assert view["scope_options"][0]["uses_default"] is False and view["scope_options"][0]["default"] == scope
     # Ghi mặc định vẫn chọn lại được (thuộc Template), và "Dùng mặc định" = bỏ mục của connector.
     assert view["scope_options"][0]["write_refs"] == scope["write"]

@@ -84,6 +84,8 @@ class ConnectorScopeView(ContractModel):
 
     read: list[ScopeRefValue] = Field(default_factory=list, max_length=20)
     write: list[ScopeRefValue] = Field(default_factory=list, max_length=20)
+    # Spec 163 §2: Template cố ý không giới hạn thư mục cho agent (không đi cùng read/write). Editor không thêm được.
+    unrestricted: bool = False
 
 
 class ConnectorScopeOption(ContractModel):
@@ -98,6 +100,8 @@ class ConnectorScopeOption(ContractModel):
     # nên đang dùng mặc định. Tham chiếu mặc định nằm trong `read_refs`/`write_refs`.
     default: ConnectorScopeView | None = None
     uses_default: bool = False
+    # Spec 163 §2: mục riêng của agent là `unrestricted` (không giới hạn thư mục, khai trong Template).
+    unrestricted: bool = False
 
 
 ReasoningEffort = Literal["minimal", "low", "medium", "high"]

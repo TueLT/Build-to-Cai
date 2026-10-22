@@ -243,6 +243,10 @@ connector_scopes:
 - Không có mặc định mà Template đã khai phạm vi cho một connector ở bất kỳ agent nào thì agent **không khai** (kể cả agent
   tạo từ UI) bị từ chối khi gọi tool của connector đó (`scope_required`) — thêm `connector_scopes` cho agent đó hoặc khai
   `default_scopes`.
+- **Không giới hạn thư mục, khai rõ (Spec 163):** `connector_scopes.<connector>: {unrestricted: true}` (không đi cùng
+  `read`/`write`) cho agent cố ý dùng mọi thứ tài khoản của connector thấy, ví dụ trợ lý quản trị của Template khởi đầu. Mục
+  này thay mặc định của Template, không làm agent khác bị `scope_required`, và không hợp lệ trên connector danh mục khai
+  `required: true`. Chỉ Template author khai được; editor ở hồ sơ agent chỉ thu hẹp (chọn thư mục).
 - Agent con chỉ dùng phạm vi của chính nó (phạm vi agent cha không truyền xuống); người chạy vẫn cần `agent.execute` trên
   cả chuỗi.
 - Trình sửa ở tab Cấu hình của hồ sơ agent (trang Thành viên) sửa được phạm vi: đọc chọn trong các tham chiếu Template đã khai cho connector, ghi chỉ thu hẹp (hoặc chọn phạm vi ghi mặc định).

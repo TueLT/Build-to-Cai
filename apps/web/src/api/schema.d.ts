@@ -2826,6 +2826,11 @@ export interface components {
        */
       read?: string[];
       /**
+       * Unrestricted
+       * @default false
+       */
+      unrestricted?: boolean;
+      /**
        * Write
        * @default []
        */
@@ -3870,7 +3875,7 @@ export interface components {
       /** Read Only Hint */
       read_only_hint?: boolean | null;
       /** Reason */
-      reason?: ("destructive_hint" | "write_tool" | "unsupported_schema" | "tool_id_invalid" | "tool_id_conflict") | null;
+      reason?: ("destructive_hint" | "write_tool" | "unsupported_schema" | "tool_id_invalid" | "tool_id_conflict" | "already_enabled") | null;
       /** Remote Tool */
       remote_tool: string;
       /** Risk Tier */
@@ -3937,6 +3942,11 @@ export interface components {
       /** Read Refs */
       read_refs?: string[];
       /**
+       * Unrestricted
+       * @default false
+       */
+      unrestricted?: boolean;
+      /**
        * Uses Default
        * @default false
        */
@@ -3951,6 +3961,11 @@ export interface components {
     ConnectorScopeView: {
       /** Read */
       read?: string[];
+      /**
+       * Unrestricted
+       * @default false
+       */
+      unrestricted?: boolean;
       /** Write */
       write?: string[];
     };

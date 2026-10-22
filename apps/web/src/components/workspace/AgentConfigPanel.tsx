@@ -190,6 +190,10 @@ export function AgentConfigPanel({ agentId, devUser, agents, onSaved, onDirtyCha
             const refs = (items: string[]) => items.map(ref => ({ id: ref, name: ref }));
             return <div key={option.connector_id} className="space-y-2">
               <div className="text-sm font-medium">{t('agents.scopeConnector', { connector: option.connector_id })}</div>
+              {/* Spec 163 §2: Template cho agent không giới hạn thư mục; chọn thư mục ở đây là đổi sang phạm vi có giới hạn. */}
+              {own?.unrestricted && <div className="text-xs text-[var(--muted-foreground)]">
+                {t('agents.scopeUnrestricted')}{!readOnly && ` ${t('agents.scopeUnrestrictedEdit')}`}
+              </div>}
               {option.default && <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--muted-foreground)]">
                 <span>{t(usingDefault ? 'agents.scopeUsesDefault' : 'agents.scopeOwn')}
                   {usingDefault && !readOnly && ` ${t('agents.scopeUsesDefaultEdit')}`}</span>

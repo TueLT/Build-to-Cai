@@ -1,0 +1,83 @@
+{
+  "format_version": 1,
+  "rules": [
+    {
+      "agent": "admin-assistant",
+      "objective_contains": "ADMIN-DRIVE-E2E",
+      "unless": ["tool_results"],
+      "outcome": {
+        "outcome_kind": "tool_call",
+        "tool_id": "drive_search",
+        "args": {"query": "máy in", "max_results": 3}
+      }
+    },
+    {
+      "agent": "admin-assistant",
+      "objective_contains": "ADMIN-DRIVE-E2E",
+      "when": ["tool_results"],
+      "outcome": {
+        "outcome_kind": "final",
+        "summary": "Chưa đọc được: cần kết nối tài khoản Google của tổ chức trước (ADMIN-DRIVE-E2E)."
+      }
+    },
+    {
+      "agent": "admin-assistant",
+      "objective_contains": "làm tiếp việc vừa rồi",
+      "unless": ["tool_results"],
+      "outcome": {
+        "outcome_kind": "tool_call",
+        "tool_id": "drive_search",
+        "args": {"query": "máy in", "max_results": 3}
+      }
+    },
+    {
+      "agent": "admin-assistant",
+      "objective_contains": "làm tiếp việc vừa rồi",
+      "when": ["tool_results"],
+      "outcome": {
+        "outcome_kind": "final",
+        "summary": "Đã đọc tài liệu trên Drive của tổ chức (ADMIN-DRIVE-E2E): có quy trình máy in để dựng skill.",
+        "report": {
+          "observations": [
+            {"statement": "Drive của tổ chức có tài liệu quy trình máy in (theo drive_search)", "claim_type": "observation",
+             "source_refs": "$tool_source_ids"}
+          ],
+          "source_refs": "$tool_source_ids"
+        }
+      }
+    },
+    {
+      "agent": "admin-assistant",
+      "objective_contains": "ADMIN-DRIVE-SAVE-E2E",
+      "when": ["tool_results"],
+      "outcome": {
+        "outcome_kind": "final",
+        "summary": "Đã lưu bản tóm tắt quy trình máy in lên Drive của tổ chức (ADMIN-DRIVE-SAVE-E2E)."
+      }
+    },
+    {
+      "agent": "admin-assistant",
+      "objective_contains": "ADMIN-DRIVE-SAVE-E2E",
+      "unless": ["tool_results", "proposal"],
+      "text": "Tôi đề xuất lưu bản tóm tắt thành một Google Docs mới trên Drive của tổ chức.",
+      "outcome": {
+        "outcome_kind": "human_request",
+        "wait_reason": "approval",
+        "proposal": {
+          "action": "drive_create_file",
+          "recipient_ref": "tool:drive_create_file",
+          "payload": {
+            "title": "Lưu tóm tắt quy trình máy in lên Drive",
+            "summary": "Tạo Google Docs mới trong My Drive của tài khoản tổ chức (dữ liệu tổng hợp, E2E).",
+            "fields": {
+              "name": "Tóm tắt quy trình máy in (E2E)",
+              "folder_id": "",
+              "content": "Bước 1: báo sự cố. Bước 2: kiểm tra mực. Bước 3: gọi kỹ thuật (dữ liệu tổng hợp).",
+              "kind": "document"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

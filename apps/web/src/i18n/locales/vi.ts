@@ -2224,6 +2224,7 @@ export const vi = {
     enableTools: 'Bật tool…',
     // Spec 092: hộp thoại chọn tool chỉ thêm tool vào Template org đang dùng, khác với đăng nhập lại.
     addTools: 'Thêm tool vào Template này',
+    addMoreTools: 'Thêm tool',
     usedElsewhere: 'Template khác đang dùng',
     usedIn: {
       title: 'Đang dùng ở',
@@ -2245,6 +2246,7 @@ export const vi = {
     scopesRequired: 'bắt buộc khai phạm vi',
     agentScope: '{{agent}} — đọc: {{read}}; ghi: {{write}}',
     scopeNone: 'không',
+    agentScopeUnrestricted: '{{agent}} — không giới hạn thư mục (khai trong Template)',
     allowWrite: 'Cho phép tool ghi',
     limits: 'Giới hạn: {{chars}} ký tự kết quả · {{bytes}} byte response · timeout {{seconds}} giây',
     limitsCustom: '(khai riêng: {{names}})',
@@ -2257,6 +2259,7 @@ export const vi = {
     connect: 'Kết nối',
     disconnect: 'Ngắt kết nối',
     previewTitle: 'Kết nối {{name}}',
+    addToolsTitle: 'Thêm tool cho {{name}}',
     previewLoading: 'Đang hỏi máy chủ danh sách tool…',
     previewIntro: 'Chọn tool sẽ bật cho org. Tool bị đánh dấu không bind được sẽ không được bật.',
     toolsLabel: 'Tool của máy chủ',
@@ -2267,6 +2270,7 @@ export const vi = {
       unsupported_schema: 'tham số ngoài dạng cAI hỗ trợ',
       tool_id_invalid: 'tên tool không hợp lệ',
       tool_id_conflict: 'trùng tool đã có trong Template',
+      already_enabled: 'đã bật',
     },
     approval: {
       auto: 'bộ duyệt tự động',
@@ -2278,6 +2282,7 @@ export const vi = {
       hint: 'Agent chỉ đề xuất; mỗi lần ghi chạy sau khi được duyệt. Mặc định không chọn.',
     },
     confirm: 'Xác nhận kết nối',
+    confirmAdd: 'Thêm tool đã chọn',
     cancel: 'Hủy',
     disconnectTitle: 'Ngắt kết nối {{name}}?',
     disconnectBody: 'Template version mới sẽ gỡ các tool này và gỡ chúng khỏi mọi agent đang dùng. Lượt chạy đang diễn ra giữ version đã pin.',
@@ -2682,6 +2687,8 @@ export const vi = {
     scopeUsesDefault: 'Đang dùng phạm vi mặc định của Template.',
     scopeUsesDefaultEdit: 'Sửa ở đây thì agent có phạm vi riêng.',
     scopeOwn: 'Agent có phạm vi riêng (thay phạm vi mặc định của Template).',
+    scopeUnrestricted: 'Không giới hạn thư mục (khai trong Template): agent dùng được mọi thứ tài khoản của connector thấy.',
+    scopeUnrestrictedEdit: 'Chọn thư mục ở đây là giới hạn lại.',
     scopeUseDefault: 'Dùng mặc định',
     scopeUseDefaultLabel: 'Dùng phạm vi mặc định của Template cho connector {{connector}}',
     selected: '{{label}} đã chọn',

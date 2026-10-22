@@ -82,7 +82,8 @@ TICKET_USER_TOOLS = {"ticket_create", "ticket_list", "ticket_comment"}
 PLATFORM_EXTRA[A01] |= TICKET_USER_TOOLS
 for _agent_id, _extra in PLATFORM_EXTRA.items():
     FLEET_TOOLS[_agent_id] |= _extra
-# Spec 065 §5: trợ lý quản trị (PA) — chỉ built-in ticket + đọc Template/trace + template_update; không tool dữ liệu.
+# Spec 065 §5: trợ lý quản trị (PA) — built-in ticket + đọc Template/trace + template_update; không tool dữ liệu. Spec 163
+# §5: đọc Drive của org (tài liệu quy định) trong phạm vi mặc định của Template.
 PA = "gsm-admin-assistant"
 PA_TOOLS = {"ticket_list", "ticket_read", "ticket_comment", "ticket_update_status", "template_read", "trace_read",
             "template_update", "admin_overview", "run_list", "approval_list", "connector_status", "audit_search"}
@@ -101,7 +102,7 @@ RETRIEVERS = (A01, A02, A03, A04)
 TOOLS = {agent_id: tools | drive(agent_id) | ({"knowledge_search", "knowledge_read"} if agent_id in RETRIEVERS else set())
          for agent_id, tools in FLEET_TOOLS.items()}
 TOOLS[A01] |= {"calendar_find_free_slots"} | PERSONAL_READS
-TOOLS[PA] = set(PA_TOOLS)
+TOOLS[PA] = set(PA_TOOLS) | {"drive_search", "drive_list", "drive_read"}
 WRITE_TOOLS = set(DRIVE_WRITES)
 # Spec 091 §2: tool ghi nằm thẳng trong `tools` của agent (effect ngầm), không qua `effects.yaml`.
 for _agent_id in WRITERS:

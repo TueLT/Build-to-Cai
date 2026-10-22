@@ -259,6 +259,25 @@ describe('AgentConfigPanel', () => {
       read: [], write: ['env:GSM_DRIVE_BAO_CAO'] } } });
   });
 
+  it('Spec 163 §2: agent không giới hạn thư mục (khai trong Template) — nói rõ, lưu giữ nguyên, chọn thư mục là giới hạn lại', async () => {
+    const stub = stubConfig({ ...CONFIG, tool_ids: ['drive_read'], tool_catalog: ['drive_read'],
+      connector_scopes: { 'google-workspace': { read: [], write: [], unrestricted: true } },
+      scope_options: [{ connector_id: 'google-workspace', kind: 'folders', unrestricted: true,
+        read_refs: ['env:GSM_DRIVE_TRAM_SAC'], write_refs: [] }] });
+    renderPanel();
+    const region = await screen.findByRole('region', { name: 'Phạm vi tài nguyên' }, { timeout: 3000 });
+    expect(region).toHaveTextContent('Không giới hạn thư mục (khai trong Template)');
+    expect(region).toHaveTextContent('Chọn thư mục ở đây là giới hạn lại.');
+    fireEvent.change(screen.getByDisplayValue('Dùng tool để đọc số liệu.'), { target: { value: 'Dùng tool.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu và áp dụng' }));
+    expect(await toasts().findByText(/Đã áp dụng v1/)).toBeInTheDocument();
+    expect(stub.callsTo('/configuration-revisions')[0].body).toMatchObject({ connector_scopes: { 'google-workspace': {
+      unrestricted: true } } });
+    fireEvent.click(screen.getByRole('button', { name: 'Đọc (folders)' }));
+    fireEvent.click(screen.getByRole('option', { name: /env:GSM_DRIVE_TRAM_SAC/ }));
+    expect(region).not.toHaveTextContent('Không giới hạn thư mục');
+  });
+
   it('Spec 039: Template không có phạm vi thì không hiện mục phạm vi và body không có connector_scopes', async () => {
     const stub = stubConfig(CONFIG);
     renderPanel();

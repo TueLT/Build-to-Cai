@@ -3717,6 +3717,11 @@
             "title": "Read",
             "type": "array"
           },
+          "unrestricted": {
+            "default": false,
+            "title": "Unrestricted",
+            "type": "boolean"
+          },
           "write": {
             "default": [],
             "items": {
@@ -6605,7 +6610,8 @@
                   "write_tool",
                   "unsupported_schema",
                   "tool_id_invalid",
-                  "tool_id_conflict"
+                  "tool_id_conflict",
+                  "already_enabled"
                 ],
                 "type": "string"
               },
@@ -6798,6 +6804,11 @@
             "title": "Read Refs",
             "type": "array"
           },
+          "unrestricted": {
+            "default": false,
+            "title": "Unrestricted",
+            "type": "boolean"
+          },
           "uses_default": {
             "default": false,
             "title": "Uses Default",
@@ -6829,6 +6840,11 @@
             "maxItems": 20,
             "title": "Read",
             "type": "array"
+          },
+          "unrestricted": {
+            "default": false,
+            "title": "Unrestricted",
+            "type": "boolean"
           },
           "write": {
             "items": {

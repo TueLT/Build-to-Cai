@@ -1,5 +1,5 @@
 """Spec 039: tool khai một lần, phạm vi tài nguyên theo agent, platform tính phạm vi hiệu lực mỗi lần gọi. Spec 047:
-phạm vi mặc định của Template (`default_scopes`) cho agent không tự khai.
+phạm vi mặc định của Template (`default_scopes`) cho agent không tự khai. Spec 163 §2: `unrestricted` khai rõ.
 
 Không DB, không MCP server thật: resolver thuần (`integrations.tool_scopes`), gate (`McpToolGateway`, `call_tool` bị
 thay để bắt header gửi đi), validate/cảnh báo Template, danh mục connector, round-trip nội dung/export.
@@ -190,6 +190,78 @@ def test_changing_a_default_needs_configure_on_agents_that_use_it():
     updated = base.model_copy(update={"default_scopes": {GOOGLE: ConnectorScope(read=["y"])}})
     assert _default_scope_agents(base, updated) == [BARE]  # OTHER không dùng Google, CHILD có phạm vi riêng
     assert _default_scope_agents(updated, updated) == []
+
+
+# --- Spec 163 §2: không giới hạn thư mục, khai rõ ---
+
+
+OPEN = "agent-mo"
+
+
+def test_unrestricted_agent_is_not_limited_and_does_not_opt_the_connector_in(folders):
+    from integrations.tool_scopes import scoped_connectors
+
+    alone = template(member(OPEN, {GOOGLE: ConnectorScope(unrestricted=True)}), member(BARE))
+    assert scoped_connectors(alone) == frozenset()
+    assert effective_scope(alone, OPEN, READ, ENTRY).values is None
+    assert effective_scope(alone, BARE, READ, ENTRY).values is None  # như trước: chưa ai giới hạn connector
+    # Agent khác có phạm vi: agent không khai bị chặn, agent `unrestricted` vẫn không giới hạn (đọc lẫn ghi).
+    mixed = template(member(OPEN, {GOOGLE: ConnectorScope(unrestricted=True)}), member(BARE),
+                     member(OTHER, {GOOGLE: ConnectorScope(read=env("CHUNG"))}))
+    assert effective_scope(mixed, OPEN, READ, ENTRY).values is None
+    assert effective_scope(mixed, OPEN, WRITE, ENTRY).values is None
+    with pytest.raises(ScopeDenied) as denied:
+        effective_scope(mixed, BARE, READ, ENTRY)
+    assert denied.value.code == "scope_required"
+
+
+def test_unrestricted_replaces_default_but_not_required_or_binding_scope(folders):
+    defaulted = template(member(OPEN, {GOOGLE: ConnectorScope(unrestricted=True)}), member(BARE),
+                         default_scopes={GOOGLE: ConnectorScope(read=env("ROOT"))})
+    assert effective_scope(defaulted, OPEN, READ, ENTRY).values is None
+    assert effective_scope(defaulted, BARE, READ, ENTRY).values == ("id-root",)
+    required = ENTRY.model_copy(update={"resource_scope": ENTRY.resource_scope.model_copy(update={"required": True})})
+    with pytest.raises(ScopeDenied) as denied:
+        effective_scope(defaulted, OPEN, READ, required)
+    assert denied.value.code == "scope_required"
+    legacy = McpParams(server_ref=SERVER, remote_tool="drive_read", risk_tier="RX", allowed_folders=env("XE"))
+    scope = effective_scope(defaulted, OPEN, legacy, ENTRY)
+    assert (scope.values, scope.layers) == (("id-xe",), ("binding",))
+
+
+def test_unrestricted_shape_and_where_it_is_allowed(monkeypatch, tmp_path):
+    with pytest.raises(ValueError):
+        ConnectorScope(read=["x"], unrestricted=True)
+    with pytest.raises(ValueError):
+        template(member(BARE), default_scopes={GOOGLE: ConnectorScope(unrestricted=True)})
+    assert ConnectorScope(unrestricted=True).model_dump() == {"read": (), "write": (), "unrestricted": True}
+    assert "unrestricted" not in ConnectorScope(read=["x"]).model_dump()  # digest của Template cũ không đổi
+    tpl = gateway_template(member(OPEN, {GOOGLE: ConnectorScope(unrestricted=True)}, tools=("drive_read",)))
+    use_directory(monkeypatch, tmp_path, {GOOGLE: URL},
+                  **{GOOGLE: {k: v for k, v in GOOGLE_ENTRY.items() if k != "resource_scope"}})
+    assert scope_issues(tpl) == []  # không giới hạn thì không cần danh mục hỗ trợ phạm vi
+    use_directory(monkeypatch, tmp_path, {GOOGLE: URL},
+                  **{GOOGLE: dict(GOOGLE_ENTRY, resource_scope={**GOOGLE_ENTRY["resource_scope"], "required": True})})
+    assert [issue.path for issue in scope_issues(tpl)] == [f"connector_scopes.{GOOGLE}.unrestricted"]
+
+
+def test_editor_cannot_add_unrestricted_but_keeps_it(folders):
+    """Spec 163 §2: editor (agent.configure) không bỏ giới hạn thư mục; gửi lại đúng mục hiện có thì không bị coi là sửa."""
+    from api.schemas.configuration import ConnectorScopeView
+    from task_services.agent_configuration import check_scope_edit, scope_options
+
+    tpl = gateway_template(member(OPEN, {GOOGLE: ConnectorScope(unrestricted=True)}, tools=("drive_read",)),
+                           member(OTHER, {GOOGLE: ConnectorScope(read=["x"])}, tools=("drive_read",)))
+    members = {agent.member_id: agent for agent in tpl.agents}
+    assert scope_options(tpl, members[OPEN])[0]["unrestricted"] is True
+    check_scope_edit(tpl, members[OPEN], {GOOGLE: ConnectorScopeView(unrestricted=True)})
+    check_scope_edit(tpl, members[OPEN], {GOOGLE: ConnectorScopeView(read=["x"])})  # thu hẹp
+    with pytest.raises(ValueError, match="unrestricted"):
+        check_scope_edit(tpl, members[OTHER], {GOOGLE: ConnectorScopeView(unrestricted=True)})
+    # Connector chưa ai giới hạn (không có lựa chọn): gửi lại mục `unrestricted` như cũ vẫn lưu được.
+    alone = gateway_template(member(OPEN, {GOOGLE: ConnectorScope(unrestricted=True)}, tools=("drive_read",)))
+    assert scope_options(alone, alone.agents[0]) == []
+    check_scope_edit(alone, alone.agents[0], {GOOGLE: ConnectorScopeView(unrestricted=True)})
 
 
 def test_directory_declares_scope_kind_and_header():

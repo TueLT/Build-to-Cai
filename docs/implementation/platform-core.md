@@ -3775,3 +3775,59 @@ flowchart LR
 ### Hạn chế
 
 - Không có phạm vi theo role hay theo người hỏi; mục riêng thay hẳn mặc định (muốn thêm thì khai đủ trong mục riêng).
+
+## 68. Trợ lý quản trị dùng Google Drive của tổ chức (Spec 163)
+
+[Spec 163](../specs/163-admin-assistant-org-drive.md). Template khởi đầu bind sẵn tool Drive của tổ chức (`drive_*`,
+connector `google-workspace`, tài khoản Google của org) cho `admin-assistant`, khai mục phạm vi `unrestricted`, và tab Kết
+nối thêm được tool cho connector đã bật. Không migration, không bảng mới, không route mới.
+
+```mermaid
+flowchart LR
+  call["Agent gọi tool connector"] --> own{"Mục connector_scopes của agent?"}
+  own -->|"read/write"| agent["lớp agent"]
+  own -->|"unrestricted"| open["không lớp agent, bỏ qua mặc định"]
+  own -->|"không có"| def{"default_scopes của Template?"}
+  def -->|"có"| dflt["lớp default"]
+  def -->|"không"| none["không lớp"]
+  open --> req{"Mục danh mục required, hoặc connector đã khai phạm vi ở agent khác / mặc định?"}
+  none --> req
+  req -->|"required"| deny["scope_required"]
+  req -->|"đã khai, agent không khai gì"| deny
+  req -->|"còn lại"| nohdr["không gửi header phạm vi"]
+  agent --> bind["giao với allowed_folders của binding"]
+  dflt --> bind
+```
+
+- **Model** (`template/model.py`). `ConnectorScope.unrestricted` (mặc định `false`, không đi cùng `read`/`write`; chỉ ghi
+  khi `true` nên digest của Template cũ không đổi). `default_scopes` không nhận `unrestricted` (`limited_defaults`).
+- **Gateway** (`integrations/tool_scopes.py`). `unrestricted(agent, connector)`; mục `unrestricted` không tạo lớp agent,
+  không rơi về lớp default, và không đưa connector vào `scoped_connectors` (không kích hoạt `scope_required` cho agent
+  khác). Mục danh mục `required: true` vẫn chặn (`scope_required`); lớp `binding` vẫn áp.
+- **Validate** (`template/discovery.py`, `scope_issues`). Mục `unrestricted` không cần `resource_scope`; trên mục danh mục
+  `required: true` là lỗi ở `connector_scopes.<c>.unrestricted` của file agent.
+- **Màn cấu hình agent** (`task_services/agent_configuration.py`). `connector_scopes[].unrestricted` và
+  `scope_options[].unrestricted`; lệnh lưu giữ nguyên mục không đổi; editor thêm `unrestricted` → 422 (chỉ Template author
+  khai được); chọn thư mục là thu hẹp, được phép. `AgentConfigPanel.tsx` hiện dòng "Không giới hạn thư mục (khai trong
+  Template)"; `agentCommand.ts` gửi lại mọi mục phạm vi hiện có (kể cả `unrestricted`).
+- **Thêm tool cho connector đã bật** (`task_services/connectors.py`). `POST /connectors/{id}/enable` cộng dồn tool mới vào
+  Template version mới (cùng kiểm tra như lần đầu) thay vì 409; xem trước trả lý do `already_enabled` cho tool đã bind,
+  chọn lại → 422. `ConnectionsView.tsx`: nút "Thêm tool" trong chi tiết connector đã bật (cả connector có tài khoản), hộp
+  thoại "Thêm tool cho …" đánh dấu "đã bật"; chi tiết phạm vi theo agent hiện "không giới hạn thư mục".
+- **Template khởi đầu** (`templates/starter`). `tools.yaml`: `drive_search`, `drive_list`, `drive_read`,
+  `drive_export_text` (RX) và `drive_create_file` (W, `approval: human`) của `directory:google-workspace`;
+  `admin-assistant` có năm tool, `connector_scopes.google-workspace: {unrestricted: true}`, skill mới `using-org-drive`
+  (đọc tài liệu, đề xuất corpus, phạm vi, lưu file). `setting-up-org` và `onboarding-teams` dùng Drive công ty trước.
+  Danh mục MCP của deployment phải khai `google-workspace` với `allow_write: true`.
+- **GSM.** `gsm-admin-assistant` có `drive_search`, `drive_list`, `drive_read`, dùng phạm vi mặc định (cây `drive_root`).
+- **Test.** `tests/unit/test_tool_scopes.py`, `test_starter_template.py`, `test_green_sm_template.py`;
+  `tests/integration/test_connectors.py` (thêm tool, `already_enabled`), `test_create_org.py` (đọc Drive của org bằng server
+  Google fake, giữ quyền khi agent khác có phạm vi); `ConnectionsView.test.tsx`, `AgentConfigPanel.test.tsx`; E2E
+  `tests/e2e/admin-drive.spec.ts`.
+
+### Hạn chế
+
+- Hồ sơ Drive `full` (không có khóa Picker): trợ lý đọc mọi thứ tài khoản org thấy. Chỉ admin chạy trợ lý và admin là người
+  kết nối tài khoản đó.
+- Không gỡ bớt tool của connector đã bật (connector không có tài khoản: ngắt rồi bật lại).
+- Thẻ duyệt `drive_create_file` không có bản xem trước của server (`preview_not_supported`), duyệt theo đối số.
