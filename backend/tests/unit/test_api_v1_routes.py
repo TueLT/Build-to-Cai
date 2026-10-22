@@ -124,6 +124,14 @@ READ_ROUTES = [
     # Spec 140 §6 (AG-4): agent ẩn khỏi thanh bên của chính mình.
     ("get", "/api/v1/hidden-agents"),
     ("put", "/api/v1/hidden-agents"),
+    # Spec 168: thông báo ngoài app của chính mình (agent tắt thông báo, hiện diện, thiết bị web push).
+    ("get", "/api/v1/muted-agents"),
+    ("put", "/api/v1/muted-agents"),
+    ("put", "/api/v1/presence"),
+    ("get", "/api/v1/push/config"),
+    ("get", "/api/v1/push/subscriptions"),
+    ("post", "/api/v1/push/subscriptions"),
+    ("delete", "/api/v1/push/subscriptions/{subscription_id}"),
     # Spec 054 §1: chế độ duyệt của chính người dùng.
     ("get", "/api/v1/me/preferences"),
     ("put", "/api/v1/me/preferences"),

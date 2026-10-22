@@ -812,6 +812,72 @@ class UpdateHiddenAgentsCommand(CommandModel):
         return value
 
 
+# --- Thông báo ngoài app: agent tắt thông báo, hiện diện, thiết bị web push (Spec 168) ---
+
+MAX_MUTED_AGENTS = 200
+MAX_PUSH_LABEL_CHARS = 120
+
+
+class MutedAgentsView(ContractModel):
+    """Agent chính viewer đã tắt thông báo ngoài app (push, email), theo thứ tự tắt (cũ trước); chuông vẫn có."""
+
+    agent_ids: list[OpaqueId]
+    max_muted: int
+
+
+class UpdateMutedAgentsCommand(CommandModel):
+    """PUT: lưu đè cả danh sách agent tắt thông báo ngoài app; tối đa 200, không trùng; [] = bật lại hết."""
+
+    agent_ids: list[OpaqueId] = Field(max_length=MAX_MUTED_AGENTS)
+
+    @field_validator("agent_ids")
+    @classmethod
+    def _unique(cls, value: list[str]) -> list[str]:
+        if len(set(value)) != len(value):
+            raise ValueError("agent_ids không được trùng")
+        return value
+
+
+class PresenceCommand(CommandModel):
+    """PUT /presence: thiết bị này đang có cAI hiện và đang focus (`active`), hoặc vừa ẩn/đóng (`active: false`)."""
+
+    device_id: str = Field(min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    active: bool
+
+
+class PushConfigView(ContractModel):
+    """Web push có bật trên hệ thống không, và khóa công khai VAPID để trình duyệt đăng ký (`applicationServerKey`)."""
+
+    enabled: bool
+    public_key: str | None
+
+
+class PushDeviceView(ContractModel):
+    """Một thiết bị nhận web push của viewer; endpoint và khóa của thiết bị không bao giờ trả lại."""
+
+    subscription_id: OpaqueId
+    label: str
+    created_at: UtcDatetime
+    last_sent_at: UtcDatetime | None
+    last_error: str | None
+
+
+class PushDeviceList(ContractModel):
+    items: list[PushDeviceView]
+
+
+class PushSubscriptionKeys(ContractModel):
+    p256dh: str = Field(min_length=1, max_length=200)
+    auth: str = Field(min_length=1, max_length=100)
+
+
+class SubscribePushCommand(CommandModel):
+    """POST /push/subscriptions: endpoint và keys từ `PushSubscription.toJSON()` của trình duyệt, kèm nhãn thiết bị."""
+
+    endpoint: str = Field(min_length=1, max_length=2048)
+    keys: PushSubscriptionKeys
+    label: str = Field(default="", max_length=MAX_PUSH_LABEL_CHARS)
+
 # --- Khóa API riêng của org (BYOK, Spec 121 §3) ---
 
 ByokProvider = Literal["openai", "anthropic"]

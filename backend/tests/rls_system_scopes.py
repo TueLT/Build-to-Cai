@@ -36,6 +36,11 @@ SYSTEM_SCOPES: dict[str, tuple[str, ...]] = {
         "email: xóa email đã xong quá hạn giữ của mọi org",
     ),
     "mailer/__main__.py": ("cli: outbox email của mọi org",),
+    # Spec 168 §3: worker leader xét thông báo chưa đọc của mọi org để gửi push/email, và dọn kết quả gửi/hiện diện cũ.
+    "notify/dispatcher.py": (
+        "notify: thông báo chưa đọc tới hạn gửi ra ngoài app của mọi org",
+        "notify: dọn kết quả gửi và hiện diện cũ của mọi org",
+    ),
     # Vòng worker: chỉ bước quét/nhận việc; lượt của từng run chạy trong `acting_in_org` (tenant của run).
     "harness/coordination/worker.py": (
         "worker: nhận request kế tiếp của mọi org",

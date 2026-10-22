@@ -978,6 +978,19 @@ export interface paths {
      */
     post: operations["share_message"];
   };
+  "/api/v1/muted-agents": {
+    /**
+     * Get Muted Agents
+     * @description Agent chính viewer đã tắt thông báo ngoài app (owner rule S2 `preference.read`), theo thứ tự tắt.
+     */
+    get: operations["get_muted_agents"];
+    /**
+     * Update Muted Agents
+     * @description Lưu đè danh sách agent tắt thông báo ngoài app (tối đa 200, không trùng; owner rule S2 `preference.write`): không
+     * push, không email từ các agent này; chuông trong app vẫn có. Lưu đè vốn idempotent.
+     */
+    put: operations["update_muted_agents"];
+  };
   "/api/v1/notifications": {
     /**
      * List Notifications
@@ -1027,6 +1040,42 @@ export interface paths {
      * `org.export_downloaded`.
      */
     get: operations["download_org_export"];
+  };
+  "/api/v1/presence": {
+    /**
+     * Put Presence
+     * @description Heartbeat của một thiết bị (tab hiện và đang focus: mỗi 60 giây; ẩn/đóng: `active: false`). Dùng để không push
+     * ngay khi người dùng đang ở cAI (Spec 168 §2–§3); không hiện cho ai. Owner rule S2 `preference.write`.
+     */
+    put: operations["put_presence"];
+  };
+  "/api/v1/push/config": {
+    /**
+     * Get Push Config
+     * @description Web push có bật không và khóa công khai VAPID cho `PushManager.subscribe` (owner rule S2 `preference.read`).
+     */
+    get: operations["get_push_config"];
+  };
+  "/api/v1/push/subscriptions": {
+    /**
+     * List Push Subscriptions
+     * @description Thiết bị nhận web push của chính viewer, mới nhất trước; không trả endpoint hay khóa của thiết bị.
+     */
+    get: operations["list_push_subscriptions"];
+    /**
+     * Create Push Subscription
+     * @description Đăng ký thiết bị này nhận web push (trùng endpoint = cập nhật). Endpoint phải https và thuộc dịch vụ push trong
+     * `CAI_PUSH_ALLOWED_HOSTS` (422 `push_endpoint_invalid`); push chưa bật → 409 `push_disabled`. Tối đa 10 thiết bị mỗi
+     * người (thiết bị cũ nhất bị thay). Audit `push.subscribed`.
+     */
+    post: operations["create_push_subscription"];
+  };
+  "/api/v1/push/subscriptions/{subscription_id}": {
+    /**
+     * Delete Push Subscription
+     * @description Hủy đăng ký một thiết bị của chính viewer (không phải của mình hoặc không có → 404). Audit `push.unsubscribed`.
+     */
+    delete: operations["delete_push_subscription"];
   };
   "/api/v1/requests/{request_id}/cancel": {
     /** Cancel Request */
@@ -5784,6 +5833,16 @@ export interface components {
       version: number;
     };
     /**
+     * MutedAgentsView
+     * @description Agent chính viewer đã tắt thông báo ngoài app (push, email), theo thứ tự tắt (cũ trước); chuông vẫn có.
+     */
+    MutedAgentsView: {
+      /** Agent Ids */
+      agent_ids: string[];
+      /** Max Muted */
+      max_muted: number;
+    };
+    /**
      * MyAccountLinkView
      * @description Authorization URL để trình duyệt của người gọi đăng nhập tài khoản Google cá nhân (Spec 032).
      */
@@ -6482,6 +6541,16 @@ export interface components {
       text: string;
     };
     /**
+     * PresenceCommand
+     * @description PUT /presence: thiết bị này đang có cAI hiện và đang focus (`active`), hoặc vừa ẩn/đóng (`active: false`).
+     */
+    PresenceCommand: {
+      /** Active */
+      active: boolean;
+      /** Device Id */
+      device_id: string;
+    };
+    /**
      * ProposalStatus
      * @description Spec 005: pending → approved/rejected/superseded.
      * @enum {string}
@@ -6527,6 +6596,47 @@ export interface components {
     ProviderKeysView: {
       /** Items */
       items: components["schemas"]["ProviderKeyView"][];
+    };
+    /**
+     * PushConfigView
+     * @description Web push có bật trên hệ thống không, và khóa công khai VAPID để trình duyệt đăng ký (`applicationServerKey`).
+     */
+    PushConfigView: {
+      /** Enabled */
+      enabled: boolean;
+      /** Public Key */
+      public_key: string | null;
+    };
+    /** PushDeviceList */
+    PushDeviceList: {
+      /** Items */
+      items: components["schemas"]["PushDeviceView"][];
+    };
+    /**
+     * PushDeviceView
+     * @description Một thiết bị nhận web push của viewer; endpoint và khóa của thiết bị không bao giờ trả lại.
+     */
+    PushDeviceView: {
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Label */
+      label: string;
+      /** Last Error */
+      last_error: string | null;
+      /** Last Sent At */
+      last_sent_at: string | null;
+      /** Subscription Id */
+      subscription_id: string;
+    };
+    /** PushSubscriptionKeys */
+    PushSubscriptionKeys: {
+      /** Auth */
+      auth: string;
+      /** P256Dh */
+      p256dh: string;
     };
     /** ReadinessResponse */
     ReadinessResponse: {
@@ -7966,6 +8076,20 @@ export interface components {
       /** Summary */
       summary: string;
     };
+    /**
+     * SubscribePushCommand
+     * @description POST /push/subscriptions: endpoint và keys từ `PushSubscription.toJSON()` của trình duyệt, kèm nhãn thiết bị.
+     */
+    SubscribePushCommand: {
+      /** Endpoint */
+      endpoint: string;
+      keys: components["schemas"]["PushSubscriptionKeys"];
+      /**
+       * Label
+       * @default
+       */
+      label?: string;
+    };
     /** TaskDetailView */
     TaskDetailView: {
       canonical_payload: components["schemas"]["EffectPayload"] | null;
@@ -9120,6 +9244,14 @@ export interface components {
       tree_max_seconds?: number | null;
       /** Tree Max Tokens */
       tree_max_tokens?: number | null;
+    };
+    /**
+     * UpdateMutedAgentsCommand
+     * @description PUT: lưu đè cả danh sách agent tắt thông báo ngoài app; tối đa 200, không trùng; [] = bật lại hết.
+     */
+    UpdateMutedAgentsCommand: {
+      /** Agent Ids */
+      agent_ids: string[];
     };
     /**
      * UpdateRoleCommand
@@ -17453,6 +17585,123 @@ export interface operations {
     };
   };
   /**
+   * Get Muted Agents
+   * @description Agent chính viewer đã tắt thông báo ngoài app (owner rule S2 `preference.read`), theo thứ tự tắt.
+   */
+  get_muted_agents: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["MutedAgentsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Update Muted Agents
+   * @description Lưu đè danh sách agent tắt thông báo ngoài app (tối đa 200, không trùng; owner rule S2 `preference.write`): không
+   * push, không email từ các agent này; chuông trong app vẫn có. Lưu đè vốn idempotent.
+   */
+  update_muted_agents: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateMutedAgentsCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["MutedAgentsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
    * List Notifications
    * @description Recipient resolve từ identity, không nhận từ query. Thông báo có việc đi kèm mà việc đã đóng được đánh dấu đã đọc
    * trước khi đọc (Spec 096 §1).
@@ -17850,6 +18099,302 @@ export interface operations {
       422: {
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  /**
+   * Put Presence
+   * @description Heartbeat của một thiết bị (tab hiện và đang focus: mỗi 60 giây; ẩn/đóng: `active: false`). Dùng để không push
+   * ngay khi người dùng đang ở cAI (Spec 168 §2–§3); không hiện cho ai. Owner rule S2 `preference.write`.
+   */
+  put_presence: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PresenceCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        content: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Push Config
+   * @description Web push có bật không và khóa công khai VAPID cho `PushManager.subscribe` (owner rule S2 `preference.read`).
+   */
+  get_push_config: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["PushConfigView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * List Push Subscriptions
+   * @description Thiết bị nhận web push của chính viewer, mới nhất trước; không trả endpoint hay khóa của thiết bị.
+   */
+  list_push_subscriptions: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["PushDeviceList"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Create Push Subscription
+   * @description Đăng ký thiết bị này nhận web push (trùng endpoint = cập nhật). Endpoint phải https và thuộc dịch vụ push trong
+   * `CAI_PUSH_ALLOWED_HOSTS` (422 `push_endpoint_invalid`); push chưa bật → 409 `push_disabled`. Tối đa 10 thiết bị mỗi
+   * người (thiết bị cũ nhất bị thay). Audit `push.subscribed`.
+   */
+  create_push_subscription: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SubscribePushCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        content: {
+          "application/json": components["schemas"]["PushDeviceView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Delete Push Subscription
+   * @description Hủy đăng ký một thiết bị của chính viewer (không phải của mình hoặc không có → 404). Audit `push.unsubscribed`.
+   */
+  delete_push_subscription: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        subscription_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        content: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
         };
       };
     };

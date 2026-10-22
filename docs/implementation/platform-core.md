@@ -3614,3 +3614,49 @@ flowchart LR
 
 - Việc của người khác không có ở đây (admin xem cả org ở G13); việc con trong cây run xem trong hội thoại.
 - Đã xong chỉ 7 ngày; việc cũ hơn xem trong từng hội thoại.
+
+## 64. Thông báo ngoài app: web push, email, công tắc theo agent (Spec 168, migration 0092)
+
+[Spec 168](../specs/168-out-of-app-notifications.md). North-star AC-5 (báo khi agent xong hoặc cần bạn, công tắc theo agent),
+AC-6 (không báo thứ đang xem; điện thoại chỉ khi chưa trả lời).
+
+```mermaid
+flowchart LR
+  run["PgRunStore: run gốc xong / hỏi requester"] -->|"request.finished, request.question"| ntf[("notifications")]
+  web["Web: usePresence, OutOfAppNotifications"] -->|"PUT /presence, POST /push/subscriptions"| api["NotificationChannelServices (S2)"]
+  api --> tabs[("principal_presence, push_subscriptions, agent_notification_mutes")]
+  disp["notify.dispatcher (thread cai-notifications, leader, 15 giây)"] --> ntf
+  disp --> tabs
+  disp --> del[("notification_deliveries")]
+  disp -->|"notify.push: VAPID + aes128gcm"| ps["Dịch vụ push"]
+  ps --> sw["public/sw.js"] -->|"bấm"| link["/notifications/:id"]
+  disp -->|"mailer.enqueue_for_principal"| out[("email_outbox")]
+```
+
+- **Thông báo mới.** `PgRunStore._attention_notice` (cùng transaction với tin của agent): `request.finished`
+  (`ntf:finished:<run>`, không cho lần chạy routine), `request.question` (`ntf:question:<run>:<wait>:<rev>`, chỉ khi không hỏi
+  người khác). `notification_lifecycle.py`: `request.finished` đóng khi `conversation_reads.read_at ≥ created_at`,
+  `request.question` đóng khi hết chờ input. `notifications.source_agent_id` ghi ở mọi chỗ tạo thông báo từ agent.
+- **Kênh.** `backend/notify/`: `push.py` (khóa VAPID, kiểm endpoint theo `CAI_PUSH_ALLOWED_HOSTS`, mã hóa `http-ece`, gửi
+  không redirect), `dispatcher.py` (`run_once`, `purge_once`: chọn chưa đọc trong 6 giờ, tới hạn theo hiện diện và
+  `CAI_NOTIFY_PUSH_DELAY_SECONDS`/`CAI_NOTIFY_EMAIL_DELAY_SECONDS`, đóng việc đã xong trước, bỏ qua có lý do), `texts.py`
+  (tiêu đề vi/en), `python -m notify vapid-keys`. Cấu hình ở `runtime_config.py` (`web_push_settings`, `app_base_url`).
+  Runner: thread `cai-notifications` chỉ chạy khi giữ leader; dọn kết quả cũ cùng lượt dọn email.
+- **API.** `GET/PUT /muted-agents`, `PUT /presence` (204), `GET /push/config`, `GET/POST /push/subscriptions`,
+  `DELETE /push/subscriptions/{id}` (`task_services/notification_channels.py`, owner rule S2 `preference.*`; audit
+  `push.subscribed`/`push.unsubscribed`). Không route nào trả endpoint/khóa thiết bị.
+- **Web.** `public/sw.js`; `lib/webPush.ts` (đăng ký, gỡ, "thiết bị này", gỡ khi đăng xuất); `lib/presence.ts`;
+  `OutOfAppNotifications` (App); route `/notifications/:id` (`NotificationLink`); Cài đặt › Thông báo: thiết bị nhận push và
+  agent đã tắt; công tắc "Thông báo ngoài app" trong hồ sơ agent (`useMutedAgents`); chuông và "Cần bạn xử lý" có hai kind
+  mới; đọc lại chuông khi hội thoại có `request.finished` được đánh dấu đã đọc.
+- **Dữ liệu.** Migration 0092: `push_subscriptions`, `principal_presence`, `agent_notification_mutes`,
+  `notification_deliveries` (RLS), `notifications.source_agent_id`, index một phần `ix_notifications_unread_created_at`.
+  Bản xuất org bỏ `principal_presence` và cột endpoint/khóa của `push_subscriptions`.
+- **Test.** `tests/unit/test_notify_push.py`, `tests/integration/test_notification_channels.py`, route coverage, Vitest
+  (`webPush`, `presence`, Cài đặt, `NotificationLink`, hồ sơ agent), E2E `tests/e2e/notifications-push.spec.ts` (dịch vụ push
+  giả trên loopback; `tools/e2e/start-backend.mjs` đặt khóa VAPID của lần chạy, host 127.0.0.1, trễ push 20 giây).
+
+### Hạn chế
+
+- Mỗi thông báo một email (chưa gom); trễ theo deployment, chưa theo người.
+- Một worker leader gửi tuần tự (50 người mỗi vòng 15 giây).

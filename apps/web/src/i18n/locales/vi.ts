@@ -1867,7 +1867,7 @@ export const vi = {
       channels: {
         in_app: { label: 'Trong app', short: 'Trong app', help: 'Chuông và "Cần bạn xử lý". Luôn bật.' },
         email: { label: 'Email', short: 'Email', help: 'Gửi tới {{email}}.', noEmail: 'Gửi tới email Google của bạn khi bạn đăng nhập bằng Google.' },
-        browser: { label: 'Thông báo trình duyệt', short: 'Trình duyệt', help: 'Hiện thông báo của hệ thống khi bạn không ở trên tab cAI.' },
+        browser: { label: 'Thông báo trình duyệt', short: 'Trình duyệt', help: 'Hiện thông báo của hệ thống khi bạn không ở trên tab cAI, kể cả khi đã đóng tab.' },
       },
       alwaysOn: 'Luôn bật',
       permission: {
@@ -1888,6 +1888,33 @@ export const vi = {
         routines: { label: 'Lịch chạy', help: 'Routine có kết quả hoặc chạy lỗi.' },
       },
       toggle: '{{channel}}: {{category}}',
+      // Spec 168 §4: thiết bị nhận web push.
+      devices: {
+        title: 'Thiết bị nhận thông báo',
+        intro: 'Các thiết bị này nhận thông báo cả khi đã đóng cAI. Khi bạn đang dùng cAI ở thiết bị khác, thông báo đợi vài phút rồi mới gửi.',
+        listLabel: 'Danh sách thiết bị nhận thông báo',
+        empty: 'Chưa có thiết bị nào.',
+        unnamed: 'Thiết bị không rõ',
+        thisDevice: 'Thiết bị này',
+        added: 'Thêm {{when}}',
+        lastSent: 'Gửi lần cuối {{when}}',
+        lastError: 'Lần gửi gần nhất không tới được thiết bị này.',
+        remove: 'Gỡ',
+        removeLabel: 'Gỡ {{device}}',
+        enableHere: 'Nhận trên thiết bị này',
+        enabling: 'Đang bật…',
+        failed: 'Không bật được trên thiết bị này. Thử lại, hoặc dùng trình duyệt khác.',
+        iosHint: 'Trên iPhone, iPad: bấm Chia sẻ › Thêm vào MH chính, mở cAI từ biểu tượng đó rồi bật thông báo ở đây.',
+        unsupported: 'Trình duyệt này không nhận được thông báo khi đã đóng tab.',
+      },
+      // Spec 168 §6: agent đã tắt thông báo ngoài app.
+      muted: {
+        title: 'Agent đã tắt thông báo ngoài app',
+        intro: 'Không gửi email hay thông báo trình duyệt từ các agent này. Chuông trong app vẫn báo.',
+        empty: 'Chưa tắt agent nào. Tắt trong hồ sơ của agent.',
+        unmute: 'Bật lại',
+        unmuteLabel: 'Bật lại thông báo của {{name}}',
+      },
     },
     intro: 'Thiết lập model cho mọi agent của org. Giá trị của deployment là mặc định và là trần: org chỉ hạ xuống, không nâng lên. Lượt chạy mới dùng thiết lập đã lưu; lượt chạy đang diễn ra giữ thiết lập lúc bắt đầu.',
     loading: 'Đang tải cài đặt…',
@@ -2549,6 +2576,8 @@ export const vi = {
     revisionApplied: 'Revision v{{revision}}',
     revisionSeed: 'Bản seed',
     noDirectTools: 'Chưa gán tool trực tiếp.',
+    notifyOutside: 'Thông báo ngoài app',
+    notifyOutsideHelp: 'Email và thông báo trình duyệt từ agent này. Chuông trong app luôn báo.',
     noAgentTasks: 'Chưa có công việc nào bạn được xem giao cho agent này. Việc coordinator giao cho specialist là lượt chạy nội bộ, không tạo công việc.',
   },
   mascot: {
@@ -2813,6 +2842,8 @@ export const vi = {
       org_usage_cap_reached: 'Đã hết hạn mức sử dụng',
       org_export_ready: 'Bản xuất dữ liệu đã sẵn sàng',
       org_export_failed: 'Không tạo được bản xuất dữ liệu',
+      request_finished: 'Agent đã trả lời bạn',
+      request_question: 'Agent đang hỏi bạn',
       other: 'Thông báo',
     },
     empty: 'Không có thông báo',
@@ -2825,6 +2856,7 @@ export const vi = {
     unreadCount: '{{count}} chưa đọc',
     // Spec 140 §5: thông báo hệ thống khi có nhiều thông báo mới cùng lúc.
     browserMany: '{{count}} thông báo mới trong cAI',
+    opening: 'Đang mở thông báo…',
   },
   conversation: {
     withheld: {

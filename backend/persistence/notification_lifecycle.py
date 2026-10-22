@@ -6,7 +6,7 @@ hủy, trả lời, run dừng), không thêm cột. Mỗi loại một câu UPD
 
 from sqlalchemy import Connection, String, cast, exists, func, not_, text, update
 
-from persistence.schema import notifications, proposals, runs, tasks, tickets
+from persistence.schema import conversation_reads, notifications, proposals, runs, tasks, tickets
 
 _TERMINAL_RUN = ("succeeded", "failed", "cancelled")
 _CLOSED_TASK = ("completed", "failed", "cancelled")
@@ -41,6 +41,15 @@ def _conversation_wait_closed(*, reason: str, addressee):
     ))
 
 
+def _conversation_seen():
+    """`request.finished` (target = hội thoại, Spec 168 §1): người nhận đã mở hội thoại sau khi có kết quả — mốc đã đọc
+    (Spec 140 §6, web gửi khi tab hiện và hội thoại đang mở) mới hơn thông báo."""
+    return exists().where(conversation_reads.c.org_id == notifications.c.org_id,
+                          conversation_reads.c.conversation_id == notifications.c.target_ref,
+                          conversation_reads.c.principal_id == notifications.c.recipient_id,
+                          conversation_reads.c.read_at >= notifications.c.created_at)
+
+
 def _ticket_closed():
     """`ticket.created` (target = `T-n` của hàng đợi ticket cùng org): ticket đã giải quyết hoặc từ chối."""
     from task_services.tickets import TICKET_REF_PREFIX  # task_services.tickets import platform → tránh vòng import
@@ -63,6 +72,10 @@ def _rules():
         "room.question": _conversation_wait_closed(
             reason="input", addressee=runs.c.wait_addressee == notifications.c.recipient_id),
         "ticket.created": _ticket_closed(),
+        # Spec 168 §1: agent hỏi requester trong hội thoại của họ (không hỏi đích danh ai khác).
+        "request.question": _conversation_wait_closed(
+            reason="input", addressee=(runs.c.initiator_id == notifications.c.recipient_id) & runs.c.wait_addressee.is_(None)),
+        "request.finished": _conversation_seen(),
     }
 
 

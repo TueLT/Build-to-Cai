@@ -183,6 +183,34 @@ describe('RegistryAgentProfile', () => {
     expect(screen.queryByRole('button', { name: 'Mở cuộc trò chuyện' })).not.toBeInTheDocument();
   });
 
+  it('Spec 168: tắt thông báo ngoài app của agent này (chỉ push/email), bật lại', async () => {
+    let muted: string[] = [];
+    const stub = stubFetch((url, init) => {
+      if (url.endsWith('/api/v1/muted-agents')) {
+        if (init?.method === 'PUT') muted = (JSON.parse(String(init.body)) as { agent_ids: string[] }).agent_ids;
+        return jsonResponse({ agent_ids: muted, max_muted: 200 });
+      }
+      return errorResponse(403, 'forbidden', 'Không đủ quyền.');
+    });
+    renderProfile(SPECIALIST);
+    const toggle = await screen.findByRole('switch', { name: 'Thông báo ngoài app' });
+    await waitFor(() => expect(toggle).toBeEnabled());
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'false'));
+    await waitFor(() => expect(muted).toEqual([SPECIALIST]));
+    fireEvent.click(toggle);
+    await waitFor(() => expect(muted).toEqual([]));
+    expect(stub.calls.filter((call) => call.method === 'PUT')).toHaveLength(2);
+  });
+
+  it('Spec 168: không đọc được danh sách agent đã tắt thì không hiện công tắc', async () => {
+    stubDenied();
+    renderProfile(SPECIALIST);
+    expect(await screen.findByText('Bạn chưa có quyền xem cấu hình agent này.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('switch', { name: 'Thông báo ngoài app' })).not.toBeInTheDocument());
+  });
+
   it('Spec 166: tab Hoạt động đọc /activity lọc agent này, việc được giao ở cuối tab', async () => {
     const calls: string[] = [];
     stubFetch((url) => {

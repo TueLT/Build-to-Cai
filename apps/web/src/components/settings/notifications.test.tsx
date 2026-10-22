@@ -1,11 +1,12 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApprovalModeContext, useApprovalModeState } from '../../api/useApprovalMode';
 import { WorkspaceStreamContext, type NotificationListener, type WorkspaceStream } from '../../api/useWorkspaceStream';
 import { DirectoryContext } from '../../api/useDirectory';
 import { jsonResponse, stubFetch } from '../../test/apiStub';
-import { MANAGER, directoryValue } from '../../test/fixtures';
+import { MANAGER, WithDirectory, directoryValue } from '../../test/fixtures';
+import { AccountContext, type Account } from './accountContext';
 import { BrowserNotifier } from '../workspace/BrowserNotifier';
 import { NotificationSettings } from './NotificationSettings';
 import { PreferencesSettings } from './PreferencesSettings';
@@ -25,7 +26,8 @@ const PREFS = {
   locale: null, notification_preferences: DEFAULT_NOTIFICATIONS, version: 4,
 };
 
-function preferencesStub(view: Record<string, unknown> = PREFS, extra?: (url: string) => Response | undefined) {
+function preferencesStub(view: Record<string, unknown> = PREFS,
+  extra?: (url: string, init?: RequestInit) => Response | undefined) {
   return stubFetch((url, init) => {
     if (url.endsWith('/api/v1/me/preferences')) {
       if (init?.method !== 'PUT') return jsonResponse(view);
@@ -34,7 +36,7 @@ function preferencesStub(view: Record<string, unknown> = PREFS, extra?: (url: st
         ? { ...body.notification_preferences, channels: { in_app: true, ...body.notification_preferences.channels } }
         : view.notification_preferences, version: (view.version as number) + 1 });
     }
-    return extra?.(url);
+    return extra?.(url, init);
   });
 }
 
@@ -113,6 +115,79 @@ describe('NotificationSettings (Spec 140 §5)', () => {
     render(<WithPreferences><NotificationSettings /></WithPreferences>);
     expect(await screen.findByRole('switch', { name: 'Thông báo trình duyệt' })).toBeDisabled();
     expect(screen.getByText(/Trình duyệt này không hỗ trợ thông báo/)).toBeInTheDocument();
+  });
+});
+
+/** Tài khoản tổng hợp của người mẫu (chỉ `devUser` được đọc ở đây). */
+const ACCOUNT = { devUser: MANAGER, authMethod: 'dev', googleEmail: null, orgs: [], onLogout: () => {} } as unknown as Account;
+const BROWSER_ON = { ...PREFS, notification_preferences: { ...DEFAULT_NOTIFICATIONS,
+  channels: { ...DEFAULT_NOTIFICATIONS.channels, browser: true } } };
+
+describe('NotificationSettings — thiết bị nhận push, agent đã tắt (Spec 168)', () => {
+  it('kênh trình duyệt bật: danh sách thiết bị (thiết bị này, lần gửi, lỗi), gỡ một thiết bị rồi đọc lại', async () => {
+    stubNotificationApi('granted');
+    window.localStorage.setItem(`cai.pushSubscription:${MANAGER}`, 'psub_here');
+    let devices = [
+      { subscription_id: 'psub_here', label: 'Chrome · Windows', created_at: '2026-10-20T06:00:00Z',
+        last_sent_at: '2026-10-22T05:00:00Z', last_error: null },
+      { subscription_id: 'psub_phone', label: 'Chrome · Android', created_at: '2026-10-21T06:00:00Z',
+        last_sent_at: null, last_error: 'http_500' },
+    ];
+    const stub = preferencesStub(BROWSER_ON, (url, init) => {
+      if (url.endsWith('/api/v1/push/config')) return jsonResponse({ enabled: true, public_key: 'BPub' });
+      if (url.endsWith('/api/v1/push/subscriptions')) return jsonResponse({ items: devices });
+      if (url.endsWith('/api/v1/push/subscriptions/psub_phone') && init?.method === 'DELETE') {
+        devices = devices.filter((item) => item.subscription_id !== 'psub_phone');
+        return new Response(null, { status: 204 });
+      }
+      if (url.endsWith('/api/v1/muted-agents')) return jsonResponse({ agent_ids: [], max_muted: 200 });
+      return undefined;
+    });
+    render(<AccountContext.Provider value={ACCOUNT}><WithPreferences><NotificationSettings /></WithPreferences></AccountContext.Provider>);
+    const list = await screen.findByRole('list', { name: 'Danh sách thiết bị nhận thông báo' });
+    expect(within(list).getByText('Thiết bị này')).toBeInTheDocument();
+    expect(within(list).getByText('Lần gửi gần nhất không tới được thiết bị này.')).toBeInTheDocument();
+    // jsdom không có service worker/PushManager: nói rõ, không có nút nhận trên thiết bị này.
+    expect(screen.getByText('Trình duyệt này không nhận được thông báo khi đã đóng tab.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Nhận trên thiết bị này' })).not.toBeInTheDocument();
+
+    fireEvent.click(within(list).getByRole('button', { name: 'Gỡ Chrome · Android' }));
+    await waitFor(() => expect(within(list).queryByText('Chrome · Android')).not.toBeInTheDocument());
+    expect(stub.calls.filter((call) => call.method === 'DELETE').map((call) => call.url)).toEqual([
+      expect.stringContaining('/api/v1/push/subscriptions/psub_phone')]);
+    expect(window.localStorage.getItem(`cai.pushSubscription:${MANAGER}`)).toBe('psub_here');
+  });
+
+  it('server chưa bật web push hoặc kênh trình duyệt tắt: không có phần thiết bị', async () => {
+    stubNotificationApi('granted');
+    preferencesStub(BROWSER_ON, (url) => {
+      if (url.endsWith('/api/v1/push/config')) return jsonResponse({ enabled: false, public_key: null });
+      if (url.endsWith('/api/v1/muted-agents')) return jsonResponse({ agent_ids: [], max_muted: 200 });
+      return undefined;
+    });
+    render(<AccountContext.Provider value={ACCOUNT}><WithPreferences><NotificationSettings /></WithPreferences></AccountContext.Provider>);
+    expect(await screen.findByText('Chưa tắt agent nào. Tắt trong hồ sơ của agent.')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Thiết bị nhận thông báo' })).not.toBeInTheDocument();
+  });
+
+  it('agent đã tắt: hiện tên, bật lại thì lưu danh sách mới', async () => {
+    stubNotificationApi('default');
+    let muted = ['sample-orchestrator'];
+    const stub = preferencesStub(PREFS, (url, init) => {
+      if (url.endsWith('/api/v1/muted-agents')) {
+        if (init?.method === 'PUT') muted = (JSON.parse(String(init.body)) as { agent_ids: string[] }).agent_ids;
+        return jsonResponse({ agent_ids: muted, max_muted: 200 });
+      }
+      return undefined;
+    });
+    render(
+      <AccountContext.Provider value={ACCOUNT}>
+        <WithDirectory><WithPreferences><NotificationSettings /></WithPreferences></WithDirectory>
+      </AccountContext.Provider>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Bật lại thông báo của Điều phối mẫu' }));
+    expect(await screen.findByText('Chưa tắt agent nào. Tắt trong hồ sơ của agent.')).toBeInTheDocument();
+    expect(stub.calls.find((call) => call.method === 'PUT' && call.url.endsWith('/muted-agents'))?.body).toEqual({ agent_ids: [] });
   });
 });
 

@@ -1,5 +1,6 @@
 """RunStore và AssignmentStore của harness trên PostgreSQL (Spec 003 §2)."""
 
+import re
 from typing import Any
 
 from sqlalchemy import Engine, func, insert, or_, select, update
@@ -14,7 +15,9 @@ from harness.runtime.types import PLAN_APPROVAL_ACTION, STEP_APPROVAL_ACTION
 from persistence.app_links import sanitize_message_links
 from persistence.lease_fence import check_in
 from persistence.message_kinds import agent_ref
-from persistence.schema import assignments, conversations, messages, runs, routine_occurrences, routines, notifications
+from persistence.schema import (
+    assignments, conversations, messages, notifications, principals, routine_occurrences, routines, runs,
+)
 from persistence.notifications import next_notification_sequence
 from persistence.outbox import append_event
 from persistence.human_tasks import close_for_ended_parent
@@ -56,6 +59,18 @@ def _repeated_access_wait(conn, row, request_id: str, body: str) -> bool:
 def _assignment_record(row: Any) -> AssignmentRecord:
     data = dict(row._mapping)
     return AssignmentRecord.model_validate({k: data[k] for k in AssignmentRecord.model_fields})
+
+
+_MARKDOWN_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+PREVIEW_CHARS = 160
+
+
+def _plain_preview(text: str) -> str:
+    """Đoạn đầu của tin agent cho thông báo: bỏ cú pháp markdown thường gặp, gộp khoảng trắng, cắt `PREVIEW_CHARS`."""
+    plain = _MARKDOWN_LINK.sub(r"\1", text)
+    plain = re.sub(r"(^|\n)\s*(#{1,6}|>|[-*+]|\d+\.)\s+", r"\1", plain)
+    plain = " ".join(re.sub(r"[*_`~|]", "", plain).split())
+    return plain if len(plain) <= PREVIEW_CHARS else plain[:PREVIEW_CHARS - 1].rstrip() + "…"
 
 
 class PgRunStore:
@@ -303,12 +318,41 @@ class PgRunStore:
             sequence = next_notification_sequence(conn, row.org_id, row.initiator_id)
             conn.execute(insert(notifications).values(notification_id=notification_id,
                 org_id=row.org_id, recipient_id=row.initiator_id, sequence=sequence,
-                kind="access.requested", target_ref=row.conversation_id,
+                kind="access.requested", target_ref=row.conversation_id, source_agent_id=row.agent_id,
                 summary="Agent đang chờ xử lý quyền truy cập. Mở hội thoại để tiếp tục."))
             append_event(conn, org_id=row.org_id, aggregate_type="notification",
                 aggregate_id=notification_id, event_type="notification.created",
                 payload={"notification_id": notification_id, "sequence": sequence},
                 audience={"user_ids": [row.initiator_id]}, correlation_id=row.run_id)
+        # Spec 168 §1 (AC-5): run gốc trả lời xong, hoặc hỏi chính requester → thông báo cho requester (chuông, rồi push/
+        # email nếu họ không xem kịp). Tự đóng khi họ mở hội thoại (xong) hoặc trả lời (hỏi).
+        if row.parent_run_id is None and (
+                key == "final" or (key.startswith("wait:") and row.wait_reason == "input" and not addressee)):
+            cls._attention_notice(conn, row, finished=key == "final", body=body)
+
+    @staticmethod
+    def _attention_notice(conn, row, *, finished: bool, body: str) -> None:
+        """`request.finished` / `request.question` cho requester, cùng transaction với tin của agent. Lần chạy routine xong
+        không báo (Spec 063 §3: chạy thành công chỉ báo khi agent gọi `notify`); routine hỏi người tạo thì vẫn báo."""
+        if finished and row.request_id is not None and conn.execute(select(routine_occurrences.c.routine_id).where(
+                routine_occurrences.c.org_id == row.org_id,
+                routine_occurrences.c.request_id == row.request_id)).first() is not None:
+            return
+        notification_id = (f"ntf:finished:{row.run_id}" if finished
+                           else f"ntf:question:{row.run_id}:{row.wait_id}:{row.wait_revision}")
+        name = conn.execute(select(principals.c.display_name).where(
+            principals.c.org_id == row.org_id, principals.c.principal_id == row.agent_id)).scalar_one_or_none()
+        preview = _plain_preview(body)
+        summary = f"{name or row.agent_id}: {preview}" if finished else f"{name or row.agent_id} hỏi bạn: {preview}"
+        sequence = next_notification_sequence(conn, row.org_id, row.initiator_id)
+        conn.execute(insert(notifications).values(notification_id=notification_id, org_id=row.org_id,
+            recipient_id=row.initiator_id, sequence=sequence,
+            kind="request.finished" if finished else "request.question", target_ref=row.conversation_id,
+            summary=summary, source_agent_id=row.agent_id))
+        append_event(conn, org_id=row.org_id, aggregate_type="notification", aggregate_id=notification_id,
+            event_type="notification.created", payload={"notification_id": notification_id, "sequence": sequence},
+            audience={"user_ids": [row.initiator_id]}, correlation_id=row.run_id)
+
     @staticmethod
     def _routine_alert(conn, row) -> None:
         """Spec 063 §3 (C5): run gốc của một lần chạy routine **thất bại** → thông báo `routine.failed` cho người tạo routine
@@ -331,7 +375,7 @@ class PgRunStore:
         sequence = next_notification_sequence(conn, row.org_id, occurrence.creator_id)
         conn.execute(insert(notifications).values(notification_id=notification_id,
             org_id=row.org_id, recipient_id=occurrence.creator_id, sequence=sequence,
-            kind="routine.failed", target_ref=row.conversation_id or row.run_id,
+            kind="routine.failed", target_ref=row.conversation_id or row.run_id, source_agent_id=row.agent_id,
             summary="Routine chạy không thành công. Mở hội thoại để xem lý do."))
         append_event(conn, org_id=row.org_id, aggregate_type="notification",
             aggregate_id=notification_id, event_type="notification.created",

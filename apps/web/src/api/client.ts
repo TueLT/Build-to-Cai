@@ -236,6 +236,8 @@ interface RequestOptions extends CallOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   query?: Record<string, string | number | undefined>;
+  /** Request vẫn đi khi trang đang đóng/ẩn (báo hết hiện diện, Spec 168 §2). */
+  keepalive?: boolean;
 }
 
 function buildUrl(path: string, query?: RequestOptions['query']): string {
@@ -283,6 +285,7 @@ async function request<T>(path: string, options: RequestOptions): Promise<T> {
       headers,
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
       signal: options.signal,
+      keepalive: options.keepalive,
     });
   } catch (error) {
     // Hủy request là hành vi bình thường của React effect, không phải lỗi API.
@@ -825,6 +828,27 @@ export type HiddenAgentsView = Schemas['HiddenAgentsView'];
 export const getHiddenAgents = (options: CallOptions) => request<HiddenAgentsView>('/hidden-agents', options);
 export const saveHiddenAgents = (agentIds: string[], options: CallOptions) =>
   request<HiddenAgentsView>('/hidden-agents', { ...options, method: 'PUT', body: { agent_ids: agentIds } });
+
+// --- Thông báo ngoài app (Spec 168): agent tắt thông báo, hiện diện, thiết bị nhận web push ---
+
+export type MutedAgentsView = Schemas['MutedAgentsView'];
+export const getMutedAgents = (options: CallOptions) => request<MutedAgentsView>('/muted-agents', options);
+export const saveMutedAgents = (agentIds: string[], options: CallOptions) =>
+  request<MutedAgentsView>('/muted-agents', { ...options, method: 'PUT', body: { agent_ids: agentIds } });
+
+export const reportPresence = (deviceId: string, active: boolean, options: CallOptions & { keepalive?: boolean }) =>
+  request<void>('/presence', { ...options, method: 'PUT', body: { device_id: deviceId, active } });
+
+export type PushConfigView = Schemas['PushConfigView'];
+export type PushDeviceView = Schemas['PushDeviceView'];
+export type SubscribePushCommand = Schemas['SubscribePushCommand'];
+export const getPushConfig = (options: CallOptions) => request<PushConfigView>('/push/config', options);
+export const listPushDevices = (options: CallOptions) =>
+  request<Schemas['PushDeviceList']>('/push/subscriptions', options);
+export const subscribePushDevice = (body: SubscribePushCommand, options: CallOptions) =>
+  request<PushDeviceView>('/push/subscriptions', { ...options, method: 'POST', body });
+export const unsubscribePushDevice = (subscriptionId: string, options: CallOptions) =>
+  request<void>(`/push/subscriptions/${encodeURIComponent(subscriptionId)}`, { ...options, method: 'DELETE' });
 
 // --- Memory bền của agent (F16): kho /memories theo (org, agent); cần memory.read/memory.write ---
 export type AgentMemoryPage = Schemas['MemoryPage'];

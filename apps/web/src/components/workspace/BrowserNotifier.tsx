@@ -49,7 +49,8 @@ export function BrowserNotifier({ devUser, onOpen }: { devUser: string; onOpen: 
         }
         for (const item of fresh) {
           await showSystemNotice({ title: tr(notificationKindKey(item.kind)), body: previewText(names(item.summary)),
-            tag: item.notification_id, onClick: () => open(item) });
+            tag: item.notification_id, url: `/notifications/${encodeURIComponent(item.notification_id)}`,
+            onClick: () => open(item) });
         }
       } catch { /* Không đọc được thì thôi: chuông trong app vẫn có thông báo. */ }
     };

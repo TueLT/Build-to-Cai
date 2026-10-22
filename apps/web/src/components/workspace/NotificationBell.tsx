@@ -21,7 +21,9 @@ const KNOWN_KINDS = ['task.assigned', 'task.cancelled', 'routine.alert', 'routin
   // Spec 122 §4: admin được báo khi tổ chức dùng 80% và 100% hạn mức chi tiêu tháng.
   'org.usage.warning', 'org.usage.cap_reached',
   // Spec 113: bản xuất dữ liệu của tổ chức xong hoặc lỗi (mở Cài đặt › Dữ liệu).
-  'org.export_ready', 'org.export_failed'];
+  'org.export_ready', 'org.export_failed',
+  // Spec 168 §1: agent trả lời xong việc của bạn / đang hỏi bạn (mở hội thoại).
+  'request.finished', 'request.question'];
 
 export function notificationKindKey(kind: string): string {
   return `notifications.kinds.${KNOWN_KINDS.includes(kind) ? kind.replaceAll('.', '_') : 'other'}`;
@@ -42,6 +44,8 @@ const KIND_TONE: Record<string, string> = {
   'routine.failed': 'text-[var(--red)]',
   'agent.message': 'text-[var(--info)]',
   'room.question': 'text-[var(--decide)]',
+  'request.question': 'text-[var(--decide)]',
+  'request.finished': 'text-[var(--green)]',
   'room.mention': 'text-[var(--info)]',
   'ticket.created': 'text-[var(--amber)]',
   'ticket.updated': 'text-[var(--info)]',
