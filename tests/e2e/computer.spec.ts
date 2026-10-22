@@ -1,6 +1,6 @@
 import { expect, request, test, type Locator, type Page } from '@playwright/test';
 import { signIn } from './support/ux';
-import { apiAs, startConversation } from './support/workspace';
+import { apiAs, openAgentConfig, startConversation } from './support/workspace';
 
 /**
  * Máy tính của agent (Spec 170–172, journey J8). Template fixture `_sample_computer`: agent `web-agent` có trình duyệt
@@ -355,6 +355,26 @@ test('quản trị: chính sách mạng chặn site của agent, xem và đặt 
     .toHaveLength(0);
   expect((await mySessions(OWNER)).filter((item) => item.status === 'ready')).toHaveLength(0);
   await owner.dispose();
+});
+
+test('cấu hình agent: agent có máy tính mặc định 80 lượt, nâng được tới trần platform', async ({ page }, testInfo) => {
+  // Spec 170 §13: agent có tool `browser` dùng trần máy tính (80 lượt, 2.000.000 token) khi Template không khai `budget`;
+  // thanh trượt tới trần platform (120 lượt). Không lưu: chỉ kiểm hiển thị và nâng trên form.
+  await signIn(page, OWNER);
+  const form = await openAgentConfig(page, 'Trợ lý web');
+  const limits = form.getByRole('region', { name: 'Giới hạn một lần chạy' });
+  const steps = limits.getByLabel('Số lượt gọi model tối đa', { exact: true });
+  await expect(steps).toBeDisabled();
+  await expect(steps).toHaveAttribute('aria-valuetext', 'Mặc định: 80 lượt');
+  await expect(steps).toHaveAttribute('max', '120');
+  await expect(limits.getByLabel('Token tối đa (vào + ra)', { exact: true }))
+    .toHaveAttribute('aria-valuetext', 'Mặc định: 2.000.000 token');
+  await limits.getByRole('checkbox', { name: 'Dùng mức mặc định (80 lượt)' }).uncheck();
+  await expect(steps).toBeEnabled();
+  await steps.fill('120');
+  await expect(steps).toHaveAttribute('aria-valuetext', '120 lượt');
+  await limits.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath('config-1-computer-run-limits.png') });
 });
 
 test.describe('điện thoại', () => {
