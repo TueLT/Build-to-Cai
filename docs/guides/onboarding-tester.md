@@ -16,7 +16,7 @@ thử được phòng chat "Điều hành đội xe". Chi tiết kỹ thuật đ
 | Git | bất kỳ |
 | Node.js / npm | 24.22.1 (`.node-version`) / 11.x |
 | Python | 3.12 |
-| uv | 0.13.x (tối thiểu 0.11.8) |
+| uv | 0.13.x (tối thiểu 0.9.17) |
 | Docker Desktop | đang chạy (PostgreSQL 17 + pgvector, cổng 5433) |
 
 ## 3. Lấy code và cấu hình

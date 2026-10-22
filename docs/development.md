@@ -5,7 +5,7 @@ Core chạy theo **Template** (Spec 009): mỗi org là một Template dữ li�
 ## Môi trường
 
 - Node.js 24.22.1 (ghi trong `.node-version`), npm 11.x (từ 11.10); đã kiểm tra với npm 11.19.1.
-- Python 3.12; đã kiểm tra với 3.12.10. uv 0.13.5 (tối thiểu 0.11.8).
+- Python 3.12; đã kiểm tra với 3.12.10. uv 0.13.5 (tối thiểu 0.9.17; đã kiểm tra 0.9.26 và 0.13.5).
 - `package-lock.json` tại root cho npm workspace; `backend/uv.lock` cho Python.
 - Docker Desktop cho PostgreSQL 17 + pgvector local.
 

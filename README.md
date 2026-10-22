@@ -45,7 +45,7 @@ Repo phải giữ private theo chính sách công ty. Làm các bước dưới 
 | Git | bất kỳ bản gần đây | `git --version` |
 | Node.js | 24.22.1 (ghi trong `.node-version`; bản vá bảo mật 20/10/2026) | Cài qua nodejs.org hoặc trình quản lý version (fnm, nvm-windows); `node -v` |
 | npm | 11.x, từ 11.10 (đọc `min-release-age` trong `.npmrc`) | Đi kèm Node; `npm -v` |
-| uv | 0.13.5 (tối thiểu 0.11.8 để đọc `exclude-newer` tương đối) | Windows: `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/0.13.5/install.ps1 \| iex"`; macOS/Linux: `curl -LsSf https://astral.sh/uv/0.13.5/install.sh \| sh`; đã cài thì `uv self update 0.13.5`; `uv --version` |
+| uv | 0.13.5 (tối thiểu 0.9.17 để đọc `exclude-newer` tương đối; đã kiểm tra 0.9.26 và 0.13.5) | Windows: `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/0.13.5/install.ps1 \| iex"`; macOS/Linux: `curl -LsSf https://astral.sh/uv/0.13.5/install.sh \| sh`; đã cài thì `uv self update 0.13.5`; `uv --version` |
 | Python | 3.12 (ghi trong `backend/.python-version`) | Không cần cài riêng: `uv python install 3.12` |
 
 Không tự tạo venv bằng `python -m venv` và không cài package bằng `pip`: uv tự tạo và quản lý `backend/.venv`.
