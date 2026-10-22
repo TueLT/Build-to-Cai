@@ -918,8 +918,9 @@ def test_0069_moves_stored_data_to_artifact_names_and_back(engine, alembic_confi
         with engine.begin() as conn:  # dòng thử không chặn test hạ cấp khác (vd 0059 cần blob của file hội thoại)
             immutable = {"artifact_versions": "artifact_versions_immutable", "run_config_snapshots": "run_config_immutable",
                          "template_versions": "template_versions_immutable"}
-            for table in ("artifact_versions", "artifacts", "conversation_files", "conversations", "assignments",
-                          "run_config_snapshots", "template_versions", "runs", "execution_scopes", "principals"):
+            for table in ("artifact_versions", "artifacts", "conversation_files", "conversation_reads", "conversations",
+                          "assignments", "run_config_snapshots", "template_versions", "runs", "execution_scopes",
+                          "principals"):
                 if table in immutable:
                     conn.execute(text(f"ALTER TABLE {table} DISABLE TRIGGER {immutable[table]}"))
                 conn.execute(text(f"DELETE FROM {table} WHERE org_id = 'org-0069'"))
