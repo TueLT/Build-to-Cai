@@ -4,12 +4,19 @@ Core chạy theo **Template** (Spec 009): mỗi org là một Template dữ li�
 
 ## Môi trường
 
-- Node.js 24.14.1 (ghi trong `.node-version`), npm 11.x; đã kiểm tra với npm 11.11.0.
-- Python 3.12; đã kiểm tra với 3.12.10. uv 0.9.26 đã dùng để tạo lockfile.
+- Node.js 24.22.1 (ghi trong `.node-version`), npm 11.x (từ 11.10); đã kiểm tra với npm 11.19.1.
+- Python 3.12; đã kiểm tra với 3.12.10. uv 0.13.5 (tối thiểu 0.11.8).
 - `package-lock.json` tại root cho npm workspace; `backend/uv.lock` cho Python.
 - Docker Desktop cho PostgreSQL 17 + pgvector local.
 
 Đây là version khởi tạo để chạy cùng một scaffold, không phải quyết định không được nâng cấp. Thay đổi dependency và lockfile qua PR.
+
+### Cập nhật dependency (chặn rủi ro chuỗi cung ứng)
+
+- Cooldown 7 ngày: npm đọc `min-release-age=7` trong `.npmrc`, uv đọc `exclude-newer = "7 days"` trong `backend/pyproject.toml`, sandbox sinh `infra/sandbox/requirements.txt` với `--exclude-newer "7 days"`. Bản mới hơn 7 ngày bị bỏ qua khi resolve; worm npm/PyPI thường bị phát hiện và gỡ trong khoảng đó.
+- Cần bản mới hơn (bản vá bảo mật): kiểm tra advisory và người phát hành rồi thêm ngoại lệ có ngày cụ thể: npm `min-release-age-exclude[]=<tên gói>` trong `.npmrc`, uv `exclude-newer-package` trong `backend/pyproject.toml`. Xoá ngoại lệ khi bản đó đã quá 7 ngày.
+- `.npmrc` đặt `ignore-scripts=true`: npm không chạy script install/postinstall của dependency (đường lây của worm Shai-Hulud). `npm run <script>` vẫn chạy; repo không có hook `pre*`/`post*`.
+- Cập nhật hàng loạt: `npm update` (giữ major), `uv lock --upgrade --directory backend` sau khi sửa pin trong `pyproject.toml`; chạy `npm audit` và `pip-audit` trước và sau. Lên major tách PR riêng.
 
 ## Cài đặt
 

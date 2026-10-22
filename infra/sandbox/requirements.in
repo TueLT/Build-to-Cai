@@ -1,0 +1,9 @@
+# Thư viện của image sandbox (Spec 031 §2). Sửa file này rồi sinh lại requirements.txt (có hash, cooldown 7 ngày):
+#   uv pip compile requirements.in --python-version 3.12 --generate-hashes --exclude-newer "7 days" -o requirements.txt
+# pandas giữ 2.x: pandas 3 đổi hành vi mặc định (copy-on-write, kiểu string) mà code agent viết có thể đang dựa vào.
+pandas==2.3.3
+numpy==2.5.4
+openpyxl==3.1.5
+matplotlib==3.11.2
+python-docx==1.2.0
+python-pptx==1.0.2
