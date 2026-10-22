@@ -1115,7 +1115,8 @@ class PlatformServices:
                 return
             if conn.execute(select(routines.c.routine_id).where(
                     routines.c.org_id == context.org_id, routines.c.conversation_id == conversation_id,
-                    routines.c.deleted_at.is_(None)).limit(1)).first() is not None:
+                    # Spec 165: routine Đã xong không còn lần chạy nào nên không giữ hội thoại lại.
+                    routines.c.deleted_at.is_(None), routines.c.completed_at.is_(None)).limit(1)).first() is not None:
                 raise ApiError(409, "conversation_not_deletable",
                                "Hội thoại của lịch chạy không xóa được; xóa lịch chạy trước.")
             if conn.execute(select(turn_requests.c.request_id).where(

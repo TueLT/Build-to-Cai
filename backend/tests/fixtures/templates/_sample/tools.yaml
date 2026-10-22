@@ -14,3 +14,12 @@ tools:
   # (cùng skill có required_tools: [plan_update]) để agent lập kế hoạch.
   - tool_id: plan_update
     description: Tạo hoặc cập nhật kế hoạch và thẻ bước của yêu cầu nhiều bước
+  # Routine của chính requester (Spec 063 §3, Spec 165): xem, đề xuất tạo/sửa/xóa (requester duyệt rồi mới áp dụng).
+  - tool_id: routine_list
+    description: Xem lịch chạy của chính requester
+  - tool_id: routine_create
+    description: Đề xuất tạo lịch chạy cho requester
+  - tool_id: routine_update
+    description: Đề xuất sửa lịch chạy của requester
+  - tool_id: routine_delete
+    description: Đề xuất xóa lịch chạy của requester

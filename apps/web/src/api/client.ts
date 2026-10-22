@@ -698,6 +698,14 @@ export function updateRoutine(id: string, body: UpdateRoutineCommand, options: C
 export function triggerRoutine(id: string, options: CallOptions): Promise<Schemas['RoutineTriggerReceipt']> {
   return request(`/routines/${encodeURIComponent(id)}/trigger`, { ...options, method: 'POST', body: {} });
 }
+export type RoutineWebhookSecret = Schemas['RoutineWebhookSecret'];
+/** Spec 165 §3: bật webhook hoặc đổi khóa (khóa cũ hết hiệu lực); khóa chỉ có trong kết quả này. */
+export function createRoutineWebhook(id: string, options: CallOptions): Promise<RoutineWebhookSecret> {
+  return request(`/routines/${encodeURIComponent(id)}/webhook`, { ...options, method: 'POST' });
+}
+export function deleteRoutineWebhook(id: string, options: CallOptions): Promise<RoutineView> {
+  return request(`/routines/${encodeURIComponent(id)}/webhook`, { ...options, method: 'DELETE' });
+}
 
 /** Load từng child bằng route có kiểm quyền; không suy ra dữ liệu từ parent.
  * `settled`: run đã kết thúc đọc được ở lần trước trong cùng phiên xem hội thoại (trạng thái cuối không đổi nữa) — dùng

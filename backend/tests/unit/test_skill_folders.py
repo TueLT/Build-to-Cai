@@ -170,9 +170,10 @@ def test_next_daily_respects_weekdays_in_routine_timezone():
 
 def test_routine_function_becomes_effect_proposal_and_round_trips():
     function = BUILTIN_FUNCTIONS["routine_create"]()
-    outcome = function.outcome('{"task_content": "Liệt kê xe chưa sẵn sàng", "schedule": "07:00", '
-                               '"timezone": "Asia/Ho_Chi_Minh", "weekdays": [5, 1, 2, 3, 4], "agent_id": null, '
-                               '"enabled": null}')
+    outcome = function.outcome('{"task_content": "Liệt kê xe chưa sẵn sàng", "frequency": null, "schedule": "07:00", '
+                               '"timezone": "Asia/Ho_Chi_Minh", "weekdays": [5, 1, 2, 3, 4], "every_hours": null, '
+                               '"until_time": null, "month_day": null, "run_on": null, "ends_on": null, '
+                               '"agent_id": null, "enabled": null}')
     parsed = OUTCOME_ADAPTER.validate_python(outcome)
     assert parsed.wait_reason == "approval" and parsed.proposal.action == "routine_create"
     assert parsed.proposal.recipient_ref == "tool:routine_create"

@@ -14,6 +14,13 @@ export function formatDateTime(value: string, language?: string): string {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString(uiLocale(language));
 }
 
+/** Ngày lịch "YYYY-MM-DD" (không múi giờ) theo locale giao diện; chuỗi khác trả nguyên văn. */
+export function formatDay(value: string, language?: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return value;
+  return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])).toLocaleDateString(uiLocale(language));
+}
+
 /** Giờ:phút(:giây) theo locale giao diện. */
 export function formatTime(value: Date | string, language?: string): string {
   const date = typeof value === 'string' ? new Date(value) : value;

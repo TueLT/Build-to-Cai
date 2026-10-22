@@ -6,6 +6,7 @@
   duyệt, `routine_effect_caller` gọi `RoutineServices.create`/`update`/`delete` dưới danh tính requester — chỉ routine của
   chính requester, cần đúng quyền của `POST/PATCH /routines` (`routine.configure`, `agent.execute`, đọc/ghi hội thoại), có
   audit. Idempotency key = `effect_key` (gọi lại không tạo routine thứ hai). Agent đích mặc định là agent gọi.
+  Spec 165 §6: routine một lần (`once`, việc tiếp nối do agent đề xuất) chạy trong chính hội thoại của run đề xuất nó.
   Lần chạy của một routine (theo lịch hoặc "Chạy ngay") không tạo/sửa/xóa routine: lỗi `not_allowed` cho model.
 - `notify` (`NotifyToolPort`): thông báo chuông `agent.message` cho **đúng** requester của run (`runs.initiator_id`: run con
   giữ initiator của run gốc; run của routine có initiator là người tạo routine). Không có đối số người nhận nên không gửi
@@ -22,8 +23,14 @@ from sqlalchemy import func, insert, select
 
 from api.errors import ApiError
 from api.schemas.configuration import CreateRoutineCommand, UpdateRoutineCommand
+from domain.routine_schedule import Schedule, ScheduleError, format_local
 from harness.runtime.routine_effects import parse_weekdays
-from harness.runtime.types import NOTIFY_TOOL_ID, ROUTINE_LIST_TOOL_ID, ToolCallError, ToolCallResult
+from harness.runtime.types import (
+    NOTIFY_TOOL_ID,
+    ROUTINE_LIST_TOOL_ID,
+    ToolCallError,
+    ToolCallResult,
+)
 from persistence.audit import append_audit
 from persistence.notifications import next_notification_sequence
 from persistence.outbox import append_event
@@ -32,6 +39,8 @@ from task_services.platform import Conflict, Denied, NotFound
 from task_services.routines import RoutineServices
 
 NOTIFY_MAX_ENV = "CAI_NOTIFY_MAX_PER_RUN"
+# Field riêng của từng dạng lịch (Spec 165 §1); vắng = không dùng.
+_SHAPE_FIELDS = ("every_hours", "until_time", "month_day", "run_on", "ends_on")
 DEFAULT_NOTIFY_MAX = 3
 NOTIFY_KIND = "agent.message"
 
@@ -74,9 +83,15 @@ def _error(tool_id: str, call_id: str, code: str, message: str, args: dict | Non
 
 
 def _routine_line(view) -> dict[str, Any]:
+    try:
+        words = Schedule.from_row(view.model_dump()).describe_vi()
+    except ScheduleError:
+        words = f"{view.schedule} ({view.timezone})"
     return {"routine_id": view.routine_id, "agent_id": view.agent_id, "task_content": view.task_content,
-            "schedule": view.schedule, "timezone": view.timezone, "weekdays": view.weekdays or "mọi ngày",
-            "enabled": view.enabled, "next_run_at": view.next_scheduled_at.isoformat() if view.next_scheduled_at else None,
+            "frequency": view.frequency, "schedule": view.schedule, "timezone": view.timezone, "schedule_words": words,
+            "state": view.state, "enabled": view.enabled,
+            "next_run_at": view.next_scheduled_at.isoformat() if view.next_scheduled_at else None,
+            "next_run_local": format_local(view.next_scheduled_at, view.timezone) if view.next_scheduled_at else None,
             "last_status": view.last_occurrence_status}
 
 
@@ -135,16 +150,23 @@ def routine_effect_caller(services):
         user = run.initiator_id
         try:
             if tool_id == "routine_create":
+                frequency = args.get("frequency") or "daily"
+                optional = {key: args[key] for key in _SHAPE_FIELDS if args.get(key) not in (None, "")}
                 view = routines.create(user, CreateRoutineCommand(
                     agent_id=args.get("agent_id") or request.agent_id, task_content=args["task_content"],
-                    schedule=args["schedule"], timezone=args["timezone"],
-                    weekdays=parse_weekdays(args.get("weekdays")),
-                    enabled=args.get("enabled") if args.get("enabled") is not None else True), request.effect_key)
+                    schedule=args["schedule"], timezone=args["timezone"], frequency=frequency,
+                    weekdays=parse_weekdays(args.get("weekdays")), **optional,
+                    enabled=args.get("enabled") if args.get("enabled") is not None else True), request.effect_key,
+                    conversation_id=run.conversation_id if frequency == "once" else None)
             elif tool_id == "routine_update":
                 current = routines.get(user, args["routine_id"])
                 changes: dict[str, Any] = {key: args[key] for key in ("agent_id", "task_content", "schedule",
-                                                                      "timezone", "enabled") if key in args}
-                if "weekdays" in args:
+                                                                      "timezone", "enabled", "frequency",
+                                                                      *_SHAPE_FIELDS) if args.get(key) is not None}
+                for key in ("until_time", "ends_on"):
+                    if changes.get(key) == "":
+                        changes[key] = None  # chuỗi rỗng = bỏ giá trị
+                if "weekdays" in args and args["weekdays"] is not None:
                     changes["weekdays"] = parse_weekdays(args["weekdays"]) or []
                 view = routines.update(user, args["routine_id"],
                                        UpdateRoutineCommand(expected_version=current.version, **changes),
