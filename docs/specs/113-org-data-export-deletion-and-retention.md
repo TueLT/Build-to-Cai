@@ -269,7 +269,7 @@ connector cá nhân, task đang giao, routine của họ); (b) khách ngừng d�
 
 ### PR 1: xuất dữ liệu, xuất audit, trang Dữ liệu phần xuất
 
-Chạy local trên PostgreSQL 16 + pgvector, API/worker dưới RLS, rebase trên main `9199056`:
+Chạy local trên PostgreSQL 16 + pgvector, API/worker dưới RLS, trên main `ea65860` rồi `04d8cec`:
 
 - `tests/integration/test_org_export.py` (6 test, goal B6): bản xuất của admin org gốc có dòng của org gốc và hai space,
   đủ blob, manifest khớp số dòng; không có dòng/file của tenant khác; không có secret đã gieo (khóa API, hash token phiên,
@@ -279,8 +279,10 @@ Chạy local trên PostgreSQL 16 + pgvector, API/worker dưới RLS, rebase trê
   dòng. Bỏ bước bỏ qua `token_hash` thì hai test fail (đã thử).
 - Unit: `put_file` stream file 9 MB theo sha256 cho kho local và S3 (moto); `csv_cell`; validate
   `CAI_ORG_EXPORT_RETENTION_DAYS`; bảng phân quyền route; system scope đã khai.
-- `npm run test:api` (unit) 2945 test, `npm run test:db` (integration) 1585 test pass (bỏ qua 18 + 12 test cần dịch vụ
-  ngoài). `npm test` 119 file, 1022 test pass; `npm run typecheck`, `npm run build` pass; `export_contracts --check` khớp.
+- `npm run test:api` (unit) 2972 test, `npm run test:db` (integration) 1601 test pass (bỏ qua 18 + 12 test cần dịch vụ
+  ngoài). `npm test` 120 file, 1039 test pass; `npm run typecheck`, `npm run build` pass; `export_contracts --check` khớp.
+  Bộ đầy đủ chạy trên main `ea65860`; sau rebase lên `04d8cec` chạy lại phần liên quan, chỉ
+  `test_migrations.py::test_0069_…` fail giống hệt trên main sạch (FK `conversation_reads` mới của #275).
 - Browser (Playwright + Chromium): `settings-data.spec.ts` tạo bản xuất ở Cài đặt › Dữ liệu, worker E2E tạo archive thật,
   dòng chuyển "Sẵn sàng" kèm dung lượng và hạn tải, tải về file zip có `manifest.json` và `tables/orgs.jsonl`, thông báo
   "Bản xuất dữ liệu đã sẵn sàng" mở lại Cài đặt › Dữ liệu; tab Audit lọc `admin.view`, hộp thoại Xuất tải CSV chỉ gồm dòng
