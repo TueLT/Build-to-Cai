@@ -179,6 +179,8 @@ const CODE_MESSAGES = new Set([
   'csrf_rejected', 'session_not_found', 'no_current_session', 'signup_rate_limited',
   // Spec 122 §4: tổ chức đã dùng hết hạn mức tháng (402).
   'usage_cap_reached',
+  // Spec 113: dữ liệu của cả tổ chức chỉ thao tác ở org gốc.
+  'root_org_only',
 ]);
 /** Spec 112 §7: lỗi 429 nói rõ bao lâu nữa thử lại được (theo `Retry-After`). */
 const WAIT_MESSAGES = new Set(['rate_limited', 'org_request_limit_reached']);
@@ -1146,8 +1148,9 @@ function attachmentName(header: string | null, fallback: string): string {
   return plain ? plain[1] : fallback;
 }
 
-/** GET một gói zip rồi để trình duyệt lưu file; trả tên file đã lưu. */
-async function downloadBundle(path: string, query: RequestOptions['query'], fallback: string, options: CallOptions): Promise<string> {
+/** GET một file rồi để trình duyệt lưu; trả tên file đã lưu và header của response. */
+async function saveDownload(path: string, query: RequestOptions['query'], fallback: string,
+  options: CallOptions): Promise<{ name: string; headers: Headers }> {
   let response: Response;
   try {
     response = await fetch(buildUrl(path, query), { headers: identityHeaders(options.devUser), signal: options.signal });
@@ -1169,7 +1172,12 @@ async function downloadBundle(path: string, query: RequestOptions['query'], fall
   } finally {
     setTimeout(() => URL.revokeObjectURL(url), 0);
   }
-  return name;
+  return { name, headers: response.headers };
+}
+
+/** GET một gói zip rồi để trình duyệt lưu file; trả tên file đã lưu. */
+async function downloadBundle(path: string, query: RequestOptions['query'], fallback: string, options: CallOptions): Promise<string> {
+  return (await saveDownload(path, query, fallback, options)).name;
 }
 
 /** POST multipart (`file` + field chữ) và đọc JSON; lệnh áp có `Idempotency-Key`, xem trước thì không. */
@@ -1203,6 +1211,27 @@ export const downloadSpaceBundle = (orgId: string, include: { slotValues: boolea
   downloadBundle(`/admin/spaces/${encodeURIComponent(orgId)}/export`, {
     include_slot_values: include.slotValues ? 'true' : undefined, include_people: include.people ? 'true' : undefined,
   }, `${orgId}.zip`, options);
+
+// --- Dữ liệu của tổ chức (Spec 113): bản xuất toàn bộ tenant; chỉ chủ org gốc (`role.manage`), từ space → 403 ---
+export type OrgExportView = Schemas['OrgExportView'];
+export type OrgExportsView = Schemas['OrgExportsView'];
+export type OrgExportStatus = OrgExportView['status'];
+/** 20 bản xuất gần nhất; FE dùng 200/403 của route này để hiện/ẩn mục "Dữ liệu". */
+export const listOrgExports = (options: CallOptions) => request<OrgExportsView>('/org/exports', options);
+/** Xếp hàng một bản xuất; đã có bản đang làm → 409 `export_in_progress`. */
+export const requestOrgExport = (options: CallOptions) =>
+  request<Schemas['OrgExportReceipt']>('/org/exports', { ...options, method: 'POST' });
+export const downloadOrgExport = (exportId: string, options: CallOptions) =>
+  downloadBundle(`/org/exports/${encodeURIComponent(exportId)}/download`, undefined, `cai-export-${exportId}.zip`, options);
+
+/** Spec 113 §5: tải audit theo bộ lọc của tab Audit; `truncated` khi chạm trần 100 000 dòng (`X-CAI-Truncated`). */
+export async function downloadAdminAudit(format: 'csv' | 'jsonl', query: AdminQuery,
+  options: CallOptions): Promise<{ name: string; truncated: boolean }> {
+  const filters = Object.fromEntries(Object.entries(query).filter(([, value]) => value !== '' && value !== undefined));
+  const { name, headers } = await saveDownload('/admin/audit/export', { ...filters, format }, `cai-audit.${format}`, options);
+  return { name, truncated: headers.get('X-CAI-Truncated') === 'true' };
+}
+
 export const previewTemplateImport = (file: File, asTemplateId: string | undefined, options: CallOptions) =>
   postBundle<TemplateImportPreview>('/admin/template-config/import/preview', file, file.name, { as_template_id: asTemplateId }, options);
 export const importTemplateBundle = (file: File, command: TemplateImportCommand, options: CallOptions) =>

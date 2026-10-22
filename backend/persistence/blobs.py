@@ -1,6 +1,7 @@
 """Kho blob nội dung file của platform (Spec 064): byte lớn, bất biến nằm ngoài PostgreSQL; PostgreSQL giữ metadata.
 
-- `BlobStore`: interface theo org, khóa là digest sha256 (hex) của nội dung — `put` trả digest, `get`/`open`, `exists`,
+- `BlobStore`: interface theo org, khóa là digest sha256 (hex) của nội dung — `put` trả digest (`put_file` cho file lớn
+  trên đĩa, không nạp vào bộ nhớ: archive xuất dữ liệu của Spec 113), `get`/`open`, `exists`,
   `touch`, `delete`, `iter_digests`/`iter_blobs`, `orgs`. `LocalBlobStore` (đĩa local / Docker named volume, mặc định)
   và `S3BlobStore` (Spec 101, `CAI_BLOB_STORE=s3`: nhiều task/host dùng chung một bucket).
 - Bố cục: `<CAI_DATA_DIR>/blobs/<org_id>/<sha[:2]>/<sha>` (S3: `<prefix><org_id>/<sha[:2]>/<sha>`). Nội dung trùng chỉ
@@ -12,7 +13,8 @@
   xóa. `put` trùng nội dung đã có thì làm mới mtime (`touch`) để GC không xóa blob ngay trước khi dòng mới commit.
 - Bảng trỏ tới blob: `blob_references()` (`run_files.digest`, `conversation_files.sha256`, `template_blobs.digest` — file
   `scripts/`/`assets/` của skill và `artifacts/` mà một Template version tham chiếu, Spec 063 §3 / Spec 068 §2;
-  `artifact_versions.html_sha256` — artifact của từng người, Spec 068 §1; cùng `org_id`). Loại file mới dùng kho
+  `artifact_versions.html_sha256` — artifact của từng người, Spec 068 §1; `org_exports.archive_digest` — bản xuất dữ
+  liệu còn hạn, Spec 113 §2; cùng `org_id`). Loại file mới dùng kho
   thêm một dòng vào đây để GC thấy.
 """
 
@@ -20,6 +22,7 @@ import base64
 import hashlib
 import os
 import re
+import shutil
 import uuid
 from persistence.tenancy import system_entry
 from collections.abc import Iterable, Iterator
@@ -40,6 +43,7 @@ GC_GRACE = timedelta(hours=1)
 _DIGEST = re.compile(r"^[0-9a-f]{64}$")
 _ORG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _CHUNK = 500
+_FILE_BLOCK = 1024 * 1024
 
 
 class BlobNotFound(LookupError):
@@ -55,6 +59,8 @@ class BlobInfo:
 
 class BlobStore(Protocol):
     def put(self, org_id: str, content: bytes) -> str: ...
+
+    def put_file(self, org_id: str, path: str | os.PathLike[str]) -> str: ...
 
     def get(self, org_id: str, digest: str) -> bytes: ...
 
@@ -77,6 +83,15 @@ class BlobStore(Protocol):
 
 def digest_of(content: bytes) -> str:
     return hashlib.sha256(content).hexdigest()
+
+
+def file_digest(path: str | os.PathLike[str]) -> str:
+    """sha256 của file, đọc theo khối (không nạp cả file vào bộ nhớ)."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(_FILE_BLOCK), b""):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 def _check_org(org_id: str) -> str:
@@ -123,6 +138,24 @@ class LocalBlobStore:
                 # Windows: đích đang được mở (process khác vừa ghi cùng digest) — nội dung như nhau, giữ bản đã có.
                 if not target.exists():
                     raise
+        finally:
+            temp.unlink(missing_ok=True)
+        return digest
+
+    def put_file(self, org_id: str, path: str | os.PathLike[str]) -> str:
+        """Như `put` cho file trên đĩa: chép theo khối vào file tạm rồi rename nguyên tử."""
+        digest = file_digest(path)
+        target = self._path(org_id, digest)
+        if self.touch(org_id, digest):
+            return digest
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temp = target.parent / f"{TMP_PREFIX}{uuid.uuid4().hex}"
+        try:
+            with open(path, "rb") as source, open(temp, "xb") as handle:
+                shutil.copyfileobj(source, handle, _FILE_BLOCK)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temp, target)
         finally:
             temp.unlink(missing_ok=True)
         return digest
@@ -274,6 +307,16 @@ class S3BlobStore:
             self.touch(org_id, digest)
         return digest
 
+    def put_file(self, org_id: str, path: str | os.PathLike[str]) -> str:
+        """Như `put` cho file lớn: upload nhiều phần (multipart) của boto3, S3 tính checksum SHA-256 từng phần. Digest
+        tính trước từ file nên khóa vẫn là sha256 của nội dung; đã có thì chỉ làm mới."""
+        digest = file_digest(path)
+        if self.touch(org_id, digest):
+            return digest
+        self._client.upload_file(str(path), self._bucket, self.key(org_id, digest),
+                                 ExtraArgs={"ChecksumAlgorithm": "SHA256"})
+        return digest
+
     def get(self, org_id: str, digest: str) -> bytes:
         with self.open(org_id, digest) as body:
             return body.read()
@@ -390,14 +433,17 @@ def default_blob_store() -> BlobStore:
 
 def blob_references() -> tuple[tuple[Table, str, str], ...]:
     """(bảng, cột org, cột digest) của mọi dòng trỏ tới blob. Loại file mới dùng kho thêm dòng ở đây."""
-    from persistence.schema import artifact_versions, conversation_files, run_files, template_blobs, template_def_blobs
+    from persistence.schema import (
+        artifact_versions, conversation_files, org_exports, run_files, template_blobs, template_def_blobs,
+    )
 
     # Spec 068 §1: artifact ghim vào workspace giữ blob HTML kể cả khi file hội thoại nguồn (cùng sha256) bị xoá.
     # Spec 087 §2: định nghĩa Template giữ byte trong kho của org sở hữu.
     # Spec 169: chữ rút từ PDF/DOCX là blob riêng của dòng `conversation_files`.
+    # Spec 113 §2: archive của bản xuất dữ liệu còn hạn (hết hạn thì cột về NULL và blob bị xóa).
     return ((run_files, "org_id", "digest"), (conversation_files, "org_id", "sha256"),
             (conversation_files, "org_id", "text_sha256"), (template_blobs, "org_id", "digest"), (artifact_versions, "org_id", "html_sha256"),
-            (template_def_blobs, "owner_org_id", "digest"))
+            (template_def_blobs, "owner_org_id", "digest"), (org_exports, "org_id", "archive_digest"))
 
 
 def referenced_digests(conn, org_id: str, digests: Iterable[str]) -> set[str]:

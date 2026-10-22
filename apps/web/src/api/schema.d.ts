@@ -41,6 +41,14 @@ export interface paths {
      */
     get: operations["list_admin_audit"];
   };
+  "/api/v1/admin/audit/export": {
+    /**
+     * Export Admin Audit
+     * @description Spec 113 §5 (AD-14): tải audit theo đúng bộ lọc của `GET /audit` dưới dạng CSV hoặc JSONL, mới nhất trước, tối đa
+     * 100 000 dòng (`X-CAI-Truncated: true` khi chạm trần). Audit `audit.exported`.
+     */
+    get: operations["export_admin_audit"];
+  };
   "/api/v1/admin/connectors": {
     /**
      * Get Admin Connectors
@@ -990,6 +998,27 @@ export interface paths {
      * @description Idempotent: gọi lại giữ nguyên read_at lần đầu.
      */
     post: operations["mark_notification_read"];
+  };
+  "/api/v1/org/exports": {
+    /**
+     * List Org Exports
+     * @description 20 bản xuất gần nhất, mới nhất trước, kèm trạng thái, kích thước, hạn tải và đường tải khi `ready`.
+     */
+    get: operations["list_org_exports"];
+    /**
+     * Request Org Export
+     * @description Xếp hàng bản xuất toàn bộ dữ liệu của tổ chức (org gốc và mọi space): JSON của mọi bảng và mọi file, không có
+     * secret. Xong thì người yêu cầu nhận thông báo `org.export_ready`. Audit `org.export_requested`.
+     */
+    post: operations["request_org_export"];
+  };
+  "/api/v1/org/exports/{export_id}/download": {
+    /**
+     * Download Org Export
+     * @description Tải archive zip của bản xuất `ready`. Chưa xong → 409 `export_not_ready`; quá hạn → 410 `export_expired`. Audit
+     * `org.export_downloaded`.
+     */
+    get: operations["download_org_export"];
   };
   "/api/v1/requests/{request_id}/cancel": {
     /** Cancel Request */
@@ -5929,6 +5958,58 @@ export interface components {
       version?: number | null;
     };
     /**
+     * OrgExportReceipt
+     * @description Bản xuất vừa xếp hàng; worker dựng archive rồi gửi thông báo `org.export_ready` cho người yêu cầu.
+     */
+    OrgExportReceipt: {
+      /** Export Id */
+      export_id: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "queued" | "running" | "ready" | "failed" | "expired";
+    };
+    /**
+     * OrgExportView
+     * @description Một bản xuất của cả tenant (org gốc + space). `download_url` (đường dẫn cùng origin, cần đăng nhập) chỉ có khi
+     * `ready`; `expires_at` = hạn tải, sau đó archive bị xóa (`expired`). `error_code` khi `failed`.
+     */
+    OrgExportView: {
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Download Url */
+      download_url?: string | null;
+      /** Error Code */
+      error_code?: string | null;
+      /** Expires At */
+      expires_at?: string | null;
+      /** Export Id */
+      export_id: string;
+      /** Finished At */
+      finished_at?: string | null;
+      /** Requested By */
+      requested_by: string;
+      /** Size Bytes */
+      size_bytes?: number | null;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "queued" | "running" | "ready" | "failed" | "expired";
+    };
+    /**
+     * OrgExportsView
+     * @description 20 bản xuất gần nhất của tổ chức, mới nhất trước.
+     */
+    OrgExportsView: {
+      /** Items */
+      items: components["schemas"]["OrgExportView"][];
+    };
+    /**
      * OrgMembershipView
      * @description Một org người dùng là thành viên (Spec 087 §7). `parent_org_id` có giá trị = space của org đó.
      */
@@ -9547,6 +9628,74 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["AdminAuditPage"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Export Admin Audit
+   * @description Spec 113 §5 (AD-14): tải audit theo đúng bộ lọc của `GET /audit` dưới dạng CSV hoặc JSONL, mới nhất trước, tối đa
+   * 100 000 dòng (`X-CAI-Truncated: true` khi chạm trần). Audit `audit.exported`.
+   */
+  export_admin_audit: {
+    parameters: {
+      query?: {
+        action?: string | null;
+        actor_id?: string | null;
+        decision?: ("allow" | "deny") | null;
+        /** @description Từ thời điểm (bao gồm), theo lúc tạo */
+        since?: string | null;
+        /** @description Tới thời điểm (không bao gồm), theo lúc tạo */
+        until?: string | null;
+        scope?: "all" | "significant";
+        format?: "csv" | "jsonl";
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description File audit. */
+      200: {
+        content: {
+          "application/x-ndjson": unknown;
+          "text/csv": unknown;
         };
       };
       /** @description Unauthorized */
@@ -17414,6 +17563,176 @@ export interface operations {
       501: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * List Org Exports
+   * @description 20 bản xuất gần nhất, mới nhất trước, kèm trạng thái, kích thước, hạn tải và đường tải khi `ready`.
+   */
+  list_org_exports: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["OrgExportsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Gone */
+      410: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  /**
+   * Request Org Export
+   * @description Xếp hàng bản xuất toàn bộ dữ liệu của tổ chức (org gốc và mọi space): JSON của mọi bảng và mọi file, không có
+   * secret. Xong thì người yêu cầu nhận thông báo `org.export_ready`. Audit `org.export_requested`.
+   */
+  request_org_export: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        content: {
+          "application/json": components["schemas"]["OrgExportReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Gone */
+      410: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  /**
+   * Download Org Export
+   * @description Tải archive zip của bản xuất `ready`. Chưa xong → 409 `export_not_ready`; quá hạn → 410 `export_expired`. Audit
+   * `org.export_downloaded`.
+   */
+  download_org_export: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        export_id: string;
+      };
+    };
+    responses: {
+      /** @description Archive zip của bản xuất. */
+      200: {
+        content: {
+          "application/zip": unknown;
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Gone */
+      410: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
     };

@@ -19,7 +19,9 @@ const KNOWN_KINDS = ['task.assigned', 'task.cancelled', 'routine.alert', 'routin
   // Spec 085: người nhận đã gửi kết quả việc giao qua effect mà agent không mở được lượt mới.
   'task.result',
   // Spec 122 §4: admin được báo khi tổ chức dùng 80% và 100% hạn mức chi tiêu tháng.
-  'org.usage.warning', 'org.usage.cap_reached'];
+  'org.usage.warning', 'org.usage.cap_reached',
+  // Spec 113: bản xuất dữ liệu của tổ chức xong hoặc lỗi (mở Cài đặt › Dữ liệu).
+  'org.export_ready', 'org.export_failed'];
 
 export function notificationKindKey(kind: string): string {
   return `notifications.kinds.${KNOWN_KINDS.includes(kind) ? kind.replaceAll('.', '_') : 'other'}`;
@@ -43,6 +45,8 @@ const KIND_TONE: Record<string, string> = {
   'room.mention': 'text-[var(--info)]',
   'ticket.created': 'text-[var(--amber)]',
   'ticket.updated': 'text-[var(--info)]',
+  'org.export_ready': 'text-[var(--green)]',
+  'org.export_failed': 'text-[var(--red)]',
 };
 
 /** Số trên chuông: quá 99 thì hiện "99+" để badge không phình ra đè nút bên cạnh. */

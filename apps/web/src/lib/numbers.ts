@@ -14,9 +14,10 @@ export function minOf(values: Iterable<number>, ceiling = Infinity): number {
   return result;
 }
 
-/** Dung lượng file cho người đọc: "512 B", "1.2 KB", "3.4 MB" (dùng chung cho file đính kèm và bộ nhớ agent). */
+/** Dung lượng file cho người đọc: "512 B", "1.2 KB", "3.4 MB", "1.5 GB" (file đính kèm, bộ nhớ agent, bản xuất dữ liệu). */
 export function formatBytes(size: number): string {
   if (size < 1024) return `${size} B`;
   if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
-  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+  if (size < 1024 ** 3) return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(size / 1024 ** 3).toFixed(1)} GB`;
 }

@@ -358,6 +358,8 @@ export const vi = {
     org_request_limit_reached: 'Tổ chức của bạn đã giao đủ số việc cho phép trong một giờ. Thử lại sau {{wait}}.',
     org_request_limit_reachedSoon: 'Tổ chức của bạn đã giao đủ số việc cho phép trong một giờ. Thử lại sau ít phút.',
     signup_rate_limited: 'Mạng bạn đang dùng đã tạo đủ tổ chức mới hôm nay. Vui lòng thử lại vào ngày mai.',
+    // Spec 113: thao tác dữ liệu của cả tổ chức chỉ làm được ở org gốc.
+    root_org_only: 'Thao tác này chỉ làm được ở tổ chức gốc. Chuyển về tổ chức gốc rồi thử lại.',
     network: 'Không kết nối được tới cAI. Kiểm tra mạng rồi thử lại.',
     unauthenticatedGoogle: 'Phiên đăng nhập Google đã hết hạn hoặc bị thu hồi. Hãy đăng xuất rồi đăng nhập lại.',
     unauthenticatedDev: 'Phiên của người dùng mẫu không còn hợp lệ. Hãy đăng nhập lại.',
@@ -1552,6 +1554,22 @@ export const vi = {
       scopeAll: 'Tất cả, gồm lượt xem',
       scopeHint: 'Đang ẩn các lượt xem thường lệ (admin.view, *.read được cho phép). Chọn “Tất cả, gồm lượt xem” hoặc lọc theo Action để thấy chúng.',
       search: 'Tìm',
+      // Spec 113 §5: tải audit theo bộ lọc đang áp dụng.
+      export: {
+        open: 'Xuất',
+        title: 'Xuất nhật ký audit',
+        body: 'File gồm các sự kiện khớp bộ lọc đang áp dụng ở tab này, mới nhất trước, tối đa 100 000 dòng. Lượt xuất cũng được ghi vào audit.',
+        format: 'Định dạng',
+        csv: 'CSV',
+        jsonl: 'JSONL',
+        csvHint: 'Mở bằng Excel hoặc Google Sheets.',
+        jsonlHint: 'Mỗi dòng một sự kiện JSON, để nạp vào hệ thống giám sát (SIEM).',
+        download: 'Tải về',
+        downloading: 'Đang tải…',
+        cancel: 'Hủy',
+        done: 'Đã tải {{name}}.',
+        truncated: 'Đã tải {{name}}, nhưng chỉ gồm 100 000 sự kiện mới nhất. Thu hẹp khoảng thời gian để lấy phần còn lại.',
+      },
       columns: {
         time: 'Thời điểm',
         event: 'Sự kiện',
@@ -1823,6 +1841,7 @@ export const vi = {
     nav: {
       profile: 'Hồ sơ', preferences: 'Tùy chọn', notifications: 'Thông báo', connectors: 'Kết nối', approval: 'Chế độ duyệt',
       appearance: 'Giao diện chat', sessions: 'Phiên đăng nhập', model: 'Model', providers: 'Nhà cung cấp model', usage: 'Sử dụng',
+      data: 'Dữ liệu',
     },
     // Spec 140 §4: hai nhóm mục của Cài đặt.
     groups: { personal: 'Cá nhân', org: 'Tổ chức' },
@@ -1901,6 +1920,33 @@ export const vi = {
       cancel: 'Hủy',
       confirm: 'Đăng xuất',
       working: 'Đang đăng xuất…',
+    },
+    // Spec 113: xuất toàn bộ dữ liệu của tổ chức.
+    data: {
+      export: {
+        title: 'Xuất dữ liệu của tổ chức',
+        intro: 'Tải về một file zip chứa toàn bộ dữ liệu của tổ chức và mọi space: hội thoại, công việc, agent, Template, nhật ký audit và mọi file đã tải lên. File không chứa khóa API, mã đăng nhập hay mật khẩu. Bản xuất được tạo nền; bạn nhận thông báo khi xong, và file tự xóa khi hết hạn tải.',
+        request: 'Tạo bản xuất',
+        preparing: 'Đang tạo bản xuất…',
+        notifyHint: 'Bạn có thể rời trang này; cAI sẽ báo khi xong.',
+        requested: 'Đã bắt đầu tạo bản xuất. Bạn sẽ nhận thông báo khi file sẵn sàng.',
+        empty: 'Chưa có bản xuất nào.',
+        listLabel: 'Các bản xuất gần đây',
+        requestedBy: 'Yêu cầu bởi {{name}}',
+        readyDetail: '{{size}} · tải được đến {{until}}',
+        pendingDetail: 'đang tạo file',
+        failedDetail: 'không tạo được file, hãy tạo bản mới',
+        expiredDetail: 'đã xóa lúc {{when}}',
+        download: 'Tải về',
+        downloading: 'Đang tải…',
+        status: { queued: 'Đang chờ', running: 'Đang tạo', ready: 'Sẵn sàng', failed: 'Lỗi', expired: 'Đã hết hạn' },
+      },
+      errors: {
+        export_in_progress: 'Đang có một bản xuất chưa xong. Đợi bản đó xong rồi tạo bản mới.',
+        export_expired: 'Bản xuất này đã hết hạn và đã bị xóa. Hãy tạo bản mới.',
+        export_not_ready: 'Bản xuất này chưa xong.',
+        export_not_found: 'Không tìm thấy bản xuất này.',
+      },
     },
     // Spec 121: khóa API riêng của tổ chức (BYOK).
     // Spec 122: chi phí model và hạn mức tháng của tổ chức.
@@ -2763,6 +2809,8 @@ export const vi = {
       ticket_updated: 'Ticket có cập nhật',
       org_usage_warning: 'Sắp hết hạn mức sử dụng',
       org_usage_cap_reached: 'Đã hết hạn mức sử dụng',
+      org_export_ready: 'Bản xuất dữ liệu đã sẵn sàng',
+      org_export_failed: 'Không tạo được bản xuất dữ liệu',
       other: 'Thông báo',
     },
     empty: 'Không có thông báo',

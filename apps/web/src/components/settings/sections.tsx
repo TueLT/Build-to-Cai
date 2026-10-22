@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react';
-import { Bell, ChartColumn, Cpu, KeyRound, ListChecks, MessageSquare, MonitorSmartphone, Plug, SlidersHorizontal, UserRound, type IconNode } from 'lucide';
+import { Bell, ChartColumn, Cpu, Database, KeyRound, ListChecks, MessageSquare, MonitorSmartphone, Plug, SlidersHorizontal, UserRound, type IconNode } from 'lucide';
 import { ApprovalModeSettings, ChatAppearanceSettings, ModelSettingsPanel, useModelSettingsAccess } from '../workspace/SettingsView';
 import { ConnectionsView } from '../workspace/ConnectionsView';
 import { ProfileSettings } from './ProfileSettings';
 import { PreferencesSettings } from './PreferencesSettings';
 import { NotificationSettings } from './NotificationSettings';
+import { DataSettings, useDataSettingsAccess } from './DataSettings';
 import { ProviderKeySettings, useProviderKeysAccess } from './ProviderKeySettings';
 import { SessionsSettings } from './SessionsSettings';
 import { useAccount } from './accountContext';
@@ -51,6 +52,9 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   // Spec 122: chi phí model và hạn mức tháng, chỉ khi GET /settings/usage trả 200 (`admin.view`).
   { id: 'usage', path: 'usage', group: 'org', icon: ChartColumn,
     render: ({ devUser }) => <UsageSettings devUser={devUser} />, useVisible: useUsageAccess },
+  // Spec 113: xuất dữ liệu của tổ chức, chỉ khi GET /org/exports trả 200 (`role.manage` ở org gốc).
+  { id: 'data', path: 'data', group: 'org', icon: Database,
+    render: ({ devUser }) => <DataSettings devUser={devUser} />, useVisible: useDataSettingsAccess },
 ];
 
 export const SETTINGS_GROUPS: readonly SettingsGroup[] = ['personal', 'org'];
