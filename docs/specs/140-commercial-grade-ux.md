@@ -491,3 +491,6 @@ Cập nhật theo từng PR.
   sách connector ở Kết nối không tràn mép phải trên điện thoại (`grid-cols-1`); tài khoản cá nhân một tài khoản: nút Kết
   nối/Ngắt cùng hàng trạng thái; Tổng quan › Template hiện hành: "Lưu bởi" hiện tên người thay id. Ảnh:
   `/mnt/project-files/reviews/step-8/polish-other-screens/`.
+- Browser test cho ST-1 (PR 1 chưa có tag `@ns`): `tests/e2e/ux-settings.spec.ts` (`@goal:E1 @ns:ST-1`): người dùng thường chỉ
+  thấy nhóm Cá nhân, admin thêm nhóm Tổ chức; đổi ngôn ngữ thì lưu ở tài khoản và trình duyệt mới mở đúng ngôn ngữ; điện
+  thoại là danh sách mục, vào mục có nút quay lại, không cuộn ngang.
