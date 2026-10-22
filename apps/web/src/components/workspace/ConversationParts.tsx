@@ -14,13 +14,15 @@ import { isProviderWait } from './ProviderStatus';
  * cho file chính gọn hơn; hành vi giữ nguyên.
  */
 
+const KNOWN_REQUEST_FAILURES = new Set(['attempts_exhausted', 'approval_expired', 'history_too_long', 'usage_cap_reached']);
+
 /** Lỗi/backoff của request: câu hiển thị theo failure_code, next_attempt_at. */
 export function RequestNotices({ requests }: { requests: RequestView[] }) {
   const { t } = useTranslation();
   const notices = requests.flatMap((request): { id: string; text: string; tone: 'red' | 'amber' }[] => {
     if (request.status === 'failed') {
       const code = request.failure_code ?? 'unknown';
-      const text = code === 'attempts_exhausted' || code === 'approval_expired' || code === 'history_too_long'
+      const text = KNOWN_REQUEST_FAILURES.has(code)
         ? t(`conversation.requestFailed.${code}`)
         : t('conversation.requestFailed.other', { code });
       return [{ id: request.request_id, text, tone: 'red' }];

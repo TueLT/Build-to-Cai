@@ -51,7 +51,8 @@ export interface paths {
   "/api/v1/admin/cost-metrics": {
     /**
      * Get Admin Cost Metrics
-     * @description Token và chi phí theo thời gian, đọc từ trace gốc LangSmith (nhanh, không tách theo model; `calls` là số trace).
+     * @description Token và chi phí theo thời gian từ sổ usage của cAI (Spec 122; mọi lời gọi provider, kể cả lời gọi phụ; `calls` là
+     * số lời gọi model). Không tách theo model; theo model xem `/settings/usage`.
      */
     get: operations["get_admin_cost_metrics"];
   };
@@ -1149,6 +1150,14 @@ export interface paths {
      */
     delete: operations["remove_provider_key"];
   };
+  "/api/v1/settings/usage": {
+    /**
+     * Get Usage Report
+     * @description Usage và chi phí của tháng `month` (YYYY-MM, mặc định tháng hiện tại, UTC) theo model, mục đích, space, ngày và
+     * run tốn nhất; trạng thái hạn mức tháng của tenant. Cần `admin.view`.
+     */
+    get: operations["get_usage_report"];
+  };
   "/api/v1/sources/{source_id}": {
     /** Get Source Content */
     get: operations["get_source_content"];
@@ -1812,7 +1821,7 @@ export interface components {
       completion_tokens: number[];
       /**
        * Cost Usd
-       * @description Chi phí do LangSmith tính theo bảng giá model
+       * @description Chi phí theo bảng giá model (LangSmith cho `llm-metrics`, sổ usage của cAI cho `cost-metrics`)
        */
       cost_usd: number[];
       /** Errors */
@@ -8885,6 +8894,183 @@ export interface components {
       locale?: ("vi" | "en") | null;
       notification_preferences?: components["schemas"]["NotificationPreferencesCommand"] | null;
     };
+    /** UsageDayView */
+    UsageDayView: {
+      /** Byok Usd */
+      byok_usd: number;
+      /**
+       * Date
+       * @description Ngày UTC, YYYY-MM-DD
+       */
+      date: string;
+      /** Platform Usd */
+      platform_usd: number;
+    };
+    /** UsageModelRowView */
+    UsageModelRowView: {
+      /**
+       * Billing
+       * @enum {string}
+       */
+      billing: "platform" | "byok";
+      /** Cache Write Tokens */
+      cache_write_tokens: number;
+      /** Cached Input Tokens */
+      cached_input_tokens: number;
+      /** Calls */
+      calls: number;
+      /** Cost Usd */
+      cost_usd: number;
+      /** Input Tokens */
+      input_tokens: number;
+      /** Model */
+      model: string;
+      /** Output Tokens */
+      output_tokens: number;
+      /** Provider */
+      provider: string;
+      /** Unpriced Calls */
+      unpriced_calls: number;
+    };
+    /** UsageOrgRowView */
+    UsageOrgRowView: {
+      /** Cache Write Tokens */
+      cache_write_tokens: number;
+      /** Cached Input Tokens */
+      cached_input_tokens: number;
+      /** Calls */
+      calls: number;
+      /** Cost Usd */
+      cost_usd: number;
+      /** Input Tokens */
+      input_tokens: number;
+      /** Name */
+      name: string;
+      /** Org Id */
+      org_id: string;
+      /** Output Tokens */
+      output_tokens: number;
+      /** Unpriced Calls */
+      unpriced_calls: number;
+    };
+    /** UsagePurposeRowView */
+    UsagePurposeRowView: {
+      /** Cache Write Tokens */
+      cache_write_tokens: number;
+      /** Cached Input Tokens */
+      cached_input_tokens: number;
+      /** Calls */
+      calls: number;
+      /** Cost Usd */
+      cost_usd: number;
+      /** Input Tokens */
+      input_tokens: number;
+      /** Output Tokens */
+      output_tokens: number;
+      /**
+       * Purpose
+       * @enum {string}
+       */
+      purpose: "agent" | "approval" | "summary" | "rerank" | "embedding" | "sandbox" | "other";
+      /** Unpriced Calls */
+      unpriced_calls: number;
+    };
+    /**
+     * UsageReportView
+     * @description Usage và chi phí model của một tháng dương lịch UTC (Spec 122 §5); cần `admin.view`. Org gốc thấy cả tenant (org
+     * gốc + space, `scope = tenant`), space chỉ thấy dòng của chính nó; hạn mức luôn là của org gốc và chỉ tính chi phí trả
+     * bằng khóa của nền tảng (`spent_usd`). `cap_usd` null = không giới hạn.
+     */
+    UsageReportView: {
+      /** Billing Org Id */
+      billing_org_id: string;
+      /** By Model */
+      by_model: components["schemas"]["UsageModelRowView"][];
+      /** By Org */
+      by_org: components["schemas"]["UsageOrgRowView"][];
+      /** By Purpose */
+      by_purpose: components["schemas"]["UsagePurposeRowView"][];
+      /** Byok Usd */
+      byok_usd: number;
+      /** Cap Usd */
+      cap_usd?: number | null;
+      /** Current */
+      current: boolean;
+      /** Daily */
+      daily: components["schemas"]["UsageDayView"][];
+      /**
+       * Generated At
+       * Format: date-time
+       */
+      generated_at: string;
+      /** Grace Usd */
+      grace_usd?: number | null;
+      /**
+       * Month
+       * @description YYYY-MM
+       */
+      month: string;
+      /** Org Id */
+      org_id: string;
+      /** Percent */
+      percent?: number | null;
+      /**
+       * Period End
+       * Format: date-time
+       */
+      period_end: string;
+      /**
+       * Period Start
+       * Format: date-time
+       */
+      period_start: string;
+      /** Prices As Of */
+      prices_as_of?: string | null;
+      /**
+       * Scope
+       * @enum {string}
+       */
+      scope: "tenant" | "space";
+      /** Spent Usd */
+      spent_usd: number;
+      /**
+       * State
+       * @enum {string}
+       */
+      state: "ok" | "warning" | "reached" | "exhausted" | "unlimited";
+      /** Top Runs */
+      top_runs: components["schemas"]["UsageRunRowView"][];
+      /**
+       * Total Usd
+       * @description Tổng chi phí các dòng trong phạm vi xem (cả khóa riêng)
+       */
+      total_usd: number;
+      /** Warning Percent */
+      warning_percent: number;
+    };
+    /** UsageRunRowView */
+    UsageRunRowView: {
+      /** Agent Id */
+      agent_id: string;
+      /**
+       * Cost Usd
+       * @description Chi phí cả cây run (run con cộng vào run gốc)
+       */
+      cost_usd: number;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Org Id */
+      org_id: string;
+      /** Platform Usd */
+      platform_usd: number;
+      /** Run Id */
+      run_id: string;
+      /** Status */
+      status: string;
+    };
     /**
      * UserPreferencesView
      * @description Preference của chính viewer. `approval_mode` là lựa chọn của người dùng (chưa chọn = `auto`, version 0);
@@ -9264,7 +9450,8 @@ export interface operations {
   };
   /**
    * Get Admin Cost Metrics
-   * @description Token và chi phí theo thời gian, đọc từ trace gốc LangSmith (nhanh, không tách theo model; `calls` là số trace).
+   * @description Token và chi phí theo thời gian từ sổ usage của cAI (Spec 122; mọi lời gọi provider, kể cả lời gọi phụ; `calls` là
+   * số lời gọi model). Không tách theo model; theo model xem `/settings/usage`.
    */
   get_admin_cost_metrics: {
     parameters: {
@@ -14664,6 +14851,12 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
+      /** @description Payment Required */
+      402: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
       /** @description Forbidden */
       403: {
         content: {
@@ -18380,6 +18573,59 @@ export interface operations {
       };
       /** @description Too Many Requests */
       429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Usage Report
+   * @description Usage và chi phí của tháng `month` (YYYY-MM, mặc định tháng hiện tại, UTC) theo model, mục đích, space, ngày và
+   * run tốn nhất; trạng thái hạn mức tháng của tenant. Cần `admin.view`.
+   */
+  get_usage_report: {
+    parameters: {
+      query?: {
+        month?: string | null;
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["UsageReportView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };

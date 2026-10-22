@@ -17,16 +17,20 @@ const KNOWN_KINDS = ['task.assigned', 'task.cancelled', 'routine.alert', 'routin
   // Spec 065 §9: ticket mới (người xử lý) và bình luận/đổi trạng thái (phía bên kia).
   'ticket.created', 'ticket.updated',
   // Spec 085: người nhận đã gửi kết quả việc giao qua effect mà agent không mở được lượt mới.
-  'task.result'];
+  'task.result',
+  // Spec 122 §4: admin được báo khi tổ chức dùng 80% và 100% hạn mức chi tiêu tháng.
+  'org.usage.warning', 'org.usage.cap_reached'];
 
 export function notificationKindKey(kind: string): string {
-  return `notifications.kinds.${KNOWN_KINDS.includes(kind) ? kind.replace('.', '_') : 'other'}`;
+  return `notifications.kinds.${KNOWN_KINDS.includes(kind) ? kind.replaceAll('.', '_') : 'other'}`;
 }
 
 /** Màu chữ của nhãn kind (không dùng badge nền); kind khác dùng màu chữ phụ. Việc chờ chính bạn quyết định (phê duyệt,
  * quyền, câu hỏi trong phòng) dùng `--decide` (hướng A); ticket mới vẫn dùng amber. */
 const KIND_TONE: Record<string, string> = {
   'request.failed': 'text-[var(--red)]',
+  'org.usage.cap_reached': 'text-[var(--red)]',
+  'org.usage.warning': 'text-[var(--amber)]',
   'task.cancelled': 'text-[var(--red)]',
   'approval.requested': 'text-[var(--decide)]',
   'access.requested': 'text-[var(--decide)]',

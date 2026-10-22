@@ -139,7 +139,8 @@ class AdminLlmSeries(ContractModel):
     errors: list[int]
     prompt_tokens: list[int]
     completion_tokens: list[int]
-    cost_usd: list[float] = Field(description="Chi phí do LangSmith tính theo bảng giá model")
+    cost_usd: list[float] = Field(description="Chi phí theo bảng giá model (LangSmith cho `llm-metrics`, sổ usage của cAI "
+                                              "cho `cost-metrics`)")
     p50_ms: list[int | None]
     p99_ms: list[int | None]
 

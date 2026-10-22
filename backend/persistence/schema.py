@@ -1894,3 +1894,46 @@ rate_limit_windows = Table(
     CheckConstraint("hits > 0", name="hits_positive"),
 )
 Index("ix_rate_limit_windows_window_start", rate_limit_windows.c.window_start)
+
+# Spec 122 (migration 0086): sổ usage và chi phí model theo giờ. Một dòng cho mỗi (org, giờ UTC, provider, model, ai trả
+# tiền, mục đích); `billing_org_id` là org gốc (tenant: space tính vào hạn mức của org gốc). `cost_micros` = micro-USD theo
+# bảng giá lúc ghi (`configs/prices.json`), không tính lại khi đổi giá. `billing`: `platform` = khóa của nền tảng (tính vào
+# hạn mức), `byok` = khóa riêng của org (chỉ đo). `unpriced_calls`: lời gọi model chưa có giá (chi phí 0).
+# `org_id = '_platform'`: lời gọi không gán được org (owner vẫn thấy trong báo cáo).
+model_usage_hourly = Table(
+    "model_usage_hourly", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("hour", TIMESTAMP(timezone=True), primary_key=True),
+    Column("provider", Text, primary_key=True),
+    Column("model", Text, primary_key=True),
+    Column("billing", Text, primary_key=True),
+    Column("purpose", Text, primary_key=True),
+    Column("billing_org_id", Text, nullable=False),
+    Column("calls", Integer, nullable=False, server_default=text("0")),
+    Column("unpriced_calls", Integer, nullable=False, server_default=text("0")),
+    Column("input_tokens", BigInteger, nullable=False, server_default=text("0")),
+    Column("cached_input_tokens", BigInteger, nullable=False, server_default=text("0")),
+    Column("cache_write_tokens", BigInteger, nullable=False, server_default=text("0")),
+    Column("output_tokens", BigInteger, nullable=False, server_default=text("0")),
+    Column("cost_micros", BigInteger, nullable=False, server_default=text("0")),
+    _updated(),
+    CheckConstraint(_in("billing", ("platform", "byok")), name="billing"),
+    Index("ix_model_usage_hourly_billing_org_hour", "billing_org_id", "hour"),
+)
+
+# Hạn mức chi tiêu tháng của org gốc do owner đặt (`npm run usage:cap`). Không có dòng = mặc định của deployment
+# (`CAI_FREE_TIER_MONTHLY_CAP_USD`, 10). `unlimited` = không chặn (org trả tiền trước khi có billing).
+org_usage_caps = Table(
+    "org_usage_caps", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("monthly_cap_micros", BigInteger),
+    Column("unlimited", Boolean, nullable=False, server_default=text("false")),
+    Column("updated_by", Text, nullable=False),
+    _updated(),
+    CheckConstraint("unlimited OR (monthly_cap_micros IS NOT NULL AND monthly_cap_micros >= 0)", name="cap"),
+    ForeignKeyConstraint(["org_id"], ["orgs.org_id"], ondelete="CASCADE"),
+)
+
+# Spec 122: chi phí của run (micro-USD, mọi lời gọi model của run) và phần trả bằng khóa nền tảng.
+run_usage.append_column(Column("cost_micros", BigInteger, nullable=False, server_default=text("0")))
+run_usage.append_column(Column("platform_cost_micros", BigInteger, nullable=False, server_default=text("0")))

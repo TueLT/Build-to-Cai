@@ -23,6 +23,8 @@ from tests.provider_support import Reply, Script
 from tests.sandbox_support import FakeOpenAI, function_call, native_response
 from tests.template_fixtures import FIXTURE_TEMPLATES, load_template_dir
 
+pytestmark = pytest.mark.goal("C3")
+
 REPO = Path(__file__).resolve().parents[3]
 ANALYST = "stock-analyst"  # model-specialist (gpt-5.6-luna) → dự phòng model-claude-sonnet
 NO_WAIT = TransientPolicy(sleep=lambda _: None, random=lambda: 0.0)

@@ -659,25 +659,35 @@ def test_traces_list_off_and_unavailable(dashboard, monkeypatch, fresh_langsmith
     assert get(client, "traces").json()["state"] == "tracing_off"
 
 
-def test_cost_metrics_from_root_traces_without_reading_every_llm_call(dashboard, monkeypatch, tracing_on, fresh_langsmith_cache):
-    from datetime import timedelta
-    from types import SimpleNamespace
-    client, _ = dashboard
+def test_cost_metrics_come_from_the_usage_ledger_not_langsmith(dashboard, engine, monkeypatch, tracing_on):
+    """Spec 122 §7: tab Chi phí đọc sổ usage của cAI (mọi lời gọi provider có usage), không gọi LangSmith."""
+    from harness.runtime.metering import MeterScope, UsageEvent
+    from harness.runtime.pricing import UsageCounts, load_prices
+    from persistence.tenancy import tenant_scope
+    from persistence.usage_ledger import UsageLedger
 
-    def fetch(settings, since, until):
-        start = since + timedelta(hours=3, minutes=5)
-        return admin_module.TraceRead([
-            SimpleNamespace(start_time=start, error=None, prompt_tokens=100, completion_tokens=20, total_tokens=120, total_cost=0.5),
-            # Chỉ có tổng token (chưa tách vào/ra): phần chưa tách tính vào token đầu vào.
-            SimpleNamespace(start_time=start, error="boom", prompt_tokens=None, completion_tokens=None, total_tokens=30, total_cost=None)], False)
-    monkeypatch.setattr(admin_module, "fetch_cost_runs", fetch)
-    monkeypatch.setattr(admin_module, "fetch_llm_runs", lambda *_: pytest.fail("tab chi phí không được quét từng lời gọi model"))
-    response = get(client, "cost-metrics")
-    body = response.json()
-    assert body["state"] == "ok" and body["group_by"] == "none" and len(body["series"]) == 1
-    series = body["series"][0]
-    assert sum(series["prompt_tokens"]) == 130 and sum(series["completion_tokens"]) == 20 and abs(sum(series["cost_usd"]) - 0.5) < 1e-9
-    assert sum(series["calls"]) == 2 and sum(series["errors"]) == 1
+    client, _ = dashboard
+    monkeypatch.setattr(admin_module, "fetch_cost_runs", lambda *_: pytest.fail("chi phí không lấy từ LangSmith"))
+    monkeypatch.setattr(admin_module, "fetch_llm_runs", lambda *_: pytest.fail("chi phí không lấy từ LangSmith"))
+
+    def totals():
+        body = get(client, "cost-metrics").json()
+        assert body["state"] == "ok" and body["group_by"] == "none" and len(body["series"]) == 1
+        series = body["series"][0]
+        return (sum(series["calls"]), sum(series["prompt_tokens"]), sum(series["completion_tokens"]),
+                round(sum(series["cost_usd"]), 6))
+
+    before = totals()
+    ledger = UsageLedger(engine, load_prices(str(CONFIG)), cache_seconds=0)
+    with tenant_scope(ORG):
+        for purpose in ("agent", "approval"):  # lời gọi phụ (duyệt tự động) cũng tính
+            ledger.record(UsageEvent(provider="openai", model="gpt-5.6-luna", billing="platform",
+                                     scope=MeterScope(org_id=ORG, run_id=None, agent_id=None, purpose=purpose),
+                                     usage=UsageCounts(input_tokens=1_000, output_tokens=100)))
+    calls, prompt, completion, cost = totals()
+    # gpt-5.6-luna: 1 000 × $0,20 + 100 × $1,20 / MTok = $0,00032 mỗi lời gọi.
+    assert (calls - before[0], prompt - before[1], completion - before[2]) == (2, 2_000, 200)
+    assert cost - before[3] == pytest.approx(0.00064, abs=1e-9)
     assert get(client, "cost-metrics", MANAGER).status_code == 403
 
 

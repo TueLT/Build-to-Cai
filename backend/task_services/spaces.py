@@ -50,7 +50,7 @@ class SpaceServices:
         self.services = services
         self.engine = services.engine
         self._loader = loader or WorkspaceDriveLoader()
-        self._embedder = embedder if embedder is not None else embedder_from_env()
+        self._embedder = embedder if embedder is not None else embedder_from_env(services.engine)
 
     # --- Quyền ---
 

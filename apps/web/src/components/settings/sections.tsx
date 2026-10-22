@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Bell, Cpu, KeyRound, ListChecks, MessageSquare, MonitorSmartphone, Plug, SlidersHorizontal, UserRound, type IconNode } from 'lucide';
+import { Bell, ChartColumn, Cpu, KeyRound, ListChecks, MessageSquare, MonitorSmartphone, Plug, SlidersHorizontal, UserRound, type IconNode } from 'lucide';
 import { ApprovalModeSettings, ChatAppearanceSettings, ModelSettingsPanel, useModelSettingsAccess } from '../workspace/SettingsView';
 import { ConnectionsView } from '../workspace/ConnectionsView';
 import { ProfileSettings } from './ProfileSettings';
@@ -8,6 +8,7 @@ import { NotificationSettings } from './NotificationSettings';
 import { ProviderKeySettings, useProviderKeysAccess } from './ProviderKeySettings';
 import { SessionsSettings } from './SessionsSettings';
 import { useAccount } from './accountContext';
+import { UsageSettings, useUsageAccess } from './UsageSettings';
 
 export type SettingsGroup = 'personal' | 'org';
 
@@ -47,6 +48,9 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   // Spec 121: khóa API riêng của tổ chức, chỉ khi GET /settings/provider-keys trả 200 (`connector.manage` ở org gốc).
   { id: 'providers', path: 'providers', group: 'org', icon: KeyRound,
     render: ({ devUser }) => <ProviderKeySettings devUser={devUser} />, useVisible: useProviderKeysAccess },
+  // Spec 122: chi phí model và hạn mức tháng, chỉ khi GET /settings/usage trả 200 (`admin.view`).
+  { id: 'usage', path: 'usage', group: 'org', icon: ChartColumn,
+    render: ({ devUser }) => <UsageSettings devUser={devUser} />, useVisible: useUsageAccess },
 ];
 
 export const SETTINGS_GROUPS: readonly SettingsGroup[] = ['personal', 'org'];

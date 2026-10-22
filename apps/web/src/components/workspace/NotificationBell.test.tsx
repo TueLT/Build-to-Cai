@@ -42,6 +42,8 @@ describe('NotificationBell', () => {
     expect(label('approval.requested')).toHaveTextContent('Yêu cầu phê duyệt');
     expect(label('something.new')).toHaveTextContent('Thông báo');
     expect(notificationKindKey('request.failed')).toBe('notifications.kinds.request_failed');
+    expect(notificationKindKey('org.usage.cap_reached')).toBe('notifications.kinds.org_usage_cap_reached');
+    expect(notificationKindKey('org.usage.warning')).toBe('notifications.kinds.org_usage_warning');
   });
 
   it('thông báo mới nhất đứng đầu danh sách (API trả theo sequence tăng dần) và có nhãn cho yêu cầu sửa Template', () => {

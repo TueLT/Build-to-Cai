@@ -188,6 +188,7 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 | `CAI_LOCAL_ENVELOPE_KEY` | trống | Khóa chủ local (base64 của 32 byte, cùng giá trị cho API và worker) khi không có KMS; `production` từ chối. `CAI_ENV=local` không đặt thì tự tạo file `CAI_LOCAL_ENVELOPE_KEY_FILE` (mặc định `.local/envelope.key`, quyền 0600); môi trường khác thiếu cả KMS lẫn khóa này thì không lưu được khóa API riêng của org (503 `provider_keys_unavailable`) |
 | `CAI_LOCAL_ENVELOPE_KEY_PREVIOUS` | trống | Khóa chủ local cũ (base64, cách nhau dấu phẩy) khi xoay khóa: chỉ để mở bản mã cũ |
 | `CAI_PROVIDER_KEY_CACHE_SECONDS` | 60 (0..3600) | Worker cache khóa API riêng của org chừng đó giây: thay/gỡ khóa có hiệu lực sau tối đa chừng đó (Spec 121 §5) |
+| `CAI_FREE_TIER_MONTHLY_CAP_USD` | 10 | Hạn mức chi tiêu tháng (UTC) mặc định của mỗi org gốc, USD, chỉ tính chi phí model trên khóa của platform (Spec 122 §4). Đặt cho API và worker. Trống = 10; owner đổi hoặc bỏ giới hạn theo từng org bằng `npm run usage:cap` (bảng `org_usage_caps`) |
 | `CAI_MODEL_PROVIDER` | `openai` | `scripted` = model giả lập tất định cho E2E (Spec 011 §5), **chỉ khi `CAI_ENV=test`**; môi trường khác thì worker từ chối khởi động. Không có embedding: corpus `indexed` báo lỗi |
 | `CAI_MODEL_SCRIPT` | — | Bắt buộc khi `scripted`: file JSON hoặc thư mục các file JSON kịch bản (E2E dùng `tests/e2e/model-scripts`); thiếu/sai thì worker từ chối khởi động |
 | `CAI_ORG_ID` | trống = mọi org | Giới hạn worker/scheduler vào một org |

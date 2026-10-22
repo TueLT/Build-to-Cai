@@ -138,7 +138,7 @@ def _load_drive_corpora(engine, template, *, actor: str) -> None:
     from knowledge.drive_corpus import HINTS, refresh_all
     from task_services.corpora import embedder_from_env
 
-    for summary in refresh_all(engine, template, actor=actor, embedder=embedder_from_env()):
+    for summary in refresh_all(engine, template, actor=actor, embedder=embedder_from_env(engine)):
         if summary["ok"]:
             print(f"  corpus {summary['corpus_id']}: đã nạp {summary['documents']} tài liệu ({summary['snapshot_id']})")
         else:
