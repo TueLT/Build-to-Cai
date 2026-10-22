@@ -28,7 +28,7 @@ jobs:
     # GitHub Actions đảm bảo container healthy trước khi bất kỳ step nào chạy.
     services:
       postgres:
-        image: pgvector/pgvector:0.8.6-pg17-bookworm
+        image: pgvector/pgvector:0.8.7-pg17-bookworm
         env:
           POSTGRES_USER: cai
           POSTGRES_PASSWORD: cai-local-only
@@ -54,7 +54,7 @@ jobs:
           cache: npm
       - uses: astral-sh/setup-uv@v5
         with:
-          version: "0.9.26"
+          version: "0.13.5"
           python-version: "3.12"
           enable-cache: true
           cache-dependency-glob: backend/uv.lock

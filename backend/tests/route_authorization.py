@@ -405,6 +405,8 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     ("DELETE", f"{V1}/connectors/{{connector_id}}/accounts/{{account_id}}"): Expectation(
         403, f"{V1}/connectors/google-workspace/accounts/0123456789abcdef"),
     ("GET", f"{V1}/connectors/{{connector_id}}/assets"): Expectation(403, f"{V1}/connectors/google-workspace/assets"),
+    ("POST", f"{V1}/connectors/{{connector_id}}/accounts/{{account_id}}/picker-link"): Expectation(
+        403, f"{V1}/connectors/google-workspace/accounts/0123456789abcdef/picker-link"),
     ("POST", f"{V1}/connectors/{{connector_id}}/enable"): Expectation(
         403, f"{V1}/connectors/servicedesk/enable",
         {"expected_template_version": 1, "manifest_digest": "sha256:x", "tools": ["lookup_ticket"]}),
@@ -431,6 +433,14 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         404, f"{V1}/connectors/my/google-personal/accounts/0123456789abcdef", reason=(
             "404: owner rule S2 cho phép tự ngắt một tài khoản cá nhân của chính mình; 'google-personal' chưa có "
             "trong danh mục của môi trường test → che tồn tại.")),
+    ("POST", f"{V1}/connectors/my/{{connector_id}}/accounts/{{account_id}}/picker-link"): Expectation(
+        404, f"{V1}/connectors/my/google-personal/accounts/0123456789abcdef/picker-link", reason=(
+            "404: owner rule S2 cho phép tự mở trang chọn file cho tài khoản cá nhân của chính mình; "
+            "'google-personal' chưa có trong danh mục của môi trường test → che tồn tại.")),
+    ("GET", f"{V1}/connectors/my/{{connector_id}}/assets"): Expectation(
+        404, f"{V1}/connectors/my/google-personal/assets", reason=(
+            "404: owner rule S2 — tài sản của tài khoản cá nhân của chính mình (identity.read); 'google-personal' "
+            "chưa có trong danh mục của môi trường test → che tồn tại.")),
     ("DELETE", f"{V1}/connectors/my/{{connector_id}}/account"): Expectation(
         404, f"{V1}/connectors/my/google-personal/account", reason=(
             "404: owner rule S2 cho phép tự ngắt tài khoản của chính mình; 'google-personal' chưa có trong danh "

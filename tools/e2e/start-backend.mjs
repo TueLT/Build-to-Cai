@@ -177,6 +177,8 @@ writeFileSync(directoryPath, [
   '    max_output_chars: 30000',
   // Spec 039: phạm vi thư mục theo agent (connector_scopes) gửi trong header của server Google.
   '    resource_scope: {kind: folders, header: X-Cai-Allowed-Folders}',
+  // Spec 131 §5: trang chọn file giả của server Google (nút "Chọn file cho cAI").
+  '    picker: true',
   // Spec 032: tài khoản Google riêng của từng người (cùng server fake); Spec 137: thẻ Kết nối trong hội thoại. Template
   // khởi đầu của org tự đăng ký (Spec 089/098, hành trình J1) bind cả tool ghi Drive cá nhân nên mục này cho phép ghi.
   '  - connector_id: google-personal',
@@ -187,6 +189,7 @@ writeFileSync(directoryPath, [
   '    auth_ref: env:CAI_GOOGLE_MCP_SHARED_TOKEN',
   '    user_oauth: true',
   '    allow_write: true',
+  '    picker: true',
   // Spec 132: một server Meta fake, hai mục tách bằng tool_prefixes.
   '  - connector_id: meta-pages',
   '    name: Facebook Page và Instagram',

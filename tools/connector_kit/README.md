@@ -77,6 +77,14 @@ Chạy: `check_runtime(fake=...)`, `check_bind_host(host)`, rồi `uvicorn.run(c
   mục chỉ bật và gọi được tool của họ mình. Connector có lệnh ghi ra công chúng, chi tiền hay nhắn khách khai thêm
   `human_approval: true` (luật B3: Template không hạ xuống bộ duyệt tự động). Bản xem trước của lệnh chi tiền trả khối
   `spend` (Spec 132 §4) để thẻ duyệt nêu khoản chi. Ví dụ: `tools/mcp_meta`.
+- Trang công khai riêng của connector ngoài đăng nhập (ví dụ trang chọn file Google Picker, Spec 131 §5): thêm đường vào
+  `connector.public_paths` (không cần bearer, như callback OAuth). Luồng nhiều bước dùng state niêm phong của kit với
+  `PendingLogin(purpose="<tên>")`: callback OAuth chỉ tiêu state `login`, state mục đích khác bị từ chối ở callback và
+  màn đồng ý giả; trang của connector `peek` rồi `consume` state của chính mục đích mình, hạn là `sealer.ttl_seconds`.
+  Ví dụ: `tools/mcp_google/google_picker.py`.
+- Tài sản của tài khoản (Page, tài khoản quảng cáo, file đã chọn…): `ConnectorApp(assets={product: lister})`, lister
+  nhận phiên tài khoản và `kind`. `/admin/assets` nhận `subject` cho tài khoản cá nhân; chỉ lần đọc không lọc `kind`
+  mới cập nhật bản tài sản cache (`assets_count` trong `/admin/accounts`).
 
 ## Biến môi trường
 

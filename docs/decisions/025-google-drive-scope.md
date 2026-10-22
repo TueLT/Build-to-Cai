@@ -51,7 +51,9 @@ Chọn **C**.
 1. **Hồ sơ scope** của server Google (`CAI_GOOGLE_DRIVE_SCOPE`):
    - `picked` (mặc định khi trang chọn file ở điểm 2 có mặt, Spec 131 phần 2; trước đó mặc định vẫn là `full` để không
      đổi hành vi khi chưa có cách chọn file): đọc `drive.file`, `spreadsheets.readonly`, `calendar.readonly`; ghi
-     `spreadsheets`, `calendar.events` (`drive.file` đã có).
+     `spreadsheets`, `calendar.events` (`drive.file` đã có). "Có mặt" nghĩa là server chạy OAuth thật và có đủ
+     `CAI_GOOGLE_PICKER_API_KEY` + `CAI_GOOGLE_PICKER_APP_ID`; đặt `CAI_GOOGLE_DRIVE_SCOPE` thì giá trị đặt luôn thắng
+     (Spec 131 §4; quyết định theo sự chấp thuận chung của owner ngày 21/10).
    - `full`: như trước (`drive.readonly` thêm vào nhóm đọc). Chỉ bật khi deployment không cần CASA (app Internal, hoặc
      khách hàng là tổ chức Workspace mà admin đã tin cậy app) hoặc đã qua CASA.
 2. **Chọn file cho cAI bằng Google Picker** do server Google phục vụ (`/oauth/google/picker`). Trang lấy access token
@@ -77,5 +79,7 @@ Chọn **C**.
 - Đơn xác minh OAuth của owner chỉ còn scope sensitive. Không cần CASA, trừ khi sau này bật `full` cho app public.
 - Thêm cấu hình: một API key cho Picker (giới hạn theo HTTP referrer và Picker API), số project (app id), và origin
   JavaScript của OAuth client gồm origin công khai của server Google. Những việc này ghi trong owner actions bước 6.
+- `drive_search` mô tả giới hạn của `drive.file` ở mọi hồ sơ (kiểm drift lúc gọi chỉ xét `inputSchema` và
+  `destructiveHint`, không xét mô tả: Spec 130 §9.5, `backend/integrations/mcp_gateway.py`).
 - Thread bước 7 (Spec 163/164/047) dựa trên quyết định này: thư mục Drive của org đi qua danh sách đã chọn (tài sản
   của tài khoản, `GET /connectors/{id}/assets`), không gõ id tay.

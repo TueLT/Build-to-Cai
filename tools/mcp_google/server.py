@@ -154,6 +154,8 @@ from google_backend import (  # noqa: E402 — module cùng thư mục
     GoogleApiBackend, ServiceAccountToken, check_calendar_id, check_event_id, check_file_id, column_letters,
 )
 from folders import ALLOWED_FOLDERS_HEADER, AncestryCache, FolderScope, parse_allowed_folders  # noqa: E402
+from google_picker import (  # noqa: E402
+    PickedView, PickerKeys, keys_from_env, origin_of, picked_assets, picked_of, register_picker)
 from sheet_layout import LEGEND, header_rows_at, outline, render_html  # noqa: E402
 from sheet_writes import (  # noqa: E402
     MAX_APPEND_ROWS, MAX_DELETE_ROWS, MAX_FORMAT_CELLS, MAX_INSERT_ROWS, MAX_NOTE_CHARS, MAX_UPDATE_CELLS,
@@ -300,10 +302,12 @@ class KitWorkspace(Workspace):
 
     mode = "oauth"
 
-    def __init__(self, manager: AccountManager, client: ProviderClient, *, profile: str = DEFAULT_PROFILE) -> None:
+    def __init__(self, manager: AccountManager, client: ProviderClient, *, profile: str = DEFAULT_PROFILE,
+                 picker: PickerKeys | None = None) -> None:
         self.manager = manager
         self.client = client
         self.profile = profile
+        self.picker_keys = picker
 
     @property
     def fake_consent(self) -> SimConsent | None:
@@ -326,6 +330,11 @@ class KitWorkspace(Workspace):
 
         opener = KitOpener(self.client, on_ok=lambda: manager.note_ok(session.key), on_error=on_error)
         return GoogleApiBackend(StaticToken(session.token or ""), opener=opener)
+
+    def picker_source(self, session: AccessSession, org_id: str, subject: str | None) -> Any:
+        """Backend kiểm mục vừa chọn bằng Google Picker: chế độ thật = backend của tài khoản (Google đã cấp file cho
+        app khi người dùng chọn)."""
+        return self.backend(session, org_id, subject)
 
     def backend_for(self, org_id: str | None, subject: str | None = None, *, write: bool = False,
                     account: str | None = None) -> Any:
@@ -356,6 +365,7 @@ class FakeWorkspace(KitWorkspace):
         super().__init__(AccountManager(product, self.provider, MemoryVault(), StateSealer()), client, profile=profile)
         self.data = FakeBackend()
         self._user_data: dict[tuple[str, str], FakeBackend] = {}
+        self._created: dict[str, set[str]] = {}  # hồ sơ `picked`: file cAI tạo, theo tài khoản
         self._lock = threading.Lock()
 
     @property
@@ -367,12 +377,22 @@ class FakeWorkspace(KitWorkspace):
         self.provider.config = dataclasses.replace(self.provider.config, authorize_url=f"{origin}/oauth/fake-consent",
                                                    redirect_uri=f"{origin}/oauth/callback")
 
-    def backend(self, session: AccessSession, org_id: str, subject: str | None) -> Any:
-        self.manager.note_ok(session.key)
+    def picker_source(self, session: AccessSession, org_id: str, subject: str | None) -> Any:
+        """Picker giả: mục vừa chọn chưa nằm trong `picked`, nên kiểm trên dữ liệu đầy đủ của tài khoản."""
         if subject is None:
             return self.data
         with self._lock:
             return self._user_data.setdefault((org_id, subject), FakeBackend())
+
+    def backend(self, session: AccessSession, org_id: str, subject: str | None) -> Any:
+        self.manager.note_ok(session.key)
+        data = self.picker_source(session, org_id, subject)
+        if self.profile != "picked":
+            return data
+        # `drive.file` giả: chỉ thấy mục đã chọn bằng Picker và file cAI tạo (Google tự giới hạn ở chế độ thật).
+        with self._lock:
+            created = self._created.setdefault(session.key, set())
+        return PickedView(data, picked_of(self.manager.vault.get(session.key)), created)
 
     def revoke_all(self) -> None:
         """Google giả thu hồi mọi token (người dùng đổi mật khẩu, gỡ quyền app): lời gọi sau gặp `invalid_grant`."""
@@ -485,7 +505,8 @@ def build_connector(workspace: KitWorkspace, token: str, *, return_url: str = DE
     `/oauth/callback` cho redirect URI đã đăng ký), màn đồng ý giả ở chế độ fake, sổ chống trùng dùng chung."""
     connector = ConnectorApp(name="cai-google-workspace", version="2.0.0", products={PRODUCT_ID: workspace.manager},
                              token=token, return_url=return_url, fake=workspace.fake_consent,
-                             ledger=ledger or ledger_from_env(), slug="google", log_prefix="[mcp-google]")
+                             ledger=ledger or ledger_from_env(), slug="google", log_prefix="[mcp-google]",
+                             assets={PRODUCT_ID: picked_assets(workspace.manager)})
     cache = cache or AncestryCache()
 
     def call_of(ctx: Context, personal: bool) -> CallContext:
@@ -525,6 +546,11 @@ def build_connector(workspace: KitWorkspace, token: str, *, return_url: str = DE
     connector.register_list_accounts("google_list_accounts", PRODUCT_ID)
     connector.register_list_accounts("personal_google_list_accounts", PRODUCT_ID, personal=True)
     _freebusy_route(connector.server, workspace)
+    # Spec 131 §5: trang Google Picker trên chính server (đường `/oauth/google/*` công khai như callback).
+    config = lambda: workspace.manager.provider.config  # noqa: E731 — chế độ fake đổi origin lúc chạy (set_origin)
+    register_picker(connector, workspace, workspace.picker_keys,
+                    fake_files=workspace.data.all_items if isinstance(workspace, FakeWorkspace) else None,
+                    client_id=lambda: config().client_id, origin=lambda: origin_of(config().redirect_uri))
     return connector
 
 
@@ -590,7 +616,10 @@ def register_drive_search(server: MCPServer, fetch: FetchFn, scope: ScopeFn) -> 
         @server.tool(name=_tool_name("drive_search", personal),
                      description=f"Tìm file trên Google Drive {where} mà tài khoản Google xem được, theo tên hoặc "
                                   "nội dung. Trả tên, mime type, file_id, modified_time, link và source_id. Tool bị "
-                                  "giới hạn thư mục chỉ tìm trong các thư mục được phép (kể cả thư mục con).",
+                                  "giới hạn thư mục chỉ tìm trong các thư mục được phép (kể cả thư mục con). Tài "
+                                  "khoản chỉ cấp quyền theo file (drive.file) chỉ thấy file và thư mục đã chọn cho cAI "
+                                  "cùng file cAI tạo: không thấy file thì có thể file chưa được chọn (người dùng bấm "
+                                  "Chọn file cho cAI ở trang Kết nối).",
                      annotations=READ_ONLY)
         def impl(
             query: Annotated[str, Field(min_length=1, max_length=200, description="Từ khóa tìm trong tên/nội dung file")],
@@ -1592,7 +1621,9 @@ def _repo_path(raw: str, default: Path) -> Path:
 
 
 def workspace_from_env(mode: str, *, port: int = DEFAULT_PORT, key_file: str | None = None) -> Workspace:
-    profile = scope_profile()
+    picker = keys_from_env() if mode == "oauth" else None
+    # ADR 025: có Google Picker thì mặc định `picked` (chỉ `drive.file`); chưa có thì `full` như phần 1.
+    profile = scope_profile(picker=picker is not None)
     if mode == "fake":
         return FakeWorkspace(f"http://127.0.0.1:{port}", profile=profile)
     if mode == "service_account":
@@ -1614,7 +1645,7 @@ def workspace_from_env(mode: str, *, port: int = DEFAULT_PORT, key_file: str | N
     legacy = _repo_path(os.environ.get(STORE_FILE_ENV, "").strip(), DEFAULT_STORE_FILE)
     if legacy.is_file():
         import_legacy_store(legacy, _required(STORE_KEY_ENV), manager)
-    return KitWorkspace(manager, client, profile=profile)
+    return KitWorkspace(manager, client, profile=profile, picker=picker)
 
 
 def backend_from_env(*, fake: bool = False, key_file: str | None = None) -> Any:
@@ -1711,8 +1742,10 @@ def main() -> None:
     if mode == "fake":
         print("[mcp-google] chế độ fake: dữ liệu tổng hợp + OAuth giả, không gọi Google", file=sys.stderr)
     else:
-        print(f"[mcp-google] chế độ {mode}; hồ sơ scope Drive {scope_profile()}; trang trả về sau khi kết nối: "
-              f"{return_url}", file=sys.stderr)
+        profile = workspace.profile if isinstance(workspace, KitWorkspace) else scope_profile()
+        picker = "có" if isinstance(workspace, KitWorkspace) and workspace.picker_keys else "chưa cấu hình"
+        print(f"[mcp-google] chế độ {mode}; hồ sơ scope Drive {profile}; Google Picker {picker}; trang trả về sau khi "
+              f"kết nối: {return_url}", file=sys.stderr)
     uvicorn.run(build_app(workspace, token, return_url=return_url), host=args.host, port=args.port,
                 log_level="warning")
 
