@@ -3678,3 +3678,57 @@ flowchart LR
 
 - Mỗi thông báo một email (chưa gom); trễ theo deployment, chưa theo người.
 - Một worker leader gửi tuần tự (50 người mỗi vòng 15 giây).
+
+## 66. Agent dùng tài khoản riêng của người hỏi khi người đó cho phép (Spec 164, migration 0095)
+
+[Spec 164](../specs/164-acting-as-the-person.md). North-star AG-13 (một agent cho cả đội, mỗi người tự quyết agent dùng tài
+khoản của mình).
+
+```mermaid
+flowchart LR
+  subgraph Run["Run của người hỏi"]
+    toolcall["Lời gọi tool binding account: user, directory:id"]
+  end
+  toolcall --> gw["McpToolGateway: quyền, subject = initiator"]
+  gw -->|"consent_of(run, agent, connector, subject)"| chk["runner.consent_checker"]
+  chk --> db[("connector_consents: always (agent hoặc mọi agent), once (hội thoại, 30 phút)")]
+  chk -->|"once chưa dùng: gắn request_id của lượt"| db
+  gw -->|"không được"| deny["user_consent_required + connection_needed reason consent; không gọi server"]
+  gw -->|"được"| server["MCP server, X-Cai-Subject-Id"]
+  deny --> card["Web: ConsentCard dưới câu trả lời (chỉ người hỏi)"]
+  card -->|"POST /connectors/my/id/consents"| db
+  settings["Cài đặt › Kết nối: Agent được dùng tài khoản của bạn"] -->|"GET, DELETE /connectors/my/consents"| db
+```
+
+- **Gateway.** `McpToolGateway(consent_of=...)`: sau khi có subject của binding `account: user` có `directory_id`, chưa có
+  đồng ý → `ToolCallError.code = user_consent_required`, limitation `CONSENT_NOTE`, `ConnectionNeeded(reason="consent",
+  agent_id, agent_name)`, audit `tool_call` `deny`; không dựng kết nối tới server. Chỉ runner của agent truyền
+  `consent_of` (`harness/coordination/runner.py: consent_checker`); làm mới thẻ HTML (Spec 068) không kiểm.
+- **Đồng ý** (`persistence/connector_consents.py`). `always`: tới khi thu hồi, `agent_id` NULL = mọi agent. `once`: gắn hội
+  thoại, hết hạn sau `ONCE_TTL` (30 phút); lượt đầu tiên do chính người đó gửi sau khi cho phép trong hội thoại đó (không
+  phải lượt của routine, `routine_occurrences.request_id`) nhận nó (`request_id`), cả cây run của lượt dùng tiếp. Lượt của
+  run con lấy theo run cha tới run gốc. Nhận bằng `UPDATE ... WHERE consent_id = (SELECT ... FOR UPDATE SKIP LOCKED)`.
+- **API** (`api/connector_consents.py`, `task_services/connector_consents.py`). `GET /connectors/my/consents?conversation_id=`
+  (`items` = `always`; `once` = đồng ý một lần trong hội thoại, có `used`), `POST /connectors/my/{id}/consents`
+  (Idempotency-Key; `always` trùng trả dòng có sẵn), `DELETE /connectors/my/consents/{consent_id}` (204), `DELETE
+  /connectors/my/consents` (200, số đã thu hồi). Owner rule S2 (`identity.read` / `identity.link` trên chính caller); audit
+  `connector.consent_granted` / `connector.consent_revoked` (lý do `<scope>_<agent|all>`).
+- **Duyệt.** Việc ghi bằng tài khoản riêng chỉ chính chủ duyệt: phiếu effect có `approver_ref = run.initiator_id` = subject,
+  `decide` từ chối người khác (`actor_not_approver`). Không thêm code; `test_meeting_flow.py` giữ điều đó.
+- **Web.** `ConsentCard.tsx` (`consentNeeds`, `consentAnswered`; `ConnectCards` vẽ kèm, `connectionNeeds` bỏ dòng consent):
+  Chỉ lần này / Luôn cho phép agent / Luôn cho phép mọi agent; chưa có tài khoản dùng được → Kết nối và cho phép (ghi đồng ý
+  rồi mở cửa sổ `cai-connect`); xong → Làm tiếp; Bỏ qua không lưu. `MyConsents.tsx` ở Cài đặt › Kết nối. i18n
+  `connections.consent.*`.
+- **Dữ liệu.** Migration 0095: bảng `connector_consents` (RLS theo org, FK cùng org tới `principals`, unique một phần cho
+  `always`, check `once` có hội thoại, agent, hạn).
+- **Test.** `tests/unit/test_mcp_subject_account.py` (gateway), `tests/integration/test_connector_consents_flow.py` (API,
+  run thật, quy tắc nhận `once`), `test_meeting_flow.py` (chỉ chính chủ duyệt), `ConsentCard.test.tsx`, E2E
+  `tests/e2e/consent-card.spec.ts` (`model-scripts/consent-card.json`); test của luồng trước Spec 164 dùng
+  `tests/db_support.py: personal_accounts_allowed`.
+
+### Hạn chế
+
+- Thẻ không đồng bộ giữa các tab đang mở; tải lại trang thì thẻ đã trả lời không vẽ lại.
+- Bỏ qua không lưu: tải lại trang thì thẻ của lượt đó hiện lại.
+- Routine chạy không người cần đồng ý `always` trước (không ai đồng ý hộ lúc không có người).
+- Thẻ ở lượt của routine vẫn có "Chỉ lần này" (chỉ dùng cho lượt nhắn tới của người đó, không cho lần chạy sau của routine).

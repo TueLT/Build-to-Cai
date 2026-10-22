@@ -633,11 +633,12 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       </div>
     );
   };
-  /* Spec 137 (AP-4): lời gọi tool của lượt (cả agent con) cần tài khoản connector → thẻ "Kết nối" dưới câu trả lời; "Làm
-     tiếp" gửi agent đã trả lời một câu nhờ làm tiếp như gõ ở ô soạn. */
+  /* Spec 137 (AP-4): lời gọi tool của lượt (cả agent con) cần tài khoản connector → thẻ "Kết nối" dưới câu trả lời (Spec
+     164: thẻ "Cho phép" khi người hỏi chưa cho agent dùng tài khoản riêng); "Làm tiếp" gửi agent đã trả lời một câu nhờ
+     làm tiếp như gõ ở ô soạn. */
   const connectCards = (run: RunView, agentId?: string) => (
     <ConnectCards items={activityByRun[run.run_id] ?? NO_ITEMS} devUser={currentPersona.id}
-      requester={requestIndex.byRun.get(run.run_id)?.requester_id}
+      requester={requestIndex.byRun.get(run.run_id)?.requester_id} conversationId={conversation?.conversation_id}
       onContinue={agentId ? (prompt) => assignFromCard(agentId, prompt) : undefined} />
   );
   /* Kế hoạch (Spec 042): tin kế hoạch nằm theo dòng thời gian, tại chỗ tin kế hoạch (thay cho tin lặp các bước). Spec 062

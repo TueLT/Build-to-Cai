@@ -29,6 +29,7 @@ from openai import OpenAI
 from sqlalchemy import select
 from governance.auth.actions import Action, ResourceType
 from governance.crypto import envelope_from_env
+from persistence import connector_consents as consents
 from persistence.orgs import root_org
 from persistence.provider_keys import CACHE_SECONDS, ProviderKeyring
 from persistence.usage_ledger import UsageLedger
@@ -630,12 +631,14 @@ def tool_gateway(engine, template, guard, files=None) -> McpToolGateway:
     """Gate `tool.execute` cho tool connector của Template version run đã pin (Spec 012 §4).
 
     `files`: kho file của run cho binding `result: file` (Spec 024 §2). `subject_of`: run_id → initiator, cho
-    binding `account: user` (Spec 032) — server chọn token cá nhân theo requester."""
+    binding `account: user` (Spec 032) — server chọn token cá nhân theo requester; `consent_of`: người đó đã cho agent
+    dùng tài khoản riêng chưa (Spec 164, đồng ý theo org của Template, space có đồng ý riêng)."""
     with engine.connect() as conn:
         connection = root_org(conn, template.org_id)  # Spec 087 §8: space dùng tài khoản kết nối của org gốc
     # Spec 052 B2: memo kết quả tool đọc trong một request (công tắc theo tool ở danh mục connector).
     return McpToolGateway(template, permits=guard.permits, audit=PgToolCallAudit(engine), files=files,
-                          subject_of=run_initiator_of(engine), memos=PgToolMemos(engine), connection_org=connection)
+                          subject_of=run_initiator_of(engine), memos=PgToolMemos(engine), connection_org=connection,
+                          consent_of=consent_checker(engine, template.org_id))
 
 
 def source_catalog_for(engine, template, agent_names: dict[str, str]):
@@ -669,6 +672,18 @@ def run_initiator_of(engine):
             return conn.execute(select(runs.c.initiator_id).where(runs.c.run_id == run_id)).scalar()
 
     return subject_of
+
+
+def consent_checker(engine, org_id: str):
+    """Spec 164: (run_id, agent_id, connector_id, subject_id) → subject đã đồng ý cho agent dùng tài khoản riêng chưa.
+    Đồng ý `once` chưa dùng được gắn vào lượt của run ngay trong lần kiểm (transaction riêng)."""
+
+    def consent_of(run_id: str, agent_id: str, connector_id: str, subject_id: str) -> bool:
+        with engine.begin() as conn:
+            return consents.allowed(conn, org_id=org_id, principal_id=subject_id, connector_id=connector_id,
+                                    agent_id=agent_id, turn=consents.turn_of_run(conn, run_id))
+
+    return consent_of
 
 
 def template_cards_for(engine, template, org_id: str, version: int):

@@ -2085,3 +2085,27 @@ org_exports = Table(
     Index("ix_org_exports_status_created_seq", "status", "created_seq",
           postgresql_where=text("status IN ('queued', 'running', 'ready')")),
 )
+
+# Spec 164 §1: đồng ý của một người cho agent dùng tài khoản riêng (binding `account: user`) của connector. `agent_id`
+# null = mọi agent. `once`: gắn hội thoại, hết hạn `expires_at`, lượt đầu tiên của chính người đó dùng thì ghi `request_id`.
+CONNECTOR_CONSENT_SCOPES = ("once", "always")
+connector_consents = Table(
+    "connector_consents", metadata,
+    Column("consent_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("principal_id", Text, nullable=False),
+    Column("connector_id", Text, nullable=False),
+    Column("agent_id", Text),
+    Column("scope", Text, nullable=False),
+    Column("conversation_id", Text),
+    Column("request_id", Text),
+    Column("expires_at", TIMESTAMP(timezone=True)),
+    _created(),
+    CheckConstraint(_in("scope", CONNECTOR_CONSENT_SCOPES), name="scope"),
+    CheckConstraint("scope <> 'once' OR (conversation_id IS NOT NULL AND agent_id IS NOT NULL AND expires_at IS NOT NULL)",
+                    name="once_has_conversation"),
+    _same_org_fk(["principal_id"], "principals", ["principal_id"]),
+    Index("ix_connector_consents_org_id_principal_id", "org_id", "principal_id"),
+    Index("uq_connector_consents_always", "org_id", "principal_id", "connector_id", text("coalesce(agent_id, '')"),
+          unique=True, postgresql_where=text("scope = 'always'")),
+)

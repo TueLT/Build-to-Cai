@@ -458,6 +458,18 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         404, f"{V1}/connectors/my/google-personal/account", reason=(
             "404: owner rule S2 cho phép tự ngắt tài khoản của chính mình; 'google-personal' chưa có trong danh "
             "mục của môi trường test → che tồn tại.")),
+    # --- Đồng ý cho agent dùng tài khoản riêng (Spec 164): owner rule S2 như tài khoản cá nhân ---
+    ("GET", f"{V1}/connectors/my/consents"): Expectation(200, f"{V1}/connectors/my/consents", reason=(
+        "200: owner rule S2 — ai cũng xem đồng ý của chính mình (identity.read trên principal của mình); chưa có → rỗng.")),
+    ("POST", f"{V1}/connectors/my/{{connector_id}}/consents"): Expectation(
+        404, f"{V1}/connectors/my/google-personal/consents", {"agent_id": None, "scope": "always"}, reason=(
+            "404: owner rule S2 cho phép tự đồng ý cho agent dùng tài khoản của chính mình; 'google-personal' chưa có "
+            "trong danh mục của môi trường test → che tồn tại.")),
+    ("DELETE", f"{V1}/connectors/my/consents/{{consent_id}}"): Expectation(
+        404, f"{V1}/connectors/my/consents/ccon_{'0' * 32}", reason=(
+            "404: owner rule S2 — chỉ thu hồi đồng ý của chính mình; đồng ý không có (hoặc của người khác) → che tồn tại.")),
+    ("DELETE", f"{V1}/connectors/my/consents"): Expectation(200, f"{V1}/connectors/my/consents", reason=(
+        "200: owner rule S2 — thu hồi mọi đồng ý của chính mình; chưa có thì không xóa gì (revoked = 0).")),
     # --- Corpus nguồn Drive (Spec 032 §1): connector.manage trên org của viewer, kiểm trước khi đọc Template ---
     ("GET", f"{V1}/corpora"): Expectation(403, f"{V1}/corpora"),
     ("POST", f"{V1}/corpora/{{corpus_id}}/refresh"): Expectation(403, f"{V1}/corpora/handbook/refresh"),

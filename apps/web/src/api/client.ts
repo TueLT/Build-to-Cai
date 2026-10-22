@@ -1006,6 +1006,22 @@ export const startMyAccountLink = (id: string, options: CallOptions, accountId?:
 /** Ngắt tài khoản cá nhân của chính mình: server thu hồi token với Google rồi xóa bản ghi. */
 export const deleteMyAccount = (id: string, options: CallOptions) =>
   request<MyAccountUnlinkReceipt>(`/connectors/my/${encodeURIComponent(id)}/account`, { ...options, method: 'DELETE' });
+// Spec 164: đồng ý cho agent dùng tài khoản riêng của chính mình (thẻ "Cho phép", Cài đặt › Kết nối).
+export type ConnectorConsentView = Schemas['ConnectorConsentView'];
+export type ConnectorConsentsView = Schemas['ConnectorConsentsView'];
+export type ConsentScope = ConnectorConsentView['scope'];
+/** `always` của tôi; có `conversationId` thì thêm đồng ý "một lần" của tôi trong hội thoại đó. */
+export const listMyConsents = (options: CallOptions & { conversationId?: string }) =>
+  request<ConnectorConsentsView>('/connectors/my/consents', { ...options, query: { conversation_id: options.conversationId } });
+/** `agentId` null = mọi agent (chỉ `always`); `once` cần `conversationId` của thẻ. */
+export const grantMyConsent = (connectorId: string, body: Schemas['GrantConsentCommand'], options: CallOptions) =>
+  request<ConnectorConsentView>(`/connectors/my/${encodeURIComponent(connectorId)}/consents`,
+    { ...options, method: 'POST', body });
+/** Thu hồi một đồng ý (204), hoặc mọi đồng ý của tôi khi không có `consentId` (trả số đã thu hồi). */
+export const revokeMyConsent = (consentId: string | null, options: CallOptions) =>
+  request<Schemas['ConsentsRevokedView'] | void>(
+    consentId ? `/connectors/my/consents/${encodeURIComponent(consentId)}` : '/connectors/my/consents',
+    { ...options, method: 'DELETE' });
 
 // --- Dashboard quản trị chỉ đọc (Spec 013): cần admin.view trên org; chỉ metadata ---
 

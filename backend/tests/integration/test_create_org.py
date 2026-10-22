@@ -87,8 +87,8 @@ def test_new_org_admin_has_the_assistant_and_can_build_from_scratch(api, engine,
     other = client.get("/api/v1/agents", headers=headers("user-sample-admin")).json()["items"]
     assert ASSISTANT not in {a["agent_id"] for a in other}
 
-    # Admin chat với trợ lý: model nhận tool Drive cá nhân; admin chưa liên kết Google thì tool trả
-    # account_not_connected (không fallback tài khoản org) và run vẫn xong.
+    # Admin chat với trợ lý: model nhận tool Drive cá nhân; admin chưa cho trợ lý dùng tài khoản Google riêng (Spec 164)
+    # thì tool không gọi server, trả user_consent_required (không fallback tài khoản org) và run vẫn xong.
     StarterModel.contexts = []
     monkeypatch.setattr(runner, "OpenAIModelPort", StarterModel)
     conversation = client.post("/api/v1/conversations", json={"target_agent_id": ASSISTANT}, headers=headers(ADMIN))
@@ -103,8 +103,9 @@ def test_new_org_admin_has_the_assistant_and_can_build_from_scratch(api, engine,
     # `tools` của context là tool connector (built-in quản trị đi theo protocol; `administers_template` ở trên đã kiểm).
     assert {tool.tool_id for tool in first.tools} == {"personal_drive_search", "personal_drive_list", "personal_drive_read",
                                                        "personal_drive_export_text"}
-    (error,) = [result.error for result in last.tool_results if result.error]
-    assert "account_not_connected" in error.message
+    (failed,) = [result for result in last.tool_results if result.error]
+    assert failed.error.code == "user_consent_required"
+    assert (failed.connection_needed.reason, failed.connection_needed.agent_id) == ("consent", ASSISTANT)
 
     # Chạy lại: không bao giờ seed đè Template admin đã dựng; `--skip-existing` (dev:all) thoát 0.
     assert org_cli("--org", ORG, "--admin", ADMIN, "--admin-name", "Quản trị thử") == 1
