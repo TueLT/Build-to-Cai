@@ -13,6 +13,7 @@ Dữ liệu tổng hợp; không gọi model/network thật.
 """
 
 import json
+import re
 from datetime import timedelta
 
 import httpx
@@ -30,6 +31,7 @@ from test_effect_routing import (  # noqa: F401  (fixture `api`)
 )
 
 EFFECT, TOOL = "update_ticket_status", "update_desk_ticket"
+BUDGET_LINE = re.compile(r"Ngân sách còn lại \(platform tính\): [^\"\\]*")
 
 
 class Crash(BaseException):
@@ -134,8 +136,8 @@ def test_run_on_the_fallback_resumes_there_after_a_crash_and_writes_once(flow, e
     # Lượt chạy lại dựng đúng request bị gián đoạn từ checkpoint; chỉ dòng ngân sách của cả yêu cầu khác: budget cây
     # (PostgreSQL) đã tính lời gọi bị gián đoạn (provider có thể đã tính tiền), checkpoint của run thì chưa.
     before, after = (json.dumps(sent.body, ensure_ascii=False) for sent in (interrupted, retried))
-    assert "cả yêu cầu còn 46/48 lượt" in before
-    assert after == before.replace("cả yêu cầu còn 46/48 lượt", "cả yêu cầu còn 45/48 lượt")
+    assert "cả yêu cầu còn 46/48 lượt" in before and "cả yêu cầu còn 45/48 lượt" in after
+    assert BUDGET_LINE.sub("", after) == BUDGET_LINE.sub("", before)  # giây còn lại cũng có thể đổi giữa hai lần
     assert retried.body["messages"][: len(first.body["messages"])] == first.body["messages"]
     added = retried.body["messages"][len(first.body["messages"]):]
     assert [block["type"] for block in added[0]["content"]] == ["tool_use"]
