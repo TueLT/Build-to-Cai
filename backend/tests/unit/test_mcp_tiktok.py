@@ -12,6 +12,7 @@ import urllib.parse
 import httpx2
 import pytest
 
+from domain.payload_schema import schema_issues
 from tests.connector_support import TOOLS, admin_headers, connect, list_tools, load_tool_module, mcp_call, redirect_query
 
 from connector_kit import errors  # noqa: E402 — sys.path do connector_support thêm
@@ -114,6 +115,8 @@ def test_tools_are_prefixed_by_product_and_annotated(fake):
     for name, tool in tools.items():
         assert tool.annotations.read_only_hint is (name not in writes), name
         assert all("default" not in spec for spec in tool.input_schema.get("properties", {}).values()), name
+        # Tập con JSON Schema cAI nhận (không thì tool không bật được: `unsupported_schema`).
+        assert schema_issues(tool.input_schema) == [], name
     for name in writes - {"tiktok_upload_draft"}:
         assert tools[name].annotations.open_world_hint is True, name  # công khai / tiêu tiền → người duyệt
     assert tools["tiktok_upload_draft"].annotations.open_world_hint is False  # bản nháp riêng trong hộp thư

@@ -20,13 +20,11 @@ import itertools
 import json
 import secrets
 import time
-import urllib.parse
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from connector_kit.errors import ConnectorError
-from connector_kit.fetch import FetchedFile, SafeFetcher, sniff
+from connector_kit.fetch import FakeMediaFetcher  # noqa: F401  (dùng chung với server và test qua module này)
 from connector_kit.http import HttpRequest, HttpResponse
 from connector_kit.simulator import Fault, SimIdentity, SimResponse, SimulatedApi, route
 
@@ -733,35 +731,3 @@ class TikTokSim(SimulatedApi):
                 row["dimensions"]["stat_time_day"] = f"{query.get('start_date')} 00:00:00"
             rows.append(row)
         return ads_ok(self._page(rows, query))
-
-
-# --- File media giả ---
-
-
-class FakeMediaFetcher:
-    """Thay `SafeFetcher` ở chế độ fake: kiểm URL như thật nhưng không gọi mạng, trả file MP4 tổng hợp. `size` trong
-    query của URL chọn kích thước (mặc định 1,5 MB; tối đa 64 MB) để thử tải lên theo đoạn."""
-
-    def __init__(self) -> None:
-        self.fetched: list[str] = []
-
-    def fetch(self, url: str, *, allowed: frozenset[str]) -> FetchedFile:
-        import tempfile
-
-        parts = SafeFetcher.check_url(url)
-        size = int(dict(urllib.parse.parse_qsl(parts.query)).get("size") or 1_500_000)
-        size = max(32, min(size, 64 * 1024 * 1024))
-        head = b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom"
-        kind = sniff(head)
-        if kind not in allowed:
-            raise ConnectorError("invalid_argument", "file không phải định dạng được nhận")
-        handle, path = tempfile.mkstemp(prefix="cai-fake-media-")
-        with open(handle, "wb") as out:
-            out.write(head)
-            remaining = size - len(head)
-            block = b"\x00" * (1024 * 1024)
-            while remaining > 0:
-                out.write(block[:remaining])
-                remaining -= len(block)
-        self.fetched.append(url)
-        return FetchedFile(path, size, str(kind), url)

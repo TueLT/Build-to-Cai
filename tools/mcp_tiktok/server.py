@@ -839,7 +839,8 @@ def build_connector(runtime: TikTokRuntime, token: str, *, return_url: str = DEF
         "sách ngày/trọn đời (không đổi được loại ngân sách). Chạy sau khi người duyệt."), annotations=UPDATE_LIVE)
     def tiktok_ads_update_budget(ctx: Context, object_type: Literal["campaign", "ad_group"],
                                  object_id: Annotated[str, Field(min_length=1, max_length=30)],
-                                 budget: Annotated[float, Field(gt=0)], advertiser_id: AdvertiserArg = "",
+                                 budget: Annotated[float, Field(description="Mức mới (> 0)")],
+                                 advertiser_id: AdvertiserArg = "",
                                  account: AccountArg = ""):
         args = {"advertiser_id": advertiser_id, "object_type": object_type, "object_id": object_id, "budget": budget}
 
@@ -876,6 +877,8 @@ def draft_plan(runtime: TikTokRuntime, args: dict[str, Any]) -> PostPlan:
 
 def budget_target(runtime: TikTokRuntime, session: AccessSession,
                   args: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    if not 0 < float(args.get("budget") or 0) <= 1e12:
+        raise ConnectorError(errors.INVALID_ARGUMENT, "budget phải lớn hơn 0 (đơn vị chính của tiền tệ nhà quảng cáo)")
     advertiser = runtime.advertiser(session, str(args.get("advertiser_id") or ""))
     current = runtime.ads_object(session, str(advertiser["advertiser_id"]), str(args.get("object_type") or ""),
                                  str(args.get("object_id") or ""))
@@ -1086,8 +1089,8 @@ class FakeTikTok:
 def fake_parts(*, clock: Callable[[], float] = time.time, sleep: Callable[[float], None] = lambda seconds: None,
                origin: str = f"http://127.0.0.1:{DEFAULT_PORT}", audited: bool = True, status_polls: int = 1,
                ads_token_shape: str = "long_term") -> tuple[Any, TikTokRuntime]:
-    from tiktok_sim import (FAKE_ADS_APP_ID, FAKE_ADS_SECRET, FAKE_CLIENT_KEY, FAKE_CLIENT_SECRET, VERIFIED_PREFIX,
-                            FakeMediaFetcher, TikTokSim)
+    from connector_kit.fetch import FakeMediaFetcher
+    from tiktok_sim import FAKE_ADS_APP_ID, FAKE_ADS_SECRET, FAKE_CLIENT_KEY, FAKE_CLIENT_SECRET, VERIFIED_PREFIX, TikTokSim
 
     sim = TikTokSim(clock=clock, audited=audited, status_polls=status_polls, ads_token_shape=ads_token_shape)
     client = provider_client(sim, sleep=sleep, jitter=lambda: 0.0)

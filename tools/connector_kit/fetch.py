@@ -223,3 +223,33 @@ class SafeFetcher:
             raise
         finally:
             connection.close()
+
+
+# --- File media giả (chế độ fake của các connector, test) ---
+
+
+class FakeMediaFetcher:
+    """Thay `SafeFetcher` ở chế độ fake: kiểm URL như thật nhưng không gọi mạng, trả file MP4 tổng hợp. `size` trong
+    query của URL chọn kích thước (mặc định 1,5 MB; tối đa 64 MB) để thử tải lên theo đoạn."""
+
+    def __init__(self) -> None:
+        self.fetched: list[str] = []
+
+    def fetch(self, url: str, *, allowed: frozenset[str] = VIDEO_TYPES | IMAGE_TYPES) -> FetchedFile:
+        parts = SafeFetcher.check_url(url)
+        size = int(dict(urllib.parse.parse_qsl(parts.query)).get("size") or 1_500_000)
+        size = max(32, min(size, 64 * 1024 * 1024))
+        head = b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom"
+        kind = sniff(head)
+        if kind not in allowed:
+            raise ConnectorError(errors.INVALID_ARGUMENT, "file không phải định dạng được nhận")
+        handle, path = tempfile.mkstemp(prefix="cai-fake-media-")
+        with open(handle, "wb") as out:
+            out.write(head)
+            remaining = size - len(head)
+            block = b"\x00" * (1024 * 1024)
+            while remaining > 0:
+                out.write(block[:remaining])
+                remaining -= len(block)
+        self.fetched.append(url)
+        return FetchedFile(path, size, str(kind), url)

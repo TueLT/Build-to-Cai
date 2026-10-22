@@ -290,4 +290,16 @@ bật/tắt/đổi ngân sách (giá trị tuyệt đối). Tạo chiến dịch
 
 ## Kết quả review
 
-(điền sau khi chạy suite và browser pass)
+Chạy trong container cloud (Node 22, PostgreSQL 16 local); suite đầy đủ trên laptop của owner chạy khi mở PR.
+
+- `test_mcp_tiktok.py`, `test_mcp_tiktok_contract.py`, `test_connector_fetch.py`, `test_connectors_tiktok.py` (Postgres):
+  58 pass. Suite unit, DB và web trong container xanh.
+- E2E `connections-tiktok.spec.ts` 3/3 pass. Browser pass và ảnh:
+  `/mnt/project-files/reviews/spec-133-tiktok-connector/README.md`.
+- Sửa sau browser pass: "Đích" của thẻ đăng bài lặp username → id ổn định + tên như Meta; chip "Chờ duyệt" ở đầu thẻ
+  duyệt không đổi sau quyết định → thẻ đọc lại yêu cầu duyệt (mọi connector, có unit test); `tiktok_ads_update_budget`
+  không bật được (đối số `budget` sinh `exclusiveMinimum`, ngoài tập con schema của cAI) → kiểm "> 0" trong server, unit
+  test kiểm mọi schema tool bằng `schema_issues`. `FakeMediaFetcher` chuyển vào `connector_kit/fetch.py` để connector
+  khác (Google marketing) dùng chung.
+- Còn lại cho round 2: smoke sống với app và tài khoản thật (owner action T1–T5), ghi lại cassette từ API thật, audit
+  Content Posting (T2) rồi bật `CAI_TIKTOK_APP_AUDITED`.
