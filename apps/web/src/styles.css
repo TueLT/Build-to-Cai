@@ -1352,6 +1352,11 @@ button.entity-chip:hover, button.mention.entity-agent:hover { text-decoration: u
 .conversation.active .title {
   font-weight: 600;
 }
+/* Spec 140 §6 (AC-3): có tin mới chưa xem. */
+.conversation .title.unread {
+  font-weight: 600;
+  color: var(--foreground);
+}
 
 /* Hàng agent expand/collapse trong "Agent & cuộc trò chuyện" */
 .agent-toggle {

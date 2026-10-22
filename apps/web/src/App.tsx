@@ -41,6 +41,8 @@ import { roomConversation } from './components/workspace/RoomParts';
 import { DEV_PERSONAS, sessionPersona } from './api/identities';
 import { DirectoryContext, defaultTargetAgent, readLastTargetAgent, useDirectoryResource } from './api/useDirectory';
 import { PinnedAgentsContext, usePinnedAgentsState } from './api/usePinnedAgents';
+import { HiddenAgentsContext, useHiddenAgentsState } from './api/useHiddenAgents';
+import { useMarkConversationRead } from './api/useMarkConversationRead';
 import { ApprovalModeContext, useApprovalModeState } from './api/useApprovalMode';
 import { clearSession, loadSession, saveSession } from './auth/session';
 import { loadOrg, saveOrg } from './auth/orgSelection';
@@ -489,6 +491,7 @@ function WorkspaceApp({
   const directory = useDirectoryResource(devUser);
   // Agent ghim (Spec 040): một trạng thái chung cho sidebar và màn hội thoại mới.
   const pinnedAgents = usePinnedAgentsState(devUser);
+  const hiddenAgents = useHiddenAgentsState(devUser);
   // Chế độ duyệt (Spec 054): một trạng thái chung cho chip cạnh ô nhập và trang Cài đặt.
   const approvalMode = useApprovalModeState(devUser);
   // Spec 140 D7: ngôn ngữ đã lưu ở tài khoản thắng ngôn ngữ của trình duyệt này (máy mới mở đúng ngôn ngữ đã chọn).
@@ -811,6 +814,17 @@ function WorkspaceApp({
 
   // Prop ổn định cho Sidebar/ShellChrome (React.memo): arrow inline tạo hàm mới mỗi render làm memo vô tác dụng.
   const conversationItems = conversationsResource.data?.items ?? NO_CONVERSATIONS;
+  // Spec 140 §6 (AC-3): đang xem hội thoại thì báo đã đọc tới tin cuối; danh sách còn ghi "chưa đọc" thì tải lại.
+  const conversationItemsRef = useRef(conversationItems);
+  conversationItemsRef.current = conversationItems;
+  const { reload: reloadConversations } = conversationsResource;
+  const onConversationMarked = useCallback((conversationId: string) => {
+    if (conversationItemsRef.current.some((item) => item.conversation_id === conversationId && item.unread)) {
+      reloadConversations();
+    }
+  }, [reloadConversations]);
+  useMarkConversationRead({ devUser, conversationId: conversation?.conversation_id, history,
+    active: currentPage === 'conversation', onMarked: onConversationMarked });
   const startNewConversation = useCallback((agentId?: string) => {
     chat.openConversation(null);
     freshNewEntryRef.current = true;
@@ -959,6 +973,7 @@ function WorkspaceApp({
     <AdminAssistantContext.Provider value={adminAssistant}>
       <DirectoryContext.Provider value={directory}>
         <PinnedAgentsContext.Provider value={pinnedAgents}>
+        <HiddenAgentsContext.Provider value={hiddenAgents}>
           <ApprovalModeContext.Provider value={approvalMode}>
             <WorkspaceStreamContext.Provider value={stream}>
               <EntityChipsProvider devUser={devUser} templateAccess={canViewAdmin}>
@@ -1326,6 +1341,7 @@ function WorkspaceApp({
               </EntityChipsProvider>
             </WorkspaceStreamContext.Provider>
           </ApprovalModeContext.Provider>
+        </HiddenAgentsContext.Provider>
         </PinnedAgentsContext.Provider>
       </DirectoryContext.Provider>
     </AdminAssistantContext.Provider>

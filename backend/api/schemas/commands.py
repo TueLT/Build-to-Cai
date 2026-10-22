@@ -34,6 +34,12 @@ class SubmitFeedbackCommand(CommandModel):
     app_version: Annotated[str, Field(max_length=100)] | None = None
 
 
+class MarkConversationReadCommand(CommandModel):
+    """Spec 140 §6: đã thấy tới tin có `sequence` này (tin cuối đang hiện). Mốc không lùi; lớn hơn tin cuối thì lấy tin cuối."""
+
+    through_sequence: Annotated[int, Field(ge=0)]
+
+
 class SetTypingCommand(CommandModel):
     """Spec 060: báo đang nhập (`true`, FE gửi lại định kỳ khi còn gõ) hoặc thôi nhập (`false`)."""
 

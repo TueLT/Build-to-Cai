@@ -44,6 +44,7 @@ from task_services.model_settings import ModelSettingsServices
 from task_services.provider_keys import ProviderKeyServices
 from task_services.usage import UsageServices
 from task_services.agent_pins import AgentPinServices
+from task_services.agent_sidebar_hidden import AgentSidebarHiddenServices
 from task_services.user_preferences import UserPreferenceServices
 from task_services.agent_activity import AgentActivityServices
 from task_services.human_tasks import HumanTaskServices
@@ -69,6 +70,7 @@ from api.schemas.commands import (
     PauseRequestCommand,
     PostMessageCommand,
     RenameConversationCommand,
+    MarkConversationReadCommand,
     SetTypingCommand,
     ResumeRequestCommand,
     RunGuidanceCommand,
@@ -93,7 +95,7 @@ from api.schemas.configuration import (
     AgentCreationOptions, AgentLifecycleReceipt, CreateAgentCommand, SetAgentStatusCommand,
     ModelSettingsRevisionPage, ModelSettingsView, UpdateModelSettingsCommand,
     ProviderKeysView, SaveProviderKeyCommand, UsageReportView,
-    AgentPinsView, UpdateAgentPinsCommand,
+    AgentPinsView, UpdateAgentPinsCommand, HiddenAgentsView, UpdateHiddenAgentsCommand,
     AgentActivityView,
     MemoryDeletedReceipt, MemoryFileContent, MemoryPage, MemoryWriteCommand,
     UserPreferencesView, UpdateUserPreferencesCommand,
@@ -111,6 +113,7 @@ from api.schemas.views import (
     DebateView,
     PlanView,
     ConversationView,
+    ConversationReadView,
     SandboxExecutionsView,
     RunActivityView,
     DecisionReceipt,
@@ -269,6 +272,23 @@ def set_typing(
     `Idempotency-Key` theo quy ước mọi mutation nhưng không dùng để dedupe: gọi lại chỉ làm mới chỉ báo."""
     services.set_typing(caller, conversation_id=conversation_id, typing=body.typing)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/conversations/{conversation_id}/read",
+    response_model=ConversationReadView,
+    responses=_MUTATION_ERRORS,
+    tags=["conversations"],
+)
+def mark_conversation_read(
+    conversation_id: OpaqueId, body: MarkConversationReadCommand, idempotency_key: IdempotencyKey, caller: Caller,
+    services: Services,
+) -> ConversationReadView:
+    """Spec 140 §6 (AC-3): đã thấy tới tin `through_sequence`; danh sách hội thoại tính `unread` từ mốc này. Quyền như
+    đọc history. Mốc chỉ tăng, quá tin cuối thì lấy tin cuối. Header `Idempotency-Key` theo quy ước mọi mutation nhưng
+    không dùng để dedupe: gọi lại không đổi gì."""
+    return ConversationReadView.model_validate(
+        services.mark_conversation_read(caller, conversation_id=conversation_id, through_sequence=body.through_sequence))
 
 
 @router.delete(
@@ -1141,6 +1161,23 @@ def update_agent_pins(body: UpdateAgentPinsCommand, idempotency_key: Idempotency
     """Lưu đè danh sách ghim (tối đa 5, không trùng); mỗi agent phải qua `agent.execute` (thiếu một → 403, không lưu).
     Lưu đè vốn idempotent: gửi lại cùng danh sách cho cùng kết quả."""
     return AgentPinsView.model_validate(AgentPinServices(services).save(caller, body.agent_ids))
+
+
+# --- Agent ẩn khỏi thanh bên (Spec 140 §6, AG-4) ---
+
+
+@router.get("/hidden-agents", response_model=HiddenAgentsView, responses=_READ_ERRORS, tags=["agents"])
+def get_hidden_agents(caller: Caller, services: Services) -> HiddenAgentsView:
+    """Agent chính viewer đã ẩn khỏi thanh bên (owner rule S2 `preference.read`), theo thứ tự ẩn."""
+    return HiddenAgentsView.model_validate(AgentSidebarHiddenServices(services).get(caller))
+
+
+@router.put("/hidden-agents", response_model=HiddenAgentsView, responses=_MUTATION_ERRORS, tags=["agents"])
+def update_hidden_agents(body: UpdateHiddenAgentsCommand, idempotency_key: IdempotencyKey, caller: Caller,
+                         services: Services) -> HiddenAgentsView:
+    """Lưu đè danh sách agent ẩn (tối đa 100, không trùng; owner rule S2 `preference.write`). Chỉ đổi thanh bên của
+    chính mình, không đổi quyền. Lưu đè vốn idempotent: gửi lại cùng danh sách cho cùng kết quả."""
+    return HiddenAgentsView.model_validate(AgentSidebarHiddenServices(services).save(caller, body.agent_ids))
 
 
 # --- Preference của người dùng (Spec 054 §1) ---

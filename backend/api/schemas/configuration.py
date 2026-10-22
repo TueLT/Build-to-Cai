@@ -748,6 +748,31 @@ class UpdateAgentPinsCommand(CommandModel):
         return value
 
 
+# --- Agent ẩn khỏi thanh bên (Spec 140 §6, AG-4) ---
+
+MAX_HIDDEN_AGENTS = 100
+
+
+class HiddenAgentsView(ContractModel):
+    """Agent chính viewer đã ẩn khỏi nhóm "Agent & cuộc trò chuyện" ở thanh bên, theo thứ tự ẩn (cũ trước)."""
+
+    agent_ids: list[OpaqueId]
+    max_hidden: int
+
+
+class UpdateHiddenAgentsCommand(CommandModel):
+    """PUT: lưu đè cả danh sách agent ẩn; tối đa 100, không trùng; [] = hiện lại hết."""
+
+    agent_ids: list[OpaqueId] = Field(max_length=MAX_HIDDEN_AGENTS)
+
+    @field_validator("agent_ids")
+    @classmethod
+    def _unique(cls, value: list[str]) -> list[str]:
+        if len(set(value)) != len(value):
+            raise ValueError("agent_ids không được trùng")
+        return value
+
+
 # --- Khóa API riêng của org (BYOK, Spec 121 §3) ---
 
 ByokProvider = Literal["openai", "anthropic"]

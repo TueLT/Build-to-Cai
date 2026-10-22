@@ -13,6 +13,7 @@ import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { NoAccessNotice } from '../common/NoAccessNotice';
 import { LoadingRegion, SkeletonList } from '../common/Loading';
 import { SidebarThreadList } from './AgentThreads';
+import { useHiddenAgents } from '../../api/useHiddenAgents';
 import { usePinnedAgents } from '../../api/usePinnedAgents';
 import { isApiError, type ConversationView, type ApiError, type RoomView, type OrgMembership } from '../../api/client';
 import { SidebarRooms } from './RoomParts';
@@ -20,7 +21,7 @@ import { toastApiError, toastWarning } from '../common/Toaster';
 import {
   LayoutGrid, CheckSquare, Users, ChevronDown, ChevronRight, Plus, MessageSquare, ShieldCheck,
   Pin, PinOff, Pause, Ticket, LayoutDashboard, FileCog, LibraryBig, Trash2, PanelLeftClose, PanelLeftOpen, Pencil,
-  Search, Inbox, CircleHelp, AlertCircle,
+  Search, Inbox, CircleHelp, AlertCircle, EyeOff, Eye,
 } from 'lucide';
 import { usePausedSinceLabel } from './pausedSince';
 import { previewText } from './displayText';
@@ -340,6 +341,9 @@ const SidebarView: React.FC<SidebarProps> = ({
   // Agent ghim (Spec 040): lưới thẻ mascot (tên dưới chân) ở đầu mục, theo thứ tự ghim; còn lại là danh sách dòng.
   // Màu mascot theo agent_id: không đổi khi ghim hay khi danh bạ thêm/bớt agent.
   const pinned = usePinnedAgents();
+  // Spec 140 §6 (AG-4): agent người dùng ẩn khỏi thanh bên nằm trong nhóm "Agent đã ẩn" ở cuối mục (không ở thanh thu gọn).
+  const hiddenAgents = useHiddenAgents();
+  const [hiddenOpen, setHiddenOpen] = React.useState(false);
   type AgentRow = { id: string; name: string; isAgent: boolean; color: CaiMascotColor | undefined };
   // Danh sách theo tên hiển thị (A01, A02, … — số theo giá trị, không theo chữ): API trả theo mã agent nên A03 đứng trước A01.
   // Màu theo agent_id nên không đổi khi sắp xếp lại.
@@ -348,8 +352,9 @@ const SidebarView: React.FC<SidebarProps> = ({
   })).sort(compareAgentNames);
   // Agent đứng đầu theo tên (A01, agent điều phối) luôn có mascot lớn hơn khi ghim.
   const leadId = agentRows[0]?.id;
-  const pinnedRows = pinned.pins.flatMap((id) => agentRows.filter((row) => row.id === id));
-  const listRows: AgentRow[] = [...agentRows.filter((row) => !pinned.isPinned(row.id)),
+  const pinnedRows = pinned.pins.flatMap((id) => agentRows.filter((row) => row.id === id && !hiddenAgents.isHidden(row.id)));
+  const hiddenRows = agentRows.filter((row) => hiddenAgents.isHidden(row.id));
+  const listRows: AgentRow[] = [...agentRows.filter((row) => !pinned.isPinned(row.id) && !hiddenAgents.isHidden(row.id)),
     ...(otherConversations.length ? [{ id: '__other__', name: t('nav.otherConversations'), isAgent: false, color: undefined }] : [])];
   const openPinned = pinnedRows.find((row) => row.id === openPinnedId);
   // Vào thẳng một hội thoại (deep link, thông báo): mở nhóm của agent chứa nó (thẻ ghim hoặc dòng) và cuộn mục đó vào tầm
@@ -374,6 +379,10 @@ const SidebarView: React.FC<SidebarProps> = ({
   const conversationsOf = (row: AgentRow) => (row.isAgent
     ? conversations.filter((c) => c.target_agent_id === row.id) : otherConversations)
     .slice().sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const hideAgent = async (agentId: string) => {
+    if (pinned.isPinned(agentId)) await pinned.togglePin(agentId);
+    await hiddenAgents.hide(agentId);
+  };
   // Thanh thu gọn: bấm mascot mở cuộc trò chuyện mới nhất của agent (chưa có thì mở cuộc mới).
   const openLatest = (row: AgentRow) => {
     const latest = conversationsOf(row)[0];
@@ -444,12 +453,22 @@ const SidebarView: React.FC<SidebarProps> = ({
                 onClick={() => onSelectConversation(c)}
                 className={`conversation min-w-0 ${activeConversationId === c.conversation_id && !activeThreadId ? 'active' : ''}`}
               >
-                <MorphIcon icon={c.waiting_reason === 'approval' ? AlertCircle : c.waiting_reason ? CircleHelp : c.paused_at ? Pause
-                  : MessageSquare} size={13}
-                  className={`flex-none ${c.waiting_reason ? 'text-[var(--decide)]' : c.paused_at ? 'text-[var(--amber)]'
-                    : 'text-[var(--muted-foreground)]'}`} />
+                <span className="relative flex flex-none">
+                  <MorphIcon icon={c.waiting_reason === 'approval' ? AlertCircle : c.waiting_reason ? CircleHelp : c.paused_at ? Pause
+                    : MessageSquare} size={13}
+                    className={`flex-none ${c.waiting_reason ? 'text-[var(--decide)]' : c.paused_at ? 'text-[var(--amber)]'
+                      : 'text-[var(--muted-foreground)]'}`} />
+                  {/* Spec 140 §6 (AC-3): chấm xanh ở góc icon (không lấy chỗ của tên) khi có tin mới chưa xem. */}
+                  {c.unread && (
+                    <span aria-hidden="true" data-testid="conversation-unread"
+                      className="absolute -right-1 -top-1 h-2 w-2 rounded-full border border-[var(--sidebar)] bg-[var(--blue)]" />
+                  )}
+                </span>
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="title">{title}</span>
+                  {/* Spec 140 §6 (AC-3): có tin mới của agent chưa xem → tên đậm. */}
+                  <span className={`title ${c.unread ? 'unread' : ''}`}>{title}
+                    {c.unread && <span className="sr-only">, {t('nav.status.unread')}</span>}
+                  </span>
                   {/* Spec 140 §6 (AC-3): agent đang chờ chính người xem — nổi rõ hơn tạm dừng hay đang chạy. */}
                   {c.waiting_reason ? (
                     <span className="truncate text-xs font-medium text-[var(--decide)]" data-testid="conversation-needs-you">
@@ -685,6 +704,8 @@ const SidebarView: React.FC<SidebarProps> = ({
                 const open = openPinnedId === row.id;
                 const count = conversationsOf(row).length;
                 const attention = agentAttention(conversationsOf(row));
+                const tileLabel = [row.name, attention && attentionLabel(attention),
+                  conversationsOf(row).some((item) => item.unread) && t('nav.status.agentUnread')].filter(Boolean).join(', ');
                 const big = pinnedRows.length === 1 || row.id === leadId;
                 // Khe chèn trước thẻ này; khe ngay trước/sau chính thẻ đang được dời thì bỏ (thả vào đó không đổi gì).
                 const fromIndex = draggingPinnedId ? pinnedRows.findIndex((r) => r.id === draggingPinnedId) : -1;
@@ -697,7 +718,7 @@ const SidebarView: React.FC<SidebarProps> = ({
                       <button
                         type="button"
                         aria-expanded={rail ? undefined : open}
-                        aria-label={attention ? `${row.name}, ${attentionLabel(attention)}` : row.name}
+                        aria-label={tileLabel}
                         data-rail-tip={attention ? `${row.name} · ${attentionLabel(attention)}` : row.name}
                         data-agent-id={row.id}
                         onClick={() => (rail ? openLatest(row) : setOpenPinnedId(open ? null : row.id))}
@@ -798,6 +819,7 @@ const SidebarView: React.FC<SidebarProps> = ({
             const pinBlocked = pinned.isFull;
             const agentConversations = conversationsOf(agent);
             const attention = agentAttention(agentConversations);
+            const unread = agentConversations.some((item) => item.unread);
             return (
               <div key={agent.id}>
                 <div className="group relative">
@@ -830,8 +852,10 @@ const SidebarView: React.FC<SidebarProps> = ({
                     )}
                     <AttentionDot attention={attention} />
                   </span>
-                  <span className="rail-label min-w-0 flex-1 truncate text-left">{agent.name}
+                  <span className={`rail-label min-w-0 flex-1 truncate text-left ${unread ? 'font-semibold text-[var(--foreground)]' : ''}`}>
+                    {agent.name}
                     {attention && <span className="sr-only">, {attentionLabel(attention)}</span>}
+                    {unread && <span className="sr-only">, {t('nav.status.agentUnread')}</span>}
                   </span>
                   {agentConversations.length > 0 && (
                     <span className="rail-hide agent-count text-xs text-[var(--muted-foreground)]">
@@ -853,11 +877,57 @@ const SidebarView: React.FC<SidebarProps> = ({
                     <MorphIcon icon={Pin} size={13} />
                   </button>
                 )}
+                {agent.isAgent && !rail && (
+                  // Spec 140 §6 (AG-4): ẩn khỏi thanh bên (đang ghim thì bỏ ghim trước); hiện lại ở nhóm "Agent đã ẩn".
+                  <button
+                    type="button"
+                    aria-label={t('nav.hideAgent', { name: agent.name })}
+                    title={t('nav.hideAgentHint')}
+                    onClick={() => void hideAgent(agent.id)}
+                    className="absolute right-8 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md bg-[var(--secondary)] text-[var(--muted-foreground)] opacity-0 transition hover:text-[var(--foreground)] focus-visible:opacity-100 group-hover:opacity-100"
+                  >
+                    <MorphIcon icon={EyeOff} size={13} />
+                  </button>
+                )}
                 </div>
                 {isOpen && !rail && renderThreads(agent, agentConversations)}
               </div>
             );
           })}
+          {isAgentsSectionOpen && !rail && hiddenRows.length > 0 && (
+            <div className="mt-1">
+              <button type="button" className="nav-item text-xs text-[var(--muted-foreground)]" aria-expanded={hiddenOpen}
+                onClick={() => setHiddenOpen((open) => !open)}>
+                <MorphIcon icon={hiddenOpen ? ChevronDown : ChevronRight} size={12} />
+                <span className="min-w-0 flex-1 truncate text-left">{t('nav.hiddenAgents', { count: hiddenRows.length })}</span>
+                {hiddenRows.some((row) => agentAttention(conversationsOf(row))?.kind === 'needs') && (
+                  <span aria-hidden="true" className="h-2 w-2 flex-none rounded-full bg-[var(--decide)]" />
+                )}
+              </button>
+              {hiddenOpen && (
+                <ul className="agent-threads" aria-label={t('nav.hiddenAgents', { count: hiddenRows.length })}>
+                  {hiddenRows.map((row) => {
+                    const attention = agentAttention(conversationsOf(row));
+                    return (
+                      <li key={row.id} className="flex items-center gap-2 py-1 pl-1 text-sm text-[var(--muted-foreground)]">
+                        <span className="relative flex-none">
+                          {row.color && <SidebarMascot color={row.color} />}
+                          <AttentionDot attention={attention} />
+                        </span>
+                        <span className="min-w-0 flex-1 truncate">{row.name}
+                          {attention && <span className="sr-only">, {attentionLabel(attention)}</span>}
+                        </span>
+                        <button type="button" className="btn ghost small flex-none gap-1"
+                          aria-label={t('nav.showAgent', { name: row.name })} onClick={() => void hiddenAgents.show(row.id)}>
+                          <MorphIcon icon={Eye} size={12} />{t('nav.showAgentShort')}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          )}
         </section>
       </div>
 

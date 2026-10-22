@@ -707,6 +707,15 @@ export interface paths {
      */
     post: operations["post_message"];
   };
+  "/api/v1/conversations/{conversation_id}/read": {
+    /**
+     * Mark Conversation Read
+     * @description Spec 140 §6 (AC-3): đã thấy tới tin `through_sequence`; danh sách hội thoại tính `unread` từ mốc này. Quyền như
+     * đọc history. Mốc chỉ tăng, quá tin cuối thì lấy tin cuối. Header `Idempotency-Key` theo quy ước mọi mutation nhưng
+     * không dùng để dedupe: gọi lại không đổi gì.
+     */
+    post: operations["mark_conversation_read"];
+  };
   "/api/v1/conversations/{conversation_id}/requests": {
     /** List Requests */
     get: operations["list_requests"];
@@ -787,6 +796,19 @@ export interface paths {
      * attachment. Quyền như đọc hội thoại; file đã xóa → 410 `file_deleted`.
      */
     get: operations["download_file"];
+  };
+  "/api/v1/hidden-agents": {
+    /**
+     * Get Hidden Agents
+     * @description Agent chính viewer đã ẩn khỏi thanh bên (owner rule S2 `preference.read`), theo thứ tự ẩn.
+     */
+    get: operations["get_hidden_agents"];
+    /**
+     * Update Hidden Agents
+     * @description Lưu đè danh sách agent ẩn (tối đa 100, không trùng; owner rule S2 `preference.write`). Chỉ đổi thanh bên của
+     * chính mình, không đổi quyền. Lưu đè vốn idempotent: gửi lại cùng danh sách cho cùng kết quả.
+     */
+    put: operations["update_hidden_agents"];
   };
   "/api/v1/hooks/routines/{routine_id}": {
     /** Fire Routine Webhook */
@@ -3919,6 +3941,21 @@ export interface components {
       next_cursor?: string | null;
     };
     /**
+     * ConversationReadView
+     * @description Mốc đã đọc của chính người xem trong một hội thoại (Spec 140 §6).
+     */
+    ConversationReadView: {
+      /** Conversation Id */
+      conversation_id: string;
+      /** Last Read Sequence */
+      last_read_sequence: number;
+      /**
+       * Read At
+       * Format: date-time
+       */
+      read_at: string;
+    };
+    /**
      * ConversationSummaryLineView
      * @description Một dòng của bản tóm tắt hội thoại (Spec 055 §7): `conclusion` (hỏi → kết luận), `decision`, `open_item`.
      */
@@ -3998,6 +4035,11 @@ export interface components {
       thread_count?: number;
       /** Title */
       title: string | null;
+      /**
+       * Unread
+       * @default false
+       */
+      unread?: boolean;
       /** Version */
       version: number;
       /** Waiting Proposal Id */
@@ -4861,6 +4903,16 @@ export interface components {
       status?: "ok";
     };
     /**
+     * HiddenAgentsView
+     * @description Agent chính viewer đã ẩn khỏi nhóm "Agent & cuộc trò chuyện" ở thanh bên, theo thứ tự ẩn (cũ trước).
+     */
+    HiddenAgentsView: {
+      /** Agent Ids */
+      agent_ids: string[];
+      /** Max Hidden */
+      max_hidden: number;
+    };
+    /**
      * HumanTaskResultView
      * @description Kết quả human task (Spec 009 §3): người nhận gửi, requester hủy hoặc người duyệt từ chối.
      */
@@ -5114,6 +5166,14 @@ export interface components {
     LogoutReceipt: {
       /** Signed Out */
       signed_out: boolean;
+    };
+    /**
+     * MarkConversationReadCommand
+     * @description Spec 140 §6: đã thấy tới tin có `sequence` này (tin cuối đang hiện). Mốc không lùi; lớn hơn tin cuối thì lấy tin cuối.
+     */
+    MarkConversationReadCommand: {
+      /** Through Sequence */
+      through_sequence: number;
     };
     /**
      * MeetingEffectView
@@ -8842,6 +8902,14 @@ export interface components {
      * @description PUT: lưu đè cả danh sách ghim theo thứ tự gửi lên; tối đa 5 agent, không trùng; [] = bỏ hết.
      */
     UpdateAgentPinsCommand: {
+      /** Agent Ids */
+      agent_ids: string[];
+    };
+    /**
+     * UpdateHiddenAgentsCommand
+     * @description PUT: lưu đè cả danh sách agent ẩn; tối đa 100, không trùng; [] = hiện lại hết.
+     */
+    UpdateHiddenAgentsCommand: {
       /** Agent Ids */
       agent_ids: string[];
     };
@@ -15021,6 +15089,78 @@ export interface operations {
       };
     };
   };
+  /**
+   * Mark Conversation Read
+   * @description Spec 140 §6 (AC-3): đã thấy tới tin `through_sequence`; danh sách hội thoại tính `unread` từ mốc này. Quyền như
+   * đọc history. Mốc chỉ tăng, quá tin cuối thì lấy tin cuối. Header `Idempotency-Key` theo quy ước mọi mutation nhưng
+   * không dùng để dedupe: gọi lại không đổi gì.
+   */
+  mark_conversation_read: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        conversation_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["MarkConversationReadCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ConversationReadView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   /** List Requests */
   list_requests: {
     parameters: {
@@ -15663,6 +15803,123 @@ export interface operations {
       422: {
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Hidden Agents
+   * @description Agent chính viewer đã ẩn khỏi thanh bên (owner rule S2 `preference.read`), theo thứ tự ẩn.
+   */
+  get_hidden_agents: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["HiddenAgentsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Update Hidden Agents
+   * @description Lưu đè danh sách agent ẩn (tối đa 100, không trùng; owner rule S2 `preference.write`). Chỉ đổi thanh bên của
+   * chính mình, không đổi quyền. Lưu đè vốn idempotent: gửi lại cùng danh sách cho cùng kết quả.
+   */
+  update_hidden_agents: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateHiddenAgentsCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["HiddenAgentsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
         };
       };
       /** @description Not Implemented */

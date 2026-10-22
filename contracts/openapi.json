@@ -7069,6 +7069,34 @@
         "title": "ConversationPage",
         "type": "object"
       },
+      "ConversationReadView": {
+        "additionalProperties": false,
+        "description": "Mốc đã đọc của chính người xem trong một hội thoại (Spec 140 §6).",
+        "properties": {
+          "conversation_id": {
+            "minLength": 1,
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "last_read_sequence": {
+            "minimum": 0.0,
+            "title": "Last Read Sequence",
+            "type": "integer"
+          },
+          "read_at": {
+            "format": "date-time",
+            "title": "Read At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "conversation_id",
+          "last_read_sequence",
+          "read_at"
+        ],
+        "title": "ConversationReadView",
+        "type": "object"
+      },
       "ConversationSummaryLineView": {
         "additionalProperties": false,
         "description": "Một dòng của bản tóm tắt hội thoại (Spec 055 §7): `conclusion` (hỏi → kết luận), `decision`, `open_item`.",
@@ -7264,6 +7292,11 @@
               }
             ],
             "title": "Title"
+          },
+          "unread": {
+            "default": false,
+            "title": "Unread",
+            "type": "boolean"
           },
           "version": {
             "minimum": 0.0,
@@ -9624,6 +9657,30 @@
         "title": "HealthResponse",
         "type": "object"
       },
+      "HiddenAgentsView": {
+        "additionalProperties": false,
+        "description": "Agent chính viewer đã ẩn khỏi nhóm \"Agent & cuộc trò chuyện\" ở thanh bên, theo thứ tự ẩn (cũ trước).",
+        "properties": {
+          "agent_ids": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Agent Ids",
+            "type": "array"
+          },
+          "max_hidden": {
+            "title": "Max Hidden",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agent_ids",
+          "max_hidden"
+        ],
+        "title": "HiddenAgentsView",
+        "type": "object"
+      },
       "HumanTaskResultView": {
         "additionalProperties": false,
         "description": "Kết quả human task (Spec 009 §3): người nhận gửi, requester hủy hoặc người duyệt từ chối.",
@@ -10251,6 +10308,22 @@
           "signed_out"
         ],
         "title": "LogoutReceipt",
+        "type": "object"
+      },
+      "MarkConversationReadCommand": {
+        "additionalProperties": false,
+        "description": "Spec 140 §6: đã thấy tới tin có `sequence` này (tin cuối đang hiện). Mốc không lùi; lớn hơn tin cuối thì lấy tin cuối.",
+        "properties": {
+          "through_sequence": {
+            "minimum": 0.0,
+            "title": "Through Sequence",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "through_sequence"
+        ],
+        "title": "MarkConversationReadCommand",
         "type": "object"
       },
       "MeetingEffectView": {
@@ -20161,6 +20234,26 @@
           "agent_ids"
         ],
         "title": "UpdateAgentPinsCommand",
+        "type": "object"
+      },
+      "UpdateHiddenAgentsCommand": {
+        "additionalProperties": false,
+        "description": "PUT: lưu đè cả danh sách agent ẩn; tối đa 100, không trùng; [] = hiện lại hết.",
+        "properties": {
+          "agent_ids": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Agent Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "agent_ids"
+        ],
+        "title": "UpdateHiddenAgentsCommand",
         "type": "object"
       },
       "UpdateMemberCommand": {
@@ -33212,6 +33305,146 @@
         ]
       }
     },
+    "/api/v1/conversations/{conversation_id}/read": {
+      "post": {
+        "description": "Spec 140 §6 (AC-3): đã thấy tới tin `through_sequence`; danh sách hội thoại tính `unread` từ mốc này. Quyền như\nđọc history. Mốc chỉ tăng, quá tin cuối thì lấy tin cuối. Header `Idempotency-Key` theo quy ước mọi mutation nhưng\nkhông dùng để dedupe: gọi lại không đổi gì.",
+        "operationId": "mark_conversation_read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkConversationReadCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationReadView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Mark Conversation Read",
+        "tags": [
+          "conversations"
+        ]
+      }
+    },
     "/api/v1/conversations/{conversation_id}/requests": {
       "get": {
         "operationId": "list_requests",
@@ -34555,6 +34788,224 @@
         "summary": "Download File",
         "tags": [
           "files"
+        ]
+      }
+    },
+    "/api/v1/hidden-agents": {
+      "get": {
+        "description": "Agent chính viewer đã ẩn khỏi thanh bên (owner rule S2 `preference.read`), theo thứ tự ẩn.",
+        "operationId": "get_hidden_agents",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HiddenAgentsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Get Hidden Agents",
+        "tags": [
+          "agents"
+        ]
+      },
+      "put": {
+        "description": "Lưu đè danh sách agent ẩn (tối đa 100, không trùng; owner rule S2 `preference.write`). Chỉ đổi thanh bên của\nchính mình, không đổi quyền. Lưu đè vốn idempotent: gửi lại cùng danh sách cho cùng kết quả.",
+        "operationId": "update_hidden_agents",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateHiddenAgentsCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HiddenAgentsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Update Hidden Agents",
+        "tags": [
+          "agents"
         ]
       }
     },

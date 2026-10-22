@@ -775,6 +775,7 @@ class PlatformServices:
             self._attach_paused_at(conn, context.org_id, rows)
             self._attach_waiting(conn, context.org_id, verified_user_id, rows)
             self._attach_working(conn, context.org_id, rows)
+            self._attach_unread(conn, context.org_id, verified_user_id, rows)
         return paginate(
             rows,
             limit=limit,
@@ -855,6 +856,30 @@ class PlatformServices:
                 turn_requests.c.org_id == org_id, turn_requests.c.conversation_id.in_(list(by_id)),
                 turn_requests.c.status.in_(["queued", "active"]), turn_requests.c.pause_requested_at.is_(None))).scalars():
             by_id[conversation_id]["working"] = True
+
+    @staticmethod
+    def _attach_unread(conn, org_id: str, viewer_id: str, rows: list[dict[str, Any]]) -> None:
+        """Spec 140 §6 (AC-3): `unread` khi có tin của người khác ở luồng chính sau mốc đã đọc của người xem."""
+        from persistence.conversation_reads import unread_conversation_ids
+
+        unread = unread_conversation_ids(conn, org_id, viewer_id, [row["conversation_id"] for row in rows])
+        for row in rows:
+            row["unread"] = row["conversation_id"] in unread
+
+    def mark_conversation_read(self, verified_user_id: str, *, conversation_id: str,
+                               through_sequence: int) -> dict[str, Any]:
+        """Spec 140 §6 (AC-3): người xem đã thấy tới tin `through_sequence` (giao diện gửi khi hội thoại đang mở trên tab
+        đang hiện). Quyền như đọc history (thành viên + `conversation.read`); mốc chỉ tăng, quá tin cuối thì lấy tin cuối.
+        Gọi lại không đổi gì nên `Idempotency-Key` không dùng để dedupe. Không audit riêng ngoài decision đọc."""
+        from persistence.conversation_reads import mark_read
+
+        context = self.viewer(verified_user_id)
+        self._read_conversation(context, verified_user_id, conversation_id)
+        with self._engine.begin() as conn:
+            latest = conn.execute(select(func.max(messages.c.sequence)).where(
+                messages.c.org_id == context.org_id, messages.c.conversation_id == conversation_id)).scalar() or 0
+            row = mark_read(conn, context.org_id, conversation_id, verified_user_id, min(through_sequence, latest))
+        return {key: row[key] for key in ("conversation_id", "last_read_sequence", "read_at")}
 
     @staticmethod
     def _sequence_boundary(kind: str, cursor: str | None) -> int | None:
