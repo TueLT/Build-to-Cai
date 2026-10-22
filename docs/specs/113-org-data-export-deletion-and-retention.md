@@ -266,7 +266,27 @@ connector cá nhân, task đang giao, routine của họ); (b) khách ngừng d�
 
 ## Verification
 
-Điền khi xong từng PR.
+### PR 1: xuất dữ liệu, xuất audit, trang Dữ liệu phần xuất
+
+Chạy local trên PostgreSQL 16 + pgvector, API/worker dưới RLS, rebase trên main `9199056`:
+
+- `tests/integration/test_org_export.py` (6 test, goal B6): bản xuất của admin org gốc có dòng của org gốc và hai space,
+  đủ blob, manifest khớp số dòng; không có dòng/file của tenant khác; không có secret đã gieo (khóa API, hash token phiên,
+  kể cả dạng base64); người không phải chủ org gốc và người gọi từ space bị 403; worker chết thì worker khác nhận lại sau
+  lease, quá 3 lần thì `failed` + thông báo `org.export_failed`; bản hết hạn bị xóa blob, tải về 410; mọi bảng có cột
+  org được phân loại và cột giống secret được duyệt; xuất audit CSV (BOM, chặn CSV injection) và JSONL theo bộ lọc, trần
+  dòng. Bỏ bước bỏ qua `token_hash` thì hai test fail (đã thử).
+- Unit: `put_file` stream file 9 MB theo sha256 cho kho local và S3 (moto); `csv_cell`; validate
+  `CAI_ORG_EXPORT_RETENTION_DAYS`; bảng phân quyền route; system scope đã khai.
+- `npm run test:api` (unit) 2945 test, `npm run test:db` (integration) 1585 test pass (bỏ qua 18 + 12 test cần dịch vụ
+  ngoài). `npm test` 119 file, 1022 test pass; `npm run typecheck`, `npm run build` pass; `export_contracts --check` khớp.
+- Browser (Playwright + Chromium): `settings-data.spec.ts` tạo bản xuất ở Cài đặt › Dữ liệu, worker E2E tạo archive thật,
+  dòng chuyển "Sẵn sàng" kèm dung lượng và hạn tải, tải về file zip có `manifest.json` và `tables/orgs.jsonl`, thông báo
+  "Bản xuất dữ liệu đã sẵn sàng" mở lại Cài đặt › Dữ liệu; tab Audit lọc `admin.view`, hộp thoại Xuất tải CSV chỉ gồm dòng
+  khớp bộ lọc. Axe sạch ở cả hai màn; `a11y.spec.ts` thêm `/settings/data`.
+- Toàn bộ `npx playwright test`: 56 pass, 3 bỏ qua (hành trình còn trong `journeys-pending.spec.ts`).
+
+Chưa kiểm chứng: `put_file` với S3 thật (chưa có bucket AWS, bước 2); archive rất lớn (vài GB) chưa đo thời gian.
 
 ## Kết quả review
 
