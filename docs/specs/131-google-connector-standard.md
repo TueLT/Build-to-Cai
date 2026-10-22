@@ -307,4 +307,9 @@ Phần 2:
 - Lỗi lượt trình duyệt bắt được và đã sửa: CSP `form-action 'self'` của trang chọn file giả chặn redirect 303 về
   trang Kết nối (thêm origin trang trả về); danh sách tài khoản cá nhân không có khóa cache nên tải lại làm mất trạng
   thái mở danh sách tài sản (thêm khóa cache, giữ dữ liệu cũ khi tải lại).
+- Sau rebase: test web của trang chọn file đỏ một lần khi chạy cả bộ. Nguyên nhân thật: listener nhận kết quả gắn trong
+  effect sau lần render "đang chờ", nên kết quả về sớm bị lỡ. Sửa: một listener suốt đời component, tài khoản đang chờ
+  nằm trong ref đặt ngay khi mở cửa sổ con. Chạy lại: web 1036 xanh, API 2960 xanh, DB 1593 xanh + 1 test
+  `test_worker_leader_is_held_by_one_process_until_released` đỏ khi chạy cả bộ (xanh khi chạy riêng và cả file, không
+  liên quan), E2E 59 xanh, 3 bỏ qua.
 - Chưa chạy: Google Picker thật (chờ API key và app id của owner, owner action G2).
