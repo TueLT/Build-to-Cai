@@ -83,32 +83,43 @@ export function ConnectedAccounts({ scope, connectorId, connectorName, accounts,
   const [choosing, setChoosing] = useState<string | null>(null);
   const [picked, setPicked] = useState<{ account: string; round: number } | null>(null);
   const pickerWindow = useRef<Window | null>(null);
+  // Tài khoản đang chờ kết quả, đặt ngay khi mở cửa sổ con (trước lần render): kết quả về sớm vẫn không bị lỡ.
+  const waitingFor = useRef<string | null>(null);
   const changed = useRef(onChanged);
   changed.current = onChanged;
   const labelOf = (account: ConnectedAccountView) => account.label || t('connections.accounts.unnamed');
 
-  // Chọn xong ở cửa sổ con: trang Kết nối trong cửa sổ đó gửi kết quả về đây rồi tự đóng; người dùng đóng cửa sổ thì
-  // thôi chờ.
+  // Chọn xong ở cửa sổ con: trang Kết nối trong cửa sổ đó gửi kết quả về đây rồi tự đóng. Lắng nghe suốt đời component,
+  // chỉ nhận khi đang chờ.
   useEffect(() => {
-    if (!choosing) return undefined;
     const onMessage = (event: MessageEvent) => {
-      if (!isOAuthReturnMessage(event) || event.data.connector !== connectorId || event.data.result !== 'picked') return;
+      const account = waitingFor.current;
+      if (!account || !isOAuthReturnMessage(event) || event.data.connector !== connectorId
+        || event.data.result !== 'picked') return;
       const notice = pickerNotice(event.data, t);
       toast(notice.text, { severity: notice.tone === 'ok' ? 'success' : 'warning' });
-      setPicked((previous) => ({ account: event.data.account || choosing, round: (previous?.round ?? 0) + 1 }));
-      setChoosing(null);
+      setPicked((previous) => ({ account: event.data.account || account, round: (previous?.round ?? 0) + 1 }));
+      waitingFor.current = null;
       pickerWindow.current = null;
+      setChoosing(null);
       changed.current(null);
     };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [connectorId, t]);
+
+  // Người dùng đóng cửa sổ con mà không chọn: thôi chờ.
+  useEffect(() => {
+    if (!choosing) return undefined;
     const timer = window.setInterval(() => {
       if (pickerWindow.current && pickerWindow.current.closed) {
+        waitingFor.current = null;
         pickerWindow.current = null;
         setChoosing(null);
       }
     }, 600);
-    window.addEventListener('message', onMessage);
-    return () => { window.removeEventListener('message', onMessage); window.clearInterval(timer); };
-  }, [choosing, connectorId, t]);
+    return () => window.clearInterval(timer);
+  }, [choosing]);
 
   const choose = async (account: ConnectedAccountView) => {
     if (!account.account_id) return;
@@ -123,6 +134,7 @@ export function ConnectedAccounts({ scope, connectorId, connectorName, accounts,
         return;
       }
       pickerWindow.current = popup;
+      waitingFor.current = account.account_id;
       setChoosing(account.account_id);
     } catch (cause) {
       setError(asApiError(cause));
