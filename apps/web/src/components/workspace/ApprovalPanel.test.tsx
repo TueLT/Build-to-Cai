@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ApprovalPanel } from './ApprovalPanel';
 import type { ApprovalView } from '../../api/client';
@@ -53,6 +53,26 @@ describe('ApprovalPanel', () => {
     expect(call.body).toEqual({ proposal_revision: 1, expected_version: 1, choice: 'reject', comment: null });
     // Chỉ effect mới có bản ghi chuyển việc để theo dõi.
     expect(stub.callsTo('/effect')).toHaveLength(0);
+  });
+
+  it('gửi quyết định xong: đầu thẻ đọc lại trạng thái từ server, không đứng ở "Chờ duyệt"', async () => {
+    let decided = false;
+    const view = approval({ proposal_id: 'asg-2:approval', kind: 'assignment', action: 'assignment.human_task' });
+    stubFetch((url) => {
+      if (url.includes('/decisions')) {
+        decided = true;
+        return jsonResponse({ decision_id: 'd2', proposal_id: view.proposal_id, proposal_revision: 1, choice: 'reject',
+          processing_status: 'accepted' }, 202);
+      }
+      return url.endsWith(`/api/v1/approvals/${encodeURIComponent(view.proposal_id)}`)
+        ? jsonResponse(decided ? { ...view, status: 'rejected', version: 2 } : view) : undefined;
+    });
+    render(<WithDirectory><ApprovalPanel proposalId={view.proposal_id} devUser={MANAGER} onClose={vi.fn()} /></WithDirectory>);
+    expect(await screen.findByTestId('approval-status')).toHaveTextContent('Chờ duyệt');
+    fireEvent.click(screen.getByLabelText(/Từ chối/));
+    fireEvent.click(screen.getByRole('button', { name: 'Từ chối' }));
+    expect(await screen.findByText(/Đã ghi nhận quyết định/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('approval-status')).toHaveTextContent('Đã từ chối'));
   });
 
   it('plan: tiêu đề dùng tên hiển thị của agent, bỏ mã trích dẫn thô, lựa chọn duyệt bằng lời thường', async () => {
@@ -224,6 +244,34 @@ describe('ApprovalPanel', () => {
     expect(spend).toHaveTextContent(/25,50\s?US\$ mỗi ngày/);
     expect(spend).toHaveTextContent(/Tối đa khoảng 775,20\s?US\$ mỗi tháng/);
     expect(spend).toHaveTextContent('Chi theo ngân sách ngày');
+  });
+
+  it('bài TikTok: thẻ duyệt có link mở nội dung (chỉ https), cảnh báo và lý do máy chủ sẽ từ chối (Spec 133)', async () => {
+    const tiktok = (link: string) => approval({
+      proposal_id: 'run-13:proposal', action: 'tiktok_publish_video', recipient_ref: 'tool:tiktok_publish_video',
+      canonical_payload: { title: 'Đăng video Tết', summary: 'Đăng video lên TikTok',
+        fields: { video_url: link, privacy_level: 'PUBLIC_TO_EVERYONE' } },
+      tool_effect: { tool_id: 'tiktok_publish_video', connector: 'mcp', connector_id: 'tiktok-content',
+        remote_tool: 'tiktok_publish_video', risk_tier: 'X', server_origin: 'http://127.0.0.1:8771',
+        input_schema: { type: 'object' },
+        preview: { status: 'ok', summary: 'Đăng video lên TikTok @hoamai.shop', target: 'hoamai.shop', name: '@hoamai.shop',
+          link, visibility: 'Công khai: mọi người trên TikTok đều xem được',
+          changes: [{ cell: 'quyền riêng tư', before: '', after: 'Công khai' }], changes_total: 1, changes_truncated: false,
+          warnings: ['TikTok gắn nhãn "Promotional content" cho bài.'],
+          blocked: { code: 'invalid_argument', message: 'tài khoản đã tắt duet' } } },
+    });
+    renderPanel(tiktok('https://media.hoamai.example/tet.mp4'));
+    const preview = await screen.findByTestId('tool-preview');
+    const link = within(preview).getByRole('link', { name: 'Mở nội dung (tab mới)' });
+    expect(link).toHaveAttribute('href', 'https://media.hoamai.example/tet.mp4');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(within(preview).getByText('TikTok gắn nhãn "Promotional content" cho bài.')).toBeInTheDocument();
+    expect(within(preview).getByTestId('tool-preview-blocked')).toHaveTextContent('tài khoản đã tắt duet');
+    cleanup();
+    // Link không phải https (javascript:, http:) không thành thẻ <a>.
+    renderPanel(tiktok('javascript:alert(1)'));
+    expect(within(await screen.findByTestId('tool-preview')).queryByRole('link')).toBeNull();
   });
 
   it('không lấy được bản xem trước: báo rõ, vẫn hiện đối số', async () => {

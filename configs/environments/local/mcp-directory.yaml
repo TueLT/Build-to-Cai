@@ -111,6 +111,44 @@ connectors:
     # Đọc trang tối đa 15 giây cộng tìm kiếm/rút chữ PDF.
     timeout_seconds: 30
 
+  - connector_id: tiktok-content
+    name: TikTok
+    description: >-
+      Đọc hồ sơ, số liệu và video của tài khoản TikTok doanh nghiệp mà org kết nối (tools/mcp_tiktok, `npm run
+      mcp:tiktok`). Đăng video, đăng ảnh và gửi bản nháp chỉ chạy qua effect đã được con người duyệt; thẻ duyệt hiện tài
+      khoản, quyền riêng tư đã chọn, bình luận/duet/stitch, nhãn nội dung quảng bá và câu đồng ý của TikTok.
+    url: http://127.0.0.1:8771/mcp
+    # Token chia sẻ giữa cAI và server (đặt cùng giá trị ở `.env` của cAI và ở server); không commit giá trị.
+    auth_ref: env:CAI_TIKTOK_MCP_SHARED_TOKEN
+    org_oauth: true
+    risk_tier: RX
+    allow_write: true
+    preview_tool: tiktok_content_preview_write
+    # Spec 133 §1: một server TikTok, hai mục; mục này có mọi tool TikTok trừ tool quảng cáo (`tiktok_ads_`).
+    tool_prefixes: [tiktok_content_, tiktok_profile, tiktok_videos_, tiktok_creator_, tiktok_publish_, tiktok_upload_,
+                    tiktok_post_]
+    # Plan B3: đăng bài công khai luôn chờ người duyệt (Template không hạ xuống bộ duyệt tự động).
+    human_approval: true
+    # Đăng video tải file về rồi đẩy lên TikTok, chờ xử lý tối đa CAI_TIKTOK_PUBLISH_WAIT_SECONDS (mặc định 20 giây).
+    timeout_seconds: 120
+
+  - connector_id: tiktok-ads
+    name: Quảng cáo TikTok
+    description: >-
+      Đọc nhà quảng cáo, chiến dịch, nhóm quảng cáo và báo cáo chi tiêu trên TikTok (TikTok API for Business,
+      tools/mcp_tiktok). Tạo chiến dịch (luôn tắt), bật/tắt và đổi ngân sách chỉ chạy qua effect đã được con người
+      duyệt; thẻ duyệt hiện khoản chi cam kết theo tiền tệ của nhà quảng cáo.
+    url: http://127.0.0.1:8771/mcp
+    auth_ref: env:CAI_TIKTOK_MCP_SHARED_TOKEN
+    org_oauth: true
+    risk_tier: RX
+    allow_write: true
+    preview_tool: tiktok_ads_preview_write
+    tool_prefixes: [tiktok_ads_]
+    # Plan B3: tạo chiến dịch, bật/tắt và đổi ngân sách luôn chờ người duyệt.
+    human_approval: true
+    timeout_seconds: 60
+
   - connector_id: fleet-db
     name: DB mock đội xe Green SM
     description: >-

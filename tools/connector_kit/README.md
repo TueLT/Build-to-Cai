@@ -85,6 +85,14 @@ Chạy: `check_runtime(fake=...)`, `check_bind_host(host)`, rồi `uvicorn.run(c
 - Tài sản của tài khoản (Page, tài khoản quảng cáo, file đã chọn…): `ConnectorApp(assets={product: lister})`, lister
   nhận phiên tài khoản và `kind`. `/admin/assets` nhận `subject` cho tài khoản cá nhân; chỉ lần đọc không lọc `kind`
   mới cập nhật bản tài sản cache (`assets_count` trong `/admin/accounts`).
+- Nhà cung cấp làm mới access token ngắn hạn bằng refresh token xoay vòng (TikTok: access 24 giờ): lỗi token giữa chừng
+  thì `AccountManager.renew(session)` bỏ cache, đọc lại vault, làm mới bằng refresh token đã lưu và trả phiên mới để thử
+  lại một lần; refresh thất bại → `reauth_required`. Ví dụ: `TikTokRuntime.guarded` trong `tools/mcp_tiktok/server.py`.
+- Tải file từ URL người dùng đưa (video, ảnh để đăng): dùng `fetch.SafeFetcher`, không tự mở kết nối. Nó chỉ nhận https
+  cổng 443, kiểm mọi địa chỉ DNS là công cộng (chặn loopback, mạng riêng, link-local/metadata, CGNAT, ULA,
+  IPv4-mapped), kết nối thẳng địa chỉ đã kiểm (chống DNS rebinding), không theo redirect, có trần byte và thời gian, nhận
+  loại file theo byte đầu; `with fetcher.fetch(url, allowed=VIDEO_TYPES) as file:` xóa file tạm khi xong. Test thay
+  `resolver`/`connection` (không gọi mạng); fake mode thay cả fetcher. Ví dụ: `tools/mcp_tiktok`.
 
 ## Biến môi trường
 
