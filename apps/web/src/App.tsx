@@ -760,6 +760,10 @@ function WorkspaceApp({
         const number = ticketNumber(notification.target_ref);
         setIsInspectorOpen(false); setIsMobileSidebarOpen(false);
         navigate(number == null ? '/tickets' : `/tickets/${number}`);
+      } else if (notification.kind.startsWith('org.export_')) {
+        // Spec 113: bản xuất dữ liệu xong/lỗi → Cài đặt › Dữ liệu (target_ref = export_id).
+        setIsInspectorOpen(false); setIsMobileSidebarOpen(false);
+        navigate('/settings/data');
       }
     },
     [goToConversation, openTaskById, handleMarkNotificationRead, navigate, changePage]

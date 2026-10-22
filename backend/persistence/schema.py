@@ -1991,7 +1991,36 @@ org_usage_caps = Table(
 run_usage.append_column(Column("cost_micros", BigInteger, nullable=False, server_default=text("0")))
 run_usage.append_column(Column("platform_cost_micros", BigInteger, nullable=False, server_default=text("0")))
 
-# --- Máy tính của agent (Spec 170–172, ADR 032, migration 0090) ---
+# Spec 113 §2: bản xuất dữ liệu của cả tenant (org gốc + space), một dòng mỗi lần yêu cầu ở org gốc. Archive zip nằm trong
+# kho blob của org gốc (`archive_digest`, trong `blob_references()` để GC không xóa khi còn hạn).
+ORG_EXPORT_STATUSES = ("queued", "running", "ready", "failed", "expired")
+org_exports = Table(
+    "org_exports", metadata,
+    Column("export_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("requested_by", Text, nullable=False),
+    _created(),
+    _created_seq(),
+    Column("started_at", TIMESTAMP(timezone=True)),
+    Column("finished_at", TIMESTAMP(timezone=True)),
+    Column("lease_until", TIMESTAMP(timezone=True)),
+    Column("attempts", Integer, nullable=False, server_default=text("0")),
+    Column("archive_digest", Text),
+    Column("size_bytes", BigInteger),
+    Column("expires_at", TIMESTAMP(timezone=True)),
+    Column("error_code", Text),
+    Column("manifest", JSONB()),
+    CheckConstraint(_in("status", ORG_EXPORT_STATUSES), name="status"),
+    CheckConstraint("attempts >= 0", name="attempts_non_negative"),
+    Index("ix_org_exports_org_id_created_seq", "org_id", "created_seq"),
+    Index("uq_org_exports_org_id_in_progress", "org_id", unique=True,
+          postgresql_where=text("status IN ('queued', 'running')")),
+    Index("ix_org_exports_status_created_seq", "status", "created_seq",
+          postgresql_where=text("status IN ('queued', 'running', 'ready')")),
+)
+
+# --- Máy tính của agent (Spec 170–172, ADR 032, migration 0091) ---
 
 COMPUTER_KINDS = ("browser", "desktop")
 # `starting`: đang mở trên backend; `ready`: dùng được; `ending`: đang lưu hồ sơ rồi dừng (phiên mới của cùng khóa chờ,

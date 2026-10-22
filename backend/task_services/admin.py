@@ -16,9 +16,13 @@
   `observability.ids.trace_id_for`; run gốc = trace id); `trace_url` theo `CAI_TRACE_URL_TEMPLATE` (rỗng = không link).
 """
 
+import csv
 import hashlib
+import io
+import json
+from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import Select, and_, func, or_, select
@@ -31,7 +35,7 @@ from integrations.mcp_client import McpCallError, allowed_origins, directory_ent
 from integrations.mcp_directory import DirectoryEntry, DirectoryError, load_directory
 from integrations.mcp_probe import ConnectorProbe, ProbeResult
 from knowledge.drive_corpus import HINTS, drive_corpora
-from persistence.audit import TOOL_CALL_EVENT
+from persistence.audit import TOOL_CALL_EVENT, append_audit
 from persistence.orgs import root_org
 from persistence.schema import (
     audit_events, decisions, orgs, proposals, runs, template_current, template_defs, template_versions, turn_requests,
@@ -62,7 +66,7 @@ from template.loader import SECTION_FILES, TEMPLATE_FILE, template_from_content
 from template.model import Template, TemplateMeta
 from template.repository import current_pin, load_template
 from template.validate import destructive_hint
-from persistence.tenancy import start_thread
+from persistence.tenancy import start_thread, tenant_scope
 
 # Cửa sổ của tab Tổng quan (Spec 013 §2), chỉ cho số liệu dạng sự kiện (run lỗi, dead letter, phê duyệt
 # hết hạn, lỗi tool call) tính theo thời điểm xảy ra. Run đang chạy/chờ và phê duyệt đang chờ đếm theo
@@ -126,6 +130,57 @@ class TimeRange:
         if self.until is not None:
             query = query.where(column < self.until)
         return query
+
+
+# Spec 113 §5: trần dòng mỗi lần xuất audit và cỡ lô đọc DB.
+AUDIT_EXPORT_MAX_ROWS = 100_000
+AUDIT_EXPORT_BATCH = 1000
+AUDIT_EXPORT_COLUMNS = ("event_id", "sequence", "created_at", "event", "actor_id", "agent_id", "run_id", "resource_type",
+                        "resource_id", "decision", "reason_code", "policy_version", "call_id", "connector",
+                        "target_origin", "duration_ms")
+# OWASP CSV Injection: ô mở đầu bằng các ký tự này bị bảng tính hiểu là công thức.
+_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+@dataclass(frozen=True)
+class AuditExport:
+    filename: str
+    media_type: str
+    truncated: bool
+    chunks: Iterator[bytes]
+
+
+def csv_cell(value: Any) -> str:
+    if value is None:
+        return ""
+    text = value.isoformat() if isinstance(value, datetime) else str(value)
+    return "'" + text if text.startswith(_CSV_FORMULA_PREFIXES) else text
+
+
+def _audit_csv(rows: Iterator[dict[str, Any]]) -> Iterator[bytes]:
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    buffer.write("\ufeff")
+    writer.writerow(AUDIT_EXPORT_COLUMNS)
+    for count, row in enumerate(rows, start=1):
+        writer.writerow([csv_cell(row[name]) for name in AUDIT_EXPORT_COLUMNS])
+        if count % AUDIT_EXPORT_BATCH == 0:
+            yield buffer.getvalue().encode("utf-8")
+            buffer.seek(0)
+            buffer.truncate()
+    if buffer.getvalue():
+        yield buffer.getvalue().encode("utf-8")
+
+
+def _audit_jsonl(rows: Iterator[dict[str, Any]]) -> Iterator[bytes]:
+    batch: list[str] = []
+    for row in rows:
+        batch.append(json.dumps(row, default=lambda value: value.isoformat(), ensure_ascii=False))
+        if len(batch) == AUDIT_EXPORT_BATCH:
+            yield ("\n".join(batch) + "\n").encode("utf-8")
+            batch = []
+    if batch:
+        yield ("\n".join(batch) + "\n").encode("utf-8")
 
 
 class AdminServices:
@@ -740,13 +795,8 @@ class AdminServices:
 
     # --- Audit ---
 
-    def audit(self, verified_user_id: str, *, action: str | None = None, actor_id: str | None = None,
-              decision: str | None = None, time_range: TimeRange = TimeRange(), cursor: str | None = None,
-              limit: int | None = None, scope: str = "all") -> Page:
-        """`scope=significant` bỏ các lượt xem thường lệ (`authorization:*.read` / `*.view` được cho phép): mỗi lần mở một trang là
-        hàng chục dòng loại này và chìm các sự kiện thật. Lượt xem bị từ chối vẫn hiện; khi người dùng lọc theo `action` cụ thể thì
-        `scope` không áp dụng (đang tìm đúng loại sự kiện đó)."""
-        context = self._admin(verified_user_id)
+    def _audit_query(self, context: ExecutionContext, *, action: str | None, actor_id: str | None,
+                     decision: str | None, time_range: TimeRange, scope: str) -> Select:
         a = audit_events.c
         query = select(a.event_id, a.created_seq, a.created_at, a.event, a.actor_id, a.agent_id, a.run_id,
                        a.resource_type, a.resource_id, a.decision, a.reason_code, a.policy_version, a.call_id,
@@ -763,18 +813,63 @@ class AdminServices:
                            or_(a.event.endswith(".read", autoescape=True), a.event.endswith(".view", autoescape=True)),
                            a.decision.is_distinct_from("deny"))
             query = query.where(~routine)
-        query = time_range.apply(query, a.created_at)
+        return time_range.apply(query, a.created_at)
 
-        def view(row) -> dict[str, Any]:
-            return {
-                "event_id": row.event_id, "sequence": row.created_seq, "created_at": row.created_at, "event": row.event,
-                "actor_id": row.actor_id, "agent_id": row.agent_id, "run_id": row.run_id,
-                "resource_type": row.resource_type, "resource_id": row.resource_id, "decision": row.decision,
-                "reason_code": row.reason_code, "policy_version": row.policy_version, "call_id": row.call_id,
-                "connector": row.connector, "target_origin": row.target_origin, "duration_ms": row.duration_ms,
-            }
+    @staticmethod
+    def _audit_view(row) -> dict[str, Any]:
+        return {
+            "event_id": row.event_id, "sequence": row.created_seq, "created_at": row.created_at, "event": row.event,
+            "actor_id": row.actor_id, "agent_id": row.agent_id, "run_id": row.run_id,
+            "resource_type": row.resource_type, "resource_id": row.resource_id, "decision": row.decision,
+            "reason_code": row.reason_code, "policy_version": row.policy_version, "call_id": row.call_id,
+            "connector": row.connector, "target_origin": row.target_origin, "duration_ms": row.duration_ms,
+        }
 
-        return self._page(query, a.created_seq, f"admin-audit:{context.org_id}", cursor, limit, view)
+    def audit(self, verified_user_id: str, *, action: str | None = None, actor_id: str | None = None,
+              decision: str | None = None, time_range: TimeRange = TimeRange(), cursor: str | None = None,
+              limit: int | None = None, scope: str = "all") -> Page:
+        """`scope=significant` bỏ các lượt xem thường lệ (`authorization:*.read` / `*.view` được cho phép): mỗi lần mở một trang là
+        hàng chục dòng loại này và chìm các sự kiện thật. Lượt xem bị từ chối vẫn hiện; khi người dùng lọc theo `action` cụ thể thì
+        `scope` không áp dụng (đang tìm đúng loại sự kiện đó)."""
+        context = self._admin(verified_user_id)
+        query = self._audit_query(context, action=action, actor_id=actor_id, decision=decision, time_range=time_range,
+                                  scope=scope)
+        return self._page(query, audit_events.c.created_seq, f"admin-audit:{context.org_id}", cursor, limit,
+                          self._audit_view)
+
+    def audit_export(self, verified_user_id: str, *, fmt: str, action: str | None = None, actor_id: str | None = None,
+                     decision: str | None = None, time_range: TimeRange = TimeRange(), scope: str = "all") -> AuditExport:
+        """Spec 113 §5 (AD-14): cùng bộ lọc với `audit`, mới nhất trước, tối đa `AUDIT_EXPORT_MAX_ROWS` dòng; stream theo lô
+        (không nạp hết vào bộ nhớ). CSV có BOM UTF-8 (Excel đọc đúng tiếng Việt), ô bắt đầu bằng `= + - @` (hoặc tab/CR)
+        thêm `'` ở đầu (chống CSV injection). Audit `audit.exported` trước khi trả dữ liệu."""
+        context = self._admin(verified_user_id)
+        org_id = context.org_id
+        query = self._audit_query(context, action=action, actor_id=actor_id, decision=decision, time_range=time_range,
+                                  scope=scope).order_by(audit_events.c.created_seq.desc())
+        filters = {"action": action, "actor_id": actor_id, "decision": decision, "scope": scope, "format": fmt,
+                   "since": time_range.since.isoformat() if time_range.since else None,
+                   "until": time_range.until.isoformat() if time_range.until else None}
+        with self._engine.begin() as conn:
+            total = conn.execute(select(func.count()).select_from(
+                query.limit(AUDIT_EXPORT_MAX_ROWS + 1).subquery())).scalar_one()
+            append_audit(conn, org_id=org_id, actor_id=verified_user_id, event="audit.exported", resource_type="admin",
+                         resource_id=org_id, decision="allow", payload_digest=content_digest(filters),
+                         reason_code=f"rows={min(total, AUDIT_EXPORT_MAX_ROWS)}")
+        engine = self._engine
+        limited = query.limit(AUDIT_EXPORT_MAX_ROWS)
+
+        def rows() -> Iterator[dict[str, Any]]:
+            # Stream chạy sau khi route trả response: tự đặt phạm vi tenant của org (không dựa vào context của request).
+            with tenant_scope(org_id), engine.connect() as conn:
+                result = conn.execution_options(stream_results=True, yield_per=AUDIT_EXPORT_BATCH).execute(limited)
+                for row in result:
+                    yield self._audit_view(row)
+
+        chunks = _audit_csv(rows()) if fmt == "csv" else _audit_jsonl(rows())
+        stamp = datetime.now(UTC).strftime("%Y%m%d")
+        return AuditExport(filename=f"cai-audit-{org_id}-{stamp}.{fmt}",
+                           media_type="text/csv; charset=utf-8" if fmt == "csv" else "application/x-ndjson",
+                           truncated=total > AUDIT_EXPORT_MAX_ROWS, chunks=chunks)
 
     # --- Template ---
 

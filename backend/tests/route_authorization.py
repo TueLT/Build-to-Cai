@@ -297,6 +297,13 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     ("GET", f"{V1}/admin/approvals"): Expectation(403, f"{V1}/admin/approvals"),
     ("GET", f"{V1}/admin/connectors"): Expectation(403, f"{V1}/admin/connectors"),
     ("GET", f"{V1}/admin/audit"): Expectation(403, f"{V1}/admin/audit"),
+    # Spec 113 §5: xuất audit cần admin.view như tab Audit.
+    ("GET", f"{V1}/admin/audit/export"): Expectation(403, f"{V1}/admin/audit/export"),
+    # Spec 113 §2: quyền dữ liệu của tổ chức cần role.manage ở org gốc (kiểm trước khi tra bản xuất).
+    ("POST", f"{V1}/org/exports"): Expectation(403, f"{V1}/org/exports"),
+    ("GET", f"{V1}/org/exports"): Expectation(403, f"{V1}/org/exports"),
+    ("GET", f"{V1}/org/exports/{{export_id}}/download"): Expectation(
+        403, f"{V1}/org/exports/exp_{'0' * 32}/download"),
     ("GET", f"{V1}/admin/feedback"): Expectation(403, f"{V1}/admin/feedback"),
     ("GET", f"{V1}/admin/template-versions"): Expectation(403, f"{V1}/admin/template-versions"),
     ("GET", f"{V1}/admin/template-versions/diff"): Expectation(

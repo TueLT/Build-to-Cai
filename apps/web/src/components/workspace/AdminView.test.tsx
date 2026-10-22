@@ -659,6 +659,43 @@ describe('AdminView', () => {
     await waitFor(() => expect(stub.callsTo('/api/v1/admin/audit').some((call) => call.url.includes('decision=deny'))).toBe(true));
   });
 
+  it('Audit: xuất CSV/JSONL theo đúng bộ lọc đang áp dụng; chạm trần thì cảnh báo (Spec 113 §5)', async () => {
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:audit'), revokeObjectURL: vi.fn() }));
+    const stub = stubFetch((url, init) => {
+      if (url.includes('/api/v1/admin/audit/export')) {
+        const jsonl = url.includes('format=jsonl');
+        return new Response(jsonl ? '{}\n' : '\ufeffcreated_at\n', { status: 200, headers: {
+          'content-type': jsonl ? 'application/x-ndjson' : 'text/csv',
+          'content-disposition': `attachment; filename="cai-audit-org-sample.${jsonl ? 'jsonl' : 'csv'}"`,
+          'x-cai-truncated': jsonl ? 'true' : 'false' } });
+      }
+      return adminHandler(url, init);
+    });
+    renderAdmin();
+    openTab('Audit');
+    await screen.findByRole('table', { name: 'Audit' });
+    fireEvent.change(screen.getByLabelText('Action'), { target: { value: 'org.export' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Tìm' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xuất' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Xuất nhật ký audit' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Tải về' }));
+    expect(await screen.findByText('Đã tải cai-audit-org-sample.csv.')).toBeInTheDocument();
+    const [csv] = stub.callsTo('/api/v1/admin/audit/export');
+    expect(csv.url).toContain('format=csv');
+    expect(csv.url).toContain('action=org.export');
+    expect(csv.url).toContain('scope=significant');
+    expect(screen.queryByRole('dialog', { name: 'Xuất nhật ký audit' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Xuất' }));
+    const again = await screen.findByRole('dialog', { name: 'Xuất nhật ký audit' });
+    fireEvent.click(within(again).getByRole('button', { name: 'JSONL' }));
+    expect(within(again).getByText(/SIEM/)).toBeInTheDocument();
+    fireEvent.click(within(again).getByRole('button', { name: 'Tải về' }));
+    expect(await screen.findByText(/chỉ gồm 100 000 sự kiện mới nhất/)).toBeInTheDocument();
+    expect(stub.callsTo('/api/v1/admin/audit/export')[1].url).toContain('format=jsonl');
+    vi.unstubAllGlobals();
+  });
+
   it('Audit: mặc định chỉ sự kiện quan trọng (scope=significant) kèm ghi chú; chọn Tất cả thì scope=all và ghi chú biến mất', async () => {
     const stub = stubFetch(adminHandler);
     renderAdmin();

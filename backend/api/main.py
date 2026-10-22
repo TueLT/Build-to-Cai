@@ -33,13 +33,15 @@ from api.tickets import router as tickets_router
 from api.template_config import config_router as template_config_router
 from api.template_config import members_router as member_admin_router
 from api.spaces import router as spaces_router
+from api.data_rights import router as data_rights_router
 from api.workspace import artifacts_router
 from api.workspace import router as workspace_router
 from observability.logs import configure_logging, json_logging_enabled
 from observability.otel import instrument_app, setup_tracing
 from runtime_config import (
     allowed_origins, answer_streaming_enabled, apply_tracing_policy, data_dir, deployment_environment,
-    google_signin_fake_url, google_signin_settings, meeting_settings, org_requests_per_hour, provider_retry_settings,
+    google_signin_fake_url, google_signin_settings, meeting_settings, org_export_retention_days, org_requests_per_hour,
+    provider_retry_settings,
     session_idle_seconds, signin_start_limit, signup_daily_limit, signup_per_ip_limit, support_links, trusted_proxy_hops,
     writes_per_minute,
 )
@@ -76,6 +78,7 @@ def build_app() -> FastAPI:
     app.include_router(member_admin_router)
     app.include_router(spaces_router)
     app.include_router(bundle_spaces_router)
+    app.include_router(data_rights_router)
     app.include_router(library_router)
     app.include_router(connectors_router)
     app.include_router(computer_router)
@@ -117,6 +120,7 @@ def create_app() -> FastAPI:
     signin_start_limit()
     signup_per_ip_limit()
     org_requests_per_hour()
+    org_export_retention_days()
     writes_per_minute()
     # Spec 064: gốc kho file (`CAI_DATA_DIR`) sai thì từ chối khởi động.
     data_dir()

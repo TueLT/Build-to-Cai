@@ -521,6 +521,9 @@ PLATFORM_MESSAGES: dict[str, str] = {
         "Yêu cầu không xử lý được sau {attempts} lượt thử nên đã dừng. "
         "Bạn có thể gửi lại yêu cầu; nếu lỗi lặp lại, hãy báo quản trị viên."
     ),
+    # Spec 113 §2: thông báo cho người yêu cầu bản xuất dữ liệu của tổ chức.
+    "org.export_ready": "Bản xuất dữ liệu của tổ chức đã sẵn sàng. Tải về ở Cài đặt › Dữ liệu trong {days} ngày.",
+    "org.export_failed": "Không tạo được bản xuất dữ liệu của tổ chức. Hãy thử lại; nếu lỗi lặp lại, hãy liên hệ hỗ trợ.",
 }
 
 

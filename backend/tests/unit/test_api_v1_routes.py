@@ -66,6 +66,8 @@ READ_ROUTES = [
     ("get", "/api/v1/admin/approvals"),
     ("get", "/api/v1/admin/connectors"),
     ("get", "/api/v1/admin/audit"),
+    # Spec 113 §5: tải audit theo bộ lọc (CSV/JSONL), cần admin.view.
+    ("get", "/api/v1/admin/audit/export"),
     ("get", "/api/v1/admin/template-versions"),
     ("get", "/api/v1/admin/template-versions/diff"),
     # Tab Role config (Spec 056): đọc cần admin.view; ghi cần role.manage.
@@ -137,6 +139,11 @@ READ_ROUTES = [
     ("get", "/api/v1/settings/provider-keys"),
     # Chi phí và hạn mức tháng (Spec 122): chỉ đọc; hạn mức đổi bằng lệnh của owner nền tảng.
     ("get", "/api/v1/settings/usage"),
+    # Xuất dữ liệu của tổ chức (Spec 113 §2): `role.manage` ở org gốc. POST lặp lại an toàn (mỗi org một bản đang làm,
+    # 409 `export_in_progress`), không cần Idempotency-Key.
+    ("post", "/api/v1/org/exports"),
+    ("get", "/api/v1/org/exports"),
+    ("get", "/api/v1/org/exports/{export_id}/download"),
     # Corpus nguồn Drive (Spec 032): trạng thái + làm mới (làm mới lặp lại an toàn, không cần Idempotency-Key).
     ("get", "/api/v1/corpora"),
     ("post", "/api/v1/corpora/{corpus_id}/refresh"),
@@ -490,6 +497,10 @@ IMPLEMENTED = {
     ("get", "/api/v1/settings/provider-keys"),
     ("put", "/api/v1/settings/provider-keys/{provider}"),
     ("delete", "/api/v1/settings/provider-keys/{provider}"),
+    ("get", "/api/v1/admin/audit/export"),
+    ("post", "/api/v1/org/exports"),
+    ("get", "/api/v1/org/exports"),
+    ("get", "/api/v1/org/exports/{export_id}/download"),
 }
 
 # (template, request path)
@@ -523,6 +534,9 @@ READ_REQUESTS = [
     ("/api/v1/tickets/{number}", "/api/v1/tickets/1"),
     ("/api/v1/me/workspace", "/api/v1/me/workspace"),
     ("/api/v1/me/artifacts/{ref}/data", "/api/v1/me/artifacts/user:wg_1/data"),
+    ("/api/v1/admin/audit/export", "/api/v1/admin/audit/export?format=jsonl"),
+    ("/api/v1/org/exports", "/api/v1/org/exports"),
+    ("/api/v1/org/exports/{export_id}/download", f"/api/v1/org/exports/exp_{'0' * 32}/download"),
 ]
 
 PENDING_READS = [(template, path) for template, path in READ_REQUESTS if ("get", template) not in IMPLEMENTED]
