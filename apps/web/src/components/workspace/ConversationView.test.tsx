@@ -1016,6 +1016,21 @@ describe('ConversationView — file đính kèm (Spec 026)', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Nhập yêu cầu gửi cho agent…' }), { target: { value: 'Tính tổng' } });
     expect(screen.getByRole('button', { name: 'Gửi' })).toBeDisabled();
   });
+
+  it('dán ảnh hoặc tệp vào ô nhập = đính kèm, ảnh chụp màn hình có tên theo giờ dán; dán chữ thì vào ô như thường (CV-2)', () => {
+    const onAttachFiles = vi.fn();
+    view({ onAttachFiles, onRemoveAttachment: vi.fn() });
+    const input = screen.getByRole('combobox', { name: 'Nhập yêu cầu gửi cho agent…' });
+    const shot = new File(['png'], 'image.png', { type: 'image/png' });
+    const sheet = new File(['a,b'], 'so-lieu.csv', { type: 'text/csv' });
+    const pasted = fireEvent.paste(input, { clipboardData: { files: [shot, sheet], getData: () => '' } });
+    expect(pasted).toBe(false);
+    const [files] = onAttachFiles.mock.calls[0] as [File[]];
+    expect(files.map((file) => file.name)).toEqual([expect.stringMatching(/^pasted-\d{8}-\d{6}\.png$/), 'so-lieu.csv']);
+    expect(files[0].type).toBe('image/png');
+    expect(fireEvent.paste(input, { clipboardData: { files: [], getData: () => 'chữ thường' } })).toBe(true);
+    expect(onAttachFiles).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('ConversationView — cuộn và khung soạn', () => {

@@ -369,6 +369,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
             popover={slash.menu}
             ariaLabel={t('workspace.composerLabel')}
             placeholder={t('workspace.assignPlaceholder')}
+            dictation
             placeholderHints={[t('workspace.hintSlash')]}
             leading={<span className="flex h-7 w-7 flex-none items-center justify-center text-[var(--muted-foreground)]"><MorphIcon icon={MessageSquare} size={14} /></span>}
             trailing={

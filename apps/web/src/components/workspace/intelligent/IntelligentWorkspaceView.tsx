@@ -779,6 +779,7 @@ export const IntelligentWorkspaceView: React.FC<IntelligentWorkspaceProps> = (pr
             onSubmit={submitWork}
             ariaLabel={t('workspace.composerLabel')}
             placeholder={t('workspace.assignPlaceholder')}
+            dictation
             leading={<span className="flex h-7 w-7 flex-none items-center justify-center text-[var(--muted-foreground)]"><MorphIcon icon={MessageSquare} size={14} /></span>}
             trailing={
               <button type="submit" disabled={!canSend} aria-label={sending ? t('workspace.sending') : t('workspace.send')}

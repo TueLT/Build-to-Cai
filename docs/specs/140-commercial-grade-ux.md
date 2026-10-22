@@ -226,10 +226,18 @@ quay lại.
   của space chỉ thấy góp ý của space mình). Tab "Góp ý" trong Quản trị. Giới hạn: 20 góp ý mỗi người trong 24 giờ (429
   `feedback_rate_limited`, báo ngay trong hộp thoại).
 
-## 8. Đọc chính tả (D14)
+## 8. Đọc chính tả (D14) và dán tệp (CV-2)
 
-Nút micro trong `ChatComposer` khi `window.SpeechRecognition || window.webkitSpeechRecognition` có; bấm để bắt đầu/dừng,
-chữ tạm hiện mờ rồi chèn vào vị trí con trỏ; `lang` theo ngôn ngữ giao diện; lỗi quyền micro thì toast hướng dẫn.
+Nút micro trong `ChatComposer` (prop `dictation`; bật ở ô soạn hội thoại và ô "Giao việc" của Trang chính, cả bản widget)
+khi `window.SpeechRecognition || window.webkitSpeechRecognition` có; bấm hoặc Ctrl/⌘+D trong ô nhập để bắt đầu/dừng (có
+trong bảng phím tắt). Chữ tạm hiện mờ ở dòng trên ô nhập; câu đã chốt chèn vào vị trí con trỏ nếu ô đang focus (nút micro
+không lấy focus), không thì nối vào cuối; `lang` là `vi-VN` hoặc `en-US` theo ngôn ngữ giao diện. Gửi tin thì dừng nghe và
+bỏ phần chưa chốt. Micro bị chặn thì toast hướng dẫn cho phép; không nói gì thì im lặng. Tooltip nói rõ trình duyệt xử lý
+giọng nói, cAI không nhận âm thanh.
+
+Dán ảnh hoặc tệp (clipboard có file) vào ô soạn của hội thoại = đính kèm, qua đúng đường của nút ghim và kéo thả (kiểm loại,
+cỡ, tải lên); dán chữ vẫn vào ô như thường. Ảnh chụp màn hình dán vào có tên chung `image.png` được đặt tên theo giờ dán
+(`pasted-YYYYMMDD-HHMMSS.png`) để các ảnh trong hội thoại phân biệt được.
 
 ## 9. Hợp đồng với các bước khác (đã thống nhất 21/10)
 
@@ -386,3 +394,6 @@ Cập nhật theo từng PR.
   trang báo lỗi thay vì mất mục. Sơ đồ agent chỉ đọc cấu hình của agent mà `/members` trả `agent` (cùng kiểm `agent.read`
   với route cấu hình): member không role trước nhận 9 lần 403 `/agents/{id}/configuration` mỗi lần mở app, nay 0. Test:
   `backend/tests/integration/test_me_access.py` (cờ khớp route cho 5 persona), `AgentHierarchy.test.tsx`.
+- PR 9a (D14, D19; CV-2, CV-4, E1): dán ảnh/tệp vào ô soạn = đính kèm; đọc chính tả trong ô soạn hội thoại và ô "Giao
+  việc" (§8; `components/common/Dictation.tsx`). Không backend. Browser test `tests/e2e/ux-composer.spec.ts` (`@ns:CV-2`,
+  `@ns:CV-4`; nhận dạng giọng nói giả trong trang). Ảnh: `/mnt/project-files/reviews/step-8/pr9-composer/`.

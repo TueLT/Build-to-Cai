@@ -567,6 +567,9 @@ a:focus-visible,
 }
 .composer-tool:hover:not(:disabled) { background: var(--secondary); color: var(--foreground); }
 .composer-tool:disabled { cursor: not-allowed; opacity: .35; }
+/* Đang đọc chính tả: nút dừng giữ màu đỏ cả khi rê chuột (thắng cả màu hover của kiểu bubble). */
+.composer-tool[aria-pressed="true"],
+:root .composer-tool[aria-pressed="true"]:hover:not(:disabled) { color: var(--red); }
 /* Nút gửi của ô soạn (ChatComposer): rỗng thì thu nhỏ, mờ và mũi tên quay sang trái; có chữ thì phóng lên mượt và
    mũi tên quay lên; rê chuột đẩy mũi tên lên một chút; bấm thì lún; đang gửi (aria-busy) thì mũi tên hướng lên và
    nhấp nháy. Hình dáng/màu do nơi dùng đặt. */

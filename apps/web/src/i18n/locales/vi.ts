@@ -337,7 +337,16 @@ export const vi = {
     send: 'Gửi',
     newLine: 'Xuống dòng',
     mention: 'Nhắc agent hoặc người',
+    dictation: 'Bật/tắt đọc chính tả',
     then: 'rồi',
+  },
+  dictation: {
+    start: 'Đọc chính tả',
+    stop: 'Dừng đọc chính tả',
+    listening: 'Đang nghe… hãy nói',
+    privacy: 'giọng nói do trình duyệt xử lý, cAI không lưu âm thanh',
+    denied: 'Trình duyệt đang chặn micro. Bấm biểu tượng ổ khóa cạnh địa chỉ trang, cho phép micro, rồi thử lại.',
+    failed: 'Không nhận được giọng nói lúc này. Kiểm tra micro và mạng rồi thử lại.',
   },
   apiError: {
     server: 'cAI gặp lỗi khi xử lý việc này. Hãy thử lại sau ít phút; nếu vẫn lỗi, gửi mã yêu cầu cho quản trị viên.',

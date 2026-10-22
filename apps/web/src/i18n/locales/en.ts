@@ -333,7 +333,16 @@ export const en: Translations = {
     send: 'Send',
     newLine: 'New line',
     mention: 'Mention an agent or person',
+    dictation: 'Turn dictation on or off',
     then: 'then',
+  },
+  dictation: {
+    start: 'Dictate',
+    stop: 'Stop dictation',
+    listening: 'Listening… speak now',
+    privacy: 'your browser handles the speech; cAI doesn\'t store audio',
+    denied: 'Your browser is blocking the microphone. Click the lock icon next to the page address, allow the microphone, then try again.',
+    failed: 'Couldn\'t pick up speech right now. Check your microphone and network, then try again.',
   },
   apiError: {
     server: 'cAI hit an error handling this. Try again in a few minutes; if it keeps failing, send the request ID to your admin.',
