@@ -1991,7 +1991,7 @@ org_usage_caps = Table(
 run_usage.append_column(Column("cost_micros", BigInteger, nullable=False, server_default=text("0")))
 run_usage.append_column(Column("platform_cost_micros", BigInteger, nullable=False, server_default=text("0")))
 
-# --- Máy tính của agent (Spec 170–172, ADR 032, migration 0088) ---
+# --- Máy tính của agent (Spec 170–172, ADR 032, migration 0090) ---
 
 COMPUTER_KINDS = ("browser", "desktop")
 # `starting`: đang mở trên backend; `ready`: dùng được; `ending`: đang lưu hồ sơ rồi dừng (phiên mới của cùng khóa chờ,
