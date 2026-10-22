@@ -1,7 +1,9 @@
 # Dựng tài khoản và môi trường lần đầu
 
 Làm một lần cho tài khoản, rồi một lần cho mỗi môi trường. Thứ tự theo Spec 100 §4. Cần trên máy: Terraform >= 1.11, AWS
-CLI v2, jq, Docker, uv, `gh` (GitHub CLI). Trên Windows chạy trong WSL hoặc Git Bash.
+CLI v2, Docker (Docker Desktop có buildx), uv, git; `gh` (GitHub CLI) chỉ khi dùng GitHub Actions. Trên Windows: lệnh
+`aws_release` chạy trong PowerShell hay Git Bash đều được; `env-up.sh` chạy trong Git Bash (đi kèm Git for Windows) hoặc
+WSL. Image build trên máy này (`aws_release build`), không cần GitHub Actions.
 
 ## 1. Tài khoản AWS
 
@@ -38,9 +40,11 @@ terraform apply -var 'github_repository=HoangPhong210703/vsf-cAI-prj' \
 
 Mở email "AWS Notification - Subscription Confirmation" và bấm xác nhận (cảnh báo chi phí).
 
-## 4. GitHub
+## 4. GitHub Actions (tùy chọn)
 
-Settings → Actions → General: bật Actions cho repository. Settings → Secrets and variables → Actions → Variables:
+Bỏ qua mục này khi release từ máy owner (mặc định, [deploy.md](deploy.md)); không đặt `AWS_DEPLOY_ENABLED` thì mọi
+workflow AWS bỏ qua. Khi muốn Actions build và deploy thay máy: Settings → Actions → General: bật Actions cho repository.
+Settings → Secrets and variables → Actions → Variables:
 
 | Biến repository | Giá trị |
 | --- | --- |
@@ -48,14 +52,12 @@ Settings → Actions → General: bật Actions cho repository. Settings → Sec
 | `AWS_BUILD_ROLE_ARN` | `terraform -chdir=infra/terraform/shared output -raw build_role_arn` |
 | `ECR_NAME_PREFIX` | `cai` |
 | `AWS_DEPLOY_ENABLED` | `true` (chỉ khi sẵn sàng; trước đó mọi workflow AWS bỏ qua) |
+| `AWS_STAGING_ENABLED` | `true` chỉ khi dựng môi trường staging (mỗi merge vào `main` lên staging); không đặt thì merge không build gì |
 | `VPS_DEPLOY_ENABLED` | không đặt (VPS đóng băng) |
 
-Settings → Environments: tạo `staging` và `production`. Mỗi environment có biến `AWS_REGION` và `AWS_DEPLOY_ROLE_ARN`
+Settings → Environments: tạo `production` (và `staging` nếu dựng staging). Mỗi environment có biến `AWS_REGION` và `AWS_DEPLOY_ROLE_ARN`
 (output `deploy_role_arn` của môi trường, bước 6). `production`: bật "Required reviewers" = owner, và "Deployment
 branches" = `main`.
-
-Image đầu tiên: merge bất kỳ vào `main` sau khi bật `AWS_DEPLOY_ENABLED`, hoặc chạy tay workflow "AWS delivery". Job
-staging sẽ lỗi cho tới khi môi trường staging có (bước 6); đó là bình thường.
 
 ## 5. Domain, chứng chỉ, email
 
@@ -69,21 +71,22 @@ staging sẽ lỗi cho tới khi môi trường staging có (bước 6); đó l�
 ## 6. Môi trường (một lệnh)
 
 ```bash
-cp infra/terraform/environments/staging/terraform.tfvars.example infra/terraform/environments/staging/terraform.tfvars
+cp infra/terraform/environments/production/terraform.tfvars.example infra/terraform/environments/production/terraform.tfvars
 # điền domain_name, github_oidc_provider_arn, email_sending_domain, alert_emails, ...
-infra/terraform/env-up.sh staging            # SHA mặc định: origin/main, image phải có trên ECR
+infra/terraform/env-up.sh production         # SHA mặc định: origin/main
 ```
 
-Script apply Terraform, chạy `db-bootstrap` (role `cai_app`, `cai_migrator`, `cai_connector`, extension, database
-connector), migrate, bật service, đưa web lên và smoke. Production giống hệt với `production`. Xác nhận email đăng ký
-SNS của `alert_emails`.
+Script build image của SHA trên máy và đẩy lên ECR (bỏ qua image đã có; lần đầu lâu nhất), apply Terraform, chạy
+`db-bootstrap` (role `cai_app`, `cai_migrator`, `cai_connector`, extension, database connector), migrate, bật service,
+đưa web lên và smoke. Staging (tùy chọn) giống hệt với `staging`. Xác nhận email
+đăng ký SNS của `alert_emails`.
 
 ## 7. Secret ứng dụng
 
 Terraform tạo secret rỗng; owner điền giá trị (JSON map tên biến → giá trị). Không có trong repo.
 
 ```bash
-aws secretsmanager put-secret-value --secret-id cai-staging/app --secret-string file://app.json   # rồi xóa app.json
+aws secretsmanager put-secret-value --secret-id cai-production/app --secret-string file://app.json   # rồi xóa app.json
 ```
 
 | Secret | Khóa |
@@ -101,5 +104,8 @@ cần điền. Redirect URI cần khai ở Google/Meta/TikTok: `https://<domain>
 OAuth client của Google MCP cần thêm *Authorized JavaScript origin* `https://<domain>` cho trang chọn file
 (`/oauth/google/picker`, cùng nhóm đường công khai `/oauth/google/*`).
 
-Sau khi điền secret: chạy lại deploy (task mới đọc secret lúc khởi động) — `gh workflow run aws-deploy.yml -f
-environment=staging -f sha=$(git rev-parse origin/main) -f migrate=false`.
+Sau khi điền secret, deploy lại release đang chạy (task mới đọc secret lúc khởi động):
+
+```bash
+uv run --directory backend --no-dev python -m scripts.aws_release deploy --env production --sha current --skip-migrations
+```
