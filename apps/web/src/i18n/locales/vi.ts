@@ -54,6 +54,8 @@ export const vi = {
     data_other: 'đọc dữ liệu {{count}} lần',
     file_one: 'đọc {{count}} tệp',
     file_other: 'đọc {{count}} tệp',
+    save_one: 'lưu {{count}} tệp',
+    save_other: 'lưu {{count}} tệp',
     calc_one: 'chạy phép tính {{count}} lần',
     calc_other: 'chạy phép tính {{count}} lần',
     memory_one: 'dùng ghi nhớ {{count}} lần',
@@ -76,6 +78,7 @@ export const vi = {
       document: 'tra tài liệu',
       data: 'đọc dữ liệu',
       file: 'đọc tệp',
+      save: 'lưu tệp',
       calc: 'chạy phép tính',
       memory: 'xem ghi nhớ',
       skill: 'đọc kỹ năng',
@@ -3390,6 +3393,19 @@ export const vi = {
     reattach: 'Đính kèm lại {{name}}',
     delete: 'Xóa {{name}}',
     deleteFailed: 'Không xóa được {{name}}.',
+    // Spec 140 §8b (CV-12): xem trước mọi file agent tạo.
+    previewAction: 'Xem trước',
+    previewOpen: 'Xem trước {{name}}',
+    preview: {
+      loading: 'Đang mở {{name}}…',
+      failed: 'Không xem trước được tệp này lúc này. Tải về để mở.',
+      unsupported: 'Chưa xem trước được loại tệp này. Tải về để mở bằng ứng dụng trên máy.',
+      tooLarge: 'Tệp HTML quá lớn để xem trước. Tải về để mở.',
+      rows: 'Hiện {{shown}} / {{total}} dòng đầu',
+      sheets: 'Sheet đầu tiên; tệp có {{count}} sheet',
+      truncated: 'Hiện {{shown}} / {{total}} ký tự đầu. Tải về để xem hết.',
+      close: 'Đóng',
+    },
     // Spec 067 §1: file HTML agent lưu (dashboard) hiện inline dưới câu trả lời.
     htmlPreview: {
       frame: 'Xem trước {{name}}',

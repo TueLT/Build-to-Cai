@@ -53,6 +53,8 @@ export const en: Translations = {
     data_other: 'read data {{count}} times',
     file_one: 'read {{count}} file',
     file_other: 'read {{count}} files',
+    save_one: 'saved {{count}} file',
+    save_other: 'saved {{count}} files',
     calc_one: 'ran {{count}} calculation',
     calc_other: 'ran {{count}} calculations',
     memory_one: 'used memory once',
@@ -75,6 +77,7 @@ export const en: Translations = {
       document: 'searching documents',
       data: 'reading data',
       file: 'reading a file',
+      save: 'saving a file',
       calc: 'running a calculation',
       memory: 'checking memory',
       skill: 'reading a skill',
@@ -3368,6 +3371,19 @@ export const en: Translations = {
     reattach: 'Attach {{name}} again',
     delete: 'Delete {{name}}',
     deleteFailed: 'Could not delete {{name}}.',
+    // Spec 140 §8b (CV-12): preview every file an agent creates.
+    previewAction: 'Preview',
+    previewOpen: 'Preview {{name}}',
+    preview: {
+      loading: 'Opening {{name}}…',
+      failed: 'Couldn\'t preview this file right now. Download it to open it.',
+      unsupported: 'This file type can\'t be previewed yet. Download it to open it in an app on your computer.',
+      tooLarge: 'This HTML file is too large to preview. Download it to open it.',
+      rows: 'Showing the first {{shown}} of {{total}} rows',
+      sheets: 'First sheet; the file has {{count}} sheets',
+      truncated: 'Showing the first {{shown}} of {{total}} characters. Download it to see everything.',
+      close: 'Close',
+    },
     // Spec 067 §1: agent-saved HTML files (dashboards) shown inline under the answer.
     htmlPreview: {
       frame: 'Preview of {{name}}',

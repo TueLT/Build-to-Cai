@@ -23,6 +23,7 @@ READ_ROUTES = [
     # File tải lên hội thoại (Spec 026).
     ("get", "/api/v1/conversations/{conversation_id}/files"),
     ("get", "/api/v1/files/{file_id}/content"),
+    ("get", "/api/v1/files/{file_id}/preview"),
     ("get", "/api/v1/approvals/{proposal_id}"),
     ("get", "/api/v1/approvals/{proposal_id}/effect"),
     ("get", "/api/v1/notifications"),

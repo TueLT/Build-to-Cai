@@ -239,6 +239,29 @@ Dán ảnh hoặc tệp (clipboard có file) vào ô soạn của hội thoại 
 cỡ, tải lên); dán chữ vẫn vào ô như thường. Ảnh chụp màn hình dán vào có tên chung `image.png` được đặt tên theo giờ dán
 (`pasted-YYYYMMDD-HHMMSS.png`) để các ảnh trong hội thoại phân biệt được.
 
+## 8b. Xem trước file agent tạo (CV-12)
+
+Mỗi file agent lưu vào hội thoại (`files_save`, `artifact_render`) có thẻ dưới câu trả lời cuối: bấm tên/"Xem trước" mở hộp
+xem trước ngay trong app, "Tải xuống" tải về; chân hộp cũng có nút tải về. Ảnh agent tạo hiện thumbnail (bấm cũng mở xem
+trước; thumbnail chỉ là lối tắt cho chuột, bàn phím và trình đọc màn hình dùng thẻ). File người dùng tải lên giữ thẻ tải
+về như cũ. Artifact và HTML giữ khung xem trước inline có sẵn (Spec 067, 068). Dòng hoạt động của lượt đếm `files_save` và
+`artifact_render` là "lưu N tệp" (trước bị đếm là "đọc tệp" / "đọc dữ liệu").
+
+`GET /api/v1/files/{file_id}/preview` (quyền như tải về: đọc được hội thoại; file đã xóa 410 `file_deleted`, mất blob 410
+`file_content_missing`) trả `preview` và phần dữ liệu cần hiện, server quyết định theo loại file:
+
+| `preview` | Khi nào | Dữ liệu |
+|---|---|---|
+| `table` | bảng (CSV, XLSX) đã có meta lúc lưu | cột, tối đa 20 dòng đầu đã lưu, số dòng/cột, tên sheet |
+| `text` | chữ đã rút lúc tải lên (PDF, DOCX); PDF/DOCX agent tạo (rút lúc xem); file chữ (`text/*`, JSON, XML, YAML, mã) | 20 000 ký tự đầu, `format` `markdown` / `json` / `plain` theo đuôi file, `truncated`, số trang |
+| `image` | ảnh | không (web tải nội dung inline) |
+| `html` | `text/html` | không (web dùng khung HTML có sẵn) |
+| `none` | loại khác hoặc tài liệu không rút được chữ | không; hộp nói tải về để mở |
+
+Web hiện Markdown đã định dạng, JSON định dạng lại khi đủ, bảng có tiêu đề cột dính khi cuộn, dòng "Hiện N / M dòng đầu"
+hoặc "Hiện N / M ký tự đầu". Không render PDF/DOCX dạng trang (chỉ chữ): đủ để biết file đúng chưa trước khi tải, không cần
+thư viện render tài liệu ở web.
+
 ## 9. Hợp đồng với các bước khác (đã thống nhất 21/10)
 
 - **Bước 3 (phiên, dữ liệu):** `GET /api/v1/me/sessions` → `{items:[{session_id, current, auth_method, created_at,
@@ -397,3 +420,8 @@ Cập nhật theo từng PR.
 - PR 9a (D14, D19; CV-2, CV-4, E1): dán ảnh/tệp vào ô soạn = đính kèm; đọc chính tả trong ô soạn hội thoại và ô "Giao
   việc" (§8; `components/common/Dictation.tsx`). Không backend. Browser test `tests/e2e/ux-composer.spec.ts` (`@ns:CV-2`,
   `@ns:CV-4`; nhận dạng giọng nói giả trong trang). Ảnh: `/mnt/project-files/reviews/step-8/pr9-composer/`.
+- PR 9b (D19; CV-12, E1): xem trước file agent tạo (§8b): `GET /files/{file_id}/preview` (`FilePreviewView`, dòng trong
+  `route_authorization.py`), hộp `components/workspace/FilePreview.tsx`, thẻ file dưới câu trả lời có "Xem trước" và "Tải
+  xuống". Template test `_sample`: điều phối bind thêm `files_save`. Test: `backend/tests/integration/test_file_preview.py`,
+  `FilePreview.test.tsx`; browser test `tests/e2e/ux-file-preview.spec.ts` (`@ns:CV-12`, model scripted
+  `model-scripts/file-preview.json`). Ảnh: `/mnt/project-files/reviews/step-8/pr9-preview/`.

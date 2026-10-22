@@ -813,6 +813,14 @@ export interface paths {
      */
     get: operations["download_file"];
   };
+  "/api/v1/files/{file_id}/preview": {
+    /**
+     * Preview File
+     * @description Xem trước file (Spec 140 §8b, CV-12): bảng (cột + dòng đầu), chữ/tài liệu (ký tự đầu); ảnh/HTML web tự hiện.
+     * Quyền như tải về; file đã xóa → 410 `file_deleted`.
+     */
+    get: operations["preview_file"];
+  };
   "/api/v1/hidden-agents": {
     /**
      * Get Hidden Agents
@@ -4923,6 +4931,80 @@ export interface components {
       created_at: string;
       /** Feedback Id */
       feedback_id: string;
+    };
+    /**
+     * FilePreviewTable
+     * @description Bảng xem trước: tiêu đề cột và các dòng đầu (tối đa 20) của sheet đầu, lưu sẵn lúc tạo file.
+     */
+    FilePreviewTable: {
+      /** Column Count */
+      column_count: number;
+      /**
+       * Columns
+       * @default []
+       */
+      columns?: string[];
+      /** Row Count */
+      row_count: number;
+      /**
+       * Rows
+       * @default []
+       */
+      rows?: string[][];
+      /**
+       * Sheets
+       * @default []
+       */
+      sheets?: components["schemas"]["FileSheetView"][];
+    };
+    /**
+     * FilePreviewText
+     * @description Chữ xem trước: tối đa 20.000 ký tự đầu; `chars` là độ dài cả file; `format` để web chọn cách hiện.
+     */
+    FilePreviewText: {
+      /** Chars */
+      chars: number;
+      /** Content */
+      content: string;
+      /**
+       * Format
+       * @enum {string}
+       */
+      format: "markdown" | "json" | "plain";
+      /** Pages */
+      pages?: number | null;
+      /**
+       * Truncated
+       * @default false
+       */
+      truncated?: boolean;
+    };
+    /**
+     * FilePreviewView
+     * @description Xem trước file của hội thoại (Spec 140 §8b, CV-12), cùng quyền với `GET /files/{file_id}/content`. `preview`:
+     * `table` / `text` có dữ liệu ở đây; `image`, `html` web hiện từ nội dung file; `none`: chỉ tải về.
+     */
+    FilePreviewView: {
+      /** File Id */
+      file_id: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "table" | "text" | "image" | "file";
+      /** Mime Type */
+      mime_type: string;
+      /** Name */
+      name: string;
+      /**
+       * Preview
+       * @enum {string}
+       */
+      preview: "table" | "text" | "image" | "html" | "none";
+      /** Size Bytes */
+      size_bytes: number;
+      table?: components["schemas"]["FilePreviewTable"] | null;
+      text?: components["schemas"]["FilePreviewText"] | null;
     };
     /** FileSearchHit */
     FileSearchHit: {
@@ -16102,6 +16184,71 @@ export interface operations {
       };
       /** @description Not Implemented */
       501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Preview File
+   * @description Xem trước file (Spec 140 §8b, CV-12): bảng (cột + dòng đầu), chữ/tài liệu (ký tự đầu); ảnh/HTML web tự hiện.
+   * Quyền như tải về; file đã xóa → 410 `file_deleted`.
+   */
+  preview_file: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        file_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["FilePreviewView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Gone */
+      410: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };

@@ -908,6 +908,40 @@ class ConversationFileView(ContractModel):
     source_run_id: OpaqueId | None = None
 
 
+class FilePreviewTable(ContractModel):
+    """Bảng xem trước: tiêu đề cột và các dòng đầu (tối đa 20) của sheet đầu, lưu sẵn lúc tạo file."""
+
+    columns: list[str] = []
+    rows: list[list[str]] = []
+    row_count: int = Field(ge=0)
+    column_count: int = Field(ge=0)
+    sheets: list[FileSheetView] = []
+
+
+class FilePreviewText(ContractModel):
+    """Chữ xem trước: tối đa 20.000 ký tự đầu; `chars` là độ dài cả file; `format` để web chọn cách hiện."""
+
+    content: str
+    chars: int = Field(ge=0)
+    truncated: bool = False
+    format: Literal["markdown", "json", "plain"]
+    pages: int | None = Field(default=None, ge=0)
+
+
+class FilePreviewView(ContractModel):
+    """Xem trước file của hội thoại (Spec 140 §8b, CV-12), cùng quyền với `GET /files/{file_id}/content`. `preview`:
+    `table` / `text` có dữ liệu ở đây; `image`, `html` web hiện từ nội dung file; `none`: chỉ tải về."""
+
+    file_id: OpaqueId
+    name: str
+    mime_type: str
+    kind: FileKind
+    size_bytes: int = Field(ge=0)
+    preview: Literal["table", "text", "image", "html", "none"]
+    table: FilePreviewTable | None = None
+    text: FilePreviewText | None = None
+
+
 class ConversationFilePage(ContractModel):
     """File chưa xóa của hội thoại, mới nhất trước."""
 

@@ -111,6 +111,7 @@ from api.schemas.views import (
     AgentThreadView,
     ApprovalView,
     ConversationFilePage,
+    FilePreviewView,
     ConversationFileView,
     ConversationPage,
     DebateView,
@@ -639,6 +640,18 @@ def download_file(
         "Cache-Control": "private, no-store",
         "Content-Security-Policy": "default-src 'none'; sandbox",
     })
+
+
+@router.get(
+    "/files/{file_id}/preview",
+    response_model=FilePreviewView,
+    responses={**_READ_ERRORS, 410: _ERROR, 503: _ERROR},
+    tags=["files"],
+)
+def preview_file(file_id: OpaqueId, caller: Caller, services: Services) -> FilePreviewView:
+    """Xem trước file (Spec 140 §8b, CV-12): bảng (cột + dòng đầu), chữ/tài liệu (ký tự đầu); ảnh/HTML web tự hiện.
+    Quyền như tải về; file đã xóa → 410 `file_deleted`."""
+    return FilePreviewView.model_validate(FileServices(services).preview(caller, file_id))
 
 
 @router.delete(

@@ -625,6 +625,12 @@ export function listConversationFiles(conversationId: string, options: CallOptio
   return request(`/conversations/${encodeURIComponent(conversationId)}/files`, options);
 }
 
+/** Spec 140 §8b (CV-12): phần xem trước của file (bảng: cột + dòng đầu; chữ/tài liệu: ký tự đầu), quyền như tải về. */
+export type FilePreviewView = Schemas['FilePreviewView'];
+export function getFilePreview(fileId: string, options: CallOptions): Promise<FilePreviewView> {
+  return request(`/files/${encodeURIComponent(fileId)}/preview`, options);
+}
+
 export function deleteConversationFile(fileId: string, options: CallOptions): Promise<ConversationFileView> {
   return request(`/files/${encodeURIComponent(fileId)}`, { ...options, method: 'DELETE' });
 }

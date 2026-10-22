@@ -204,7 +204,7 @@ def test_config_editor_creates_template_version_for_supervisor_only(sample, engi
     assert client.get(f"/api/v1/agents/{ANALYST}/configuration", headers=headers(DIRECTOR)).status_code == 403
     view = client.get(f"/api/v1/agents/{ANALYST}/configuration", headers=headers()).json()
     assert view["tool_catalog"] == ["metrics_query", "memory", "template_request_change", "plan_update",
-                                  "routine_list", "routine_create", "routine_update", "routine_delete"]
+                                  "routine_list", "routine_create", "routine_update", "routine_delete", "files_save"]
     assert view["skill_catalog"] == ["stock-review"]
     assert (view["role"], view["tool_ids"]) == ("Specialist số liệu tồn kho", ["metrics_query"])
 

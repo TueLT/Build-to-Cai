@@ -133,6 +133,8 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     ("GET", f"{V1}/conversations/{{conversation_id}}/files"): Expectation(
         403, f"{V1}/conversations/{{conversation_id}}/files"),
     ("GET", f"{V1}/files/{{file_id}}/content"): Expectation(403, f"{V1}/files/{{file_id}}/content"),
+    # Spec 140 §8b: xem trước file kiểm quyền như tải về.
+    ("GET", f"{V1}/files/{{file_id}}/preview"): Expectation(403, f"{V1}/files/{{file_id}}/preview"),
     ("DELETE", f"{V1}/files/{{file_id}}"): Expectation(403, f"{V1}/files/{{file_id}}"),
     ("POST", f"{V1}/requests/{{request_id}}/cancel"): Expectation(
         403, f"{V1}/requests/{{request_id}}/cancel", {"expected_version": 1}),
