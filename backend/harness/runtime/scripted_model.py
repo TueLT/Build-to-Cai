@@ -42,6 +42,9 @@ Stream câu trả lời (Spec 021): khi graph mở sink cho lượt model (run g
 `final`, `summary` được phát thành từng từ vào sink TRƯỚC khi validate (như model thật: chữ stream là bản
 tạm). `stream_delay_ms` (tùy chọn, 0–2000) là khoảng nghỉ giữa các từ để E2E thấy chữ hiện dần.
 
+Độ trễ giả (Spec 150, kiểm tải A7): `latency_ms` (tùy chọn, 0–60000) là thời gian lượt chờ trước khi trả, như model
+thật đang xử lý, nên worker bận đúng như một lượt thật.
+
 Tóm tắt suy nghĩ giả (Spec 025): `reasoning_summary` (tùy chọn) được phát từng từ vào capture tóm tắt suy nghĩ của
 lượt (nếu graph mở, tức `CAI_REASONING_SUMMARY` khác `off`) rồi báo bản đầy đủ, như model thật; cùng nhịp
 `stream_delay_ms`. Chữ này là dữ liệu tổng hợp của kịch bản, không vào outcome.
@@ -101,6 +104,8 @@ class ScriptRule(BaseModel):
     # Spec 170, Spec 123: số kết quả tool đã có trong context của lượt (kịch bản nhiều bước tool).
     tool_results_count: int | None = Field(default=None, ge=0)
     stream_delay_ms: int = Field(default=0, ge=0, le=2000)
+    # Spec 150: thời gian giả của lượt model (kiểm tải A7).
+    latency_ms: int = Field(default=0, ge=0, le=60000)
     reasoning_summary: str | None = Field(default=None, min_length=1, max_length=4000)
     # Spec 036: token giả của lượt (`{"input_tokens": n, "output_tokens": m}`) báo vào ngân sách như usage thật.
     usage: dict[Literal["input_tokens", "output_tokens", "cached_input_tokens"], int] | None = None
@@ -185,6 +190,8 @@ class ScriptedModelPort:
             return FailureOutcome(code=MODEL_OUTPUT_INVALID, message=str(exc)[:1000])
         except Exception as exc:
             return FailureOutcome(code="script_invalid", message=str(exc)[:200])
+        if rule.latency_ms:
+            time.sleep(rule.latency_ms / 1000)
         try:
             publish_model_text(rule.text)
             _stream_reasoning(rule.reasoning_summary, rule.stream_delay_ms)

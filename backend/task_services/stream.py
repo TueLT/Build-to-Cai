@@ -169,6 +169,8 @@ class StreamBatch:
     events: list[VisibleEvent]
     cursor: str
     delivery_seq: int
+    # Lô có kiểm lại danh tính viewer (False: nhịp im lặng của org đã biết, xem `next_batch`).
+    identity_checked: bool = True
 
 
 class StreamService:
@@ -199,30 +201,52 @@ class StreamService:
             org_id=context.org_id,
         )
 
-    def next_batch(self, verified_user_id: str, *, after_seq: int, limit: int) -> StreamBatch:
-        """Kiểm lại danh tính và quyền mỗi lô: quyền bị thu hồi có hiệu lực ngay ở lô kế tiếp."""
-        context = self._services.viewer(verified_user_id)
-        rows = outbox.read_after(
-            self._engine, org_id=context.org_id, after_seq=after_seq, limit=limit
-        )
+    def next_batch(self, verified_user_id: str, *, after_seq: int, limit: int, org_id: str | None = None,
+                   check_identity: bool = True) -> StreamBatch:
+        """Kiểm lại danh tính và quyền mỗi lô có event: quyền bị thu hồi có hiệu lực ngay ở lô kế tiếp.
+
+        `org_id` là org của stream lúc mở: đọc outbox của org đó trước, rồi mới resolve danh tính (danh tính giờ thuộc org
+        khác thì `Denied`, stream reset). Với `check_identity=False`, nhịp không có event mới trả lô rỗng mà không resolve
+        danh tính: không có gì để lộ, và resolve là phần đắt nhất của một nhịp poll khi hàng trăm tab cùng mở (kiểm tải A7,
+        Spec 150 §7). `api.stream` vẫn kiểm theo nhịp heartbeat để người bị thu hồi quyền nhận `reset_required` cả khi org
+        im lặng."""
+        if org_id is None:
+            context = self._services.viewer(verified_user_id)
+            rows = outbox.read_after(self._engine, org_id=context.org_id, after_seq=after_seq, limit=limit)
+        else:
+            rows = outbox.read_after(self._engine, org_id=org_id, after_seq=after_seq, limit=limit)
+            if not rows and not check_identity:
+                return StreamBatch(
+                    events=[],
+                    cursor=encode_cursor(org_id=org_id, viewer_id=verified_user_id, delivery_seq=after_seq),
+                    delivery_seq=after_seq,
+                    identity_checked=False,
+                )
+            context = self._services.viewer(verified_user_id)
+            if context.org_id != org_id:
+                raise Denied("stream_org_changed")
         visible: list[VisibleEvent] = []
         cursor_seq = after_seq
-        for row in rows:
-            cursor_seq = int(row.delivery_seq)
-            if row.event_type not in EVENT_ACCESS:
-                self.record_dropped(verified_user_id, dict(row._mapping), DROP_NO_ACCESS_RULE)
-                continue
-            if not self._permits(context, verified_user_id, row):
-                continue  # event của người khác/đã mất quyền: không lộ cả metadata
-            visible.append(
-                VisibleEvent(
-                    delivery_seq=cursor_seq,
-                    cursor=encode_cursor(
-                        org_id=context.org_id, viewer_id=verified_user_id, delivery_seq=cursor_seq
-                    ),
-                    row=dict(row._mapping),
+        # Cả lô dùng chung một policy và một transaction audit (lô kiểm quyền, Spec 059); quyền đọc conversation kiểm một
+        # lần cho mỗi conversation của lô (một run phát hàng chục event cho cùng hội thoại).
+        members: dict[str, bool] = {}
+        with self._services.authorization_batch(context):
+            for row in rows:
+                cursor_seq = int(row.delivery_seq)
+                if row.event_type not in EVENT_ACCESS:
+                    self.record_dropped(verified_user_id, dict(row._mapping), DROP_NO_ACCESS_RULE)
+                    continue
+                if not self._permits(context, verified_user_id, row, members):
+                    continue  # event của người khác/đã mất quyền: không lộ cả metadata
+                visible.append(
+                    VisibleEvent(
+                        delivery_seq=cursor_seq,
+                        cursor=encode_cursor(
+                            org_id=context.org_id, viewer_id=verified_user_id, delivery_seq=cursor_seq
+                        ),
+                        row=dict(row._mapping),
+                    )
                 )
-            )
         return StreamBatch(
             events=visible,
             cursor=encode_cursor(
@@ -255,7 +279,7 @@ class StreamService:
                          resource_type="event", resource_id=str(row.get("event_id")), decision="deny",
                          reason_code=f"{reason}:{row.get('event_type')}")
 
-    def _permits(self, context: ExecutionContext, viewer_id: str, row: Any) -> bool:
+    def _permits(self, context: ExecutionContext, viewer_id: str, row: Any, members: dict[str, bool]) -> bool:
         access = EVENT_ACCESS.get(row.event_type)
         if access is None:
             return False  # event_type lạ: deny, không đoán quyền
@@ -264,7 +288,10 @@ class StreamService:
             return False
         kind, reference = subject
         if kind == "conversation":
-            return self._services.is_conversation_member(context.org_id, reference, viewer_id)
+            if reference not in members:
+                members[reference] = self._services.is_conversation_member(context.org_id, reference, viewer_id,
+                                                                           context=context)
+            return members[reference]
         if access.action is None:
             return True  # recipient là chính viewer; tương đương GET /notifications
         action, resource_type = access.action

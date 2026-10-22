@@ -185,6 +185,11 @@ class AgentConfigurationServices:
 
     def get(self, caller, agent_id):
         context = self._context(caller)
+        # Route đọc (Spec 059): agent.read và hai probe quyền sửa dùng chung một policy và một transaction audit.
+        with self.services.authorization_batch(context):
+            return self._view(context, agent_id)
+
+    def _view(self, context, agent_id):
         registry = self._registry(context.org_id)
         agent = registry.agents().get(agent_id)
         if agent is None:
@@ -207,16 +212,16 @@ class AgentConfigurationServices:
             tool_options=registry.tool_options,
             applied_revision=agent.config_revision, pending_revision=None, version=agent.config_revision,
             template_version=registry.template_pin.version, shared_instructions=registry.shared_instructions,
-            budget_ceilings=self._budget_ceilings(context.org_id, agent), **self._edit_modes(context, caller, agent_id))
+            budget_ceilings=self._budget_ceilings(context.org_id, agent), **self._edit_modes(context, agent_id))
 
-    def _edit_modes(self, context, caller, agent_id):
+    def _edit_modes(self, context, agent_id):
         """Spec 058: probe `agent.configure` (có audit, digest probe); không có thì xét `template.propose`."""
         from task_services.template_changes import Gate, TemplateChangeServices
 
         changes = TemplateChangeServices(self.services)
         can_configure = changes.holds_gate(context, Gate(action=Action.AGENT_CONFIGURE,
                                                          resource_type=ResourceType.AGENT, resource_id=agent_id))
-        return dict(can_configure=can_configure, can_propose=not can_configure and changes.can_propose(caller))
+        return dict(can_configure=can_configure, can_propose=not can_configure and changes.can_propose_in(context))
 
     def save(self, caller, agent_id, body, idempotency_key):
         context = self._context(caller)

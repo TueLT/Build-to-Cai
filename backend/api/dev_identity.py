@@ -26,11 +26,12 @@ import threading
 from typing import Annotated
 
 from fastapi import Header, Request
+from sqlalchemy import Connection
 from starlette.requests import HTTPConnection
 
 from api.errors import ApiError, rate_limited, unauthorized
 from api.request_guard import UNSAFE_METHODS, WriteLimiter
-from persistence.tenancy import bind_request_org, bind_request_resolver, system_scope
+from persistence.tenancy import apply_scope, bind_request_org, bind_request_resolver, system_scope
 from runtime_config import DEMO_FEATURE_ENVIRONMENTS, ENVIRONMENT_ENV, deployment_environment, writes_per_minute
 
 DEV_IDENTITY_ENV = "CAI_DEV_IDENTITY"
@@ -72,11 +73,11 @@ def _session_principal(request: Request) -> str | None:
         return None
     request.state.auth_method = "google"
     request.state.session_id = resolved.session_id
-    _bind_member_org(request, resolved.principal_id, default_org=resolved.org_id)
+    _bind_member_org(resolved.principal_id, default_org=resolved.org_id)
     return resolved.principal_id
 
 
-def _bind_member_org(request: Request, principal_id: str, *, default_org: str | None = None) -> None:
+def _bind_member_org(principal_id: str, *, default_org: str | None = None) -> None:
     """Org của danh tính đã xác minh cho phạm vi DB. Phiên Google không chọn org khác → org của phiên, không tra gì. Còn
     lại tra ở transaction đầu tiên của request (request sai bị từ chối trước khi chạm DB): org chọn bằng header nếu là
     thành viên, không thì `default_org` hoặc org mặc định; không là thành viên org nào → phạm vi rỗng (bước resolve viewer
@@ -88,12 +89,12 @@ def _bind_member_org(request: Request, principal_id: str, *, default_org: str | 
         bind_request_org(default_org)
         return
 
-    def resolve() -> str | None:
-        from api.deps import get_services
+    def resolve(conn: Connection) -> str | None:
         from persistence.identity import user_memberships, working_orgs
 
-        with system_scope("auth: org mà người đã xác minh là thành viên (mọi tenant)"), \
-                get_services(request).engine.connect() as conn:
+        # Tra trên kết nối của transaction đầu tiên (không mượn thêm kết nối khi đang giữ một: pool cạn dưới tải).
+        with system_scope("auth: org mà người đã xác minh là thành viên (mọi tenant)"):
+            apply_scope(conn)
             memberships = user_memberships(conn, principal_id)
         if not memberships:
             return default_org
@@ -122,7 +123,7 @@ def verified_user_id(
     if not x_dev_user:
         raise ApiError(401, "unauthenticated", f"Chưa đăng nhập (thiếu phiên hoặc header {DEV_USER_HEADER}).")
     request.state.auth_method = "dev"
-    _bind_member_org(request, x_dev_user)
+    _bind_member_org(x_dev_user)
     _limit_writes(request, x_dev_user)
     return x_dev_user
 
