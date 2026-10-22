@@ -3257,7 +3257,8 @@ một tên xuyên suốt: tool id = tên function native = tên trong `tools.yam
 - `persistence/blobs.py`: `BlobStore` (interface), `LocalBlobStore` (ghi file tạm → rename nguyên tử, dedup trong org,
   `put` trùng làm mới mtime), `default_blob_store()` theo `CAI_DATA_DIR` (`runtime_config.data_dir`, validate lúc API
   khởi động), `BlobGarbageCollector` (blob không dòng nào trỏ tới và cũ hơn `GC_GRACE` = 1 giờ; `collect` xóa ngay cho
-  `dev:clear-chats`), `blob_references()` (bảng trỏ tới blob: `run_files.digest`, `conversation_files.sha256`).
+  `dev:clear-chats`), `blob_references()` (bảng trỏ tới blob: `run_files.digest`, `conversation_files.sha256`,
+  `org_exports.archive_digest` của Spec 113).
 - Ghi: blob trước, dòng sau. `PgConversationFiles.create`, `PgRunFiles._insert` (kết quả tool, file sandbox),
   `.meta.json`, `PgRunConversationFiles.save` ghi blob rồi chèn dòng với `content` NULL. Dòng `attachment` (file hội
   thoại đưa cho run) và `reused` trỏ cùng digest, không chép byte (`ConversationFileContent.ensure_blob` chép byte của
@@ -3544,3 +3545,30 @@ flowchart LR
 - Trigger của Template (`triggers.yaml`) vẫn chỉ hằng ngày một giờ.
 - Lần lỡ không chạy bù (như trước); webhook không có hàng đợi riêng ngoài `turn_requests`.
 - Rate limit webhook đếm occurrence trong một giờ gần nhất theo đồng hồ DB; lần bị từ chối không tính.
+
+## 62. Xuất dữ liệu của tổ chức và xuất audit (Spec 113, migration 0088)
+
+[Spec 113](../specs/113-org-data-export-deletion-and-retention.md), check B6 và hàng north-star DA-1, AD-14.
+
+- **Quyền.** `role.manage` trên org gốc (`DataRightsServices._owner`, `PlatformServices.authorize` có digest); gọi từ một
+  space → 403 `root_org_only`. Phạm vi là cả tenant: org gốc và mọi space (kể cả nội dung của space).
+- **Route** (`api/data_rights.py`). `POST /api/v1/org/exports` → 202 `{export_id, status}` hoặc 409 `export_in_progress`
+  (index duy nhất từng phần: mỗi org một bản `queued`/`running`). `GET /api/v1/org/exports` → 20 bản gần nhất kèm
+  `download_url` khi `ready`. `GET /api/v1/org/exports/{id}/download` stream zip; 409 `export_not_ready`, 410
+  `export_expired`. Audit `org.export_requested`, `org.exported`, `org.export_downloaded`, `org.export_failed`.
+- **Worker** (`persistence/org_export.py`). Luồng `cai-org-exports` nhận việc bằng `FOR UPDATE SKIP LOCKED` (lease 30 phút,
+  `attempts` là fence; quá 3 lần → `failed` + thông báo `org.export_failed`). Archive dựng dưới `tenant_scope(org gốc)`:
+  `manifest.json`, `README.txt` (vi + en), `tables/<bảng>.jsonl` (mọi bảng có `org_id`, theo khóa chính) và
+  `files/<org>/<sha256>` (mọi blob, trừ archive cũ). Bỏ qua bảng kỹ thuật (`SKIPPED_TABLES`), cột secret
+  (`SKIPPED_COLUMNS`: khóa API mã hóa, hash token phiên) và cột vector. Archive lên kho blob bằng `BlobStore.put_file`
+  (stream, không đọc cả file vào bộ nhớ); `ready` kèm `expires_at` = `CAI_ORG_EXPORT_RETENTION_DAYS` (mặc định 7, 1–30)
+  và thông báo `org.export_ready` cho người yêu cầu. Leader dọn bản hết hạn (`expire_exports`): xóa blob, `expired`.
+- **Xuất audit.** `GET /api/v1/admin/audit/export?format=csv|jsonl` cùng bộ lọc của `GET /admin/audit` (`action`,
+  `actor_id`, `decision`, `since`, `until`, `scope`), cần `admin.view`; tối đa 100 000 dòng, `X-CAI-Truncated: true` khi
+  chạm trần. CSV có BOM UTF-8 và chặn CSV injection (ô bắt đầu bằng `= + - @ tab CR` thêm `'`). Audit `audit.exported`.
+- **FE.** Cài đặt › Dữ liệu (`DataSettings.tsx`, hiện khi `GET /org/exports` trả 200): tạo bản xuất, poll khi đang chạy,
+  tải về. Tab Audit của Quản trị: nút Xuất mở hộp thoại chọn CSV/JSONL theo bộ lọc đang áp dụng. Thông báo
+  `org.export_*` mở Cài đặt › Dữ liệu.
+- **Test.** `tests/integration/test_org_export.py` (cả tenant, không secret kể cả dạng base64, không tenant khác, phân
+  quyền, lease/attempts, hết hạn + GC, mọi bảng có `org_id` được phân loại, xuất audit), `test_blob_tools.py`
+  (`put_file` local + S3), web `dataSettings.test.tsx`, `AdminView.test.tsx`, E2E `settings-data.spec.ts`.

@@ -63,6 +63,11 @@ SYSTEM_SCOPES: dict[str, tuple[str, ...]] = {
     # Dọn dẹp của leader: không đọc nội dung, chỉ khóa/ID hết hạn.
     "persistence/outbox.py": ("outbox: gán delivery_seq cho event của mọi org",),
     "persistence/blobs.py": ("blob gc: tìm blob mồ côi của mọi org",),
+    # Spec 113 §2: worker nhận bản xuất của mọi org và cho bản quá hạn hết hạn; dựng archive chạy trong `tenant_scope`.
+    "persistence/org_export.py": (
+        "org export: nhận việc xuất dữ liệu",
+        "org export: cho bản xuất hết hạn",
+    ),
     "persistence/sandbox.py": ("sandbox cleanup: container/file hết hạn của mọi org",),
     # Số đo của deployment cho CloudWatch (Spec 103 §4): chỉ đếm, không trả dòng của org nào.
     "observability/worker_vitals.py": ("worker vitals: đếm hàng đợi của mọi org",),

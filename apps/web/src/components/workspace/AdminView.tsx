@@ -16,6 +16,7 @@ import {
   getRoleConnectorPolicy,
   listAdminApprovals,
   listAdminAudit,
+  downloadAdminAudit,
   listAdminFeedback,
   listAdminRequests,
   getAdminTraces,
@@ -843,6 +844,7 @@ function AuditTab({ devUser }: AdminViewProps) {
     },
   }), [devUser, filters, decision, range, scope]);
   const audit = usePagedList(load, [load], `admin:audit:${devUser}:${JSON.stringify(filters)}:${decision}:${range}:${scope}`);
+  const [exporting, setExporting] = useState(false);
   const scopeOptions: DropdownOption<'significant' | 'all'>[] = [
     { value: 'significant', label: t('admin.audit.scopeSignificant') }, { value: 'all', label: t('admin.audit.scopeAll') }];
   const decisionOptions: DropdownOption<'all' | 'allow' | 'deny'>[] = [
@@ -865,7 +867,14 @@ function AuditTab({ devUser }: AdminViewProps) {
         {labeled(t('admin.range.label'), <RangeFilter value={range} onChange={setRange} />)}
         {labeled(t('admin.audit.scope'), <Dropdown options={scopeOptions} value={scope} onChange={setScope} showCheckmark aria-label={t('admin.audit.scope')} />)}
         <button type="submit" className="btn">{t('admin.audit.search')}</button>
+        <button type="button" className="btn" onClick={() => setExporting(true)}>{t('admin.audit.export.open')}</button>
       </form>}>
+      {exporting && (
+        <AuditExportDialog devUser={devUser} onClose={() => setExporting(false)} query={{
+          action: filters.action.trim() || undefined, actor_id: filters.actor.trim() || undefined,
+          decision: decision === 'all' ? undefined : decision, since: sinceOf(range), scope,
+        }} />
+      )}
       <ListState loading={audit.loading} error={audit.error} onRetry={audit.reload} columns={7} />
       {!audit.loading && !audit.error && (
         <Table bare label={t('admin.tabs.audit')} empty={audit.items.length === 0} headers={[
@@ -889,6 +898,47 @@ function AuditTab({ devUser }: AdminViewProps) {
       )}
       {!audit.error && <div className="border-t border-[var(--border)] empty:hidden"><LoadMore hasMore={audit.hasMore} loadingMore={audit.loadingMore} onLoadMore={() => void audit.loadMore()} /></div>}
     </AdminCard>
+  );
+}
+
+/** Spec 113 §5 (AD-14): tải audit theo bộ lọc đang áp dụng của tab, CSV (mở bằng Excel) hoặc JSONL (nạp vào SIEM). */
+function AuditExportDialog({ devUser, query, onClose }: { devUser: string; query: AdminQuery; onClose: () => void }) {
+  const { t } = useTranslation();
+  const [format, setFormat] = useState<'csv' | 'jsonl'>('csv');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const download = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const { name, truncated } = await downloadAdminAudit(format, query, { devUser });
+      toast(truncated ? t('admin.audit.export.truncated', { name }) : t('admin.audit.export.done', { name }),
+        { severity: truncated ? 'warning' : 'success' });
+      onClose();
+    } catch (cause) {
+      setError(asApiError(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal isOpen onClose={onClose} size="sm" title={t('admin.audit.export.title')}
+      footer={(
+        <>
+          <button type="button" className="btn" onClick={onClose}>{t('admin.audit.export.cancel')}</button>
+          <button type="button" className="btn primary" disabled={busy} onClick={() => void download()}>
+            {busy ? t('admin.audit.export.downloading') : t('admin.audit.export.download')}
+          </button>
+        </>
+      )}>
+      <div className="space-y-3 text-sm">
+        <p>{t('admin.audit.export.body')}</p>
+        <SegmentedSwitch label={t('admin.audit.export.format')} value={format} onChange={setFormat} options={[
+          { value: 'csv', label: t('admin.audit.export.csv') }, { value: 'jsonl', label: t('admin.audit.export.jsonl') }]} />
+        <p className="text-xs text-[var(--muted-foreground)]">{t(`admin.audit.export.${format}Hint`)}</p>
+        {error && <ApiErrorBanner error={error} />}
+      </div>
+    </Modal>
   );
 }
 

@@ -21,7 +21,7 @@ const MEMBER_PAGES = ['/workspace', '/inbox', '/conversations/new', '/tasks', '/
   '/settings/preferences', '/settings/notifications', '/settings/connectors', '/settings/approval', '/tickets',
   '/help#help-gettingStarted', '/khong-co-trang-nay'];
 const ADMIN_PAGES = ['/overview', '/admin', '/template', '/library', '/library/catalog/green_sm_fleet', '/tickets',
-  '/settings/model', '/settings/providers', '/settings/usage', '/help'];
+  '/settings/model', '/settings/providers', '/settings/usage', '/settings/data', '/help'];
 
 test('trang đăng nhập', { tag: ['@goal:E4'] }, async ({ page }) => {
   await page.goto('/login');

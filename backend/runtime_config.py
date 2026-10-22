@@ -895,3 +895,16 @@ def data_dir() -> str:
 def sandbox_data_dir() -> str:
     """Gốc run files area của sandbox docker khi không đặt `CAI_SANDBOX_WORKSPACE_DIR`: `<CAI_DATA_DIR>/sandbox`."""
     return os.path.join(data_dir(), "sandbox")
+
+
+# --- Quyền dữ liệu của tổ chức (Spec 113) ---
+
+ORG_EXPORT_RETENTION_ENV = "CAI_ORG_EXPORT_RETENTION_DAYS"
+DEFAULT_ORG_EXPORT_RETENTION_DAYS = 7
+ORG_EXPORT_RETENTION_CEILING = 30
+
+
+def org_export_retention_days() -> int:
+    """`CAI_ORG_EXPORT_RETENTION_DAYS` (mặc định 7, 1–30): số ngày tải được một bản xuất dữ liệu trước khi archive bị xóa
+    (Spec 113 §2). Sai → từ chối khởi động (ADR 007)."""
+    return _bounded_int(ORG_EXPORT_RETENTION_ENV, DEFAULT_ORG_EXPORT_RETENTION_DAYS, ORG_EXPORT_RETENTION_CEILING)

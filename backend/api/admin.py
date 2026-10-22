@@ -9,6 +9,7 @@ from datetime import datetime
 from typing import Annotated, Literal, Any
 
 from fastapi import APIRouter, Depends, Path, Query
+from fastapi.responses import StreamingResponse
 from pydantic import AwareDatetime
 
 from api.deps import get_services
@@ -173,6 +174,23 @@ def list_admin_audit(
     page = AdminServices(services).audit(caller, action=action, actor_id=actor_id, decision=decision,
                                          time_range=_range(since, until), cursor=cursor, limit=limit, scope=scope)
     return AdminAuditPage.model_validate({"items": page.items, "next_cursor": page.next_cursor})
+
+
+@router.get("/audit/export", response_class=StreamingResponse, responses={
+    **READ_ERRORS, 200: {"content": {"text/csv": {}, "application/x-ndjson": {}}, "description": "File audit."}})
+def export_admin_audit(
+    caller: Caller, services: Services, action: FilterId = None, actor_id: FilterId = None,
+    decision: Annotated[AuditDecision | None, Query()] = None, since: Since = None, until: Until = None,
+    scope: Annotated[Literal["all", "significant"], Query()] = "all",
+    export_format: Annotated[Literal["csv", "jsonl"], Query(alias="format")] = "csv",
+) -> StreamingResponse:
+    """Spec 113 §5 (AD-14): tải audit theo đúng bộ lọc của `GET /audit` dưới dạng CSV hoặc JSONL, mới nhất trước, tối đa
+    100 000 dòng (`X-CAI-Truncated: true` khi chạm trần). Audit `audit.exported`."""
+    export = AdminServices(services).audit_export(caller, fmt=export_format, action=action, actor_id=actor_id,
+                                                  decision=decision, time_range=_range(since, until), scope=scope)
+    headers = {"Content-Disposition": f'attachment; filename="{export.filename}"', "Cache-Control": "no-store",
+               "X-CAI-Truncated": "true" if export.truncated else "false"}
+    return StreamingResponse(export.chunks, media_type=export.media_type, headers=headers)
 
 
 @router.get("/feedback", response_model=AdminFeedbackPage, responses=READ_ERRORS)

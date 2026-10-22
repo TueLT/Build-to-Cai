@@ -57,3 +57,20 @@ def test_undelete_restores_blobs_the_restored_db_points_to(s3_store):
     assert report.restored == [f"org-a/{collected}"] and report.lost == [f"org-a/{never}"]
     assert s3_store.get("org-a", collected) == b"collected by GC"
     assert missing(s3_store, references) == [("org-a", never)]
+
+
+@pytest.mark.parametrize("kind", ["local", "s3"])
+def test_put_file_streams_a_large_file_under_its_sha256(tmp_path, s3_store, kind):
+    """Spec 113 §2: archive xuất dữ liệu đi vào kho bằng `put_file` (S3: multipart khi lớn), khóa vẫn là sha256."""
+    import hashlib
+    import os
+
+    store = LocalBlobStore(tmp_path / "blobs") if kind == "local" else s3_store
+    path = tmp_path / "archive.zip"
+    content = os.urandom(9 * 1024 * 1024)  # trên ngưỡng multipart 8 MB của boto3
+    path.write_bytes(content)
+    digest = store.put_file("org-a", path)
+    assert digest == hashlib.sha256(content).hexdigest()
+    assert store.get("org-a", digest) == content
+    assert store.put_file("org-a", path) == digest  # đã có: chỉ làm mới
+    assert list(store.iter_digests("org-a")) == [digest]
