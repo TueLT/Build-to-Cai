@@ -2307,3 +2307,44 @@ connector_consents = Table(
     Index("uq_connector_consents_always", "org_id", "principal_id", "connector_id", text("coalesce(agent_id, '')"),
           unique=True, postgresql_where=text("scope = 'always'")),
 )
+
+# Spec 167 §1: quy tắc duyệt (Hỏi trước / Tự cho phép) của một thành viên (`owner_id`) hoặc của cả tổ chức (`owner_id`
+# NULL). `text` là câu người dùng viết, bộ duyệt tự động đọc; `agent_id`/`action`/`connector_id` là phạm vi tùy chọn (khai
+# thì phải khớp effect). `origin`: `settings` | `card` ("Luôn cho phép" trên thẻ duyệt) | `app_level` (mức theo ứng dụng,
+# một dòng mỗi chủ × ứng dụng). Không FK tới agent vì agent sống trong Template version.
+APPROVAL_RULE_BEHAVIORS = ("ask_first", "allow_auto")
+APPROVAL_RULE_ORIGINS = ("settings", "card", "app_level")
+approval_rules = Table(
+    "approval_rules", metadata,
+    Column("rule_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("owner_id", Text),
+    Column("behavior", Text, nullable=False),
+    Column("text", Text, nullable=False),
+    Column("agent_id", Text),
+    Column("action", Text),
+    Column("connector_id", Text),
+    Column("origin", Text, nullable=False),
+    Column("created_by", Text, nullable=False),
+    _created(),
+    _updated(),
+    Column("version", Integer, nullable=False, server_default=text("1")),
+    CheckConstraint(_in("behavior", APPROVAL_RULE_BEHAVIORS), name="behavior"),
+    CheckConstraint(_in("origin", APPROVAL_RULE_ORIGINS), name="origin"),
+    CheckConstraint("char_length(text) BETWEEN 1 AND 300", name="text_length"),
+    CheckConstraint("origin <> 'app_level' OR connector_id IS NOT NULL", name="app_level_has_connector"),
+    _same_org_fk(["owner_id"], "principals", ["principal_id"]),
+    Index("ix_approval_rules_org_id_owner_id", "org_id", "owner_id"),
+    Index("uq_approval_rules_app_level", "org_id", text("coalesce(owner_id, '')"), "connector_id", unique=True,
+          postgresql_where=text("origin = 'app_level'")),
+)
+
+# Spec 167 §7: thiết lập duyệt của tổ chức. Không có dòng = mặc định (thành viên được thêm quy tắc Tự cho phép).
+org_approval_settings = Table(
+    "org_approval_settings", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("members_can_allow", Boolean, nullable=False, server_default=text("true")),
+    Column("version", Integer, nullable=False, server_default=text("1")),
+    Column("updated_by", Text, nullable=False),
+    _updated(),
+)

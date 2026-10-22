@@ -223,7 +223,7 @@ def test_classifier_approve_applies_effect_without_waiting_for_human():
     assert parent.output["effect"] == "applied"
     assert len(h.effect.calls) == 1 and h.effect.calls[0].effect_type == topo.FIXTURE_EFFECT
     assert parent.last_decision == {"choice": "approve", "proposal_revision": 1, "comment": "FIXTURE approve",
-                                    "plan": None}
+                                    "plan": None, "effect_payload": None}
     assert parent.proposal["proposal_id"] == f"{parent.run_id}:proposal"
     assert [p["action"] for p in approver.reviewed] == [topo.FIXTURE_EFFECT]
 

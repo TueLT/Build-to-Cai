@@ -4552,6 +4552,27 @@
         "title": "AgentThreadView",
         "type": "object"
       },
+      "AlwaysAllowCommand": {
+        "additionalProperties": false,
+        "description": "Câu của quy tắc (không gửi = câu mặc định của thẻ).",
+        "properties": {
+          "text": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "title": "AlwaysAllowCommand",
+        "type": "object"
+      },
       "ApplyConfigurationCommand": {
         "additionalProperties": false,
         "properties": {
@@ -4565,6 +4586,230 @@
           "expected_version"
         ],
         "title": "ApplyConfigurationCommand",
+        "type": "object"
+      },
+      "ApprovalAppView": {
+        "additionalProperties": false,
+        "description": "Ứng dụng có tool ghi trong Template hiện hành. `human_only`: mục danh mục khai `human_approval` (đăng bài, chi tiền,\nnhắn khách hàng): không đặt được `allow_all`. `level` của viewer, `org_level` của tổ chức.",
+        "properties": {
+          "connector_id": {
+            "title": "Connector Id",
+            "type": "string"
+          },
+          "human_only": {
+            "title": "Human Only",
+            "type": "boolean"
+          },
+          "level": {
+            "enum": [
+              "ask",
+              "default",
+              "allow_all"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "org_level": {
+            "enum": [
+              "ask",
+              "default",
+              "allow_all"
+            ],
+            "title": "Org Level",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connector_id",
+          "name",
+          "human_only",
+          "level",
+          "org_level"
+        ],
+        "title": "ApprovalAppView",
+        "type": "object"
+      },
+      "ApprovalRuleView": {
+        "additionalProperties": false,
+        "description": "Một quy tắc. `owner`: `me` (của viewer) hoặc `org` (của tổ chức, chỉ người quản trị sửa). `applies` = false khi tổ\nchức tắt \"Thành viên được thêm quy tắc Tự cho phép\" (quy tắc vẫn lưu, không áp). Không khai `agent_id`/`action`/\n`connector_id` = quy tắc chỉ có câu chữ, bộ duyệt tự động đọc.",
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action"
+          },
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "applies": {
+            "default": true,
+            "title": "Applies",
+            "type": "boolean"
+          },
+          "behavior": {
+            "enum": [
+              "ask_first",
+              "allow_auto"
+            ],
+            "title": "Behavior",
+            "type": "string"
+          },
+          "connector_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connector Id"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "origin": {
+            "enum": [
+              "settings",
+              "card",
+              "app_level"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "owner": {
+            "enum": [
+              "me",
+              "org"
+            ],
+            "title": "Owner",
+            "type": "string"
+          },
+          "rule_id": {
+            "minLength": 1,
+            "title": "Rule Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rule_id",
+          "behavior",
+          "text",
+          "origin",
+          "owner",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ApprovalRuleView",
+        "type": "object"
+      },
+      "ApprovalRulesView": {
+        "additionalProperties": false,
+        "properties": {
+          "apps": {
+            "items": {
+              "$ref": "#/components/schemas/ApprovalAppView"
+            },
+            "title": "Apps",
+            "type": "array"
+          },
+          "can_manage_org": {
+            "title": "Can Manage Org",
+            "type": "boolean"
+          },
+          "max_rules": {
+            "title": "Max Rules",
+            "type": "integer"
+          },
+          "members_can_allow": {
+            "title": "Members Can Allow",
+            "type": "boolean"
+          },
+          "org_rules": {
+            "items": {
+              "$ref": "#/components/schemas/ApprovalRuleView"
+            },
+            "title": "Org Rules",
+            "type": "array"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/ApprovalRuleView"
+            },
+            "title": "Rules",
+            "type": "array"
+          },
+          "settings_version": {
+            "minimum": 0.0,
+            "title": "Settings Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rules",
+          "org_rules",
+          "apps",
+          "members_can_allow",
+          "settings_version",
+          "max_rules",
+          "can_manage_org"
+        ],
+        "title": "ApprovalRulesView",
+        "type": "object"
+      },
+      "ApprovalSettingsView": {
+        "additionalProperties": false,
+        "properties": {
+          "members_can_allow": {
+            "title": "Members Can Allow",
+            "type": "boolean"
+          },
+          "settings_version": {
+            "minimum": 0.0,
+            "title": "Settings Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "members_can_allow",
+          "settings_version"
+        ],
+        "title": "ApprovalSettingsView",
         "type": "object"
       },
       "ApprovalView": {
@@ -4609,6 +4854,24 @@
             "pattern": "^[0-9a-f]{64}$",
             "title": "Content Digest",
             "type": "string"
+          },
+          "editable_fields": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/EditableFieldView"
+            },
+            "title": "Editable Fields",
+            "type": "array"
+          },
+          "edited": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EditedApprovalView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "effect_ref": {
             "anyOf": [
@@ -4663,6 +4926,39 @@
             "minimum": 0.0,
             "title": "Revision",
             "type": "integer"
+          },
+          "rule_offer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RuleOfferView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rule_offer_blocked": {
+            "anyOf": [
+              {
+                "enum": [
+                  "permission_change",
+                  "connector_floor",
+                  "template_always_human",
+                  "deletion",
+                  "outside_org",
+                  "unknown_tool",
+                  "template_human",
+                  "members_cannot_allow",
+                  "auto_disabled",
+                  "not_requester"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule Offer Blocked"
           },
           "run_id": {
             "minLength": 1,
@@ -5233,7 +5529,7 @@
       },
       "AutoReviewView": {
         "additionalProperties": false,
-        "description": "Kết luận của bộ duyệt tự động cho phiếu (Spec 054 §7): `approve` = đã duyệt thay requester; `block` = chặn, về\nrequester; `none` = không có kết luận; `limit` = request đã chạm ngưỡng chặn (3 liên tiếp / 20 tổng).",
+        "description": "Kết luận của bộ duyệt tự động cho phiếu (Spec 054 §7): `approve` = đã duyệt thay requester; `block` = chặn, về\nrequester; `none` = không có kết luận; `limit` = request đã chạm ngưỡng chặn (3 liên tiếp / 20 tổng); `ask` (Spec 167\n§4) = quy tắc Hỏi trước hoặc bộ duyệt thấy quy tắc của người dùng muốn hỏi — về requester, không tính là chặn.",
         "properties": {
           "reason": {
             "title": "Reason",
@@ -5244,7 +5540,8 @@
               "approve",
               "block",
               "none",
-              "limit"
+              "limit",
+              "ask"
             ],
             "title": "Verdict",
             "type": "string"
@@ -8886,6 +9183,80 @@
         "title": "CreateAgentCommand",
         "type": "object"
       },
+      "CreateApprovalRuleCommand": {
+        "additionalProperties": false,
+        "description": "`scope: org` cần quyền quản trị. Phạm vi tùy chọn: khai trường nào thì effect phải bằng trường đó mới khớp.",
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action"
+          },
+          "agent_id": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "behavior": {
+            "enum": [
+              "ask_first",
+              "allow_auto"
+            ],
+            "title": "Behavior",
+            "type": "string"
+          },
+          "connector_id": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connector Id"
+          },
+          "scope": {
+            "default": "own",
+            "enum": [
+              "own",
+              "org"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "behavior",
+          "text"
+        ],
+        "title": "CreateApprovalRuleCommand",
+        "type": "object"
+      },
       "CreateArtifactCommand": {
         "additionalProperties": false,
         "description": "Lưu artifact từ file `.artifact.html` của hội thoại (`artifact_render`). `prompt`: câu người dùng gõ để tạo\nartifact (nếu có).",
@@ -9960,6 +10331,16 @@
         "additionalProperties": false,
         "description": "Choice revise cần feedback, dùng field comment. `plan` (Spec 042): chỉ với `approve` của phiếu duyệt kế hoạch —\nngười duyệt sửa kế hoạch rồi duyệt.",
         "properties": {
+          "always_allow": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AlwaysAllowCommand"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "choice": {
             "$ref": "#/components/schemas/DecisionChoice"
           },
@@ -9973,6 +10354,21 @@
               }
             ],
             "title": "Comment"
+          },
+          "edits": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "maxProperties": 50,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edits"
           },
           "expected_version": {
             "minimum": 0.0,
@@ -10187,6 +10583,85 @@
           "expected_template_version"
         ],
         "title": "DisableConnectorCommand",
+        "type": "object"
+      },
+      "EditableFieldView": {
+        "additionalProperties": false,
+        "description": "Spec 167 §6: một trường chữ người duyệt sửa được trước khi duyệt (`path`: `title`, `summary`,\n`requested_followup` hoặc `fields.<tên>`).",
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "multiline": {
+            "title": "Multiline",
+            "type": "boolean"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "value",
+          "multiline",
+          "label"
+        ],
+        "title": "EditableFieldView",
+        "type": "object"
+      },
+      "EditedApprovalView": {
+        "additionalProperties": false,
+        "description": "Spec 167 §6: phiếu đã duyệt bản sửa — từng trường trước → sau, digest của bản đã sửa.",
+        "properties": {
+          "digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Digest"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/EditedFieldView"
+            },
+            "title": "Fields",
+            "type": "array"
+          }
+        },
+        "required": [
+          "fields"
+        ],
+        "title": "EditedApprovalView",
+        "type": "object"
+      },
+      "EditedFieldView": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "title": "After"
+          },
+          "before": {
+            "title": "Before"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "EditedFieldView",
         "type": "object"
       },
       "EffectOptionView": {
@@ -16659,6 +17134,42 @@
         "title": "RoutineWebhookView",
         "type": "object"
       },
+      "RuleOfferView": {
+        "additionalProperties": false,
+        "description": "Spec 167 §5: quy tắc \"Luôn cho phép\" thẻ đề nghị (câu sửa được; phạm vi agent + hành động do server đặt).",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "connector_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connector Id"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "agent_id",
+          "action"
+        ],
+        "title": "RuleOfferView",
+        "type": "object"
+      },
       "RunActivityItemView": {
         "additionalProperties": false,
         "description": "Một bước trong dòng hoạt động của run (Spec 025): lượt model, lời gọi tool, lần chạy code, việc giao cho agent con.\n\n- `model_step`: `step_no` (lượt model thứ n của run), `outcome_kind`, `tree_steps_used`/`tree_budget` (budget lượt\n  model của cả cây lúc bắt đầu bước), `tree_tokens_used`/`tree_token_budget` (token của cả cây, Spec 036),\n  `reasoning_requested` (bước có xin tóm tắt suy nghĩ) và `reasoning_summary`\n  (tóm tắt suy nghĩ đã lưu khi bước xong; có thể không khớp hoàn toàn hành động; không phải nguồn).\n- `tool_call`: `tool_id`, `args_preview` (args rút gọn ~200 ký tự; không có kết quả tool), `quality_flag`/\n  `business_status` nếu payload tool có, `result_chars`; `connection_needed` khi lời gọi thất bại vì tài khoản của\n  connector (Spec 137). `status`: ok / warning (cờ chất lượng xấu, không có dữ\n  liệu) / error / denied (thiếu quyền, corpus bị từ chối) / waiting (chờ duyệt truy xuất) / running.\n- `sandbox_exec`: `call_id`, `code_line` (dòng code đầu); code + output đầy đủ ở `GET /runs/{id}/sandbox-executions`.\n- `delegation`: `child_run_id`, `target_agent_ref`, `objective_preview`.",
@@ -18032,6 +18543,34 @@
           "disabled"
         ],
         "title": "SetAgentStatusCommand",
+        "type": "object"
+      },
+      "SetAppLevelCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "level": {
+            "enum": [
+              "ask",
+              "default",
+              "allow_all"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "scope": {
+            "default": "own",
+            "enum": [
+              "own",
+              "org"
+            ],
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "level"
+        ],
+        "title": "SetAppLevelCommand",
         "type": "object"
       },
       "SetGoogleIdentityCommand": {
@@ -22418,6 +22957,57 @@
           "agent_ids"
         ],
         "title": "UpdateAgentPinsCommand",
+        "type": "object"
+      },
+      "UpdateApprovalRuleCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "behavior": {
+            "enum": [
+              "ask_first",
+              "allow_auto"
+            ],
+            "title": "Behavior",
+            "type": "string"
+          },
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "text": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "behavior",
+          "text",
+          "expected_version"
+        ],
+        "title": "UpdateApprovalRuleCommand",
+        "type": "object"
+      },
+      "UpdateApprovalSettingsCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "members_can_allow": {
+            "title": "Members Can Allow",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "members_can_allow",
+          "expected_version"
+        ],
+        "title": "UpdateApprovalSettingsCommand",
         "type": "object"
       },
       "UpdateHiddenAgentsCommand": {
@@ -31896,6 +32486,640 @@
         "summary": "Set Agent Status",
         "tags": [
           "agents"
+        ]
+      }
+    },
+    "/api/v1/approval-rules": {
+      "get": {
+        "description": "Quy tắc của mình, quy tắc của tổ chức (chỉ đọc với thành viên), ứng dụng có tool ghi kèm mức của mình và của tổ\nchức, `members_can_allow`, `can_manage_org`.",
+        "operationId": "get_approval_rules",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalRulesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Approval Rules",
+        "tags": [
+          "approvals"
+        ]
+      },
+      "post": {
+        "description": "Thêm quy tắc (Hỏi trước / Tự cho phép). Thành viên thêm Tự cho phép khi tổ chức tắt → 403 `members_cannot_allow`;\nquá 50 quy tắc của mình (100 của tổ chức) → 422 `too_many_approval_rules`. Audit `approval_rule.created`.",
+        "operationId": "create_approval_rule",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateApprovalRuleCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalRuleView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Create Approval Rule",
+        "tags": [
+          "approvals"
+        ]
+      }
+    },
+    "/api/v1/approval-rules/apps/{connector_id}": {
+      "put": {
+        "description": "Mức duyệt của một ứng dụng: `ask` (luôn hỏi trước), `default`, `allow_all` (bộ duyệt tự động duyệt mọi thao tác\nghi được hạ). Ứng dụng `human_only` không đặt được `allow_all` (422 `app_always_human`). Gọi lại cùng mức không đổi\ngì.",
+        "operationId": "set_approval_app_level",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z][a-z0-9-]{0,62}$",
+              "title": "Connector Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAppLevelCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalAppView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Set Approval App Level",
+        "tags": [
+          "approvals"
+        ]
+      }
+    },
+    "/api/v1/approval-rules/org-settings": {
+      "put": {
+        "description": "Người quản trị bật/tắt \"Thành viên được thêm quy tắc Tự cho phép\"; lệch `expected_version` → 409. Header\n`Idempotency-Key` theo quy ước mọi mutation; gửi lại cùng giá trị sau khi đã lưu → 409 (version đã tăng). Audit\n`approval_settings.updated`.",
+        "operationId": "update_approval_settings",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateApprovalSettingsCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalSettingsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Update Approval Settings",
+        "tags": [
+          "approvals"
+        ]
+      }
+    },
+    "/api/v1/approval-rules/{rule_id}": {
+      "delete": {
+        "description": "Xóa quy tắc; quy tắc của người khác → 404. Audit `approval_rule.deleted`.",
+        "operationId": "delete_approval_rule",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "pattern": "^arule_[0-9a-f]{32}$",
+              "title": "Rule Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Delete Approval Rule",
+        "tags": [
+          "approvals"
+        ]
+      },
+      "put": {
+        "description": "Sửa hành vi và câu của quy tắc (của mình, hoặc của tổ chức với người quản trị); lệch `expected_version` → 409; quy\ntắc của người khác → 404. Audit `approval_rule.updated`.",
+        "operationId": "update_approval_rule",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "pattern": "^arule_[0-9a-f]{32}$",
+              "title": "Rule Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateApprovalRuleCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalRuleView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Update Approval Rule",
+        "tags": [
+          "approvals"
         ]
       }
     },

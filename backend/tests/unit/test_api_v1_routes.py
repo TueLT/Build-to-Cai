@@ -145,6 +145,13 @@ READ_ROUTES = [
     # Spec 054 §1: chế độ duyệt của chính người dùng.
     ("get", "/api/v1/me/preferences"),
     ("put", "/api/v1/me/preferences"),
+    # Spec 167 §8: quy tắc duyệt của mình / của tổ chức, mức theo ứng dụng.
+    ("get", "/api/v1/approval-rules"),
+    ("post", "/api/v1/approval-rules"),
+    ("put", "/api/v1/approval-rules/org-settings"),
+    ("put", "/api/v1/approval-rules/apps/{connector_id}"),
+    ("put", "/api/v1/approval-rules/{rule_id}"),
+    ("delete", "/api/v1/approval-rules/{rule_id}"),
     # Spec 112 §3: phiên đăng nhập của chính mình.
     ("get", "/api/v1/me/sessions"),
     ("delete", "/api/v1/me/sessions/{session_id}"),

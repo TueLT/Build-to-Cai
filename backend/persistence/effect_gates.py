@@ -65,9 +65,13 @@ class PolicyEffectGates:
         if proposal is None:
             return GateVerdict(passed=False, status="failed", reason="proposal_missing")
         try:
-            approved_payload = self._approvals.load_approved_payload(ctx.org_id, proposal.payload_ref)
+            # Spec 167 §6: nội dung đã duyệt có thể là bản người duyệt sửa; binding so digest của đúng bản đó.
+            approved_payload, approved_digest = self._approvals.approved_content(
+                ctx.org_id, request.proposal_id, request.proposal_revision)
         except LookupError:
             return GateVerdict(passed=False, status="failed", reason="proposal_not_approved")
+        if approved_digest != proposal.content_digest:
+            proposal = proposal.model_copy(update={"content_digest": approved_digest})
 
         pinned = self._effect_definition(conn, request.run_id, request.effect_type)
         tool_effect = pinned is not None and pinned[1].kind == "tool"

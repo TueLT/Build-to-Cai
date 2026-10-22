@@ -16,6 +16,11 @@ Gọi khi graph dừng chờ duyệt một proposal effect, trước khi run th�
 Đầu vào model chỉ gồm tin nhắn của requester và thẻ effect (`approval_classifier.effect_card`), không đọc kết quả tool,
 nội dung tài liệu hay state của graph. Bộ đếm tăng ngoài transaction ghi proposal: crash giữa hai bước có thể đếm dư một
 lần (không đếm thiếu).
+
+Spec 167 §2: ở chế độ Tự động, quy tắc duyệt của tổ chức + requester (`persistence.approval_rules`) đổi đường gốc
+(`template.approval_rules.rule_route`): Hỏi trước có phạm vi khớp → proposal về requester với `auto_review.verdict = ask`
+(không gọi model); quy tắc Tự cho phép hạ đường `human` xuống bộ duyệt "chỉ theo quy tắc" khi effect không bị chặn hạ
+(`rule_limit`). Quy tắc liên quan đi vào đầu vào model. Kết luận `ask` của model không tính là lần chặn.
 """
 
 import logging
@@ -24,17 +29,19 @@ from typing import Any
 from sqlalchemy import Engine, func, insert, or_, select, text, update
 
 from harness.coordination.approval_classifier import (
-    CLASSIFIER_ACTOR, AutoReview, ClassifierPort, action_label, classifier_input, effect_card, input_document,
-    is_effect_proposal, limit_reason, review_route,
+    CLASSIFIER_ACTOR, AutoReview, ClassifierPort, RuleInput, action_label, classifier_input, effect_card,
+    input_document, is_effect_proposal, limit_reason, review_route,
 )
 from harness.coordination.approval_mode import approval_mode_for_request
 from harness.runtime.metering import metering_scope
+from persistence.approval_rules import applicable_rules
 from persistence.approvals import PgApprovalStore, PgProposalRecorder
 from persistence.audit import append_audit
 from persistence.effect import effect_statuses
 from persistence.lease_fence import check_in
 from persistence.outbox import append_event
 from persistence.schema import conversations, messages, principals, proposals, turn_requests
+from template.approval_rules import RuleDecision, effect_key, rule_limit, rule_route
 from template.effects import approval_route, pinned_effect
 
 logger = logging.getLogger("cai.approval_classifier")
@@ -168,11 +175,22 @@ class PgAutoApprover:
             # Spec 091 §3: đường duyệt suy ra (annotation tool / người nhận) hoặc `approval` của Template.
             approval = approval_route(pinned[0], pinned[1], recipient_ref=str(proposal.get("recipient_ref") or ""),
                                       requester_id=run.initiator_id) if pinned else None
+            rules = None
+            if pinned and approval is not None and mode == "auto":
+                # Spec 167 §2: quy tắc của tổ chức + requester đổi đường gốc.
+                rules = rule_route(approval, limited=rule_limit(*pinned) is not None,
+                                   rules=applicable_rules(conn, run.org_id, request.requester_id),
+                                   key=effect_key(pinned[0], pinned[1], run.agent_id))
+                approval = "human" if rules.route == "human" else "auto"
             route = review_route(proposal, mode=mode, approval=approval,
                                  consecutive_blocks=request.auto_review_consecutive_blocks,
                                  total_blocks=request.auto_review_blocks)
             if route == "human":
+                if rules is not None and rules.ask_rule is not None:
+                    return self._ask_first(run, proposal, rules)
                 return None
+            if route == "classify" and getattr(self._classifier, "rules_only", False) and not (rules and rules.rules):
+                return None  # bộ duyệt giả chỉ xét theo quy tắc (model scripted): không quy tắc thì đường người như cũ
             if route == "classify":
                 said = self._requester_messages(conn, request)
                 label = self._recipient_label(conn, run.org_id, pinned[1], str(proposal["recipient_ref"]))
@@ -189,7 +207,8 @@ class PgAutoApprover:
         card = effect_card(action=effect.effect_type, kind=effect.kind, description=effect.description,
                            recipient_ref=str(proposal["recipient_ref"]), recipient_label=label,
                            payload=proposal.get("payload") or {}, preview=tool_write_preview(preview))
-        request_input = classifier_input(said, card)
+        request_input = classifier_input(said, card, rules=_rule_inputs(rules), mode=(
+            "rules_only" if rules is not None and rules.route == "rules_only" else "normal"))
         tracer = self._tracer
         # Spec 122 §1: usage của bộ duyệt tính cho run/agent đề xuất effect.
         with metering_scope(org_id=run.org_id, run_id=run.run_id, agent_id=run.agent_id, purpose="approval"):
@@ -212,6 +231,14 @@ class PgAutoApprover:
         return AutoReview(approved=False, verdict=result.verdict, reason=result.reason)
 
     # --- Internal ---
+
+    def _ask_first(self, run: Any, proposal: dict[str, Any], rules: RuleDecision) -> AutoReview:
+        """Spec 167 §2: quy tắc Hỏi trước có phạm vi khớp → phiếu cho requester, lý do là câu của quy tắc."""
+        rule = rules.ask_rule
+        reason = f"Quy tắc Hỏi trước: {rule.text}"
+        self._recorder.record_proposal(run, proposal, auto_review={"verdict": "ask", "reason": reason,
+                                                                   "rule_id": rule.rule_id})
+        return AutoReview(approved=False, verdict="ask", reason=reason)
 
     def _replayed(self, run: Any, proposal: dict[str, Any], existing: Any) -> AutoReview | None:
         record = existing.auto_review or {}
@@ -296,3 +323,10 @@ class PgAutoApprover:
                      event_type="message.created",
                      payload={"conversation_id": run.conversation_id, "message_id": message_id, "sequence": sequence},
                      audience={"conversation_id": run.conversation_id}, correlation_id=run.run_id)
+
+
+def _rule_inputs(rules: RuleDecision | None) -> list[RuleInput]:
+    if rules is None:
+        return []
+    return [RuleInput(behavior=rule.behavior, text=rule.text, owner=rule.owner, matches_scope=rule.scoped)
+            for rule in rules.rules]

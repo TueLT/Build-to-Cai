@@ -53,6 +53,22 @@ def deployment_environment() -> str:
     return value
 
 
+# Spec 167 §4: bộ duyệt giả cho model scripted (E2E, local) — duyệt theo quy tắc Tự cho phép đã khớp phạm vi, không phán
+# đoán nội dung. Chỉ nhận ở `local`/`test`; không đặt = không có bộ duyệt khi model là scripted (như trước).
+SCRIPTED_APPROVAL_REVIEWER_ENV = "CAI_SCRIPTED_APPROVAL_REVIEWER"
+
+
+def scripted_approval_reviewer() -> bool:
+    value = os.environ.get(SCRIPTED_APPROVAL_REVIEWER_ENV, "").strip()
+    if not value:
+        return False
+    if value != "rules":
+        raise ConfigurationError(f"{SCRIPTED_APPROVAL_REVIEWER_ENV} chỉ nhận 'rules'")
+    if deployment_environment() not in {"local", "test"}:
+        raise ConfigurationError(f"{SCRIPTED_APPROVAL_REVIEWER_ENV} chỉ dùng ở CAI_ENV local/test")
+    return True
+
+
 # --- Tracing (Spec 013 §4 chỗ nối; Spec 038 LangSmith) ---
 
 TRACING_ENABLED_ENV = "CAI_TRACING_ENABLED"

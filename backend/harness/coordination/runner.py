@@ -43,7 +43,7 @@ from runtime_config import (
     DEFAULT_CONTEXT_CHILD_EVIDENCE_CHARS, DEFAULT_CONTEXT_CLEAR_TRIGGER_CHARS, DEFAULT_CONTEXT_KEEP_TOOL_RESULTS,
     reasoning_summary_max_chars, reasoning_summary_mode, model_protocol, DEFAULT_MODEL_PROTOCOL,
     upload_table_preview_rows, RetrievalSettings, retrieval_settings, ProviderRetrySettings, provider_retry_settings,
-    history_compaction_enabled, AgentLimitCeilings, agent_limit_ceilings_from_env,
+    history_compaction_enabled, AgentLimitCeilings, agent_limit_ceilings_from_env, scripted_approval_reviewer,
 )
 
 from agents.effective import agent_model_binding, effective_registry
@@ -55,7 +55,9 @@ from persistence.run_configs import (
     GraphVersionRetired, MissingRunConfiguration, PgPinnedRunStore, PgTreeBudget, load_snapshot,
 )
 from harness.coordination.approval_mode import PgApprovalModes
-from harness.coordination.approval_classifier import APPROVAL_CLASSIFIER_MODEL_REF, OpenAIApprovalClassifier
+from harness.coordination.approval_classifier import (
+    APPROVAL_CLASSIFIER_MODEL_REF, OpenAIApprovalClassifier, RuleOnlyApprovalClassifier,
+)
 from harness.coordination.graphs import ProviderBackoff, build_agent_graph, recursion_limit_for
 from harness.coordination.orchestrator import Coordinator, InvalidRunState
 from harness.coordination.worker import DEFAULT_MAX_ATTEMPTS, DEFAULT_RETRY_BACKOFF_SECONDS, Worker
@@ -557,9 +559,10 @@ def approval_classifier(settings: "RunnerSettings", provider_client: Any, tracer
                         router: ProviderRouter | None = None):
     """Bộ duyệt tự động (Spec 054 §7, ADR 014): mục `model-approval-classifier` của catalog `models.json`, cùng client
     và bucket TPM của model port (đã bọc tracing; có router thì qua chuỗi dự phòng của mục). Model scripted (không có
-    client) hoặc catalog thiếu mục → None: effect ở chế độ Tự động về requester như không có kết luận."""
+    client) hoặc catalog thiếu mục → None: effect ở chế độ Tự động về requester như không có kết luận. Spec 167 §4: model
+    scripted + `CAI_SCRIPTED_APPROVAL_REVIEWER=rules` (local/test) → bộ duyệt giả theo quy tắc."""
     if provider_client is None:
-        return None
+        return RuleOnlyApprovalClassifier() if scripted_approval_reviewer() else None
     try:
         client, binding = _catalog_client(settings, provider_client, router, APPROVAL_CLASSIFIER_MODEL_REF, tracer)
     except UnknownModelRef:

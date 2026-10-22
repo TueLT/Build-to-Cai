@@ -283,6 +283,22 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     ("PUT", f"{V1}/me/preferences"): Expectation(
         200, f"{V1}/me/preferences", {"approval_mode": "plan_first", "expected_version": 0}, reason=(
             "200: owner rule S2 — chỉ ghi preference của chính viewer (resource = principal của mình).")),
+    # Spec 167: quy tắc duyệt của chính viewer (owner rule S2 preference.*); của tổ chức cần quyền quản trị thiết lập model.
+    ("GET", f"{V1}/approval-rules"): Expectation(200, f"{V1}/approval-rules", reason=(
+        "200: owner rule S2 — quy tắc của chính viewer và quy tắc của tổ chức (chỉ đọc, member nào cũng chịu); "
+        "can_manage_org = false.")),
+    ("POST", f"{V1}/approval-rules"): Expectation(
+        201, f"{V1}/approval-rules", {"behavior": "ask_first", "text": "Hỏi tôi trước khi gửi email"}, reason=(
+            "201: owner rule S2 — quy tắc của chính viewer (scope own), chỉ đổi ai duyệt effect của chính viewer.")),
+    ("PUT", f"{V1}/approval-rules/org-settings"): Expectation(
+        403, f"{V1}/approval-rules/org-settings", {"members_can_allow": False, "expected_version": 0}),
+    ("PUT", f"{V1}/approval-rules/apps/{{connector_id}}"): Expectation(
+        403, f"{V1}/approval-rules/apps/google-drive", {"scope": "org", "level": "ask"}),
+    ("PUT", f"{V1}/approval-rules/{{rule_id}}"): Expectation(
+        404, f"{V1}/approval-rules/arule_{'0' * 32}",
+        {"behavior": "ask_first", "text": "Hỏi trước", "expected_version": 1}, reason=HIDDEN),
+    ("DELETE", f"{V1}/approval-rules/{{rule_id}}"): Expectation(
+        404, f"{V1}/approval-rules/arule_{'0' * 32}", reason=HIDDEN),
     # Trạng thái làm việc của agent (AGENT.md §9.12): chỉ từ run do chính viewer khởi tạo (owner rule S2 request.read).
     ("GET", f"{V1}/agent-activity"): Expectation(200, f"{V1}/agent-activity", reason=OWN_ITEMS),
     # Spec 166: việc chính viewer gửi và routine của chính viewer (owner rule S2 request.read + routine.read).

@@ -20,6 +20,7 @@ const ModelSettingsPanel = lazy(() => settingsView().then((m) => ({ default: m.M
 const ProviderKeySettings = lazy(() => import('./ProviderKeySettings').then((m) => ({ default: m.ProviderKeySettings })));
 const UsageSettings = lazy(() => import('./UsageSettings').then((m) => ({ default: m.UsageSettings })));
 const DataSettings = lazy(() => import('./DataSettings').then((m) => ({ default: m.DataSettings })));
+const ApprovalRulesSettings = lazy(() => import('./ApprovalRulesSettings').then((m) => ({ default: m.ApprovalRulesSettings })));
 
 export type SettingsGroup = 'personal' | 'org';
 
@@ -58,7 +59,9 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   // Spec 171 §4: máy tính của agent của chính người dùng — máy đang chạy, mật khẩu đã lưu, đặt lại.
   { id: 'computer', path: 'computer', group: 'personal', icon: Monitor,
     render: ({ devUser }) => <ComputerSettings devUser={devUser} /> },
-  { id: 'approval', path: 'approval', group: 'personal', icon: ListChecks, render: () => <ApprovalModeSettings /> },
+  // Spec 167: quy tắc duyệt (của mình, theo ứng dụng; của tổ chức cho người quản trị) dưới chế độ duyệt.
+  { id: 'approval', path: 'approval', group: 'personal', icon: ListChecks,
+    render: ({ devUser }) => <div className="space-y-10"><ApprovalModeSettings /><ApprovalRulesSettings devUser={devUser} /></div> },
   { id: 'appearance', path: 'appearance', group: 'personal', icon: MessageSquare, render: () => <ChatAppearanceSettings /> },
   // Spec 112 §4: phiên đăng nhập chỉ có với đăng nhập Google (người mẫu không có dòng phiên).
   { id: 'sessions', path: 'sessions', group: 'personal', icon: MonitorSmartphone, render: () => <SessionsSettings />,

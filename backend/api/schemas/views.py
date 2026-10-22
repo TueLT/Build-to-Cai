@@ -1230,10 +1230,49 @@ class TaskEffectView(ContractModel):
     recipient_role_title: str | None = None
 class AutoReviewView(ContractModel):
     """Kết luận của bộ duyệt tự động cho phiếu (Spec 054 §7): `approve` = đã duyệt thay requester; `block` = chặn, về
-    requester; `none` = không có kết luận; `limit` = request đã chạm ngưỡng chặn (3 liên tiếp / 20 tổng)."""
+    requester; `none` = không có kết luận; `limit` = request đã chạm ngưỡng chặn (3 liên tiếp / 20 tổng); `ask` (Spec 167
+    §4) = quy tắc Hỏi trước hoặc bộ duyệt thấy quy tắc của người dùng muốn hỏi — về requester, không tính là chặn."""
 
-    verdict: Literal["approve", "block", "none", "limit"]
+    verdict: Literal["approve", "block", "none", "limit", "ask"]
     reason: str
+
+
+# Spec 167 §5: lý do thẻ không có "Luôn cho phép" — mã của `rule_block` (bước 3), Template khai `approval: human`, tổ chức
+# không cho thành viên Tự cho phép, chế độ duyệt không phải Tự động, người duyệt không phải requester.
+RuleOfferBlocked = Literal["permission_change", "connector_floor", "template_always_human", "deletion", "outside_org",
+                           "unknown_tool", "template_human", "members_cannot_allow", "auto_disabled", "not_requester"]
+
+
+class RuleOfferView(ContractModel):
+    """Spec 167 §5: quy tắc "Luôn cho phép" thẻ đề nghị (câu sửa được; phạm vi agent + hành động do server đặt)."""
+
+    text: str
+    agent_id: str
+    action: str
+    connector_id: str | None = None
+
+
+class EditableFieldView(ContractModel):
+    """Spec 167 §6: một trường chữ người duyệt sửa được trước khi duyệt (`path`: `title`, `summary`,
+    `requested_followup` hoặc `fields.<tên>`)."""
+
+    path: str
+    value: str
+    multiline: bool
+    label: str
+
+
+class EditedFieldView(ContractModel):
+    path: str
+    before: Any = None
+    after: Any = None
+
+
+class EditedApprovalView(ContractModel):
+    """Spec 167 §6: phiếu đã duyệt bản sửa — từng trường trước → sau, digest của bản đã sửa."""
+
+    fields: list[EditedFieldView]
+    digest: str | None = None
 
 
 class TemplateUpdateItemView(ContractModel):
@@ -1321,6 +1360,12 @@ class ApprovalView(ContractModel):
     auto_review: AutoReviewView | None = None
     # Spec 065 §7: phiếu `template_update` — diff trước → sau theo mục; None với phiếu khác.
     template_update: TemplateUpdateView | None = None
+    # Spec 167 §5–§6 (phiếu effect đang chờ, chỉ người duyệt thấy): "Luôn cho phép" hoặc lý do không có; trường sửa được.
+    rule_offer: RuleOfferView | None = None
+    rule_offer_blocked: RuleOfferBlocked | None = None
+    editable_fields: list[EditableFieldView] = []
+    # Spec 167 §6: phiếu đã duyệt bản sửa; None khi duyệt bản gốc.
+    edited: EditedApprovalView | None = None
 
 
 class DecisionReceipt(ContractModel):

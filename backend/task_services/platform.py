@@ -2373,6 +2373,11 @@ class PlatformServices:
         if proposal["tool_effect"] is not None:
             proposal["tool_effect"]["preview"] = tool_write_preview(proposal.get("preview"))
         proposal["task_effect"] = self._task_effect(proposal["run_id"], proposal["action"])
+        if proposal["tool_effect"] is not None or proposal["task_effect"] is not None:
+            # Spec 167 §5–§6: "Luôn cho phép", trường sửa được (người duyệt của phiếu đang chờ), bản đã sửa đã duyệt.
+            from task_services.approval_rules import ApprovalRuleServices
+
+            proposal.update(ApprovalRuleServices(self).card_extras(context.org_id, verified_user_id, proposal, run))
         return proposal
 
     def _room_reader(self, context: ExecutionContext, verified_user_id: str, run: dict[str, Any]) -> bool:
@@ -2453,9 +2458,14 @@ class PlatformServices:
         choice: str,
         comment: str | None,
         plan: dict[str, Any] | None = None,
+        edits: dict[str, str] | None = None,
+        always_allow: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """`plan` (Spec 042): kế hoạch người duyệt sửa rồi duyệt — chỉ với `approve` của phiếu `plan.approval`; kiểm sau
-        khi xác nhận đúng người duyệt, lưu cùng decision (append-only) và audit `plan.edited`."""
+        khi xác nhận đúng người duyệt, lưu cùng decision (append-only) và audit `plan.edited`.
+
+        Spec 167: `edits` (§6) — bản nháp đã sửa của phiếu effect, kiểm lại như lúc đề xuất rồi lưu cùng decision (audit
+        `approval.edited`); `always_allow` (§5) — kiểm điều kiện trước khi ghi decision, tạo quy tắc sau khi ghi."""
         context = self.viewer(verified_user_id)
         proposal = self.approvals.get_proposal(context.org_id, proposal_id, proposal_revision)
         if proposal is None:
@@ -2484,6 +2494,19 @@ class PlatformServices:
 
             stored = self._latest_proposal(context.org_id, proposal_id, proposal_revision)
             edit = validated_plan_edit(proposal.action, stored["payload"], plan)
+        offer = None
+        if edits is not None or always_allow is not None:
+            from api.errors import ApiError
+            from task_services.approval_rules import ApprovalRuleServices
+
+            rules = ApprovalRuleServices(self)
+            if proposal.action == TEMPLATE_CHANGE_ACTION:
+                raise ApiError(422, "approval_not_editable", "Phiếu này không sửa được.")
+            stored = self._latest_proposal(context.org_id, proposal_id, proposal_revision)
+            if edits is not None:
+                edit = rules.prepare_edit(context.org_id, stored, edits)
+            if always_allow is not None:
+                offer = rules.check_offer(context.org_id, verified_user_id, stored)
         try:
             updated = self.approvals.append_decision(
                 context.org_id, proposal_id, proposal_revision, verified_user_id, choice, expected_version, comment,
@@ -2491,6 +2514,8 @@ class PlatformServices:
             )
         except ApprovalConflict as exc:
             raise Conflict(str(exc)) from exc
+        if offer is not None:
+            rules.remember_from_card(context.org_id, verified_user_id, offer, always_allow.get("text"))
         return {
             "decision_id": f"dec_{uuid.uuid4().hex}",
             "proposal_id": proposal_id,

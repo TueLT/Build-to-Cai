@@ -2521,7 +2521,12 @@ def build_agent_graph(
 
     def await_decision(state: AgentState) -> dict[str, Any]:
         resumed = interrupt({"wait": WAIT_HUMAN, "wait_reason": "approval", "proposal": state["proposal"]})
-        return {"decision": DecisionInput.model_validate(resumed).model_dump(mode="json")}
+        decision = DecisionInput.model_validate(resumed)
+        update: dict[str, Any] = {"decision": decision.model_dump(mode="json")}
+        if decision.effect_payload is not None:
+            # Spec 167 §6: người duyệt sửa chữ rồi duyệt — effect chạy bản sửa (gate binding so digest của bản này).
+            update["proposal"] = {**state["proposal"], "payload": decision.effect_payload.model_dump(mode="json")}
+        return update
 
     def apply_effect(state: AgentState) -> dict[str, Any]:
         if effect is None:

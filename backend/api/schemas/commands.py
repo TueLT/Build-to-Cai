@@ -183,6 +183,12 @@ class PlanEditCommand(CommandModel):
     open_questions: list[str] = Field(default_factory=list, max_length=10)
 
 
+class AlwaysAllowCommand(CommandModel):
+    """Câu của quy tắc (không gửi = câu mặc định của thẻ)."""
+
+    text: Annotated[str, Field(min_length=1, max_length=300)] | None = None
+
+
 class DecisionCommand(CommandModel):
     """Choice revise cần feedback, dùng field comment. `plan` (Spec 042): chỉ với `approve` của phiếu duyệt kế hoạch —
     người duyệt sửa kế hoạch rồi duyệt."""
@@ -192,6 +198,10 @@ class DecisionCommand(CommandModel):
     choice: DecisionChoice
     comment: str | None = None
     plan: PlanEditCommand | None = None
+    # Spec 167 §6: bản nháp đã sửa của phiếu effect (đường dẫn trong `editable_fields` → giá trị mới).
+    edits: Annotated[dict[str, str], Field(max_length=50)] | None = None
+    # Spec 167 §5: duyệt và tạo quy tắc "Luôn cho phép" (câu tùy chọn; phạm vi do server đặt).
+    always_allow: AlwaysAllowCommand | None = None
 
     @model_validator(mode="after")
     def _revise_requires_feedback(self) -> "DecisionCommand":
@@ -199,4 +209,8 @@ class DecisionCommand(CommandModel):
             raise ValueError("choice = revise cần comment làm feedback")
         if self.plan is not None and self.choice is not DecisionChoice.APPROVE:
             raise ValueError("plan (kế hoạch đã sửa) chỉ đi với choice = approve")
+        if (self.edits is not None or self.always_allow is not None) and self.choice is not DecisionChoice.APPROVE:
+            raise ValueError("edits / always_allow chỉ đi với choice = approve")
+        if self.plan is not None and self.edits is not None:
+            raise ValueError("plan và edits không đi cùng nhau")
         return self
