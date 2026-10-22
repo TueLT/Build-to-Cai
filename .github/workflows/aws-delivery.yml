@@ -1,7 +1,10 @@
 name: AWS delivery
 
-# Spec 104 §3 (check A2): mỗi merge vào main build image một lần (backend linux/arm64 và bản build web), đẩy lên ECR theo
-# git sha, rồi deploy staging. Production dùng đúng các image này qua workflow "AWS deploy" (chạy tay, cần người duyệt).
+# Spec 104 §3 (check A2): build image một lần theo git sha (backend linux/arm64 và bản build web), đẩy lên ECR, rồi deploy.
+# - Có staging (biến repository AWS_STAGING_ENABLED = 'true'): mỗi merge vào main build rồi deploy staging.
+# - Không có staging (mặc định, plan v3): merge không build gì; release production bằng một lệnh
+#   `gh workflow run aws-delivery.yml` (deploy_to = production): build image của sha mới nhất trên main rồi deploy,
+#   job chờ owner duyệt ở GitHub environment `production`.
 # Tắt cho tới khi biến repository AWS_DEPLOY_ENABLED = 'true' (Spec 100 §3.10). Biến repository cần: AWS_REGION,
 # AWS_BUILD_ROLE_ARN (output build_role_arn của stack shared), ECR_NAME_PREFIX (mặc định "cai").
 
@@ -9,6 +12,12 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      deploy_to:
+        description: Deploy sau khi build
+        type: choice
+        options: [production, staging, none]
+        default: production
 
 permissions:
   contents: read
@@ -20,7 +29,7 @@ concurrency:
 jobs:
   images:
     name: Build và đẩy image
-    if: vars.AWS_DEPLOY_ENABLED == 'true'
+    if: vars.AWS_DEPLOY_ENABLED == 'true' && (github.event_name == 'workflow_dispatch' || vars.AWS_STAGING_ENABLED == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -84,11 +93,25 @@ jobs:
   staging:
     name: Deploy staging
     needs: images
+    if: (github.event_name == 'push' && vars.AWS_STAGING_ENABLED == 'true') || inputs.deploy_to == 'staging'
     uses: ./.github/workflows/aws-deploy.yml
     permissions:
       contents: read
       id-token: write
     with:
       environment: staging
+      sha: ${{ github.sha }}
+      migrate: true
+
+  production:
+    name: Deploy production
+    needs: images
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy_to == 'production'
+    uses: ./.github/workflows/aws-deploy.yml
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      environment: production
       sha: ${{ github.sha }}
       migrate: true

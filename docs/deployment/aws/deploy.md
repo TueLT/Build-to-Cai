@@ -2,17 +2,20 @@
 
 Cơ chế: [Spec 104 §3](../../specs/104-aws-delivery-and-recovery.md).
 
-## Staging
+## Staging (tùy chọn)
 
-Tự động: mỗi merge vào `main` chạy workflow "AWS delivery" (build image theo git sha, đẩy ECR) rồi "AWS deploy" cho
-staging. Xem tiến trình ở tab Actions; step summary ghi sha và URL.
+Chỉ khi có môi trường staging và biến repository `AWS_STAGING_ENABLED = true`: mỗi merge vào `main` chạy workflow
+"AWS delivery" (build image theo git sha, đẩy ECR) rồi "AWS deploy" cho staging. Xem tiến trình ở tab Actions; step
+summary ghi sha và URL. Không có staging thì merge không chạy gì.
 
 ## Production
 
-1. Chọn sha đã chạy ổn trên staging (thường là sha mới nhất trên `main` mà deploy staging xanh).
-2. `gh workflow run aws-deploy.yml -f environment=production -f sha=<sha>` (hoặc tab Actions → AWS deploy → Run workflow).
-3. Job dừng ở "Waiting for review": owner mở run, Review deployments → production → Approve.
-4. Job chạy: migrate → service mới ổn định → web → smoke. Xanh là xong; URL ở trang run.
+1. Bản mới nhất trên `main`: `gh workflow run aws-delivery.yml` (hoặc tab Actions → AWS delivery → Run workflow,
+   `deploy_to = production`). Workflow build image của sha đó nếu ECR chưa có, rồi deploy production.
+   Sha cũ hơn đã có image (thường là sha đã chạy ổn trên staging): `gh workflow run aws-deploy.yml -f
+   environment=production -f sha=<sha>`.
+2. Job dừng ở "Waiting for review": owner mở run, Review deployments → production → Approve.
+3. Job chạy: migrate → service mới ổn định → web → smoke. Xanh là xong; URL ở trang run.
 
 `-f migrate=false` khi chỉ đổi cấu hình/secret, không có migration mới.
 

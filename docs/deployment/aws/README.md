@@ -7,7 +7,7 @@ Runbook cho staging và production trên AWS. Thiết kế: [Spec 100](../../spe
 | Việc | Runbook | Một lệnh |
 | --- | --- | --- |
 | Dựng tài khoản và môi trường lần đầu | [bootstrap.md](bootstrap.md) | `infra/terraform/env-up.sh <env>` |
-| Đưa bản mới lên | [deploy.md](deploy.md) | staging tự chạy; `gh workflow run aws-deploy.yml -f environment=production -f sha=<sha>` |
+| Đưa bản mới lên | [deploy.md](deploy.md) | `gh workflow run aws-delivery.yml` (build rồi deploy production); staging (tùy chọn) tự chạy sau merge |
 | Quay lui | [rollback.md](rollback.md) | `gh workflow run aws-rollback.yml -f environment=<env>` |
 | Khôi phục dữ liệu, restore drill | [restore.md](restore.md) | `gh workflow run aws-restore-drill.yml -f environment=<env>` |
 | Xoay vòng secret | [rotate-secrets.md](rotate-secrets.md) | |

@@ -10,8 +10,8 @@
 ## Mục tiêu
 
 1. Check A1: một lệnh dựng một môi trường từ đầu (Terraform, database, bản đầu tiên).
-2. Check A2: mỗi merge vào `main` lên staging; deploy và rollback production mỗi việc một lệnh, chỉ chạy sau khi owner
-   duyệt.
+2. Check A2: deploy và rollback production mỗi việc một lệnh, chỉ chạy sau khi owner duyệt. Staging là tùy chọn (plan v3:
+   owner quyết theo ngân sách AWS); khi có (`AWS_STAGING_ENABLED`), mỗi merge vào `main` lên staging.
 3. Check A5: restore drill đo được RPO (mục tiêu ≤ 5 phút) và RTO (≤ 1 giờ), có bằng chứng lưu lại.
 4. Không có gì chạy lên AWS cho tới khi owner bật (`AWS_DEPLOY_ENABLED`); VPS cũ không bị deploy ngoài ý muốn.
 
@@ -33,10 +33,11 @@ worker trong `infra/terraform/modules/ecs_app` (§7).
 
 ```mermaid
 flowchart LR
-  M["merge vào main"] --> B["aws-delivery: build image<br/>backend arm64 + web bundle"]
+  M["merge vào main<br/>(khi có staging)"] --> B["aws-delivery: build image<br/>backend arm64 + web bundle"]
+  P["owner: gh workflow run aws-delivery<br/>deploy_to = production"] --> B
   B --> E[("ECR<br/>tag = git sha, bất biến")]
   B --> D1["aws-deploy staging"]
-  P["owner chạy aws-deploy production"] --> R{"GitHub environment<br/>production: duyệt"}
+  B --> R{"GitHub environment<br/>production: duyệt"}
   R --> D2["aws-deploy production"]
   subgraph deploy["scripts.aws_release deploy"]
     direction TB
@@ -86,9 +87,11 @@ environment chỉ cần `AWS_REGION` và `AWS_DEPLOY_ROLE_ARN`; Terraform đổi
 - Migration theo kiểu expand/contract (parallel change): mỗi migration phải chạy được với code của bản trước; bước "bỏ cột
   cũ" là một migration của bản sau nữa. Readiness (Spec 103 §4) coi DB ở revision image không biết (mới hơn) là ready,
   nên task cũ không rớt khỏi ALB ngay sau bước migrate và rollback không cần hạ schema.
-- Một lệnh mỗi việc: staging tự chạy sau merge; production
-  `gh workflow run aws-deploy.yml -f environment=production -f sha=<sha>` rồi owner duyệt trong GitHub; rollback
-  `gh workflow run aws-rollback.yml -f environment=production`. Hai workflow cùng môi trường xếp hàng, không chạy song song
+- Một lệnh mỗi việc: production `gh workflow run aws-delivery.yml` (mặc định `deploy_to=production`: build image của sha
+  mới nhất trên `main` nếu chưa có, rồi deploy) và owner duyệt trong GitHub; sha đã có image thì
+  `gh workflow run aws-deploy.yml -f environment=production -f sha=<sha>`; rollback
+  `gh workflow run aws-rollback.yml -f environment=production`. Staging (khi `AWS_STAGING_ENABLED = 'true'`) tự chạy sau
+  mỗi merge; không có staging thì merge không build gì, không tốn phút GitHub Actions. Hai workflow cùng môi trường xếp hàng, không chạy song song
   (`concurrency`).
 
 ## 4. Restore drill (check A5)
@@ -167,6 +170,7 @@ flowchart LR
 | Cấu hình workflow | Tham số SSM do Terraform ghi | GitHub chỉ giữ role ARN; không lệch giữa Terraform và workflow |
 | Schema khi rollback | Không hạ; expand/contract | Hạ schema dễ mất dữ liệu; readiness chấp nhận DB mới hơn |
 | KeyValueStore | Gọi qua AWS CLI | API ký SigV4A; boto3 cần thêm awscrt, CLI v2 có sẵn trên runner |
+| Không có staging | Merge không build; production build và deploy trong một lần chạy tay | Plan v3: staging là quyết định ngân sách của owner; build arm64 tốn phút Actions, chỉ build khi release |
 | Sức chứa worker | Nhiều runner mỗi task (supervisor), scale theo việc đang chạy + claim được | Runner chờ model nên CPU không phản ánh tải; process riêng tránh GIL và cô lập lỗi; supervisor tự viết nhỏ, không thêm phụ thuộc |
 
 ## Acceptance criteria
