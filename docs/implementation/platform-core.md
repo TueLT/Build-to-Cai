@@ -3572,3 +3572,45 @@ flowchart LR
 - **Test.** `tests/integration/test_org_export.py` (cả tenant, không secret kể cả dạng base64, không tenant khác, phân
   quyền, lease/attempts, hết hạn + GC, mọi bảng có `org_id` được phân loại, xuất audit), `test_blob_tools.py`
   (`put_file` local + S3), web `dataSettings.test.tsx`, `AdminView.test.tsx`, E2E `settings-data.spec.ts`.
+
+## 63. Hoạt động của người dùng: đang làm, đã lên lịch, đã xong (Spec 166, migration 0091)
+
+[Spec 166](../specs/166-activity-view.md). North-star AC-1 (giữ RT-9: dừng việc và tạm dừng lịch là hai nút).
+
+```mermaid
+flowchart LR
+  subgraph Web
+    page["/activity, lọc ?agent="]
+    tab["Hồ sơ agent: tab Hoạt động"]
+    panel["ActivityPanel"]
+  end
+  page --> panel
+  tab --> panel
+  panel -->|"GET /activity"| svc["ActivityServices (S2: request.read, routine.read của chính viewer)"]
+  svc --> reqs[("turn_requests do viewer gửi + conversations + messages")]
+  svc --> waits["request_waits: blocking_state, pause_info"]
+  svc --> rts[("routines viewer tạo, đang bật")]
+  panel -->|"Dừng theo stop"| stop["POST /requests/id/cancel, /cancel-waiting hoặc /runs/root/stop"]
+  panel -->|"Tạm dừng lịch"| patch["PATCH /routines/id enabled=false"]
+  panel -->|"Mở"| conv["/conversations/id"]
+```
+
+- **API.** `GET /api/v1/activity?agent_id=&cursor=&limit=` → `ActivityView` (`task_services/activity.py`). Việc = turn request
+  do viewer gửi (`requester_id`), không phải task hay run con. `in_progress` (queued/active, mới nhất trước, ≤ 50),
+  `scheduled` (`RoutineView` của routine viewer tạo, đang bật, có `next_scheduled_at`), `completed` (finished/failed/cancelled
+  tạo trong 7 ngày, theo `created_seq` giảm dần, cursor `activity.completed`). `state` và `stop` tính như khi hủy/tạm dừng:
+  queued → `cancel`; tạm dừng → `paused`/`cancel_waiting`; run gốc chờ người → `waiting_you`/`cancel_waiting`; chờ provider →
+  `working`/`cancel_waiting`; còn lại `working`/`stop_run` (cần `run_id`). `routine_id` qua `routine_occurrences.request_id`.
+- **Web.** `ActivityView.tsx` (route `/activity`, mục Hoạt động sau Công việc trên thanh bên, bộ lọc agent đồng bộ `?agent=`),
+  `ActivityPanel.tsx` + `activityModel.ts` (dùng chung với tab Hoạt động của `RegistryAgentProfile`, tab cũ "Công việc"; task
+  giao cho agent ở cuối tab dưới "Việc được giao"). Đọc lại theo revision của luồng sự kiện khi panel đang hiện; luồng rơi
+  về polling thì đọc theo `POLL_INTERVAL_MS`. Đã xong tải 20, thêm 20 mỗi lần tới 100.
+- **Dữ liệu.** Migration 0091: `ix_turn_requests_org_id_requester_id_created_seq`, `ix_routine_occurrences_org_id_request_id`
+  (một phần, `request_id IS NOT NULL`). Không bảng mới.
+- **Test.** `tests/integration/test_activity.py`, route coverage, `ActivityPanel.test.tsx`, E2E `tests/e2e/activity.spec.ts`
+  (`model-scripts/activity.json`).
+
+### Hạn chế
+
+- Việc của người khác không có ở đây (admin xem cả org ở G13); việc con trong cây run xem trong hội thoại.
+- Đã xong chỉ 7 ngày; việc cũ hơn xem trong từng hội thoại.

@@ -1,0 +1,53 @@
+{
+  "format_version": 1,
+  "rules": [
+    {
+      "agent": "triage-lead",
+      "objective_contains": "WEB-E2E",
+      "unless": ["child_results"],
+      "outcome": {
+        "outcome_kind": "delegate",
+        "assignments": [
+          {"delegation_key": "web", "target_agent_id": "kb-researcher",
+           "objective": "Tìm trên web phí TikTok Shop cho người bán mới, đọc bài nguồn (WEB-E2E, dữ liệu tổng hợp)"}
+        ]
+      }
+    },
+    {
+      "agent": "triage-lead",
+      "objective_contains": "WEB-E2E",
+      "when": ["child_results"],
+      "outcome": {
+        "outcome_kind": "final",
+        "summary": "Kết quả tìm và đọc web (E2E).",
+        "report": {
+          "observations": [
+            {"statement": "Người bán mới trên TikTok Shop được giảm 50% phí giao dịch trong 60 ngày đầu (theo bài đã đọc)",
+             "claim_type": "observation", "source_refs": "$tool_source_ids"}
+          ],
+          "source_refs": "$tool_source_ids"
+        }
+      }
+    },
+    {
+      "agent": "kb-researcher",
+      "objective_contains": "WEB-E2E",
+      "tool_results_count": 0,
+      "outcome": {"outcome_kind": "tool_call", "tool_id": "web_search",
+                  "args": {"query": "phí TikTok Shop cho người bán mới", "count": 3, "country": "VN", "language": "vi"}}
+    },
+    {
+      "agent": "kb-researcher",
+      "objective_contains": "WEB-E2E",
+      "tool_results_count": 1,
+      "outcome": {"outcome_kind": "tool_call", "tool_id": "web_fetch",
+                  "args": {"url": "https://news.example.com/tiktok-shop-phi-nguoi-ban-q4-2026"}}
+    },
+    {
+      "agent": "kb-researcher",
+      "objective_contains": "WEB-E2E",
+      "when": ["tool_results"],
+      "outcome": {"outcome_kind": "final", "summary": "Đã tìm bằng web_search và đọc bài bằng web_fetch (E2E)."}
+    }
+  ]
+}

@@ -62,6 +62,7 @@ class EvalStack:
                "CAI_E2E_SIGNIN_PORT": str(self._google_port + 2),
                "CAI_E2E_META_PORT": str(self._google_port + 4),
                "CAI_E2E_PROVIDER_PORT": str(self._google_port + 1),
+               "CAI_E2E_WEB_MCP_PORT": str(self._google_port + 7),
                "CAI_E2E_MODEL_SCRIPT": str(script_dir),
                "CAI_E2E_STATE_DIR": str(self._state_dir / "stack"),
                "CAI_E2E_LIVE_MODELS": "1" if self._live else "0"}

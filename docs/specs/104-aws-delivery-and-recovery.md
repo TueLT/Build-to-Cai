@@ -149,8 +149,12 @@ flowchart LR
   Staging một task cố định.
 - Cỡ: production 8 runner trong task 2 vCPU / 4 GB (một runner khoảng 170 MB sau khi nạp, vài trăm MB khi chạy), 2–4 task
   = 16–32 lượt chạy cùng lúc; staging 4 runner trong task 1 vCPU / 2 GB.
-- Kết nối DB: mỗi runner có pool SQLAlchemy (mặc định tối đa 15) và pool checkpoint; thực tế mỗi runner dùng vài kết nối.
-  Cảnh báo `db-connections` báo khi gần trần; khi cần nhiều worker hơn thì thêm RDS Proxy hoặc hạ pool theo process.
+- Kết nối DB (đo ở check tải A7 của bước 9, Spec 150 §7.4): khoảng 16 kết nối mỗi process api (pool 5 + 10 và một
+  LISTEN), khoảng 6 mỗi runner. Trường hợp xấu nhất của production (8 task api, 4 × 8 runner) khoảng 320 kết nối, dưới
+  trần khoảng 800 của db.m7g.large, nên chưa cần RDS Proxy; cảnh báo `db-connections` báo khi gần trần.
+- Cỡ api theo A7: khoảng 19 ms CPU mỗi request; tải A7 (khoảng 155 request/giây) cần khoảng 3 vCPU, nên production cho
+  api 2–8 task 1 vCPU, autoscale giữ CPU quanh 50 %. RDS cần khoảng 0,8 vCPU ở tải A7, db.m7g.large đủ. Đọc lại các số
+  này từ metric thật sau lần chạy A7 trên AWS.
 - Không dùng task scale-in protection: ECS chờ hết protection cả khi deploy, làm deploy chậm tới cả giờ; lượt bị cắt khi
   scale in được resume từ checkpoint như khi worker chết.
 

@@ -809,6 +809,12 @@ export type AgentActivityItem = Schemas['AgentActivityItem'];
 /** Agent đang có run hoạt động do chính viewer khởi tạo (kể cả run con); agent không có trong danh sách là không có việc. */
 export const getAgentActivity = (options: CallOptions) => request<AgentActivityView>('/agent-activity', options);
 
+// --- Hoạt động của chính viewer (Spec 166, AC-1): đang làm, đã lên lịch, đã xong 7 ngày; lọc một agent ---
+export type ActivityView = Schemas['ActivityView'];
+export type ActivityWorkItem = Schemas['ActivityWorkItem'];
+export const getActivity = ({ agentId, limit, cursor }: { agentId?: string; limit?: number; cursor?: string }, options: CallOptions) =>
+  request<ActivityView>('/activity', { ...options, query: { agent_id: agentId, limit, cursor } });
+
 export type AgentPinsView = Schemas['AgentPinsView'];
 export const getAgentPins = (options: CallOptions) => request<AgentPinsView>('/agent-pins', options);
 export const saveAgentPins = (agentIds: string[], options: CallOptions) =>

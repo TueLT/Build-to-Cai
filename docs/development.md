@@ -140,6 +140,17 @@ Kết nối: đăng nhập `user-fleet-admin` (`org-admin` của org-green-sm, c
 
 Corpus Drive chưa nạp tự nạp trong worker (Spec 093 §3): worker leader mỗi `CAI_CORPUS_AUTOLOAD_SECONDS` giây (mặc định `60`, `0` = tắt) nạp corpus mới (mở/nâng space, version Template mới) và corpus lỗi vì Google chưa kết nối khi tài khoản Google của org gốc đã `connected` (lỗi khác thử lại sau 15 phút). Corpus đã sẵn sàng không đồng bộ lại; bản sửa trên Drive vẫn cần **Làm mới corpus**. Trạng thái tài liệu của space hiện ở **Quản trị › Spaces** (ô **Tài liệu**) và mục **Cần chú ý** của **Tổng quan**.
 
+## MCP server tìm và đọc web (Spec 124)
+
+`tools/mcp_web/server.py`: `web_search` (Brave Search API) và `web_fetch` (đọc trang/PDF công khai, chặn địa chỉ nội bộ kể cả qua chuyển hướng, trần 2 MB và 15 giây), chỉ đọc, cổng 8773, bearer chia sẻ `CAI_WEB_MCP_SHARED_TOKEN` (danh mục local: mục `web`).
+
+```shell
+npm run mcp:web -- --fake   # kết quả tìm và trang tổng hợp (tools/mcp_web/fixtures/web.json), không gọi mạng
+npm run mcp:web             # Brave thật khi có CAI_BRAVE_SEARCH_API_KEY; không có khóa thì web_search báo thiếu khóa
+```
+
+Có `CAI_WEB_MCP_SHARED_TOKEN` trong `.env` thì `npm run dev:all` chạy thêm server này (`CAI_WEB_MCP_FAKE=1` cho dữ liệu tổng hợp). Bật: admin → Cài đặt › Kết nối → **Tìm và đọc web** → **Kết nối** → xác nhận hai tool; gắn tool cho agent ở cấu hình agent. E2E chạy server fake ở cổng `CAI_E2E_WEB_MCP_PORT` (mặc định 8773).
+
 ## API và nhận diện tạm
 
 Route của `/api/v1` đã nối persistence + policy sinh từ Template; danh sách route xem [Spec 009 §10](specs/009-platform-core.md) và `contracts/openapi.json`. Org chưa có Template hiện hành bị từ chối với HTTP 409 `template_not_configured`; không có policy/agent file-based.

@@ -79,7 +79,8 @@ from harness.runtime.pricing import load_prices
 from harness.runtime.provider_errors import TransientPolicy, anthropic_client, compatible_client, model_client
 from harness.runtime.providers import ProviderRouter
 from harness.runtime.rate_limit import RateLimiter
-from harness.runtime.sandbox.config import SandboxSettings, sandbox_settings
+from harness.runtime.sandbox.agentcore_backend import AgentCoreExecBackend, agentcore_client
+from harness.runtime.sandbox.config import AGENTCORE, SandboxSettings, sandbox_settings
 from harness.runtime.sandbox.docker_backend import DockerExecBackend
 from harness.runtime.sandbox.exec_runtime import SandboxExecRuntime
 from harness.runtime.sandbox.openai_backend import OpenAICodeInterpreterBackend
@@ -738,20 +739,32 @@ def sandbox_exec_runtime(guard, config: SandboxSettings, store: PgSandboxStore,
     def permits(scope_ref: str, source_id: str) -> bool:
         return guard.permits(scope_ref, "source.read", "source", source_id)
 
-    backend = DockerExecBackend(image=config.image, workspace_root=config.workspace_dir, cpu=config.cpu,
-                                memory_mb=config.memory_mb, exec_timeout_seconds=config.exec_timeout_seconds,
-                                max_output_chars=config.max_output_chars)
-    return SandboxExecRuntime(backend, store, permits=permits, max_file_bytes=config.max_file_bytes, trace=trace)
+    return SandboxExecRuntime(exec_backend(config), store, permits=permits, max_file_bytes=config.max_file_bytes,
+                              trace=trace)
 
 
-class _DockerCleanerBackend:
-    """Vỏ `cleanup(container_ids, remote_file_ids)` cho `SandboxCleaner` khi backend docker: container_id là tên
-    container `cai-sbx-<root_run_id>`; xóa container kèm run files area của cây (file vẫn nằm trong `run_files`)."""
+def exec_backend(config: SandboxSettings) -> DockerExecBackend | AgentCoreExecBackend:
+    """Backend mà platform là bên chạy code: container Docker trên máy worker (Spec 031 §2) hoặc session AgentCore Code
+    Interpreter (Spec 124 §3, deployment AWS)."""
+    if config.backend == AGENTCORE:
+        return AgentCoreExecBackend(client=agentcore_client(config.agentcore_region),
+                                    interpreter_id=config.agentcore_interpreter_id,
+                                    exec_timeout_seconds=config.exec_timeout_seconds,
+                                    max_output_chars=config.max_output_chars,
+                                    session_timeout_seconds=config.agentcore_session_timeout_seconds)
+    return DockerExecBackend(image=config.image, workspace_root=config.workspace_dir, cpu=config.cpu,
+                             memory_mb=config.memory_mb, exec_timeout_seconds=config.exec_timeout_seconds,
+                             max_output_chars=config.max_output_chars)
 
-    name = "docker"
 
-    def __init__(self, backend: DockerExecBackend) -> None:
+class _ExecCleanerBackend:
+    """Vỏ `cleanup(container_ids, remote_file_ids)` cho `SandboxCleaner` khi platform là bên chạy code: container_id là
+    tên `cai-sbx-<root_run_id>` (container Docker hoặc session AgentCore); docker xóa kèm run files area của cây (file
+    vẫn nằm trong `run_files`)."""
+
+    def __init__(self, backend: DockerExecBackend | AgentCoreExecBackend) -> None:
         self._backend = backend
+        self.name = backend.name
 
     def cleanup(self, *, container_ids, remote_file_ids):
         return self._backend.cleanup_containers(container_ids)
@@ -774,10 +787,7 @@ def sandbox_cleaner(engine, config: SandboxSettings, client) -> SandboxCleaner |
     if not config.enabled:
         return None
     if config.exec_mode:
-        backend = DockerExecBackend(image=config.image, workspace_root=config.workspace_dir, cpu=config.cpu,
-                                    memory_mb=config.memory_mb, exec_timeout_seconds=config.exec_timeout_seconds,
-                                    max_output_chars=config.max_output_chars)
-        return SandboxCleaner(engine, _DockerCleanerBackend(backend), retention_hours=config.retention_hours,
+        return SandboxCleaner(engine, _ExecCleanerBackend(exec_backend(config)), retention_hours=config.retention_hours,
                               idle_ttl_seconds=config.idle_ttl_seconds)
     if client is None:
         return None

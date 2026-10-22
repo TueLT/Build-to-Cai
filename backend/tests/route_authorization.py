@@ -265,6 +265,8 @@ ROUTES: dict[tuple[str, str], Expectation] = {
             "200: owner rule S2 — chỉ ghi preference của chính viewer (resource = principal của mình).")),
     # Trạng thái làm việc của agent (AGENT.md §9.12): chỉ từ run do chính viewer khởi tạo (owner rule S2 request.read).
     ("GET", f"{V1}/agent-activity"): Expectation(200, f"{V1}/agent-activity", reason=OWN_ITEMS),
+    # Spec 166: việc chính viewer gửi và routine của chính viewer (owner rule S2 request.read + routine.read).
+    ("GET", f"{V1}/activity"): Expectation(200, f"{V1}/activity", reason=OWN_ITEMS),
     ("GET", f"{V1}/settings/model"): Expectation(403, f"{V1}/settings/model"),
     ("GET", f"{V1}/settings/model/revisions"): Expectation(403, f"{V1}/settings/model/revisions"),
     ("PUT", f"{V1}/settings/model"): Expectation(

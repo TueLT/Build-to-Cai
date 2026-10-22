@@ -35,7 +35,7 @@ locals {
     CAI_EMAIL_FROM                  = local.email_on ? coalesce(var.email_from_address, "cAI <no-reply@${var.email_sending_domain}>") : ""
     CAI_EMAIL_SES_CONFIGURATION_SET = local.email_on ? module.email[0].configuration_set_name : ""
     CAI_KMS_KEY_ID                  = aws_kms_key.envelope.arn
-  }, local.computer_environment, var.app_environment)
+  }, local.computer_environment, local.code_sandbox_environment, var.app_environment)
 
   # Spec 170 §3, §11: máy tính của agent khi bật. Desktop (và trình duyệt, mặc định) là task Fargate `desktop` chạy theo
   # yêu cầu trong subnet riêng; api/worker gọi RunTask rồi nối tới sessiond qua IP private.
@@ -223,6 +223,7 @@ locals {
     local.app_policies,
     local.email_on ? { ses-send = data.aws_iam_policy_document.ses_send[0].json } : {},
     var.agent_computer.enabled ? { desktop-tasks = data.aws_iam_policy_document.desktop_tasks[0].json } : {},
+    var.code_sandbox.enabled ? { code-sandbox = data.aws_iam_policy_document.code_sandbox[0].json } : {},
     var.worker_extra_policies,
   )
 
@@ -302,6 +303,7 @@ module "api" {
   desired_count                 = var.api.min_count
   min_count                     = var.api.min_count
   max_count                     = var.api.max_count
+  cpu_target_percent            = var.api.cpu_target_percent
   target_group_arn              = module.loadbalancer.target_group_arns["api"]
   enable_execute_command        = var.enable_execute_command
   service_connect_namespace_arn = module.cluster.service_connect_namespace_arn

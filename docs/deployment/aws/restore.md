@@ -26,7 +26,7 @@ database trong Secrets Manager không đổi), cho Terraform quản lý instance
 2. Dừng ghi: đặt `desiredCount` = 0 cho `api`, `worker` và các connector.
 
    ```bash
-   for s in api worker mcp-google mcp-meta mcp-tiktok mcp-google-marketing; do
+   for s in api worker mcp-google mcp-meta mcp-tiktok mcp-google-marketing mcp-web; do
      aws ecs update-service --cluster cai-production --service "$s" --desired-count 0 >/dev/null
    done
    ```

@@ -17,7 +17,7 @@ async function seriousViolations(page: Page) {
     .map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((node) => node.target.join(' ')).join(' | ')}`);
 }
 
-const MEMBER_PAGES = ['/workspace', '/inbox', '/conversations/new', '/tasks', '/members', '/settings/profile',
+const MEMBER_PAGES = ['/workspace', '/inbox', '/conversations/new', '/tasks', '/activity', '/members', '/settings/profile',
   '/settings/preferences', '/settings/notifications', '/settings/connectors', '/settings/approval', '/tickets',
   '/help#help-gettingStarted', '/khong-co-trang-nay'];
 const ADMIN_PAGES = ['/overview', '/admin', '/template', '/library', '/library/catalog/green_sm_fleet', '/tickets',
@@ -90,7 +90,7 @@ test.describe('điện thoại', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   test('trang của người dùng trên điện thoại', { tag: ['@goal:E4'] }, async ({ page }) => {
     await signIn(page, 'user-sample-manager');
-    for (const path of ['/workspace', '/inbox', '/conversations/new', '/tasks', '/settings', '/settings/notifications']) {
+    for (const path of ['/workspace', '/inbox', '/conversations/new', '/tasks', '/activity', '/settings', '/settings/notifications']) {
       await page.goto(path);
       expect({ path, violations: await seriousViolations(page) }).toEqual({ path, violations: [] });
     }

@@ -62,6 +62,7 @@ import { InboxView } from './components/workspace/InboxView';
 import { ConversationView } from './components/workspace/ConversationView';
 import { threadIdFromPath, threadPath } from './components/workspace/AgentThreads';
 import { TasksView, type TaskScope } from './components/workspace/TasksView';
+import { ActivityView } from './components/workspace/ActivityView';
 import { ticketNumber, useAdminAccessState, useTicketAccessState } from './components/workspace/accessProbes';
 import { ErrorBoundary, NoAccessPage, NotFoundPage, OfflineBanner } from './components/common/PageStates';
 import { EntityChipsProvider } from './components/workspace/EntityChips';
@@ -128,6 +129,7 @@ function pathForPage(page: NavPage): string {
 function navPageFromPath(pathname: string): NavPage {
   if (pathname.startsWith('/conversations')) return 'conversation';
   if (pathname.startsWith('/tasks')) return 'tasks';
+  if (pathname.startsWith('/activity')) return 'activity';
   // Trang Agent đã gộp vào Thành viên; `/agents` cũ chuyển hướng sang `/members`.
   if (pathname.startsWith('/members') || pathname.startsWith('/agents')) return 'members';
   if (pathname.startsWith('/overview')) return 'overview';
@@ -1212,6 +1214,9 @@ function WorkspaceApp({
                                   />
                                 }
                               />
+
+                              {/* Spec 166 (AC-1): việc của chính người dùng; `?agent=` lọc một agent. */}
+                              <Route path="/activity" element={<ActivityView devUser={devUser} onOpenConversation={goToConversation} />} />
 
                               {/* Trang Agent đã gộp vào Thành viên (hồ sơ agent, tab Cấu hình); giữ URL cũ chuyển hướng sang đó. */}
                               <Route path="/agents" element={<Navigate to={pathForPage('members')} replace />} />

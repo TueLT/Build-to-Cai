@@ -1148,8 +1148,8 @@ def test_0077_conversation_title(engine, alembic_config):
         assert columns(conn) == {"title"}
 
 
-def test_0091_agent_computer_tables(engine, alembic_config):
-    """0091 (Spec 170–172) thêm năm bảng `computer_*`; một khóa phiên chỉ có một phiên sống; hạ cấp xoá bảng."""
+def test_0092_agent_computer_tables(engine, alembic_config):
+    """0092 (Spec 170–172) thêm năm bảng `computer_*`; một khóa phiên chỉ có một phiên sống; hạ cấp xoá bảng."""
     names = ("computer_sessions", "computer_profiles", "computer_actions", "computer_saved_logins", "computer_policies")
 
     def tables(conn) -> set[str]:
@@ -1169,7 +1169,7 @@ def test_0091_agent_computer_tables(engine, alembic_config):
         conn.execute(text(row), {"id": "cs-3", "status": "starting"})
     with engine.begin() as conn:
         conn.execute(text("DELETE FROM computer_sessions WHERE org_id = 'org-mig76'"))
-    command.downgrade(alembic_config, "0090")
+    command.downgrade(alembic_config, "0091")
     try:
         with engine.connect() as conn:
             assert not tables(conn) & set(names)

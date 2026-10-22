@@ -148,13 +148,19 @@ variable "force_destroy_buckets" {
 # --- Ứng dụng ---
 
 variable "api" {
-  description = "Cỡ service api."
+  description = "Cỡ service api. `cpu_target_percent`: autoscale giữ CPU trung bình quanh mức này (mặc định 60)."
   type = object({
-    cpu       = number
-    memory    = number
-    min_count = number
-    max_count = number
+    cpu                = number
+    memory             = number
+    min_count          = number
+    max_count          = number
+    cpu_target_percent = optional(number, 60)
   })
+
+  validation {
+    condition     = var.api.cpu_target_percent >= 20 && var.api.cpu_target_percent <= 90
+    error_message = "api.cpu_target_percent phải từ 20 tới 90."
+  }
 }
 
 variable "worker" {
@@ -190,10 +196,11 @@ variable "connectors" {
     "mcp-meta"             = 1
     "mcp-tiktok"           = 1
     "mcp-google-marketing" = 1
+    "mcp-web"              = 1
   }
 
   validation {
-    condition     = alltrue([for name, count in var.connectors : contains(["mcp-google", "mcp-meta", "mcp-tiktok", "mcp-google-marketing"], name) && count >= 1])
+    condition     = alltrue([for name, count in var.connectors : contains(["mcp-google", "mcp-meta", "mcp-tiktok", "mcp-google-marketing", "mcp-web"], name) && count >= 1])
     error_message = "Tên connector phải có trong danh mục connectors.tf và số bản sao >= 1."
   }
 }
@@ -257,6 +264,23 @@ variable "agent_computer" {
       var.agent_computer.agentcore_browser_id != "" && var.agent_computer.egress_proxy != ""
     )
     error_message = "browser_backend = \"agentcore\" cần agentcore_browser_id và egress_proxy (host:port)."
+  }
+}
+
+variable "code_sandbox" {
+  description = "Sandbox chạy code của agent (Spec 124 §3): custom AgentCore Code Interpreter, VPC không egress."
+  type = object({
+    enabled                 = bool
+    session_timeout_seconds = number
+  })
+  default = {
+    enabled                 = true
+    session_timeout_seconds = 3600
+  }
+
+  validation {
+    condition     = var.code_sandbox.session_timeout_seconds >= 600 && var.code_sandbox.session_timeout_seconds <= 28800
+    error_message = "code_sandbox.session_timeout_seconds phải từ 600 tới 28800 (giới hạn của AWS)."
   }
 }
 

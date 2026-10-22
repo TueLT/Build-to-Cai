@@ -21,7 +21,7 @@ import { toastApiError, toastWarning } from '../common/Toaster';
 import {
   LayoutGrid, CheckSquare, Users, ChevronDown, ChevronRight, Plus, MessageSquare, ShieldCheck,
   Pin, PinOff, Pause, Ticket, LayoutDashboard, FileCog, LibraryBig, Trash2, PanelLeftClose, PanelLeftOpen, Pencil,
-  Search, Inbox, CircleHelp, AlertCircle, EyeOff, Eye,
+  Search, Inbox, CircleHelp, AlertCircle, EyeOff, Eye, Activity,
 } from 'lucide';
 import { usePausedSinceLabel } from './pausedSince';
 import { previewText } from './displayText';
@@ -320,6 +320,7 @@ const SidebarView: React.FC<SidebarProps> = ({
     // Spec 140 §6 (AC-4): một chỗ cho việc chờ chính mình; số = duyệt, agent đang hỏi/chờ quyền, ticket mới.
     { id: 'inbox', label: t('nav.inbox'), icon: <MorphIcon icon={Inbox} size={16} />, badge: inboxCount },
     { id: 'tasks', label: t('nav.tasks'), icon: <MorphIcon icon={CheckSquare} size={16} />, badge: pendingTaskCount },
+    { id: 'activity', label: t('nav.activity'), icon: <MorphIcon icon={Activity} size={16} /> },
     { id: 'members', label: t('nav.members'), icon: <MorphIcon icon={Users} size={16} /> },
     ...(showTickets ? [{ id: 'tickets' as NavPage, label: t('nav.tickets'), icon: <MorphIcon icon={Ticket} size={16} /> }] : []),
     ...(showAdmin ? [

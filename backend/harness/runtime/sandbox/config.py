@@ -1,6 +1,6 @@
 """Cấu hình sandbox chạy code (Spec 024 §3, Spec 031 §2, ADR 007): đọc từ environment, có validation và trần.
 
-- `CAI_SANDBOX_BACKEND`: `docker` | `openai_code_interpreter` | `off`. Không đặt: `docker` ở `CAI_ENV=local` (Spec 031
+- `CAI_SANDBOX_BACKEND`: `docker` | `agentcore` | `openai_code_interpreter` | `off`. Không đặt: `docker` ở `CAI_ENV=local` (Spec 031
   §2; Project Lead 08/10/2026 Q2 — docker là mặc định, hướng rời OpenAI Code Interpreter), `off` ở môi trường khác (bật
   tường minh, ví dụ `CAI_SANDBOX_BACKEND=docker` cho bản demo). `openai_code_interpreter` vẫn chọn được. `off` thì
   Template bind `code_sandbox` bị từ chối lúc seed/lưu (`template.validate`), không lặng lẽ bỏ qua. Docker không dùng
@@ -25,6 +25,15 @@ Backend `docker` (Spec 031 §2) — code chạy trong container trên cùng serv
   lần chạy sau tạo lại container. 0 = tắt; bật (> 0) thì phải ≥ `CAI_SANDBOX_EXEC_TIMEOUT_SECONDS` để không bao giờ hủy
   container đang có lần chạy (mốc lần dùng cuối được bump trước khi chạy).
 
+Backend `agentcore` (Spec 124 §3, ADR 023) — code chạy như tool call (như docker) trong session Amazon Bedrock AgentCore
+Code Interpreter của deployment AWS; dùng chung trần CPU/thời gian/output ở trên (CPU/RAM do AWS cố định):
+
+- `CAI_SANDBOX_AGENTCORE_INTERPRETER_ID`: id của custom code interpreter (Terraform tạo, network mode VPC không egress).
+  Bắt buộc khi chọn backend này.
+- `CAI_SANDBOX_AGENTCORE_REGION`: region của interpreter; không đặt thì `AWS_REGION`/`AWS_DEFAULT_REGION`.
+- `CAI_SANDBOX_AGENTCORE_SESSION_TIMEOUT_SECONDS`: thời gian sống tối đa của một session (AWS: tối đa 28800); mặc định
+  3600, phải ≥ `CAI_SANDBOX_EXEC_TIMEOUT_SECONDS`.
+
 Giá trị sai thì API/worker/seed dừng với lỗi rõ ràng (không echo giá trị environment). Daemon Docker được kiểm khi dùng
 lần đầu (lỗi có cấu trúc cho run), không chặn khởi động worker không dùng sandbox.
 """
@@ -45,11 +54,17 @@ MEMORY_MB_ENV = "CAI_SANDBOX_MEMORY_MB"
 EXEC_TIMEOUT_ENV = "CAI_SANDBOX_EXEC_TIMEOUT_SECONDS"
 MAX_OUTPUT_ENV = "CAI_SANDBOX_MAX_OUTPUT_CHARS"
 IDLE_TTL_ENV = "CAI_SANDBOX_IDLE_TTL_SECONDS"
+AGENTCORE_INTERPRETER_ENV = "CAI_SANDBOX_AGENTCORE_INTERPRETER_ID"
+AGENTCORE_REGION_ENV = "CAI_SANDBOX_AGENTCORE_REGION"
+AGENTCORE_SESSION_TIMEOUT_ENV = "CAI_SANDBOX_AGENTCORE_SESSION_TIMEOUT_SECONDS"
 
 OPENAI_CODE_INTERPRETER = "openai_code_interpreter"
 DOCKER = "docker"
+AGENTCORE = "agentcore"
 OFF = "off"
-BACKENDS = (OPENAI_CODE_INTERPRETER, DOCKER, OFF)
+BACKENDS = (OPENAI_CODE_INTERPRETER, DOCKER, AGENTCORE, OFF)
+# Backend mà platform là bên chạy code (tool call thường, Spec 031 §2): cùng `SandboxExecRuntime`.
+EXEC_BACKENDS = (DOCKER, AGENTCORE)
 
 # Đề xuất khởi điểm, chưa chốt (xem .env.example). Trần cứng của platform: Template/env không vượt được.
 DEFAULT_MAX_FILE_BYTES = 5_000_000
@@ -81,6 +96,9 @@ IDLE_TTL_CEILING = 86_400
 TMPFS_TMP_BYTES = 64 * 1024 * 1024
 # Trần số process trong container: chặn fork bomb.
 PIDS_LIMIT = 128
+# Backend agentcore: thời gian sống của session (AWS StartCodeInterpreterSession: 1–28800 giây, mặc định của AWS 900).
+DEFAULT_AGENTCORE_SESSION_TIMEOUT_SECONDS = 3600
+AGENTCORE_SESSION_TIMEOUT_CEILING = 28_800
 
 
 @dataclass(frozen=True)
@@ -96,6 +114,9 @@ class SandboxSettings:
     exec_timeout_seconds: int = DEFAULT_EXEC_TIMEOUT_SECONDS
     max_output_chars: int = DEFAULT_MAX_OUTPUT_CHARS
     idle_ttl_seconds: int = DEFAULT_IDLE_TTL_SECONDS
+    agentcore_interpreter_id: str = ""
+    agentcore_region: str = ""
+    agentcore_session_timeout_seconds: int = DEFAULT_AGENTCORE_SESSION_TIMEOUT_SECONDS
 
     @property
     def enabled(self) -> bool:
@@ -103,8 +124,8 @@ class SandboxSettings:
 
     @property
     def exec_mode(self) -> bool:
-        """Backend `docker`: code chạy như tool call thường trên hạ tầng platform (Spec 031 §2)."""
-        return self.backend == DOCKER
+        """Backend `docker`/`agentcore`: code chạy như tool call thường, platform là bên chạy (Spec 031 §2, Spec 124 §3)."""
+        return self.backend in EXEC_BACKENDS
 
 
 def sandbox_backend() -> str:
@@ -178,10 +199,32 @@ def _idle_ttl_seconds(exec_timeout_seconds: int) -> int:
     return value
 
 
+def _agentcore(backend: str, exec_timeout_seconds: int) -> dict:
+    """Cấu hình backend agentcore; backend khác không đọc các biến này."""
+    if backend != AGENTCORE:
+        return {}
+    interpreter = os.environ.get(AGENTCORE_INTERPRETER_ENV, "").strip()
+    if not interpreter:
+        raise ConfigurationError(f"{AGENTCORE_INTERPRETER_ENV} bắt buộc khi {BACKEND_ENV}={AGENTCORE}")
+    if not set(interpreter) <= set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:/-"):
+        raise ConfigurationError(f"{AGENTCORE_INTERPRETER_ENV} không hợp lệ")
+    region = (os.environ.get(AGENTCORE_REGION_ENV, "").strip() or os.environ.get("AWS_REGION", "").strip()
+              or os.environ.get("AWS_DEFAULT_REGION", "").strip())
+    if not region:
+        raise ConfigurationError(f"{AGENTCORE_REGION_ENV} (hoặc AWS_REGION) bắt buộc khi {BACKEND_ENV}={AGENTCORE}")
+    timeout = _bounded(AGENTCORE_SESSION_TIMEOUT_ENV, DEFAULT_AGENTCORE_SESSION_TIMEOUT_SECONDS,
+                       AGENTCORE_SESSION_TIMEOUT_CEILING)
+    if timeout < exec_timeout_seconds:
+        raise ConfigurationError(f"{AGENTCORE_SESSION_TIMEOUT_ENV} phải ≥ {EXEC_TIMEOUT_ENV}")
+    return {"agentcore_interpreter_id": interpreter, "agentcore_region": region,
+            "agentcore_session_timeout_seconds": timeout}
+
+
 def sandbox_settings() -> SandboxSettings:
     exec_timeout = _bounded(EXEC_TIMEOUT_ENV, DEFAULT_EXEC_TIMEOUT_SECONDS, EXEC_TIMEOUT_CEILING)
+    backend = sandbox_backend()
     return SandboxSettings(
-        backend=sandbox_backend(),
+        backend=backend,
         max_file_bytes=_bounded(MAX_FILE_BYTES_ENV, DEFAULT_MAX_FILE_BYTES, MAX_FILE_BYTES_CEILING),
         max_files_per_run=_bounded(MAX_FILES_ENV, DEFAULT_MAX_FILES, MAX_FILES_CEILING),
         retention_hours=retention_hours(),
@@ -192,4 +235,5 @@ def sandbox_settings() -> SandboxSettings:
         exec_timeout_seconds=exec_timeout,
         max_output_chars=_bounded(MAX_OUTPUT_ENV, DEFAULT_MAX_OUTPUT_CHARS, MAX_OUTPUT_CHARS_CEILING),
         idle_ttl_seconds=_idle_ttl_seconds(exec_timeout),
+        **_agentcore(backend, exec_timeout),
     )

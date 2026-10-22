@@ -26,11 +26,13 @@ module "platform" {
   deletion_protection         = true
   force_destroy_buckets       = false
 
+  # Check tải A7 (bước 9): khoảng 19 ms CPU mỗi request, tải A7 khoảng 155 request/giây = 3 vCPU; 8 task ở 50 % còn dư.
   api = {
-    cpu       = 1024
-    memory    = 2048
-    min_count = 2
-    max_count = 6
+    cpu                = 1024
+    memory             = 2048
+    min_count          = 2
+    max_count          = 8
+    cpu_target_percent = 50
   }
 
   worker = {
@@ -49,6 +51,7 @@ module "platform" {
     "mcp-meta"             = 2
     "mcp-tiktok"           = 2
     "mcp-google-marketing" = 2
+    "mcp-web"              = 2
   }
 
   connector_environment       = var.connector_environment

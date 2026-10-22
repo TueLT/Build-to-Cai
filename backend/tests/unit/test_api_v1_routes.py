@@ -132,6 +132,7 @@ READ_ROUTES = [
     ("delete", "/api/v1/me/sessions/{session_id}"),
     ("post", "/api/v1/me/sessions/revoke-others"),
     ("get", "/api/v1/agent-activity"),
+    ("get", "/api/v1/activity"),
     ("get", "/api/v1/settings/model"),
     ("get", "/api/v1/settings/model/revisions"),
     ("put", "/api/v1/settings/model"),

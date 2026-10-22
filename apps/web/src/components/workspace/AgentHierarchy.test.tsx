@@ -182,4 +182,20 @@ describe('RegistryAgentProfile', () => {
     expect(await screen.findByText('Bạn chưa có quyền xem cấu hình agent này.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Mở cuộc trò chuyện' })).not.toBeInTheDocument();
   });
+
+  it('Spec 166: tab Hoạt động đọc /activity lọc agent này, việc được giao ở cuối tab', async () => {
+    const calls: string[] = [];
+    stubFetch((url) => {
+      if (url.includes('/api/v1/activity')) {
+        calls.push(url);
+        return jsonResponse({ in_progress: [], scheduled: [], completed: [], next_cursor: null });
+      }
+      return errorResponse(403, 'forbidden', 'Không đủ quyền.');
+    });
+    renderProfile(SPECIALIST);
+    fireEvent.click(screen.getByRole('tab', { name: 'Hoạt động' }));
+    expect(await screen.findByText('Không có việc nào đang làm.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Việc được giao \(0\)/ })).toBeInTheDocument();
+    expect(calls.some((url) => url.includes(`agent_id=${SPECIALIST}`))).toBe(true);
+  });
 });
