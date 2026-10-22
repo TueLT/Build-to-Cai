@@ -21,10 +21,12 @@ const SESSION_REFRESH_MS = 5000;
  * Khung "Máy tính" cạnh hội thoại (Spec 171 §1): xem trực tiếp, tiếp quản, kết thúc phiên, các bước sửa khi máy không
  * phản hồi (ER-4) và hoạt động của phiên. Nút phóng to đưa khung ra toàn màn (điện thoại luôn toàn màn).
  */
-export function ComputerPanel({ sessionId, devUser, onClose }: {
+export function ComputerPanel({ sessionId, devUser, onClose, pendingOpener }: {
   sessionId: string;
   devUser: string;
   onClose: () => void;
+  /** Cách mở yêu cầu đang chờ người của agent này (thẻ duyệt trong hội thoại), nếu có. */
+  pendingOpener?: (agentId: string) => (() => void) | undefined;
 }) {
   const { t } = useTranslation();
   const refDisplay = useRefDisplay();
@@ -67,7 +69,7 @@ export function ComputerPanel({ sessionId, devUser, onClose }: {
         <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">
           {agentName ? t('computer.panel.title', { agent: agentName }) : t('computer.panel.titleLoading')}
         </h2>
-        <button type="button" className="icon-button hidden lg:inline-flex" onClick={() => setExpanded(!expanded)}
+        <button type="button" className="icon-button max-lg:!hidden" onClick={() => setExpanded(!expanded)}
           aria-pressed={expanded} aria-label={t(expanded ? 'computer.panel.collapse' : 'computer.panel.expand')}>
           <MorphIcon icon={expanded ? Minimize2 : Maximize2} size={16} />
         </button>
@@ -85,7 +87,7 @@ export function ComputerPanel({ sessionId, devUser, onClose }: {
         {current && (
           <>
             <ComputerLiveView key={`${current.session_id}-${generation}`} session={current} devUser={devUser}
-              onSessionChange={setSession} onEnded={resource.reload}
+              onSessionChange={setSession} onEnded={resource.reload} onOpenPending={pendingOpener?.(current.agent_id)}
               onUnreachable={(retry) => (
                 <ComputerFixSteps session={current} devUser={devUser} onRetry={retry} compact
                   onReopen={() => setGeneration((value) => value + 1)} onSessionChange={setSession} />

@@ -1939,7 +1939,13 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           onConfigureAgent={onConfigureAgent} onOpenConversation={onOpenConversationById} />
       )}
       renderComputer={(sessionId) => (
-        <ComputerPanel key={sessionId} sessionId={sessionId} devUser={currentPersona.id} onClose={() => setRightPane(null)} />
+        <ComputerPanel key={sessionId} sessionId={sessionId} devUser={currentPersona.id} onClose={() => setRightPane(null)}
+          pendingOpener={(agentId) => {
+            // Yêu cầu duyệt đang chờ của agent dùng máy (bước hệ trọng, đăng nhập riêng): mở như nút "Xem & duyệt".
+            const waiting = Object.values(runs).find((run) => run.agent_ref === agentId && run.status === 'waiting_human'
+              && run.wait_reason === 'approval' && run.proposal_id);
+            return waiting ? () => openApproval(waiting.proposal_id!) : undefined;
+          }} />
       )}
       renderProposed={(ref) => {
         const entity = proposedByRef.get(ref);

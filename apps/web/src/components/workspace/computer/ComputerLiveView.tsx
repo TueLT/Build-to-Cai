@@ -26,7 +26,7 @@ const STATUS_TONE: Record<LiveStatus | 'starting', string> = {
  * nối / trực tiếp / đang nối lại / không kết nối được / đã kết thúc), ai đang điều khiển, trang đang mở, khung hình, và
  * nút **Tiếp quản** / **Trả quyền**. Xem không trao quyền; chỉ chủ phiên tiếp quản được (server kiểm).
  */
-export function ComputerLiveView({ session, devUser, onSessionChange, onEnded, footer, onUnreachable }: {
+export function ComputerLiveView({ session, devUser, onSessionChange, onEnded, footer, onUnreachable, onOpenPending }: {
   session: ComputerSessionView;
   devUser: string;
   onSessionChange: (session: ComputerSessionView) => void;
@@ -36,6 +36,9 @@ export function ComputerLiveView({ session, devUser, onSessionChange, onEnded, f
   footer?: React.ReactNode;
   /** Hiện các bước sửa (ER-4) khi live view không kết nối được. */
   onUnreachable?: (retry: () => void) => React.ReactNode;
+  /** Mở yêu cầu đang chờ người (thẻ duyệt/đăng nhập): nhãn "Cần bạn" thành nút. Trên điện thoại khung máy tính che cả hội
+   * thoại nên đây là đường tới yêu cầu mà không phải đóng khung. */
+  onOpenPending?: () => void;
 }) {
   const { t } = useTranslation();
   const refDisplay = useRefDisplay();
@@ -128,9 +131,12 @@ export function ComputerLiveView({ session, devUser, onSessionChange, onEnded, f
             {controller === 'user' ? t('computer.live.youControl') : t('computer.live.agentControls', { agent: agentName })}
           </span>
         )}
-        {(live.state.waitingForUser || session.waiting_for_user) && !ended && (
-          <span className="badge amber">{t('computer.live.needsYou')}</span>
-        )}
+        {(live.state.waitingForUser || session.waiting_for_user) && !ended && (onOpenPending ? (
+          <button type="button" className="badge amber cursor-pointer underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2"
+            onClick={onOpenPending} aria-label={t('computer.live.openPending')} data-testid="computer-open-pending">
+            {t('computer.live.needsYou')}
+          </button>
+        ) : <span className="badge amber">{t('computer.live.needsYou')}</span>)}
       </div>
       {url && (
         <p className="truncate text-xs text-[var(--muted-foreground)]" title={url} data-testid="computer-url">

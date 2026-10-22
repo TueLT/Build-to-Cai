@@ -3438,6 +3438,7 @@ export const vi = {
       youControl: 'Bạn đang điều khiển',
       agentControls: '{{agent}} đang điều khiển',
       needsYou: 'Cần bạn',
+      openPending: 'Cần bạn: mở yêu cầu đang chờ',
       typeHere: 'Bàn phím',
       keyboard: 'Bàn phím của máy tính agent',
       keyboardReleased: 'Bàn phím đã rời máy tính của agent.',

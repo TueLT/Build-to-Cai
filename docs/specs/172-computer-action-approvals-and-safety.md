@@ -108,6 +108,11 @@ gửi lại `acknowledged_safety_checks` đúng các check đó.
   phiên đang sống nhận chính sách mới trong vài giây (đẩy tới `sessiond`).
 - `navigate` chỉ nhận `http`/`https` (parse URL, không so tiền tố); `javascript:`, `file:`, `data:`, `chrome:`… bị từ
   chối. Điều hướng do trang (link, redirect, script) cũng qua proxy nên cùng chính sách.
+- Giới hạn đã biết (rò rỉ dữ liệu ra site lạ): ở `allow_all`, một trang độc có thể dụ agent mang dữ liệu đi (URL tự ghép
+  khi `navigate`, chuỗi link, gõ vào ô của chính trang rồi script trang gửi bằng fetch/XHR). Chặn chắc chỉ có ở
+  `allowlist` (tool và proxy đều chặn host lạ). Không áp kiểu `url_args`/`url_seen` của gateway MCP (Spec 111 §6) cho
+  `navigate`: chỉ chặn một đường trong ba, và agent trình duyệt ghép URL hợp lệ (trang tìm kiếm, phân trang) rất
+  thường. Org làm việc với dữ liệu nhạy cảm dùng `allowlist`.
 
 ### 5. Proxy egress
 

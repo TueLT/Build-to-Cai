@@ -159,6 +159,20 @@ describe('ComputerLiveView', () => {
     fireEvent.click(screen.getByRole('button', { name: /Thử lại/ }));
     await waitFor(() => expect(FakeSocket.instances).toHaveLength(2));
   });
+
+  it('opens the waiting request from the "Needs you" label when the host can, otherwise only shows it', async () => {
+    computerApi();
+    const openPending = vi.fn();
+    const view = render(<WithDirectory><ComputerLiveView session={session({ waiting_for_user: true })} devUser={MANAGER}
+      onSessionChange={vi.fn()} onOpenPending={openPending} /></WithDirectory>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Cần bạn: mở yêu cầu đang chờ' }));
+    expect(openPending).toHaveBeenCalledTimes(1);
+    view.unmount();
+    render(<WithDirectory><ComputerLiveView session={session({ waiting_for_user: true })} devUser={MANAGER}
+      onSessionChange={vi.fn()} /></WithDirectory>);
+    expect(await screen.findByText('Cần bạn')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Cần bạn/ })).toBeNull();
+  });
 });
 
 describe('ComputerFixSteps', () => {

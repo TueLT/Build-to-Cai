@@ -48,13 +48,18 @@ async function startChat(page: Page, text: string, { phone = false } = {}): Prom
   await startConversation(page, text, AGENT);
 }
 
-/** Mở yêu cầu duyệt đang chờ từ dòng việc trên dải của hội thoại; trả về dialog và thẻ máy tính trong đó. */
-async function openStep(page: Page, kind: 'sign_in' | 'action'): Promise<{ dialog: Locator; step: Locator }> {
+/**
+ * Mở yêu cầu duyệt đang chờ (mặc định từ dòng việc trên dải của hội thoại, hoặc bằng `open`, vd. nhãn "Cần bạn" của khung
+ * Máy tính); trả về dialog và thẻ máy tính trong đó.
+ */
+async function openStep(page: Page, kind: 'sign_in' | 'action',
+  open: () => Promise<void> = () => page.getByRole('button', { name: 'Xem & duyệt', exact: true }).click({ timeout: 5_000 }),
+): Promise<{ dialog: Locator; step: Locator }> {
   const dialog = page.getByRole('dialog', { name: 'Yêu cầu duyệt' });
   const step = dialog.getByTestId('computer-step');
   // Dải của hội thoại cập nhật theo nhịp đọc: ngay sau một quyết định nút có thể còn trỏ yêu cầu vừa duyệt.
   await expect(async () => {
-    await page.getByRole('button', { name: 'Xem & duyệt', exact: true }).click({ timeout: 5_000 });
+    await open();
     const pending = dialog.getByRole('radio').first();
     const ready = await step.and(page.locator(`[data-kind="${kind}"]`)).waitFor({ timeout: 8_000 })
       .then(() => pending.waitFor({ timeout: 2_000 })).then(() => true, () => false);
@@ -409,21 +414,24 @@ test.describe('điện thoại', () => {
     await expect(live).toHaveAttribute('data-controller', 'agent');
     await decide(signInStep.dialog, 'Xong, tiếp tục', 'Xong, tiếp tục');
 
-    const submitStep = await openStep(page, 'action');
-    await expect(submitStep.step.getByTestId('computer-highlight')).toBeVisible({ timeout: 20_000 });
-    await page.screenshot({ path: testInfo.outputPath('phone-2-approve.png') });
-    await decide(submitStep.dialog, 'Cho phép', 'Cho phép bước này');
-    await expect(answer(page, 'Đã gửi form liên hệ trên cửa hàng mẫu (J8).')).toBeVisible({ timeout: 60_000 });
-    const posts = await siteCalls(mark, 'POST', '/contact');
-    expect(posts).toHaveLength(1);
-    expect(posts[0].user).toBe(email);
-
-    // Xem trực tiếp trên điện thoại: khung Máy tính phủ toàn màn hình.
+    // Xem trực tiếp trên điện thoại: khung Máy tính phủ toàn màn hình (không có nút phóng to); bước gửi đang chờ mở thẳng
+    // từ nhãn "Cần bạn" của khung, không phải đóng khung để tới nút "Xem & duyệt" của hội thoại.
     await page.getByTestId('live-computer').tap();
     const panel = page.getByTestId('computer-panel');
     await expectFrames(panel.getByTestId('computer-live'));
     const box = await panel.boundingBox();
     expect(box?.width).toBeGreaterThan(380);
-    await page.screenshot({ path: testInfo.outputPath('phone-3-watch.png') });
+    await expect(panel.getByRole('button', { name: 'Phóng to' })).toBeHidden();
+    await page.screenshot({ path: testInfo.outputPath('phone-2-watch.png') });
+    const submitStep = await openStep(page, 'action',
+      () => panel.getByRole('button', { name: 'Cần bạn: mở yêu cầu đang chờ' }).tap({ timeout: 5_000 }));
+    await expect(submitStep.step.getByTestId('computer-highlight')).toBeVisible({ timeout: 20_000 });
+    await page.screenshot({ path: testInfo.outputPath('phone-3-approve.png') });
+    await decide(submitStep.dialog, 'Cho phép', 'Cho phép bước này');
+    await panel.getByRole('button', { name: 'Đóng' }).tap();
+    await expect(answer(page, 'Đã gửi form liên hệ trên cửa hàng mẫu (J8).')).toBeVisible({ timeout: 60_000 });
+    const posts = await siteCalls(mark, 'POST', '/contact');
+    expect(posts).toHaveLength(1);
+    expect(posts[0].user).toBe(email);
   });
 });

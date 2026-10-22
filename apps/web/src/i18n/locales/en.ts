@@ -3417,6 +3417,7 @@ export const en: Translations = {
       youControl: 'You have control',
       agentControls: '{{agent}} has control',
       needsYou: 'Needs you',
+      openPending: 'Needs you: open the waiting request',
       typeHere: 'Keyboard',
       keyboard: "Keyboard for the agent's computer",
       keyboardReleased: "The keyboard left the agent's computer.",
