@@ -486,3 +486,8 @@ Cập nhật theo từng PR.
   Anh ở lượt đầu và lượt resume, feedback cho model vẫn tiếng Việt), `test_usage_caps.py` (thông báo hạn mức cho admin và câu
   request dừng cho requester theo ngôn ngữ của mỗi người), `RoomParts.test.tsx` (tin bị ẩn lấy chữ từ catalog của web);
   browser test `tests/e2e/ux-server-language.spec.ts` (`@goal:E2`). Ảnh: `/mnt/project-files/reviews/step-8/pr10-server-language/`.
+- Polish (E1, G17/G18): member không role thấy dòng "Chưa được cấp quyền dùng agent nào" dưới tiêu đề Agent & cuộc trò
+  chuyện thay vì tiêu đề trống (`Sidebar.test.tsx`); nút Mở/Dừng/Tạm dừng/Sửa lịch ở Hoạt động có viền như nút khác; danh
+  sách connector ở Kết nối không tràn mép phải trên điện thoại (`grid-cols-1`); tài khoản cá nhân một tài khoản: nút Kết
+  nối/Ngắt cùng hàng trạng thái; Tổng quan › Template hiện hành: "Lưu bởi" hiện tên người thay id. Ảnh:
+  `/mnt/project-files/reviews/step-8/polish-other-screens/`.
