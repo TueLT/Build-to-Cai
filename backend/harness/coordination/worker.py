@@ -692,7 +692,7 @@ class Worker:
             # Kiểm lại dưới khóa: decision có thể vừa được ghi ngay trước khi hết hạn.
             if conn.execute(self._expired_approval_statement().where(runs.c.run_id == run_id)).first() is None:
                 return None
-            message = platform_message("approval.expired", locale=self._locale_of(root.org_id, root.initiator_id))
+            message = platform_message("approval.expired", locale=user_locale(conn, root.org_id, root.initiator_id))
             self._close_runs([{"run_id": root.run_id}], APPROVAL_EXPIRED, message)
             if request is not None and request.status == "active":
                 TurnQueue.fail_locked(conn, request.request_id, APPROVAL_EXPIRED)
@@ -756,8 +756,8 @@ class Worker:
         code = GraphVersionRetired.code
         with self._engine.begin() as conn:
             root = conn.execute(select(runs).where(runs.c.run_id == run_id)).one()
-            message = platform_message("run.graph_version_retired", locale=self._locale_of(root.org_id,
-                                                                                          root.initiator_id))
+            message = platform_message("run.graph_version_retired",
+                                       locale=user_locale(conn, root.org_id, root.initiator_id))
             request = None
             if root.request_id is not None:
                 request = conn.execute(select(turn_requests).where(turn_requests.c.request_id == root.request_id)
