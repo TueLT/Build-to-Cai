@@ -804,7 +804,13 @@ function WorkspaceApp({
   }, [taskDetailResource.reload, tasksResource.reload, reloadNotifications]);
 
   // Prop ổn định cho Sidebar/ShellChrome (React.memo): arrow inline tạo hàm mới mỗi render làm memo vô tác dụng.
-  const conversationItems = conversationsResource.data?.items ?? NO_CONVERSATIONS;
+  // Spec 140 §1: hội thoại mở sẵn cho routine chưa chạy lần nào (routine từ Template bắt đầu tắt) chưa phải hội thoại của
+  // người xem: thanh bên, Trang chính, bảng lệnh không hiện, thẻ "Bắt đầu" không tính; "Mở" ở Hoạt động vẫn mở (đọc theo id).
+  const conversationData = conversationsResource.data;
+  const conversationItems = useMemo(() => {
+    const items = conversationData?.items ?? NO_CONVERSATIONS;
+    return items.some((item) => item.awaiting_routine) ? items.filter((item) => !item.awaiting_routine) : items;
+  }, [conversationData]);
   // Spec 140 §6 (AC-3): đang xem hội thoại thì báo đã đọc tới tin cuối; danh sách còn ghi "chưa đọc" thì tải lại.
   const conversationItemsRef = useRef(conversationItems);
   conversationItemsRef.current = conversationItems;

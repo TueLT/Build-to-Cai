@@ -35,7 +35,8 @@ const ROOM = {
 const ASSISTANT = { agent_id: 'admin-assistant', name: 'Tro ly quan tri', description: '', role: 'r', applied_revision: 1, disabled: false,
   can_execute: true, administers_template: true };
 
-function stubApi(options: { membersDelayMs?: number; me?: Record<string, unknown>; rooms?: unknown[]; admin?: boolean; assistant?: boolean } = {}) {
+function stubApi(options: { membersDelayMs?: number; me?: Record<string, unknown>; rooms?: unknown[]; admin?: boolean; assistant?: boolean;
+  conversations?: unknown[] } = {}) {
   return stubFetch((url, init) => {
     const path = url.replace(/^.*\/api\/v1/, '').split('?')[0];
     // Spec 057: không có cookie phiên → 401 (luồng người mẫu như cũ).
@@ -46,7 +47,7 @@ function stubApi(options: { membersDelayMs?: number; me?: Record<string, unknown
     if (path === '/conversations' && init?.method === 'POST') {
       return jsonResponse({ ...CONVERSATION, conversation_id: 'conv-new' }, 201);
     }
-    if (path === '/conversations') return jsonResponse({ items: [CONVERSATION], next_cursor: null });
+    if (path === '/conversations') return jsonResponse({ items: options.conversations ?? [CONVERSATION], next_cursor: null });
     if (path === '/conversations/conv-a/messages') return jsonResponse({ items: [MESSAGE], next_cursor: null });
     if (path.endsWith('/requests')) return jsonResponse({ items: [], next_cursor: null });
     if (path.endsWith('/messages') && init?.method === 'POST') {
@@ -128,6 +129,20 @@ describe('App — giao việc ở Trang chính', () => {
     fireEvent.submit(box.closest('form')!);
     await waitFor(() => expect(stub.callsTo('/conversations').some((call) => call.method === 'POST')).toBe(true));
     await waitFor(() => expect(window.location.pathname).toBe('/conversations/conv-new'));
+  });
+});
+
+describe('App — hội thoại mở sẵn cho routine chưa chạy (Spec 140 §1)', () => {
+  it('không hiện ở thanh bên (không có số hội thoại dưới agent), mở theo id vẫn được như nút "Mở" ở Hoạt động', async () => {
+    const stub = stubApi({ conversations: [{ ...CONVERSATION, conversation_id: 'conv-r', awaiting_routine: true }] });
+    window.history.pushState({}, '', '/conversations/conv-r');
+    render(<App />);
+    await waitFor(() => expect(stub.callsTo('/conversations/conv-r/messages').length).toBeGreaterThan(0));
+    const row = document.querySelector(`[data-agent-id="${ROOT}"]`);
+    expect(row).not.toBeNull();
+    expect(row!.querySelector('.agent-count')).toBeNull();
+    await settle();
+    expect(window.location.pathname).toBe('/conversations/conv-r');
   });
 });
 

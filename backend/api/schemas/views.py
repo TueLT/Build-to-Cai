@@ -94,6 +94,9 @@ class ConversationView(ContractModel):
     # Spec 140 §6 (AC-3): có tin của người khác (agent, người được hỏi) ở luồng chính sau mốc đã đọc của người xem
     # (`POST /conversations/{id}/read`); chỉ có khi đọc qua danh sách.
     unread: bool = False
+    # Spec 140 §1: hội thoại mở sẵn cho routine chưa chạy lần nào (chưa có tin nhắn); chỉ có khi đọc qua danh sách. Web
+    # không hiện ở thanh bên, Trang chính, bảng lệnh và không tính là "đã giao việc"; "Mở" ở Hoạt động vẫn mở được.
+    awaiting_routine: bool = False
 
 
 class ConversationReadView(ContractModel):

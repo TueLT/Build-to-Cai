@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select, update
+from sqlalchemy import func, insert, select, update
 
 from agents.effective import effective_registry
 from api.main import create_app
@@ -23,7 +23,7 @@ from harness.runtime.types import (
 )
 from persistence.checkpoint import postgres_checkpointer
 from persistence.schema import (
-    member_profiles, notifications, principals, role_memberships, routines, run_config_snapshots,
+    member_profiles, messages, notifications, principals, role_memberships, routines, run_config_snapshots,
     template_current, template_versions, turn_requests, user_preferences,
 )
 from task_services.platform import PlatformServices
@@ -114,6 +114,28 @@ def test_seed_syncs_agent_principals_and_routines(engine):
     # Trigger trở lại: routine giữ nguyên, nhưng đồng bộ không tự bật lại (RT-6).
     assert not restored["enabled"] and restored["creator_id"] == MANAGER
     assert restored["conversation_id"] == routine["conversation_id"]
+
+
+def test_template_routine_conversation_is_awaiting_until_first_run(sample, engine):
+    """Spec 140 §1: routine từ Template mở sẵn hội thoại cho người giám sát; tới lần chạy đầu (tin đầu tiên vào hội
+    thoại), danh sách đánh dấu `awaiting_routine` để web không tính là hội thoại người đó đã giao việc."""
+    client, _services, headers = sample
+    own = client.post("/api/v1/conversations", headers=headers(), json={"target_agent_id": ORCH})
+    assert own.status_code == 201, own.text
+
+    def listed():
+        response = client.get("/api/v1/conversations", headers=headers())
+        assert response.status_code == 200, response.text
+        return {item["conversation_id"]: item["awaiting_routine"] for item in response.json()["items"]}
+
+    routine = client.get(f"/api/v1/routines/{ROUTINE}", headers=headers()).json()
+    assert listed() == {routine["conversation_id"]: True, own.json()["conversation_id"]: False}
+    # Lần chạy đầu ghi tin của routine vào hội thoại (RoutineServices._enqueue); không xếp request để test sau không thấy.
+    with engine.begin() as conn:
+        conn.execute(insert(messages).values(message_id=f"msg_{uuid.uuid4().hex}", org_id=ORG,
+                                             conversation_id=routine["conversation_id"], sequence=1, author_ref=MANAGER,
+                                             text="Rà soát tồn kho"))
+    assert listed()[routine["conversation_id"]] is False
 
 
 def test_policy_and_registry_come_only_from_template(engine):

@@ -89,13 +89,18 @@ hộp việc cần duyệt, trợ giúp và góp ý, và các check tự động
     mô tả, nút "Bắt đầu" mở hội thoại mới với agent đó. Agent có `starters` đứng trước, rồi agent có skill, để bước
     "Giao việc" mở agent có gợi ý.
   - Phải, các bước, mỗi bước chưa xong có nút đi tới chỗ làm:
-    1. Giao việc đầu tiên cho agent (có hội thoại nào chưa).
+    1. Giao việc đầu tiên cho agent (có hội thoại nào chưa; hội thoại mở sẵn cho routine chưa chạy lần nào không tính, xem
+       dưới).
     2. Kết nối tài khoản (chỉ khi danh mục có connector cá nhân đang bật: đã kết nối ít nhất một).
     3. Chọn chế độ duyệt (preference đã lưu ít nhất một lần, `version > 0`).
     4. Xem một kết quả (có task hoàn tất).
   - Ẩn bằng nút "Ẩn" (lưu ở `localStorage` theo người, vì chỉ là tiện ích hiển thị); xong mọi bước thì tự ẩn. Thẻ chỉ vẽ
     khi đã có đủ danh bạ agent, preference và danh mục connector, để không hiện rồi biến mất. Không hiện khi người dùng
     không có quyền vào space hoặc không có agent nào.
+  - Routine từ Template mở sẵn một hội thoại cho người giám sát agent đích và bắt đầu tắt (Spec 165 RT-6). Hội thoại đó
+    chưa có tin nào tới lần chạy đầu: `GET /conversations` trả `awaiting_routine: true`, web không hiện nó ở thanh bên,
+    Trang chính, bảng lệnh và không tính là đã giao việc; nút "Mở" ở Hoạt động vẫn mở được. Chạy lần đầu (theo lịch, bấm
+    chạy, webhook) thì hội thoại hiện như mọi hội thoại khác.
 
 ## 2. Lỗi, mất mạng, không có quyền (D11)
 
@@ -494,3 +499,7 @@ Cập nhật theo từng PR.
 - Browser test cho ST-1 (PR 1 chưa có tag `@ns`): `tests/e2e/ux-settings.spec.ts` (`@goal:E1 @ns:ST-1`): người dùng thường chỉ
   thấy nhóm Cá nhân, admin thêm nhóm Tổ chức; đổi ngôn ngữ thì lưu ở tài khoản và trình duyệt mới mở đúng ngôn ngữ; điện
   thoại là danh sách mục, vào mục có nút quay lại, không cuộn ngang.
+- Sửa lỗi (23/10, thấy ở browser pass của Spec 114): người mới vào space thấy bước "Giao việc đầu tiên" đã tích và số "1"
+  dưới agent điều phối, vì routine của Template mở sẵn hội thoại cho người giám sát đầu tiên. Thêm `awaiting_routine` vào
+  `ConversationView` (§1); web bỏ các hội thoại này khỏi danh sách hiển thị. Test: `test_template_platform.py`
+  (`awaiting_routine` tới tin đầu tiên), `App.test.tsx` (không có số dưới agent, mở theo id vẫn được).

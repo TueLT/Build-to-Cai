@@ -7496,6 +7496,11 @@
       "ConversationView": {
         "additionalProperties": false,
         "properties": {
+          "awaiting_routine": {
+            "default": false,
+            "title": "Awaiting Routine",
+            "type": "boolean"
+          },
           "conversation_id": {
             "minLength": 1,
             "title": "Conversation Id",

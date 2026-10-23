@@ -4181,6 +4181,11 @@ export interface components {
     };
     /** ConversationView */
     ConversationView: {
+      /**
+       * Awaiting Routine
+       * @default false
+       */
+      awaiting_routine?: boolean;
       /** Conversation Id */
       conversation_id: string;
       /**
