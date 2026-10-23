@@ -34,8 +34,9 @@ from runtime_config import data_dir, deployment_environment
 
 log = logging.getLogger(__name__)
 
-READY_TIMEOUT = 20.0
-START_TIMEOUT = 60.0
+READY_TIMEOUT = 30.0
+# Hơn LAUNCH_TIMEOUT của sessiond (lần mở Chromium đầu trên máy lạnh) cộng khôi phục hồ sơ.
+START_TIMEOUT = 90.0
 BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 _ENV_PASSTHROUGH = ("PATH", "LANG", "LC_ALL", "TZ", "PYTHONPATH", "VIRTUAL_ENV", "PLAYWRIGHT_BROWSERS_PATH",
                     sb.CHROMIUM_ENV)

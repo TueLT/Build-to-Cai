@@ -368,6 +368,7 @@ class ComputerSessions:
 
     def _start(self, key: SessionKey, row, run_id: str) -> Lease:
         settings = self.settings
+        began = time.monotonic()
         try:
             crypto.default_envelope()  # hồ sơ, token và mật khẩu đã lưu đều cần khóa chủ: thiếu thì không mở phiên
             backend = self.backend(row.backend)
@@ -380,12 +381,14 @@ class ComputerSessions:
                 max_download_bytes=settings.max_download_bytes, max_downloads=settings.max_downloads,
                 profile_archive=archive, external_profile_id=external_profile, profile_key=key.profile_key))
         except (BackendUnavailable, crypto.CryptoError, crypto.CryptoUnavailable, OSError) as exc:
-            logger.warning("computer: không mở được phiên %s (%s): %s", row.session_id, row.backend, exc)
+            logger.warning("computer: không mở được phiên %s (%s) sau %.1f s: %s", row.session_id, row.backend,
+                           time.monotonic() - began, exc)
             with self._engine.begin() as conn:
                 conn.execute(update(computer_sessions).where(computer_sessions.c.session_id == row.session_id)
                              .values(status="failed", ended_at=func.now(), end_reason="start_failed",
                                      driver_run_id=None, driver_lease_until=None))
             raise _error("computer_unavailable", str(exc)[:200]) from None
+        logger.info("computer: phiên %s (%s) mở trong %.1f s", row.session_id, row.backend, time.monotonic() - began)
         sealed = crypto.seal_text(key.org_id, TOKEN_PURPOSE, handle.token) if handle.token else None
         with self._engine.begin() as conn:
             ready = conn.execute(update(computer_sessions).where(computer_sessions.c.session_id == row.session_id)

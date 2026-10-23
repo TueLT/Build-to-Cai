@@ -57,6 +57,8 @@ CDP_MAX_BYTES = 64 * 1024 * 1024
 SHUTDOWN_GRACE_SECONDS = 300
 FRAME_INTERVAL = 0.25
 CALL_TIMEOUT = 20.0
+# Lời gọi CDP đầu tiên sau khi mở Chromium: máy vừa khởi động (đĩa chưa cache) có thể mất lâu hơn CALL_TIMEOUT.
+LAUNCH_TIMEOUT = 60.0
 PROFILE_DIR = "profile"
 DOWNLOADS_DIR = "Downloads"
 DOCUMENTS_DIR = "Documents"
@@ -278,7 +280,7 @@ class BrowserObserver:
         mux.listeners.append(self._on_event)
 
     async def start(self) -> None:
-        await self._mux.call("Target.setDiscoverTargets", {"discover": True})
+        await self._mux.call("Target.setDiscoverTargets", {"discover": True}, timeout=LAUNCH_TIMEOUT)
         await self._mux.call("Browser.setDownloadBehavior", {"behavior": "allowAndName",
                                                               "downloadPath": self._download_dir,
                                                               "eventsEnabled": True})
