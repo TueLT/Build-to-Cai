@@ -330,6 +330,10 @@ Chạy local (container cloud, PostgreSQL 16 + pgvector, API/worker dưới RLS)
   xong, worker chết thì worker khác nhận sau lease, quá 5 lần `purge_failed`; ngoài job, bảng append-only vẫn từ chối
   UPDATE/DELETE kể cả khi tự đặt `cai.purge_org`; server connector lỗi thì thử lại lùi dần rồi bỏ; CLI `list`, `schedule`,
   `expedite`, `cancel`, `retry`. Bỏ `cai.purge_org` khỏi job thì test xóa fail (đã thử).
+- `tests/integration/test_org_deletion_every_table.py` (goal B6, từ buổi diễn tập tích hợp 23/10): sinh một dòng cho MỌI
+  bảng có cột org theo metadata (khóa ngoại tới dòng đã có của org, CHECK `IN (...)`), rồi chạy job xóa: 0 dòng còn lại.
+  Bảng mới của PR sau có cột org mà test không sinh được dòng thì test đỏ, nên bảng mới không lọt khỏi job xóa mà không
+  ai biết. Cho job bỏ qua một bảng (`feedback`) thì test đỏ (đã thử).
 - Unit: ân hạn 1–30, mọi bảng có cột org nằm trong danh sách xóa theo thứ tự khóa ngoại; `test_member_admin.py` gỡ thành
   viên thu hồi phiên. `test_migrations.py` (cả downgrade), `test_rls_policies.py`, route/phân quyền, system scope pass.
 - Web: `dataSettings.test.tsx` và thư mục workspace 833 test pass; `npm run typecheck` pass; `export_contracts --check` khớp.
