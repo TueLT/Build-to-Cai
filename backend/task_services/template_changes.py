@@ -278,7 +278,10 @@ class TemplateChangeServices:
         return True
 
     def can_propose(self, caller: str) -> bool:
-        context = self.services.viewer(caller)
+        return self.can_propose_in(self.services.viewer(caller))
+
+    def can_propose_in(self, context) -> bool:
+        """Như `can_propose` với viewer đã resolve trong cùng request (không resolve lại)."""
         return self._probe(context, Action.TEMPLATE_PROPOSE, ResourceType.TEMPLATE, context.org_id)
 
     def holds_gate(self, context, gate: Gate, digest: str | None = None) -> bool:

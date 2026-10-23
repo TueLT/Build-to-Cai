@@ -29,7 +29,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, TypeVar
 
-from sqlalchemy import Engine, event, text
+from sqlalchemy import Connection, Engine, event, text
 
 ORG_SETTING = "cai.org"
 SCOPE_SETTING = "cai.scope"
@@ -56,12 +56,12 @@ class RequestScope(DbScope):
 
     Endpoint đồng bộ và dependency chạy trong threadpool với bản sao context, nên giá trị là một đối tượng dùng chung (sửa
     thuộc tính thay vì đặt lại ContextVar). Danh tính chưa biết org (người mẫu) gắn `resolver`: org được tra ở transaction
-    đầu tiên của request (request bị từ chối trước khi chạm DB thì không tra gì)."""
+    đầu tiên của request, trên chính kết nối của transaction đó (request bị từ chối trước khi chạm DB thì không tra gì)."""
 
-    resolver: Callable[[], str | None] | None = None
+    resolver: Callable[[Connection], str | None] | None = None
     _lock: "threading.Lock | None" = None
 
-    def resolve(self) -> None:
+    def resolve(self, conn: Connection) -> None:
         if self.org_id is not None or self.resolver is None:
             return
         lock = self._lock or threading.Lock()
@@ -69,7 +69,7 @@ class RequestScope(DbScope):
         with lock:
             resolver, self.resolver = self.resolver, None
             if resolver is not None and self.org_id is None:
-                self.org_id = resolver()
+                self.org_id = resolver(conn)
 
 
 _scope: contextvars.ContextVar[DbScope | None] = contextvars.ContextVar("cai_db_scope", default=None)
@@ -155,12 +155,20 @@ def bind_request_org(org_id: str) -> None:
         scope.resolver = None
 
 
-def bind_request_resolver(resolver: Callable[[], str | None]) -> None:
+def bind_request_resolver(resolver: Callable[[Connection], str | None]) -> None:
     """Gắn cách tra org của danh tính đã xác minh; chạy ở transaction đầu tiên của request (trong `system_scope` của
-    chính `resolver`)."""
+    chính `resolver`, đặt lên transaction bằng `apply_scope`).
+
+    `resolver` nhận kết nối vừa mở transaction và chỉ tra trên kết nối đó: mượn thêm kết nối từ pool trong lúc request đang
+    giữ một làm pool cạn dưới tải (mỗi request giữ một kết nối, chờ cái thứ hai, kiểm tải A7 của Spec 150)."""
     scope = _scope.get()
     if isinstance(scope, RequestScope) and scope.org_id is None:
         scope.resolver = resolver
+
+
+def apply_scope(conn: Connection) -> None:
+    """Đặt phạm vi hiện hành lên transaction đang mở của `conn` (đổi phạm vi giữa transaction, như bước tra org của request)."""
+    conn.execute(_SET_SCOPE, scope_settings(_scope.get()))
 
 
 def in_current_scope(work: Callable[..., T]) -> Callable[..., T]:
@@ -198,7 +206,7 @@ def install(engine: Engine) -> Engine:
     def _set_scope(conn) -> None:
         scope = _scope.get()
         if isinstance(scope, RequestScope):
-            scope.resolve()
+            scope.resolve(conn)
         conn.execute(_SET_SCOPE, scope_settings(scope))
 
     setattr(engine, _INSTALLED_FLAG, True)
