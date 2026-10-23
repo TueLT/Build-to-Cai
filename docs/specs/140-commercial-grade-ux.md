@@ -361,6 +361,10 @@ Quyết định (D21, theo phê duyệt thường trực):
     Cần xử lý, Inspector, hộp duyệt và hộp giao việc; sau lần vẽ đầu, lúc trình duyệt rảnh thì tải trước các màn hay dùng.
     Bản dịch tiếng Anh là chunk riêng: tiếng Việt (ngôn ngữ gốc) nằm trong bundle đầu, ngôn ngữ đã lưu là en thì app chờ
     chunk en rồi mới vẽ (không nháy chữ tiếng Việt). Trước PR 8a JS ban đầu ~480 KB gzip, sau đó ~266 KB.
+    Trang của từng mục Cài đặt cũng là chunk riêng (`settings/sections.tsx` dùng `lazy`; registry nằm trong bundle đầu vì
+    thanh bên và bảng lệnh đọc danh sách mục): buổi diễn tập tích hợp 23/10 đo 292,6 KB khi gộp 12 PR đang mở, vì mọi
+    trang Cài đặt và Kết nối đi theo bundle đầu; nhánh của bước 8 sau thay đổi 275,7 → 254,1 KB. Mục Cài đặt mới thêm
+    theo cùng cách (component `lazy`, hook hiện mục không import từ trang mục).
   - Mở thẳng một URL (F5, deep link): chunk của màn trong URL tải ngay lúc khởi động, song song với lúc kiểm phiên
     (`prefetchCurrentPage`), không chờ phiên + membership xong. Mở một hội thoại có sẵn: lần đọc đầu chỉ là tải nội dung
     nên không đọc lại danh sách task/thông báo/hội thoại (trước đó 5 request tranh với dòng hoạt động của lượt cuối).
