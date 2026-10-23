@@ -185,7 +185,7 @@ flowchart LR
 
 ### Dữ liệu
 
-Migration `0092_push_and_presence`: bốn bảng mới, đều `enable_org_rls`; cột `notifications.source_agent_id`; index một phần
+Migration `0095_push_and_presence`: bốn bảng mới, đều `enable_org_rls`; cột `notifications.source_agent_id`; index một phần
 `ix_notifications_unread_created_at (created_at) WHERE read_at IS NULL` cho câu chọn của bộ điều phối.
 
 ### Bảo mật và riêng tư

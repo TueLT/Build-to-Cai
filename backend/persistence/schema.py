@@ -870,7 +870,7 @@ notifications = Table(
     Column("source_effect_key", Text),
     Column("read_at", TIMESTAMP(timezone=True)),
     _created(),
-    # Spec 168 §6: agent gây ra thông báo (null = không do agent, hoặc thông báo trước 0092); công tắc theo agent dùng nó.
+    # Spec 168 §6: agent gây ra thông báo (null = không do agent, hoặc thông báo trước 0095); công tắc theo agent dùng nó.
     Column("source_agent_id", Text),
     UniqueConstraint("org_id", "recipient_id", "sequence"),
     UniqueConstraint("org_id", "source_effect_key", "recipient_id"),

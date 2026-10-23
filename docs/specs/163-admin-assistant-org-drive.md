@@ -19,7 +19,7 @@
   nạp), [Spec 137](137-connect-card-in-conversation.md) (thẻ Kết nối).
 
 Đường dẫn code tính từ gốc repo, đối chiếu trên nhánh của Spec 047 (trên `main` tại `394153c`). Hiện thực:
-[platform-core §67](../implementation/platform-core.md).
+[platform-core §68](../implementation/platform-core.md).
 
 ## Hiện trạng (trước spec này)
 
