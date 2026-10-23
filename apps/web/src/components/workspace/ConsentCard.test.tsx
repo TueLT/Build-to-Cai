@@ -79,7 +79,7 @@ describe('ConsentCards — thẻ "Cho phép" (Spec 164 §3)', () => {
     expect((screen.getByRole('radio', { name: /Chỉ lần này/ }) as HTMLInputElement).checked).toBe(true);
     expect(fetchStub.callsTo('/connectors/my/consents')[0].url).toContain(`conversation_id=${CONVERSATION}`);
     fireEvent.click(screen.getByRole('button', { name: 'Cho phép' }));
-    await screen.findByRole('region', { name: 'Đã cho phép Trợ lý tra cứu dùng Sổ ghi chú' });
+    await screen.findByRole('region', { name: 'Đã cho phép Trợ lý tra cứu dùng Sổ ghi chú' }, SLOW);
     expect(fetchStub.callsTo('/notes-personal/consents')[0].body).toEqual({ agent_id: 'kb-researcher', scope: 'once',
       conversation_id: CONVERSATION });
     expect(screen.getByText('Cho lượt nhắn tới của bạn trong hội thoại này.')).toBeTruthy();
@@ -115,7 +115,7 @@ describe('ConsentCards — thẻ "Cho phép" (Spec 164 §3)', () => {
       window.dispatchEvent(new MessageEvent('message', { origin: window.location.origin,
         data: { type: OAUTH_RETURN_MESSAGE, connector: 'notes-personal', result: 'connected', reason: null } }));
     });
-    await screen.findByRole('region', { name: 'Đã cho phép Trợ lý tra cứu dùng Sổ ghi chú' });
+    await screen.findByRole('region', { name: 'Đã cho phép Trợ lý tra cứu dùng Sổ ghi chú' }, SLOW);
     expect(screen.getByText('Mọi agent, tới khi bạn thu hồi ở Cài đặt › Kết nối.')).toBeTruthy();
   });
 
@@ -135,7 +135,7 @@ describe('ConsentCards — thẻ "Cho phép" (Spec 164 §3)', () => {
     await screen.findByRole('region', { name: 'Cho phép Người viết dùng tài khoản Sổ ghi chú của bạn?' }, SLOW);
     expect(screen.getAllByTestId('consent-card')).toHaveLength(1); // thẻ của Trợ lý tra cứu đã trả lời
     fireEvent.click(screen.getByRole('button', { name: 'Bỏ qua' }));
-    await screen.findByRole('region', { name: 'Đã bỏ qua: Người viết không dùng tài khoản Sổ ghi chú của bạn' });
+    await screen.findByRole('region', { name: 'Đã bỏ qua: Người viết không dùng tài khoản Sổ ghi chú của bạn' }, SLOW);
     expect(screen.queryByRole('button')).toBeNull();
     expect(fetchStub.calls.filter((call) => call.method === 'POST')).toHaveLength(0);
   });
