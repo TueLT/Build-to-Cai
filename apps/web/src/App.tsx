@@ -1088,7 +1088,7 @@ function WorkspaceApp({
                                     onReloadNotifications={reloadUnreadNotifications}
                                     onOpenNotificationTarget={handleOpenNotificationTarget}
                                     onMarkNotificationRead={(id) => void handleMarkNotificationRead(id)}
-                                    conversations={conversationsResource.data?.items ?? []}
+                                    conversations={conversationItems}
                                     conversationsLoading={conversationsResource.loading}
                                     onOpenConversation={goToConversation}
                                     onSelectTask={handleSelectTask}

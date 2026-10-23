@@ -58,6 +58,11 @@ function stubApi(options: { membersDelayMs?: number; me?: Record<string, unknown
     if (path === '/members') return jsonResponse({ items: MEMBERS, next_cursor: null });
     if (path === '/tasks' || path === '/notifications') return jsonResponse({ items: [], next_cursor: null });
     if (path === '/rooms') return jsonResponse({ items: options.rooms ?? [], next_cursor: null });  // Spec 055: mặc định không có phòng
+    if (path === '/me/preferences' && init?.method !== 'PUT') {
+      return jsonResponse({ approval_mode: 'auto', effective_approval_mode: 'auto', org_auto_mode_disabled: false, version: 0,
+        updated_at: null });
+    }
+    if (path === '/connectors/my') return jsonResponse({ template_version: 1, subject: MANAGER, expected_email: null, items: [] });
     if (path === '/admin/overview') {
       return options.admin ? jsonResponse({ org_id: 'org-sample', window_start: '2026-09-25T00:00:00Z', generated_at: '2026-09-25T00:00:00Z',
         runs_running: 0, runs_waiting: 0, runs_failed: 0, approvals_pending: 0, approvals_expired: 0, dead_letters: 0,
@@ -143,6 +148,14 @@ describe('App — hội thoại mở sẵn cho routine chưa chạy (Spec 140 §
     expect(row!.querySelector('.agent-count')).toBeNull();
     await settle();
     expect(window.location.pathname).toBe('/conversations/conv-r');
+  });
+
+  it('thẻ "Bắt đầu" ở Trang chính không tính là đã giao việc', async () => {
+    stubApi({ conversations: [{ ...CONVERSATION, conversation_id: 'conv-r', awaiting_routine: true }] });
+    window.history.pushState({}, '', '/workspace');
+    render(<App />);
+    const card = await screen.findByRole('region', { name: 'Bắt đầu với cAI' });
+    expect(within(card).getByText(/^Đã xong 0\//)).toBeInTheDocument();
   });
 });
 
