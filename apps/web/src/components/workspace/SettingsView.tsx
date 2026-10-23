@@ -17,7 +17,6 @@ import { useApprovalMode } from '../../api/useApprovalMode';
 import { CHAT_LAYOUTS, setChatLayout, useChatLayout, type ChatLayout } from '../../lib/chatLayout';
 import { CHAT_STYLES, setChatStyle, useChatStyle, type ChatStyle } from '../../lib/chatStyle';
 import { useApiResource, type ApiResource } from '../../api/useApiResource';
-import { useAccessFlag } from '../../api/useAccess';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { toast, toastApiError, toastSuccess } from '../common/Toaster';
 import { LoadingRegion } from '../common/Loading';
@@ -88,11 +87,6 @@ function draftOf(values: ModelSettingsRevisionView): Draft {
 function parseCount(text: string): number | null {
   const trimmed = text.trim();
   return trimmed === '' ? null : Number(trimmed);
-}
-
-/** Mục "Model" chỉ hiện khi có quyền đọc thiết lập model (`/me/access`, Spec 140 PR 8b). `null` = chưa biết. */
-export function useModelSettingsAccess(devUser: string): boolean | null {
-  return useAccessFlag(devUser, 'model_settings');
 }
 
 export function ModelSettingsPanel({ devUser }: { devUser: string }) {

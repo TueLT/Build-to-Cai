@@ -1,21 +1,28 @@
-import type { ReactNode } from 'react';
+import { lazy, type ReactNode } from 'react';
 import { Bell, ChartColumn, Cpu, Database, KeyRound, ListChecks, MessageSquare, MonitorSmartphone, Plug, SlidersHorizontal, UserRound, type IconNode } from 'lucide';
-import { ApprovalModeSettings, ChatAppearanceSettings, ModelSettingsPanel, useModelSettingsAccess } from '../workspace/SettingsView';
-import { ConnectionsView } from '../workspace/ConnectionsView';
-import { ProfileSettings } from './ProfileSettings';
-import { PreferencesSettings } from './PreferencesSettings';
-import { NotificationSettings } from './NotificationSettings';
-import { DataSettings, useDataSettingsAccess } from './DataSettings';
-import { ProviderKeySettings, useProviderKeysAccess } from './ProviderKeySettings';
-import { SessionsSettings } from './SessionsSettings';
+import { useAccessFlag } from '../../api/useAccess';
 import { useAccount } from './accountContext';
-import { UsageSettings, useUsageAccess } from './UsageSettings';
+
+// Registry nằm trong bundle đầu (thanh bên, bảng lệnh đọc danh sách mục), nên trang của từng mục là chunk riêng, tải khi
+// mở mục (Spec 140 D16, ngân sách E5). Import thẳng trang ở đây kéo mọi màn Cài đặt và Kết nối vào JS ban đầu.
+const settingsView = () => import('../workspace/SettingsView');
+const ProfileSettings = lazy(() => import('./ProfileSettings').then((m) => ({ default: m.ProfileSettings })));
+const PreferencesSettings = lazy(() => import('./PreferencesSettings').then((m) => ({ default: m.PreferencesSettings })));
+const NotificationSettings = lazy(() => import('./NotificationSettings').then((m) => ({ default: m.NotificationSettings })));
+const ConnectionsView = lazy(() => import('../workspace/ConnectionsView').then((m) => ({ default: m.ConnectionsView })));
+const ApprovalModeSettings = lazy(() => settingsView().then((m) => ({ default: m.ApprovalModeSettings })));
+const ChatAppearanceSettings = lazy(() => settingsView().then((m) => ({ default: m.ChatAppearanceSettings })));
+const SessionsSettings = lazy(() => import('./SessionsSettings').then((m) => ({ default: m.SessionsSettings })));
+const ModelSettingsPanel = lazy(() => settingsView().then((m) => ({ default: m.ModelSettingsPanel })));
+const ProviderKeySettings = lazy(() => import('./ProviderKeySettings').then((m) => ({ default: m.ProviderKeySettings })));
+const UsageSettings = lazy(() => import('./UsageSettings').then((m) => ({ default: m.UsageSettings })));
+const DataSettings = lazy(() => import('./DataSettings').then((m) => ({ default: m.DataSettings })));
 
 export type SettingsGroup = 'personal' | 'org';
 
 /**
  * Một mục của Cài đặt (Spec 140 §4). Thêm mục mới = thêm một dòng vào `SETTINGS_SECTIONS`: route `/settings/<path>`,
- * nhãn ở `settings.nav.<id>` (vi và en), icon lucide, nội dung. `useVisible` là hook probe quyền/API của mục: `null` khi
+ * nhãn ở `settings.nav.<id>` (vi và en), icon lucide, nội dung (component `lazy` ở trên). `useVisible` là hook probe quyền/API của mục: `null` khi
  * đang probe, `false` thì mục ẩn và mở thẳng URL chuyển về trang đầu của Cài đặt. Hook được gọi ở mọi lần render theo
  * đúng thứ tự của danh sách, nên danh sách phải cố định (không thêm/bớt lúc chạy).
  */
@@ -30,6 +37,12 @@ export interface SettingsSection {
 
 const always = () => true;
 function useGoogleSession(): boolean { return useAccount()?.authMethod === 'google'; }
+// Mục của tổ chức hiện theo cờ của `GET /me/access` (Spec 140 PR 8b); `null` = chưa biết.
+function useModelSettingsAccess(devUser: string) { return useAccessFlag(devUser, 'model_settings'); }
+function useProviderKeysAccess(devUser: string) { return useAccessFlag(devUser, 'provider_keys'); }
+/** Chi phí và hạn mức: cùng quyền `admin.view` với dashboard Quản trị. */
+function useUsageAccess(devUser: string) { return useAccessFlag(devUser, 'admin'); }
+function useDataSettingsAccess(devUser: string) { return useAccessFlag(devUser, 'data_export'); }
 
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   { id: 'profile', path: 'profile', group: 'personal', icon: UserRound, render: () => <ProfileSettings /> },

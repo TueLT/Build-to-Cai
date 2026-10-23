@@ -4,7 +4,6 @@ import { Link } from 'react-router-dom';
 import { ChevronLeft, ChevronRight } from 'lucide';
 import { getUsageReport, type UsageReportView, type UsageState } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
-import { useAccessFlag } from '../../api/useAccess';
 import { useDirectory } from '../../api/useDirectory';
 import { formatDateTime, uiLocale } from '../../lib/locale';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
@@ -13,11 +12,6 @@ import { LoadingRegion } from '../common/Loading';
 import { MorphIcon } from '../common/MorphIcon';
 import { sectionClass, sectionHeadingClass } from '../workspace/AgentFormParts';
 import { AreaChart, Legend, type ChartSeries } from '../workspace/AreaChart';
-
-/** Chi phí và hạn mức: cùng quyền `admin.view` với dashboard Quản trị (`/me/access`, Spec 140 PR 8b). */
-export function useUsageAccess(devUser: string): boolean | null {
-  return useAccessFlag(devUser, 'admin');
-}
 
 const TONE: Record<UsageState, string> = { ok: 'green', warning: 'amber', reached: 'red', exhausted: 'red', unlimited: '' };
 const TH = 'text-left font-medium text-xs whitespace-nowrap text-[var(--muted-foreground)] py-2 px-3 border-b border-[var(--border)]';

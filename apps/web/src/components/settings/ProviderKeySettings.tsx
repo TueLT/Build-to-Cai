@@ -4,7 +4,6 @@ import {
   ApiError, asApiError, listProviderKeys, removeProviderKey, saveProviderKey, type ProviderKeyView, type ProviderKeysView,
 } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
-import { useAccessFlag } from '../../api/useAccess';
 import { formatDateTime } from '../../lib/locale';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { InlineAlert } from '../common/InlineAlert';
@@ -18,10 +17,6 @@ const KEY_ERRORS = new Set([
   'provider_key_invalid', 'provider_key_unverified', 'provider_key_malformed', 'provider_key_rate_limited',
   'provider_keys_unavailable',
 ]);
-
-export function useProviderKeysAccess(devUser: string): boolean | null {
-  return useAccessFlag(devUser, 'provider_keys');
-}
 
 /**
  * Mục "Nhà cung cấp model" (Spec 121 §6): khóa API riêng của tổ chức cho OpenAI và Anthropic. Khóa được kiểm với nhà
