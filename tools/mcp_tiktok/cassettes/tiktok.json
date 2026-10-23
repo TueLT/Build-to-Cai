@@ -1,0 +1,492 @@
+{
+ "source": "hình dạng theo tài liệu chính thức của TikTok (Login Kit for Web và Manage User Access Tokens: https://developers.tiktok.com/doc/login-kit-web, https://developers.tiktok.com/doc/oauth-user-access-token-management; Display API: https://developers.tiktok.com/doc/tiktok-api-v2-get-user-info, https://developers.tiktok.com/doc/tiktok-api-v2-video-list; Content Posting API: https://developers.tiktok.com/doc/content-posting-api-reference-query-creator-info, https://developers.tiktok.com/doc/content-posting-api-reference-direct-post, https://developers.tiktok.com/doc/content-posting-api-reference-get-video-status; rate limits: https://developers.tiktok.com/doc/tiktok-api-v2-rate-limit; TikTok API for Business v1.3 (authentication, advertiser, campaign, reporting): https://business-api.tiktok.com/portal/docs, SDK https://github.com/tiktok/tiktok-business-api-sdk); giá trị tổng hợp. Round 2 thay bằng response thật đã lọc secret (RecordingTransport).",
+ "interactions": [
+  {
+   "request": {
+    "method": "POST",
+    "url": "https://open.tiktokapis.com/v2/oauth/token/",
+    "form": {
+     "client_key": "<redacted>",
+     "client_secret": "<redacted>",
+     "code": "<redacted>",
+     "grant_type": "authorization_code",
+     "redirect_uri": "http://127.0.0.1:8771/oauth/tiktok/callback"
+    }
+   },
+   "response": {
+    "status": 200,
+    "json": {
+     "access_token": "act.contract-access-0001",
+     "expires_in": 86400,
+     "open_id": "-000OaDvbBxQbK2lMnqS3kH7xVEj5VWYqUHB",
+     "refresh_expires_in": 31536000,
+     "refresh_token": "rft.contract-refresh-0001",
+     "scope": "user.info.basic,user.info.profile,user.info.stats,video.list,video.publish,video.upload",
+     "token_type": "Bearer"
+    }
+   }
+  },
+  {
+   "request": {
+    "method": "GET",
+    "url": "https://open.tiktokapis.com/v2/user/info/",
+    "query": {
+     "fields": "open_id,union_id,avatar_url,display_name,username"
+    }
+   },
+   "response": {
+    "status": 200,
+    "json": {
+     "data": {
+      "user": {
+       "open_id": "-000OaDvbBxQbK2lMnqS3kH7xVEj5VWYqUHB",
+       "union_id": "c9c60f44-a68e-4f5d-84dd-ce22faeb0ba1",
+       "avatar_url": "https://p16-sign.tiktokcdn-us.com/avatar-contract.jpeg",
+       "display_name": "Hoa Mai Shop",
+       "username": "hoamai.shop"
+      }
+     },
+     "error": {
+      "code": "ok",
+      "message": "",
+      "log_id": "20261022010101C7E0A1B2C3D4E5F6A7B8"
+     }
+    }
+   }
+  },
+  {
+   "request": {
+    "method": "GET",
+    "url": "https://open.tiktokapis.com/v2/user/info/",
+    "query": {
+     "fields": "open_id,union_id,avatar_url,display_name,username,bio_description,profile_deep_link,is_verified,follower_count,following_count,likes_count,video_count"
+    }
+   },
+   "response": {
+    "status": 200,
+    "json": {
+     "data": {
+      "user": {
+       "open_id": "-000OaDvbBxQbK2lMnqS3kH7xVEj5VWYqUHB",
+       "union_id": "c9c60f44-a68e-4f5d-84dd-ce22faeb0ba1",
+       "avatar_url": "https://p16-sign.tiktokcdn-us.com/avatar-contract.jpeg",
+       "display_name": "Hoa Mai Shop",
+       "username": "hoamai.shop",
+       "bio_description": "Hoa tươi giao trong ngày",
+       "profile_deep_link": "https://vm.tiktok.com/ZMcontract/",
+       "is_verified": false,
+       "follower_count": 5120,
+       "following_count": 87,
+       "likes_count": 40210,
+       "video_count": 2
+      }
+     },
+     "error": {
+      "code": "ok",
+      "message": "",
+      "log_id": "20261022010101C7E0A1B2C3D4E5F6A7B8"
+     }
+    }
+   }
+  },
+  {
+   "request": {
+    "method": "POST",
+    "url": "https://open.tiktokapis.com/v2/video/list/",
+    "query": {
+     "fields": "id,title,video_description,create_time,cover_image_url,share_url,duration,like_count,comment_count,share_count,view_count"
+    },
+    "json": {
+     "max_count": 20
+    }
+   },
+   "response": {
+    "status": 200,
+    "json": {
+     "data": {
+      "videos": [
+       {
+        "id": "7360000000000000101",
+        "title": "Bó hoa hồng Ecuador",
+        "video_description": "Bó hoa hồng Ecuador #hoatuoi",
+        "create_time": 1792540000,
+        "cover_image_url": "https://p16-sign.tiktokcdn-us.com/cover-contract.jpeg",
+        "share_url": "https://www.tiktok.com/@hoamai.shop/video/7360000000000000101",
+        "duration": 21,
+        "like_count": 760,
+        "comment_count": 38,
+        "share_count": 16,
+        "view_count": 15200
+       }
+      ],
+      "cursor": 1792540000000,
+      "has_more": false
+     },
+     "error": {
+      "code": "ok",
+      "message": "",
+      "log_id": "20261022010101C7E0A1B2C3D4E5F6A7B8"
+     }
+    }
+   }
+  },
+  {
+   "request": {
+    "method": "POST",
+    "url": "https://open.tiktokapis.com/v2/post/publish/creator_info/query/"
+   },
+   "response": {
+    "status": 200,
+    "json": {
+     "data": {
+      "creator_avatar_url": "https://p16-sign.tiktokcdn-us.com/avatar-contract.jpeg",
+      "creator_username": "hoamai.shop",
+      "creator_nickname": "Hoa Mai Shop",
+      "privacy_level_options": [
+       "PUBLIC_TO_EVERYONE",
+       "MUTUAL_FOLLOW_FRIENDS",
+       "FOLLOWER_OF_CREATOR",
+       "SELF_ONLY"
+      ],
+      "comment_disabled": false,
+      "duet_disabled": false,
+      "stitch_disabled": true,
+      "max_video_post_duration_sec": 300
+     },
+     "error": {
+      "code": "ok",
+      "message": "",
+      "log_id": "20261022010101C7E0A1B2C3D4E5F6A7B8"
+     }
+    }
+   },
+   "repeat": true
+  },
+  {
+   "request": {
+    "method": "POST",
+    "url": "https://open.tiktokapis.com/v2/post/publish/video/init/",
+    "json": {
+     "post_info": {
+      "title": "Bó hoa Tết #hoatuoi",
+      "privacy_level": "PUBLIC_TO_EVERYONE",
+      "disable_comment": true,
+      "disable_duet": true,
+      "disable_stitch": true,
+      "brand_organic_toggle": true,
+      "brand_content_toggle": false,
+      "is_aigc": false
+     },
+     "source_info": {
+      "source": "PULL_FROM_URL",
+      "video_url": "https://media.hoamai.vn/tiktok/tet.mp4"
+     }
+    }
+   },
+   "response": {
+    "status": 200,
+    "json": {
+     "data": {
+      "publish_id": "v_pub_url~v2-1.7360000000000000200"
+     },
+     "error": {
+      "code": "ok",
+      "message": "",
+      "log_id": "20261022010101C7E0A1B2C3D4E5F6A7B8"
+     }
+    }
+   }
+  },
+  {
+   "request": {
+    "method": "POST",
+    "url": "https://open.tiktokapis.com/v2/post/publish/status/fetch/",
+    "json": {
+     "publish_id": "v_pub_url~v2-1.7360000000000000200"
+    }
+   },
+   "response": {
+    "status": 200,
+    "json": {
+     "data": {
+      "status": "PUBLISH_COMPLETE",
+      "publicaly_available_post_id": [
+       7360000000000000201
+      ],
+      "uploaded_bytes": 0
+     },
+     "error": {
+      "code": "ok",
+      "message": "",
+      "log_id": "20261022010101C7E0A1B2C3D4E5F6A7B8"
+     }
+    }
+   }
+  },
+  {
+   "request": {
+    "method": "POST",
+    "url": "https://open.tiktokapis.com/v2/video/query/",
+    "json": {
+     "filters": {
+      "video_ids": [
+       "7360000000000000101"
+      ]
+     }
+    }
+   },
+   "response": {
+    "status": 429,
+    "headers": {
+     "retry-after": "600"
+    },
+    "json": {
+     "data": {},
+     "error": {
+      "code": "rate_limit_exceeded",
+      "message": "Rate limit exceeded",
+      "log_id": "20261022010102C7E0A1B2C3D4E5F6A7B9"
+     }
+    }
+   },
+   "repeat": true
+  },
+  {
+   "request": {
+    "method": "POST",
+    "url": "https://business-api.tiktok.com/open_api/v1.3/oauth2/access_token/",
+    "json": {
+     "app_id": "7400000000000000999",
+     "secret": "<redacted>",
+     "auth_code": "<redacted>"
+    }
+   },
+   "response": {
+    "status": 200,
+    "json": {
+     "code": 0,
+     "message": "OK",
+     "request_id": "2026102201010101234567890ABCDEF",
+     "data": {
+      "access_token": "biz-contract-token-0001",
+      "advertiser_ids": [
+       "7300000000000000777"
+      ],
+      "scope": [
+       4,
+       5,
+       6,
+       7
+      ]
+     }
+    }
+   }
+  },
+  {
+   "request": {
+    "method": "GET",
+    "url": "https://business-api.tiktok.com/open_api/v1.3/user/info/"
+   },
+   "response": {
+    "status": 200,
+    "json": {
+     "code": 0,
+     "message": "OK",
+     "request_id": "2026102201010101234567890ABCDEF",
+     "data": {
+      "core_user_id": "6900000000000000777",
+      "display_name": "Trần Minh Anh",
+      "email": "minhanh@hoamai.vn",
+      "avatar_url": "",
+      "create_time": 1700000000
+     }
+    }
+   }
+  },
+  {
+   "request": {
+    "method": "GET",
+    "url": "https://business-api.tiktok.com/open_api/v1.3/oauth2/advertiser/get/",
+    "query": {
+     "app_id": "7400000000000000999",
+     "secret": "<redacted>"
+    }
+   },
+   "response": {
+    "status": 200,
+    "json": {
+     "code": 0,
+     "message": "OK",
+     "request_id": "2026102201010101234567890ABCDEF",
+     "data": {
+      "list": [
+       {
+        "advertiser_id": "7300000000000000777",
+        "advertiser_name": "Hoa Mai TikTok Ads"
+       }
+      ]
+     }
+    }
+   },
+   "repeat": true
+  },
+  {
+   "request": {
+    "method": "GET",
+    "url": "https://business-api.tiktok.com/open_api/v1.3/advertiser/info/",
+    "query": {
+     "advertiser_ids": "[\"7300000000000000777\"]"
+    }
+   },
+   "response": {
+    "status": 200,
+    "json": {
+     "code": 0,
+     "message": "OK",
+     "request_id": "2026102201010101234567890ABCDEF",
+     "data": {
+      "list": [
+       {
+        "advertiser_id": "7300000000000000777",
+        "name": "Hoa Mai TikTok Ads",
+        "currency": "VND",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "display_timezone": "Asia/Ho_Chi_Minh",
+        "status": "STATUS_ENABLE",
+        "company": "Hoa Mai Shop",
+        "balance": 4500000.0
+       }
+      ]
+     }
+    }
+   },
+   "repeat": true
+  },
+  {
+   "request": {
+    "method": "POST",
+    "url": "https://business-api.tiktok.com/open_api/v1.3/campaign/create/",
+    "json": {
+     "advertiser_id": "7300000000000000777",
+     "campaign_name": "Hoa Tết 2027",
+     "objective_type": "TRAFFIC",
+     "budget_mode": "BUDGET_MODE_DAY",
+     "budget": 300000.0,
+     "operation_status": "DISABLE"
+    }
+   },
+   "response": {
+    "status": 200,
+    "json": {
+     "code": 0,
+     "message": "OK",
+     "request_id": "2026102201010101234567890ABCDEF",
+     "data": {
+      "campaign_id": "1800000000000000777"
+     }
+    }
+   }
+  },
+  {
+   "request": {
+    "method": "GET",
+    "url": "https://business-api.tiktok.com/open_api/v1.3/campaign/get/",
+    "query": {
+     "advertiser_id": "7300000000000000777"
+    }
+   },
+   "response": {
+    "status": 200,
+    "json": {
+     "code": 40100,
+     "message": "Requests made too frequently. Please try again later.",
+     "request_id": "2026102201010101234567890ABCDF0"
+    }
+   }
+  },
+  {
+   "request": {
+    "method": "GET",
+    "url": "https://business-api.tiktok.com/open_api/v1.3/campaign/get/",
+    "query": {
+     "advertiser_id": "7300000000000000777"
+    }
+   },
+   "response": {
+    "status": 200,
+    "json": {
+     "code": 0,
+     "message": "OK",
+     "request_id": "2026102201010101234567890ABCDEF",
+     "data": {
+      "list": [
+       {
+        "campaign_id": "1800000000000000777",
+        "campaign_name": "Hoa Tết 2027",
+        "objective_type": "TRAFFIC",
+        "budget_mode": "BUDGET_MODE_DAY",
+        "budget": 300000.0,
+        "operation_status": "DISABLE",
+        "secondary_status": "CAMPAIGN_STATUS_DISABLE",
+        "create_time": "2026-10-22 01:01:01",
+        "modify_time": "2026-10-22 01:01:01"
+       }
+      ],
+      "page_info": {
+       "page": 1,
+       "page_size": 20,
+       "total_number": 1,
+       "total_page": 1
+      }
+     }
+    }
+   }
+  },
+  {
+   "request": {
+    "method": "GET",
+    "url": "https://business-api.tiktok.com/open_api/v1.3/report/integrated/get/",
+    "query": {
+     "advertiser_id": "7300000000000000777",
+     "report_type": "BASIC",
+     "data_level": "AUCTION_CAMPAIGN",
+     "dimensions": "[\"campaign_id\"]"
+    }
+   },
+   "response": {
+    "status": 200,
+    "json": {
+     "code": 0,
+     "message": "OK",
+     "request_id": "2026102201010101234567890ABCDEF",
+     "data": {
+      "list": [
+       {
+        "dimensions": {
+         "campaign_id": "1800000000000000777"
+        },
+        "metrics": {
+         "spend": "125000.00",
+         "impressions": "18400",
+         "reach": "12100",
+         "clicks": "352",
+         "ctr": "1.91",
+         "cpc": "355.11",
+         "cpm": "6793.48",
+         "conversion": "14",
+         "cost_per_conversion": "8928.57"
+        }
+       }
+      ],
+      "page_info": {
+       "page": 1,
+       "page_size": 50,
+       "total_number": 1,
+       "total_page": 1
+      }
+     }
+    }
+   }
+  }
+ ]
+}

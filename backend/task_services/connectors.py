@@ -88,6 +88,8 @@ from template.store import TemplateStore, lock_org
 
 logger = logging.getLogger(__name__)
 TOOL_ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
+# Nhãn tài khoản là email (Google) hay tên/@username (Meta, TikTok): `@hoamai.shop` không phải email.
+EMAIL_LABEL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 DEFAULT_PROBE = ConnectorProbe()
 _BLOCKED = frozenset({"not_allowed", "egress_blocked"})
 _MISCONFIGURED = frozenset({"config_error", "credential_missing"})
@@ -988,7 +990,7 @@ def _accounts_summary(entry: DirectoryEntry, org_id: str, subject: str | None) -
         status = "connected"
     else:
         status = "reauth_required"
-    email = default.label if default is not None and default.label and "@" in default.label else None
+    email = default.label if default is not None and EMAIL_LABEL_RE.match(default.label or "") else None
     return {"status": status, "email": email, "error_code": None,
             "write_access": default.write_access if default is not None else False,
             "accounts": [_account_item(item) for item in items], "health": worst_health(items)}
