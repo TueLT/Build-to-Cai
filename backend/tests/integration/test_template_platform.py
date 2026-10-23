@@ -129,7 +129,9 @@ def test_template_routine_conversation_is_awaiting_until_first_run(sample, engin
         return {item["conversation_id"]: item["awaiting_routine"] for item in response.json()["items"]}
 
     routine = client.get(f"/api/v1/routines/{ROUTINE}", headers=headers()).json()
-    assert listed() == {routine["conversation_id"]: True, own.json()["conversation_id"]: False}
+    # DB dùng chung trong một worker: chỉ xét hai hội thoại của test này.
+    flags = listed()
+    assert (flags[routine["conversation_id"]], flags[own.json()["conversation_id"]]) == (True, False)
     # Lần chạy đầu ghi tin của routine vào hội thoại (RoutineServices._enqueue); không xếp request để test sau không thấy.
     with engine.begin() as conn:
         conn.execute(insert(messages).values(message_id=f"msg_{uuid.uuid4().hex}", org_id=ORG,
