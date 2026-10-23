@@ -1,0 +1,63 @@
+# Cửa vào duy nhất của cAI trên Railway (Spec 105 §2): service `web` (Dockerfile.web) có domain công khai, phục vụ SPA và
+# chuyển /api/* tới `api`, callback OAuth tới connector, qua mạng riêng của Railway (`<service>.railway.internal`). api
+# và connector không có domain công khai. Edge của Railway kết thúc TLS rồi gọi Caddy bằng HTTP.
+#
+# IP người dùng: edge ghi `X-Real-IP`; Caddy không tin `X-Forwarded-For` do client gửi, nên đặt lại header này bằng
+# `X-Real-IP` và api đọc phần tử cuối (`CAI_TRUSTED_PROXY_HOPS=1`). Header bảo mật như response headers policy của
+# CloudFront (infra/terraform/modules/edge/main.tf): HSTS và nosniff ghi đè, phần còn lại chỉ đặt khi upstream chưa đặt.
+{
+	admin off
+	auto_https off
+}
+
+(upstream_headers) {
+	header_up X-Forwarded-For {http.request.header.X-Real-IP}
+	header_up X-Forwarded-Proto https
+}
+
+:{$PORT:8080} {
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		?X-Frame-Options SAMEORIGIN
+		?Referrer-Policy strict-origin-when-cross-origin
+		?Permissions-Policy "camera=(), microphone=(self), geolocation=(), payment=()"
+		-Server
+	}
+
+	handle /api/* {
+		reverse_proxy api.railway.internal:8000 {
+			import upstream_headers
+			flush_interval -1
+		}
+	}
+
+	# Callback OAuth và trang chọn file của connector (đường công khai như `public_paths` trong connectors.tf).
+	@google path /oauth/callback /oauth/google/*
+	handle @google {
+		reverse_proxy mcp-google.railway.internal:8766 {
+			import upstream_headers
+		}
+	}
+	handle /oauth/meta/* {
+		reverse_proxy mcp-meta.railway.internal:8770 {
+			import upstream_headers
+		}
+	}
+	handle /oauth/tiktok/* {
+		reverse_proxy mcp-tiktok.railway.internal:8771 {
+			import upstream_headers
+		}
+	}
+
+	handle {
+		root * /srv
+		encode zstd gzip
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		@shell not path /assets/*
+		header @shell Cache-Control no-cache
+		try_files {path} /index.html
+		file_server
+	}
+}

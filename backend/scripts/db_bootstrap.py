@@ -19,12 +19,18 @@ Idempotent, chạy lại an toàn (mỗi lần deploy hạ tầng hoặc sau khi
 Biến môi trường: `CAI_DB_HOST`, `CAI_DB_PORT`, `CAI_DB_NAME`, `CAI_DB_SSLROOTCERT` (bật `sslmode=verify-full`),
 `CAI_DB_SSLMODE` (ghi đè), `CAI_DB_MASTER_USERNAME/PASSWORD`, `CAI_DB_{APP,MIGRATOR,CONNECTOR}_USERNAME/PASSWORD`,
 `CAI_DB_CONNECTOR_DATABASE`.
+
+`--wait N`: thử lại tới N giây khi chưa kết nối được (PostgreSQL đang khởi động lần đầu, như service `db-setup` trên
+Railway dựng cùng lúc với database, Spec 105 §3).
 """
 
 from __future__ import annotations
 
+import argparse
 import os
 import sys
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import psycopg
@@ -32,6 +38,7 @@ from psycopg import sql
 
 EXTENSIONS = ("vector", "unaccent")
 APP_GROUP_ROLE = "cai_app_rw"
+RETRY_SECONDS = 3.0
 
 
 class BootstrapError(RuntimeError):
@@ -161,13 +168,29 @@ def bootstrap(config: BootstrapConfig) -> list[str]:
     return summary
 
 
+def bootstrap_when_ready(config: BootstrapConfig, *, wait_seconds: float, sleep: Callable[[float], None] = time.sleep,
+                         clock: Callable[[], float] = time.monotonic) -> list[str]:
+    """`bootstrap`, thử lại khi chưa kết nối được tới khi hết `wait_seconds` (0 = không thử lại)."""
+    deadline = clock() + wait_seconds
+    while True:
+        try:
+            return bootstrap(config)
+        except psycopg.OperationalError:
+            if clock() >= deadline:
+                raise
+            sleep(RETRY_SECONDS)
+
+
 def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Dựng role và database (Spec 100 §3.3).")
+    parser.add_argument("--wait", type=float, default=0, help="giây thử lại khi PostgreSQL chưa nhận kết nối")
+    args = parser.parse_args(argv)
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
     try:
         config = config_from_env()
-        lines = bootstrap(config)
+        lines = bootstrap_when_ready(config, wait_seconds=args.wait)
     except BootstrapError as error:
         print(f"db-bootstrap: {error}", file=sys.stderr)
         return 2

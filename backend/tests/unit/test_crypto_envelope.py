@@ -105,6 +105,27 @@ def test_envelope_from_env_picks_kms_then_local_and_refuses_local_in_production(
         envelope_from_env({"CAI_LOCAL_ENVELOPE_KEY": base64.b64encode(b"short").decode(), "CAI_ENV": "local"})
 
 
+def test_data_key_provider_env_allows_the_host_secret_in_production(kms):
+    """Spec 105 §5: host không có KMS (Railway) chọn rõ `CAI_DATA_KEY_PROVIDER=env`; mặc định production vẫn đòi KMS."""
+    client, key_id = kms
+    master = base64.b64encode(os.urandom(32)).decode()
+    chosen = {"CAI_DATA_KEY_PROVIDER": "env", "CAI_LOCAL_ENVELOPE_KEY": master, "CAI_ENV": "production"}
+    envelope = envelope_from_env(chosen)
+    assert isinstance(envelope, LocalEnvelope)
+    sealed = envelope.seal(SECRET, org_id="org-a", purpose="provider-key:openai")
+    assert envelope_from_env(chosen).open(sealed, org_id="org-a", purpose="provider-key:openai") == SECRET
+    # `env` thắng cả khi còn sót CAI_KMS_KEY_ID; thiếu khóa thì báo, không tự tạo file khóa.
+    assert isinstance(envelope_from_env({**chosen, "CAI_KMS_KEY_ID": key_id}, kms_client=client), LocalEnvelope)
+    with pytest.raises(CryptoUnavailable, match="CAI_LOCAL_ENVELOPE_KEY"):
+        envelope_from_env({"CAI_DATA_KEY_PROVIDER": "env", "CAI_ENV": "local"})
+    with pytest.raises(CryptoUnavailable, match="CAI_KMS_KEY_ID"):
+        envelope_from_env({"CAI_DATA_KEY_PROVIDER": "kms", "CAI_LOCAL_ENVELOPE_KEY": master, "CAI_ENV": "production"})
+    assert isinstance(envelope_from_env({"CAI_DATA_KEY_PROVIDER": "kms", "CAI_KMS_KEY_ID": key_id}, kms_client=client),
+                      KmsEnvelope)
+    with pytest.raises(CryptoUnavailable, match="CAI_DATA_KEY_PROVIDER"):
+        envelope_from_env({"CAI_DATA_KEY_PROVIDER": "vault", "CAI_LOCAL_ENVELOPE_KEY": master, "CAI_ENV": "local"})
+
+
 def test_rotated_local_key_still_opens_old_ciphertext_and_seals_with_the_new_one():
     old, new = os.urandom(32), os.urandom(32)
     sealed = LocalEnvelope(old).seal(SECRET, org_id="org-a", purpose="p")

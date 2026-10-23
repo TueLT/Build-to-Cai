@@ -10,17 +10,27 @@
     python -m scripts.blob_tools undelete [--dry-run]
         Sau khi khôi phục DB về một thời điểm: blob DB trỏ tới mà đã bị GC xóa trên S3 được lấy lại bằng cách xóa delete
         marker (bucket bật versioning, bản cũ giữ bằng cửa sổ PITR). Chỉ chạy với `CAI_BLOB_STORE=s3`.
+
+    python -m scripts.blob_tools probe-s3
+        Kiểm bucket đang cấu hình (`CAI_BLOB_STORE=s3`) có giữ ghi/xóa có điều kiện và checksum SHA-256 không, bằng một
+        object thử dưới tiền tố `_probe/` (xóa ngay sau đó), rồi in chế độ nên đặt cho `CAI_BLOB_S3_COMPAT` (Spec 105 §6).
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
+import hashlib
 import sys
+import uuid
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from persistence.blobs import BlobNotFound, BlobStore, LocalBlobStore, S3BlobStore, default_blob_store, digest_of
+from persistence.blobs import (
+    BLOB_S3_COMPAT_ENV, BlobNotFound, BlobStore, LocalBlobStore, S3BlobStore, default_blob_store, digest_of,
+    s3_options_from_env,
+)
 from persistence.tenancy import system_entry
 
 
@@ -98,6 +108,45 @@ def undelete(store: S3BlobStore, client, references: Iterable[tuple[str, str]], 
     return report
 
 
+def probe_s3(client, bucket: str, prefix: str) -> dict[str, bool]:
+    """Ba khả năng mà chế độ `aws` của `S3BlobStore` dựa vào; mỗi khả năng True khi kho làm đúng như S3."""
+    from botocore.exceptions import ClientError
+
+    def code(error: ClientError) -> str:
+        return str(error.response.get("Error", {}).get("Code", ""))
+
+    key = f"{prefix}_probe/{uuid.uuid4().hex}"
+    body = b"cai blob probe"
+    checksum = base64.b64encode(hashlib.sha256(body).digest()).decode("ascii")
+    results: dict[str, bool] = {}
+    try:
+        client.put_object(Bucket=bucket, Key=key, Body=body)
+        try:
+            client.put_object(Bucket=bucket, Key=key, Body=body, IfNoneMatch="*")
+            results["conditional_put"] = False
+        except ClientError as error:
+            results["conditional_put"] = code(error) in ("PreconditionFailed", "412")
+        try:
+            client.delete_object(Bucket=bucket, Key=key, IfMatch='"00000000000000000000000000000000"')
+            results["conditional_delete"] = False
+        except ClientError as error:
+            results["conditional_delete"] = code(error) in ("PreconditionFailed", "412")
+        try:
+            client.put_object(Bucket=bucket, Key=key, Body=body, ChecksumSHA256=checksum)
+            accepted = True
+        except ClientError:
+            accepted = False
+        try:
+            client.put_object(Bucket=bucket, Key=key, Body=b"other bytes", ChecksumSHA256=checksum)
+            rejected = False
+        except ClientError:
+            rejected = True
+        results["sha256_checksum"] = accepted and rejected
+    finally:
+        client.delete_object(Bucket=bucket, Key=key)
+    return results
+
+
 def _engine():
     # Spec 110: lệnh vận hành đọc mọi org bằng vai trò quản trị (`CAI_ADMIN_DATABASE_URL`).
     from persistence.db import create_admin_engine_from_env
@@ -115,6 +164,7 @@ def main(argv: list[str] | None = None) -> int:
     copy.add_argument("--prefix", default="blobs/")
     copy.add_argument("--dry-run", action="store_true")
     commands.add_parser("verify", help="đếm blob DB trỏ tới mà kho không có")
+    commands.add_parser("probe-s3", help="kiểm bucket có ghi/xóa có điều kiện và checksum không")
     restore = commands.add_parser("undelete", help="lấy lại blob bị xóa sau khi khôi phục DB")
     restore.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
@@ -127,7 +177,8 @@ def main(argv: list[str] | None = None) -> int:
         if not source.is_dir():
             print(f"Không có thư mục {source}", file=sys.stderr)
             return 2
-        report = copy_to(LocalBlobStore(source), S3BlobStore(args.bucket, prefix=args.prefix), dry_run=args.dry_run)
+        report = copy_to(LocalBlobStore(source), S3BlobStore(args.bucket, prefix=args.prefix, **s3_options_from_env()),
+                         dry_run=args.dry_run)
         verb = "sẽ chép" if args.dry_run else "đã chép"
         print(f"{verb} {report.copied} blob ({report.bytes} byte), đã có sẵn {report.present}, "
               f"nội dung lệch digest {len(report.mismatched)}")
@@ -136,6 +187,15 @@ def main(argv: list[str] | None = None) -> int:
         return 1 if report.mismatched else 0
 
     store = default_blob_store()
+    if args.command == "probe-s3":
+        if not isinstance(store, S3BlobStore):
+            print("probe-s3 chỉ dùng với CAI_BLOB_STORE=s3", file=sys.stderr)
+            return 2
+        results = probe_s3(store.client, store.bucket, store.prefix)
+        for name, ok in results.items():
+            print(f"{name}: {'có' if ok else 'không'}")
+        print(f"đặt {BLOB_S3_COMPAT_ENV}={'aws' if all(results.values()) else 'basic'}")
+        return 0
     references = list(referenced_blobs(_engine()))
     if args.command == "verify":
         gone = missing(store, references)

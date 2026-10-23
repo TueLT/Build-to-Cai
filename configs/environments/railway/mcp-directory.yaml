@@ -1,0 +1,126 @@
+# Danh mục connector MCP của môi trường Railway (Spec 105 §2): bản sao của configs/environments/aws/mcp-directory.yaml,
+# chỉ khác địa chỉ: server chạy trong cùng project Railway, gọi qua mạng riêng (`http://<service>.railway.internal:<cổng>/mcp`),
+# nên mục khai `internal: true`. api/worker đọc qua CAI_MCP_DIRECTORY_FILE=/app/configs/environments/railway/mcp-directory.yaml
+# (.railway/railway.ts đặt). Token chia sẻ (`auth_ref`) nằm ở service connector và được api/worker tham chiếu
+# (`${{mcp-google.CAI_GOOGLE_MCP_SHARED_TOKEN}}`). Sửa mục nào ở AWS thì sửa cả ở đây: test
+# backend/tests/unit/test_railway_mcp_directory.py so hai file.
+connectors:
+  - connector_id: google-workspace
+    name: Google Drive và Sheets
+    description: >-
+      Đọc Google Docs, Sheets và file văn bản mà tài khoản Google của org xem được. Tài khoản đó thấy gì thì mọi người
+      dùng agent có tool này thấy nấy. Tool ghi (thêm dòng, ghi đè ô Sheets, tạo file) chỉ chạy qua effect đã được con
+      người duyệt.
+    url: http://mcp-google.railway.internal:8766/mcp
+    internal: true
+    auth_ref: env:CAI_GOOGLE_MCP_SHARED_TOKEN
+    org_oauth: true
+    risk_tier: RX
+    allow_write: true
+    preview_tool: sheets_preview_write
+    max_output_chars: 30000
+    timeout_seconds: 60
+    resource_scope: {kind: folders, header: X-Cai-Allowed-Folders, required: false}
+    # Spec 131 §5: nút "Chọn file cho cAI" (Google Picker, hồ sơ drive.file); server cần CAI_GOOGLE_PICKER_API_KEY và
+    # CAI_GOOGLE_PICKER_APP_ID, thiếu thì nút báo chưa cấu hình.
+    picker: true
+
+  - connector_id: google-personal
+    name: Google Workspace cá nhân
+    description: >-
+      Cùng MCP server với google-workspace nhưng dùng tài khoản Google cá nhân của từng người dùng: mỗi member tự kết
+      nối tài khoản của mình; agent chạy task do ai yêu cầu thì dùng Google của người đó. Không bao giờ dùng tài khoản
+      của org thay thế.
+    url: http://mcp-google.railway.internal:8766/mcp
+    internal: true
+    auth_ref: env:CAI_GOOGLE_MCP_SHARED_TOKEN
+    user_oauth: true
+    risk_tier: RX
+    allow_write: true
+    picker: true
+
+  - connector_id: meta-pages
+    name: Facebook Page và Instagram
+    description: >-
+      Đọc bài, bình luận và số liệu của Facebook Page và tài khoản Instagram doanh nghiệp mà tài khoản Meta của org quản
+      lý. Đăng bài, trả lời, ẩn bình luận và xóa bài chỉ chạy qua effect đã được con người duyệt; thẻ duyệt hiện bản xem
+      trước (nội dung, Page, ai nhìn thấy).
+    url: http://mcp-meta.railway.internal:8770/mcp
+    internal: true
+    auth_ref: env:CAI_META_MCP_SHARED_TOKEN
+    org_oauth: true
+    risk_tier: RX
+    allow_write: true
+    preview_tool: meta_pages_preview_write
+    tool_prefixes: [facebook_, instagram_, meta_pages_]
+    # Plan B3: đăng bài, trả lời khách, ẩn/xóa luôn chờ người duyệt (Template không hạ xuống bộ duyệt tự động).
+    human_approval: true
+    timeout_seconds: 120
+
+  - connector_id: meta-ads
+    name: Quảng cáo Meta
+    description: >-
+      Đọc tài khoản quảng cáo, chiến dịch, nhóm quảng cáo và số liệu chi tiêu trên Facebook và Instagram. Tạo chiến dịch
+      (luôn ở trạng thái tạm dừng), bật/tắt và đổi ngân sách chỉ chạy qua effect đã được con người duyệt; thẻ duyệt hiện
+      khoản chi cam kết theo tiền tệ của tài khoản quảng cáo.
+    url: http://mcp-meta.railway.internal:8770/mcp
+    internal: true
+    auth_ref: env:CAI_META_MCP_SHARED_TOKEN
+    org_oauth: true
+    risk_tier: RX
+    allow_write: true
+    preview_tool: meta_ads_preview_write
+    tool_prefixes: [meta_ads_]
+    # Plan B3: tạo chiến dịch, bật/tắt và đổi ngân sách luôn chờ người duyệt.
+    human_approval: true
+    timeout_seconds: 60
+
+  - connector_id: web
+    name: Tìm và đọc web
+    description: >-
+      Tìm trên web (Brave Search API) và đọc nội dung một trang hoặc file PDF công khai. Chỉ đọc. Không đọc được địa chỉ
+      nội bộ (mạng riêng, metadata của cloud, kể cả sau chuyển hướng); trang lớn hơn 2 MB hoặc chậm hơn 15 giây bị dừng.
+      Nội dung web là dữ liệu không tin cậy.
+    url: http://mcp-web.railway.internal:8773/mcp
+    internal: true
+    auth_ref: env:CAI_WEB_MCP_SHARED_TOKEN
+    risk_tier: R
+    max_output_chars: 20000
+    timeout_seconds: 30
+
+  - connector_id: tiktok-content
+    name: TikTok
+    description: >-
+      Đọc hồ sơ, số liệu và video của tài khoản TikTok doanh nghiệp mà org kết nối. Đăng video, đăng ảnh và gửi bản nháp
+      chỉ chạy qua effect đã được con người duyệt; thẻ duyệt hiện tài khoản, quyền riêng tư đã chọn, bình luận/duet/
+      stitch, nhãn nội dung quảng bá và câu đồng ý của TikTok.
+    url: http://mcp-tiktok.railway.internal:8771/mcp
+    internal: true
+    auth_ref: env:CAI_TIKTOK_MCP_SHARED_TOKEN
+    org_oauth: true
+    risk_tier: RX
+    allow_write: true
+    preview_tool: tiktok_content_preview_write
+    tool_prefixes: [tiktok_content_, tiktok_profile, tiktok_videos_, tiktok_creator_, tiktok_publish_, tiktok_upload_,
+                    tiktok_post_]
+    # Plan B3: đăng bài công khai luôn chờ người duyệt (Template không hạ xuống bộ duyệt tự động).
+    human_approval: true
+    timeout_seconds: 120
+
+  - connector_id: tiktok-ads
+    name: Quảng cáo TikTok
+    description: >-
+      Đọc nhà quảng cáo, chiến dịch, nhóm quảng cáo và báo cáo chi tiêu trên TikTok. Tạo chiến dịch (luôn tắt), bật/tắt
+      và đổi ngân sách chỉ chạy qua effect đã được con người duyệt; thẻ duyệt hiện khoản chi cam kết theo tiền tệ của
+      nhà quảng cáo.
+    url: http://mcp-tiktok.railway.internal:8771/mcp
+    internal: true
+    auth_ref: env:CAI_TIKTOK_MCP_SHARED_TOKEN
+    org_oauth: true
+    risk_tier: RX
+    allow_write: true
+    preview_tool: tiktok_ads_preview_write
+    tool_prefixes: [tiktok_ads_]
+    # Plan B3: tạo chiến dịch, bật/tắt và đổi ngân sách luôn chờ người duyệt.
+    human_approval: true
+    timeout_seconds: 60

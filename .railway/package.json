@@ -1,0 +1,15 @@
+{
+  "name": "cai-railway",
+  "private": true,
+  "type": "module",
+  "description": "Hạ tầng Railway của cAI dưới dạng code (Spec 105): railway.ts cho `railway config plan|apply`.",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "test": "node --test railway.test.ts"
+  },
+  "devDependencies": {
+    "railway": "3.16.0"
+  }
+}

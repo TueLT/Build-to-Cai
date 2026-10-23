@@ -342,6 +342,24 @@ def test_file_vault_encrypts_and_rejects_wrong_key(tmp_path):
         vault.put("../escape", {})
 
 
+def test_vault_from_env_postgres_needs_database_and_key(monkeypatch, tmp_path):
+    from connector_kit.vault import vault_from_env
+    from cryptography.fernet import Fernet
+
+    monkeypatch.setenv("CAI_CONNECTOR_VAULT", "postgres")
+    monkeypatch.delenv("CAI_CONNECTOR_VAULT_DSN", raising=False)
+    monkeypatch.delenv("CAI_CONNECTOR_LEDGER_DSN", raising=False)
+    monkeypatch.setenv("NOTES_STORE_KEY", Fernet.generate_key().decode())
+    options = {"file_env": "NOTES_FILE", "key_env": "NOTES_STORE_KEY", "default_file": tmp_path / "x.enc",
+               "repo_root": tmp_path}
+    with pytest.raises(SystemExit, match="CAI_CONNECTOR_LEDGER_DSN"):
+        vault_from_env("notes", **options)
+    monkeypatch.setenv("CAI_CONNECTOR_LEDGER_DSN", "postgresql://u:p@127.0.0.1:1/x")
+    monkeypatch.delenv("NOTES_STORE_KEY")
+    with pytest.raises(SystemExit, match="NOTES_STORE_KEY"):
+        vault_from_env("notes", **options)
+
+
 @mock_aws
 def test_secrets_manager_vault_one_secret_per_account():
     client = boto3.client("secretsmanager", region_name="ap-southeast-1")
@@ -475,9 +493,8 @@ def test_state_sealer_expiry_and_tamper():
 
 
 def test_production_runtime_guard_and_bind_host(monkeypatch):
-    from cryptography.fernet import Fernet
-
     from connector_kit.app import check_bind_host, check_runtime
+    from cryptography.fernet import Fernet
 
     monkeypatch.setenv("CAI_ENV", "production")
     monkeypatch.delenv("CAI_CONNECTOR_VAULT", raising=False)
@@ -488,6 +505,11 @@ def test_production_runtime_guard_and_bind_host(monkeypatch):
     monkeypatch.setenv("CAI_CONNECTOR_VAULT", "aws")
     monkeypatch.setenv("CAI_CONNECTOR_STATE_KEY", Fernet.generate_key().decode())
     check_runtime(fake=False)
+    monkeypatch.setenv("CAI_CONNECTOR_VAULT", "postgres")  # deployment không có AWS (Spec 105)
+    check_runtime(fake=False)
+    monkeypatch.setenv("CAI_CONNECTOR_VAULT", "file")
+    with pytest.raises(SystemExit):
+        check_runtime(fake=False)
     monkeypatch.setenv("CAI_ENV", "local")
     monkeypatch.setenv("CAI_CONNECTOR_VAULT", "file")
     check_runtime(fake=True)

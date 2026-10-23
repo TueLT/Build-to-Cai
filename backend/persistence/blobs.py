@@ -251,21 +251,38 @@ class S3BlobStore:
     - `delete(older_than=...)`: xóa có điều kiện `If-Match: <ETag>` của lần đọc metadata ngay trước đó; bucket bật
       versioning nên bản bị xóa vẫn khôi phục được trong cửa sổ PITR (`scripts/restore_blobs.py`).
     - Không có file tạm: upload dở do S3 lifecycle hủy, nên `sweep_temp` luôn trả 0.
+
+    `compat="basic"` (Spec 105 §6) cho kho tương thích S3 không bảo đảm ghi/xóa có điều kiện và checksum (bucket của
+    Railway): put không gửi `If-None-Match`/checksum (nội dung theo digest nên ghi đè cùng digest là cùng byte), delete
+    không gửi `If-Match` (GC chỉ xóa blob không còn dòng nào trỏ tới và đã quá thời gian chờ, nên chỉ còn khe hẹp giữa lần
+    đọc metadata và lần xóa). `addressing` chọn kiểu URL của bucket (`virtual` | `path`; không đặt = mặc định của boto3).
     """
 
-    def __init__(self, bucket: str, *, prefix: str = "blobs/", client=None, region: str | None = None) -> None:
+    def __init__(self, bucket: str, *, prefix: str = "blobs/", client=None, region: str | None = None,
+                 compat: str = "aws", addressing: str | None = None) -> None:
         if not bucket:
             raise ConfigurationError("Chưa đặt CAI_BLOB_S3_BUCKET cho CAI_BLOB_STORE=s3")
+        if compat not in S3_COMPAT_MODES:
+            raise ConfigurationError(f"{BLOB_S3_COMPAT_ENV} phải là {' hoặc '.join(S3_COMPAT_MODES)}")
+        if addressing not in (None, *S3_ADDRESSING_STYLES):
+            raise ConfigurationError(f"{BLOB_S3_ADDRESSING_ENV} phải là {' hoặc '.join(S3_ADDRESSING_STYLES)}")
         if prefix and not prefix.endswith("/"):
             prefix += "/"
         self._bucket = bucket
         self._prefix = prefix
+        self._conditional = compat == "aws"
         if client is None:
             import boto3
             from botocore.config import Config
 
-            client = boto3.client("s3", region_name=region,
-                                  config=Config(retries={"mode": "standard", "max_attempts": 5}))
+            options: dict = {"retries": {"mode": "standard", "max_attempts": 5}}
+            if addressing:
+                options["s3"] = {"addressing_style": addressing}
+            if not self._conditional:
+                # Checksum mặc định của boto3 (CRC32 trong trailer) không phải kho tương thích S3 nào cũng nhận.
+                options |= {"request_checksum_calculation": "when_required",
+                            "response_checksum_validation": "when_required"}
+            client = boto3.client("s3", region_name=region, config=Config(**options))
         self._client = client
 
     @property
@@ -275,6 +292,10 @@ class S3BlobStore:
     @property
     def bucket(self) -> str:
         return self._bucket
+
+    @property
+    def prefix(self) -> str:
+        return self._prefix
 
     @property
     def client(self):
@@ -297,6 +318,9 @@ class S3BlobStore:
         key = self.key(org_id, digest)
         if self.touch(org_id, digest):
             return digest
+        if not self._conditional:
+            self._client.put_object(Bucket=self._bucket, Key=key, Body=content)
+            return digest
         try:
             self._client.put_object(Bucket=self._bucket, Key=key, Body=content, IfNoneMatch="*",
                                     ChecksumSHA256=base64.b64encode(bytes.fromhex(digest)).decode("ascii"))
@@ -314,7 +338,7 @@ class S3BlobStore:
         if self.touch(org_id, digest):
             return digest
         self._client.upload_file(str(path), self._bucket, self.key(org_id, digest),
-                                 ExtraArgs={"ChecksumAlgorithm": "SHA256"})
+                                 ExtraArgs={"ChecksumAlgorithm": "SHA256"} if self._conditional else None)
         return digest
 
     def get(self, org_id: str, digest: str) -> bytes:
@@ -366,8 +390,9 @@ class S3BlobStore:
             return False
         if older_than is not None and head["LastModified"] > older_than:
             return False
+        condition = {"IfMatch": head["ETag"]} if self._conditional else {}
         try:
-            self._client.delete_object(Bucket=self._bucket, Key=self.key(org_id, digest), IfMatch=head["ETag"])
+            self._client.delete_object(Bucket=self._bucket, Key=self.key(org_id, digest), **condition)
         except ClientError as error:
             # 412: object vừa được ghi/touch lại sau lần đọc metadata — giữ; 404: đã bị xóa.
             if self._code(error) in ("PreconditionFailed", "412") or self._missing(error):
@@ -403,6 +428,12 @@ class S3BlobStore:
 BLOB_STORE_ENV = "CAI_BLOB_STORE"
 BLOB_S3_BUCKET_ENV = "CAI_BLOB_S3_BUCKET"
 BLOB_S3_PREFIX_ENV = "CAI_BLOB_S3_PREFIX"
+# Spec 105 §6: `aws` (mặc định: ghi/xóa có điều kiện + checksum SHA-256) | `basic` (kho tương thích S3 khác, ví dụ Railway).
+BLOB_S3_COMPAT_ENV = "CAI_BLOB_S3_COMPAT"
+S3_COMPAT_MODES = ("aws", "basic")
+# Kiểu URL bucket cho endpoint ngoài AWS (`AWS_ENDPOINT_URL_S3`); không đặt = mặc định của boto3.
+BLOB_S3_ADDRESSING_ENV = "CAI_BLOB_S3_ADDRESSING"
+S3_ADDRESSING_STYLES = ("virtual", "path")
 
 
 @lru_cache(maxsize=8)
@@ -411,18 +442,27 @@ def _store_at(root: str) -> LocalBlobStore:
 
 
 @lru_cache(maxsize=8)
-def _s3_store(bucket: str, prefix: str, region: str | None) -> S3BlobStore:
-    return S3BlobStore(bucket, prefix=prefix, region=region)
+def _s3_store(bucket: str, prefix: str, region: str | None, compat: str, addressing: str | None) -> S3BlobStore:
+    return S3BlobStore(bucket, prefix=prefix, region=region, compat=compat, addressing=addressing)
+
+
+def s3_options_from_env() -> dict[str, str | None]:
+    """`compat` và `addressing` của kho S3 theo env (dùng cả cho lệnh chép blob lên bucket)."""
+    return {"compat": os.environ.get(BLOB_S3_COMPAT_ENV, "").strip().lower() or "aws",
+            "addressing": os.environ.get(BLOB_S3_ADDRESSING_ENV, "").strip().lower() or None}
 
 
 def default_blob_store() -> BlobStore:
     """Kho blob theo cấu hình: `CAI_BLOB_STORE=s3` → bucket `CAI_BLOB_S3_BUCKET` (tiền tố `CAI_BLOB_S3_PREFIX`, mặc định
-    `blobs/`); không đặt hoặc `local` → `<CAI_DATA_DIR>/blobs`."""
+    `blobs/`; `CAI_BLOB_S3_COMPAT`, `CAI_BLOB_S3_ADDRESSING`; endpoint ngoài AWS qua `AWS_ENDPOINT_URL_S3` chuẩn của
+    boto3); không đặt hoặc `local` → `<CAI_DATA_DIR>/blobs`."""
     kind = os.environ.get(BLOB_STORE_ENV, "local").strip().lower() or "local"
     if kind == "s3":
+        options = s3_options_from_env()
         return _s3_store(os.environ.get(BLOB_S3_BUCKET_ENV, "").strip(),
                          os.environ.get(BLOB_S3_PREFIX_ENV, "blobs/").strip(),
-                         os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION") or None)
+                         os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION") or None,
+                         options["compat"], options["addressing"])
     if kind != "local":
         raise ConfigurationError(f"{BLOB_STORE_ENV} phải là local hoặc s3")
     return _store_at(os.path.join(data_dir(), BLOBS_DIR))

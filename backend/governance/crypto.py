@@ -6,8 +6,9 @@ sang org khác hoặc dùng cho mục đích khác không giải mã được.
 
 - `KmsEnvelope`: khóa chủ là KMS key của deployment (`CAI_KMS_KEY_ID`, Terraform `aws_kms_key.envelope`); data key từ
   `GenerateDataKey`, mở bằng `Decrypt` với cùng ngữ cảnh (IAM của task chỉ cho hai lệnh này).
-- `LocalEnvelope`: khóa chủ 32 byte trong env (`CAI_LOCAL_ENVELOPE_KEY`, base64) cho máy dev/test; production từ chối.
-  Xoay khóa: khóa cũ đặt ở `CAI_LOCAL_ENVELOPE_KEY_PREVIOUS` (base64, cách nhau dấu phẩy) vẫn mở được bản mã cũ (chọn theo
+- `LocalEnvelope`: khóa chủ 32 byte trong env (`CAI_LOCAL_ENVELOPE_KEY`, base64) cho máy dev/test; production từ chối,
+  trừ khi deployment chọn rõ `CAI_DATA_KEY_PROVIDER=env` (host không có KMS, như Railway, Spec 105 §5: khóa chủ là biến
+  bí mật của host, cùng giá trị cho API và worker). Xoay khóa: khóa cũ đặt ở `CAI_LOCAL_ENVELOPE_KEY_PREVIOUS` (base64, cách nhau dấu phẩy) vẫn mở được bản mã cũ (chọn theo
   `key_id` của bản mã); bản mã mới luôn dùng khóa hiện hành. `CAI_ENV=local` không đặt khóa: dùng (và tạo lần đầu, quyền
   0600) file khóa `CAI_LOCAL_ENVELOPE_KEY_FILE` (mặc định `.local/envelope.key` ở gốc repo), để API và worker trên cùng
   máy dev dùng chung một khóa mà không cần cấu hình. KMS tự xoay khóa (bản mã mang id khóa).
@@ -28,6 +29,9 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 KMS_KEY_ENV = "CAI_KMS_KEY_ID"
+# `kms` | `env`; không đặt = KMS khi có `CAI_KMS_KEY_ID`, không thì khóa local (không ở production).
+PROVIDER_ENV = "CAI_DATA_KEY_PROVIDER"
+PROVIDERS = ("kms", "env")
 LOCAL_KEY_ENV = "CAI_LOCAL_ENVELOPE_KEY"
 PREVIOUS_KEYS_ENV = "CAI_LOCAL_ENVELOPE_KEY_PREVIOUS"
 KEY_FILE_ENV = "CAI_LOCAL_ENVELOPE_KEY_FILE"
@@ -159,10 +163,16 @@ def _dev_key_file(env: Mapping[str, str]) -> str:
 
 
 def envelope_from_env(env: Mapping[str, str] | None = None, *, kms_client: Any = None) -> Envelope:
-    """KMS khi có `CAI_KMS_KEY_ID`; không có thì khóa local (không ở production); thiếu cả hai → `CryptoUnavailable`."""
+    """Theo `CAI_DATA_KEY_PROVIDER`: `kms` cần `CAI_KMS_KEY_ID`; `env` dùng `CAI_LOCAL_ENVELOPE_KEY` ở mọi môi trường. Không
+    đặt: KMS khi có `CAI_KMS_KEY_ID`, không thì khóa local (không ở production). Thiếu khóa → `CryptoUnavailable`."""
     env = os.environ if env is None else env
+    provider = (env.get(PROVIDER_ENV) or "").strip().lower()
+    if provider and provider not in PROVIDERS:
+        raise CryptoUnavailable(f"{PROVIDER_ENV} phải là {' hoặc '.join(PROVIDERS)}")
     key_id = (env.get(KMS_KEY_ENV) or "").strip()
-    if key_id:
+    if provider == "kms" and not key_id:
+        raise CryptoUnavailable(f"{PROVIDER_ENV}=kms cần {KMS_KEY_ENV}")
+    if key_id and provider != "env":
         if kms_client is None:
             import boto3
 
@@ -170,13 +180,14 @@ def envelope_from_env(env: Mapping[str, str] | None = None, *, kms_client: Any =
         return KmsEnvelope(kms_client, key_id)
     environment = (env.get("CAI_ENV") or "").strip()
     raw = (env.get(LOCAL_KEY_ENV) or "").strip()
-    if not raw and environment == "local":
+    if not raw and environment == "local" and provider != "env":
         raw = _dev_key_file(env)
     if not raw:
-        raise CryptoUnavailable(f"chưa cấu hình {KMS_KEY_ENV} (AWS) hoặc {LOCAL_KEY_ENV} (dev/test: base64 của 32 byte "
-                                "ngẫu nhiên, cùng giá trị cho API và worker)")
-    if environment == "production":
-        raise CryptoUnavailable(f"production cần {KMS_KEY_ENV}; {LOCAL_KEY_ENV} chỉ dùng cho dev/test")
+        raise CryptoUnavailable(f"chưa cấu hình {KMS_KEY_ENV} (AWS) hoặc {LOCAL_KEY_ENV} (base64 của 32 byte ngẫu nhiên, "
+                                "cùng giá trị cho API và worker)")
+    if environment == "production" and provider != "env":
+        raise CryptoUnavailable(f"production cần {KMS_KEY_ENV}, hoặc {PROVIDER_ENV}=env để dùng {LOCAL_KEY_ENV} trên host "
+                                "không có KMS")
     master = _decode_key(raw, LOCAL_KEY_ENV)
     previous = [_decode_key(item, PREVIOUS_KEYS_ENV)
                 for item in (env.get(PREVIOUS_KEYS_ENV) or "").split(",") if item.strip()]

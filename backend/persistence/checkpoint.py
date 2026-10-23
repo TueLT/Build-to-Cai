@@ -21,7 +21,7 @@ from typing import Any
 import psycopg
 from langgraph.checkpoint.postgres import PostgresSaver
 
-from persistence.db import libpq_url
+from persistence.db import libpq_url, wait_advisory_lock
 from persistence.lease_fence import guard
 
 # Nhiều process worker khởi động cùng lúc (Spec 029 §1): `setup()` tạo bảng/ghi migration của checkpointer, nên
@@ -63,7 +63,7 @@ def setup_checkpoint_schema(database_url: str) -> None:
     """Dựng/cập nhật bảng checkpoint (vai trò có quyền DDL), tuần tự dưới advisory lock."""
     with PostgresSaver.from_conn_string(libpq_url(database_url)) as saver:
         with psycopg.connect(libpq_url(database_url), autocommit=True) as lock:
-            lock.execute("SELECT pg_advisory_lock(%s)", (CHECKPOINT_SETUP_LOCK_KEY,))
+            wait_advisory_lock(lock, CHECKPOINT_SETUP_LOCK_KEY)
             try:
                 saver.setup()
             finally:
