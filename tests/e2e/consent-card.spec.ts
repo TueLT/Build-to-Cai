@@ -59,6 +59,9 @@ test('thẻ Cho phép: Chỉ lần này + Kết nối và cho phép → Làm ti�
 }, async ({ page }) => {
   await attachPersonalSearch(await apiAs(ADMIN));
   const requester = await apiAs(REQUESTER);
+  // Test này đi nhánh "chưa có tài khoản": spec khác (connections-picker) có thể đã liên kết tài khoản riêng của cùng người
+  // mẫu trên DB E2E dùng lại, nên ngắt trước (chưa liên kết thì API trả lỗi, bỏ qua).
+  await requester.delete(`connectors/my/${PERSONAL}/account`);
 
   await loginAs(page, REQUESTER);
   await startConversation(page, 'Tìm quy trình máy in trong Drive của tôi (CONSENT-E2E).');
