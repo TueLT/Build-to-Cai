@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Maximize2, Minimize2, Monitor, Power, X } from 'lucide';
+import { Laptop, Maximize2, Minimize2, Monitor, Power, X } from 'lucide';
 import {
   asApiError, endComputerSession, getComputerSession, type ComputerSessionView,
 } from '../../../api/client';
@@ -14,6 +14,7 @@ import { useRefDisplay } from '../identityDisplay';
 import { ComputerFixSteps } from './ComputerFixSteps';
 import { ComputerLiveView } from './ComputerLiveView';
 import { ComputerTrace } from './ComputerTrace';
+import { useDeviceName } from './useDeviceName';
 
 const SESSION_REFRESH_MS = 5000;
 
@@ -44,6 +45,7 @@ export function ComputerPanel({ sessionId, devUser, onClose, pendingOpener }: {
 
   const current = session?.session_id === sessionId ? session : null;
   const agentName = current ? refDisplay(current.agent_id).label : '';
+  const deviceName = useDeviceName(current?.device_id, devUser);
   const ended = current ? ['ending', 'ended', 'failed'].includes(current.status) : false;
 
   const end = async () => {
@@ -83,6 +85,12 @@ export function ComputerPanel({ sessionId, devUser, onClose, pendingOpener }: {
           resource.error.kind === 'not_found'
             ? <p className="text-xs text-[var(--muted-foreground)]">{t('computer.panel.notFound')}</p>
             : <ApiErrorBanner error={resource.error} onRetry={resource.reload} />
+        )}
+        {current?.device_id && (
+          <p className="flex items-center gap-1.5 text-xs text-[var(--muted-foreground)]" data-testid="computer-on-device">
+            <MorphIcon icon={Laptop} size={12} className="flex-none" />
+            {t('computer.panel.onDevice', { device: deviceName || t('computer.step.yourComputer') })}
+          </p>
         )}
         {current && (
           <>

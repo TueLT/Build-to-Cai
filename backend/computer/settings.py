@@ -19,6 +19,7 @@ class ComputerSettings:
     hold_seconds: int = 1800
     max_sessions: int = 20
     max_sessions_per_org: int = 5
+    max_sessions_per_device: int = 3
     viewport: tuple[int, int] = (1280, 800)
     max_profile_bytes: int = 100 * 1024 * 1024
     max_download_bytes: int = 25 * 1024 * 1024
@@ -94,6 +95,7 @@ def computer_settings() -> ComputerSettings:
         hold_seconds=_int("CAI_COMPUTER_HOLD_SECONDS", 1800, minimum=60, maximum=8 * 3600),
         max_sessions=_int("CAI_COMPUTER_MAX_SESSIONS", 20, maximum=10000),
         max_sessions_per_org=_int("CAI_COMPUTER_MAX_SESSIONS_PER_ORG", 5, maximum=1000),
+        max_sessions_per_device=_int("CAI_COMPUTER_MAX_SESSIONS_PER_DEVICE", 3, maximum=20),
         viewport=_viewport(os.environ.get("CAI_COMPUTER_VIEWPORT", "").strip() or "1280x800"),
         max_profile_bytes=_int("CAI_COMPUTER_MAX_PROFILE_BYTES", 100 * 1024 * 1024, minimum=1024 * 1024),
         max_download_bytes=_int("CAI_COMPUTER_MAX_DOWNLOAD_BYTES", 25 * 1024 * 1024, minimum=1024),

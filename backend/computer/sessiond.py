@@ -23,7 +23,6 @@ import argparse
 import asyncio
 import base64
 import contextlib
-import fcntl
 import hashlib
 import hmac
 import io
@@ -85,6 +84,11 @@ class Config:
     ready_file: str | None = None
     max_download_bytes: int = 25 * 1024 * 1024
     max_downloads: int = 20
+    # Máy của chính người dùng (Spec 173 §4): Windows không truyền được fd 3/4 nên CDP qua cổng 127.0.0.1; helper có
+    # thể mở cửa sổ trình duyệt thật (`headless=False`).
+    cdp: str = "pipe"  # pipe | port
+    headless: bool | None = None  # None = headless khi loại browser
+    chromium_sandbox: bool = False  # chế độ `none` trên máy người dùng: không thêm `--no-sandbox`
 
     @classmethod
     def from_json(cls, data: dict) -> "Config":
@@ -107,7 +111,10 @@ class Config:
                    max_seconds=int(data.get("max_seconds") or 3600), bind=str(data.get("bind") or "127.0.0.1"),
                    port=int(data.get("port") or 0), ready_file=data.get("ready_file"),
                    max_download_bytes=int(data.get("max_download_bytes") or 25 * 1024 * 1024),
-                   max_downloads=int(data.get("max_downloads") or 20))
+                   max_downloads=int(data.get("max_downloads") or 20),
+                   cdp=_cdp_transport(data.get("cdp")),
+                   headless=None if data.get("headless") is None else bool(data.get("headless")),
+                   chromium_sandbox=bool(data.get("chromium_sandbox")))
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -126,6 +133,14 @@ class Config:
         })
 
 
+def _cdp_transport(value: object) -> str:
+    if value in (None, ""):
+        return "port" if os.name == "nt" else "pipe"
+    if value not in ("pipe", "port"):
+        raise ValueError("cdp phải là pipe hoặc port")
+    return str(value)
+
+
 class RpcError(Exception):
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
@@ -134,6 +149,42 @@ class RpcError(Exception):
 
 
 # --- CDP qua pipe, chia cho nhiều client ---
+
+
+class WebSocketPipe:
+    """Websocket CDP của Chromium (cổng debug) giả làm pipe NUL cho `CdpMux`: `reader` nhận tin + `\0`, `write` gửi."""
+
+    def __init__(self, socket) -> None:
+        self.socket = socket
+        self.reader = asyncio.StreamReader(limit=CDP_MAX_BYTES)
+        self._outgoing: asyncio.Queue[str] = asyncio.Queue()
+        self._tasks: list[asyncio.Task] = []
+
+    def start(self) -> None:
+        loop = asyncio.get_running_loop()
+        self._tasks = [loop.create_task(self._pump_in()), loop.create_task(self._pump_out())]
+
+    def write(self, data: bytes) -> None:
+        for part in data.split(b"\0"):
+            if part:
+                self._outgoing.put_nowait(part.decode())
+
+    async def _pump_in(self) -> None:
+        try:
+            async for message in self.socket:
+                self.reader.feed_data((message if isinstance(message, bytes) else message.encode()) + b"\0")
+        except ConnectionClosed:
+            pass
+        finally:
+            self.reader.feed_eof()
+            for task in self._tasks:
+                if task is not asyncio.current_task():
+                    task.cancel()
+
+    async def _pump_out(self) -> None:
+        with contextlib.suppress(ConnectionClosed):
+            while True:
+                await self.socket.send(await self._outgoing.get())
 
 
 class CdpMux:
@@ -689,6 +740,8 @@ class Sessiond:
         for sig in (signal.SIGTERM, signal.SIGINT):
             with contextlib.suppress(NotImplementedError):
                 loop.add_signal_handler(sig, self._stop.set)
+        if hasattr(signal, "SIGBREAK"):  # Windows: helper dừng phiên bằng CTRL_BREAK_EVENT (Spec 173 §4)
+            signal.signal(signal.SIGBREAK, lambda *_: loop.call_soon_threadsafe(self._stop.set))
         async with serve(self._handler, self.config.bind, self.config.port, process_request=self._process_request,
                          max_size=RPC_MAX_BYTES, compression=None, ping_interval=20, ping_timeout=60) as server:
             port = server.sockets[0].getsockname()[1] if server.sockets else self.config.port
@@ -789,6 +842,8 @@ class Sessiond:
         for number in range(90, 400):
             if os.path.exists(f"/tmp/.X11-unix/X{number}") or os.path.exists(f"/tmp/.X{number}-lock"):
                 continue
+            import fcntl  # chỉ desktop (Linux); helper trên Windows import module này không cần fcntl
+
             fd = os.open(f"/tmp/.cai-display-{number}.lock", os.O_RDWR | os.O_CREAT, 0o600)
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -853,11 +908,16 @@ class Sessiond:
 
     async def _launch_chromium(self) -> None:
         spec = self._sandbox()
-        root = os.geteuid() == 0
+        root = getattr(os, "geteuid", lambda: -1)() == 0
+        headless = self.config.kind == "browser" if self.config.headless is None else self.config.headless
         argv = [self.config.chromium or sb.find_chromium(),
                 *sb.chromium_args(profile_dir=spec.home_path(PROFILE_DIR), proxy_port=self.proxy.port,
-                                  viewport=self.config.viewport, headless=self.config.kind == "browser",
-                                  root=root or spec.mode == "none")]
+                                  viewport=self.config.viewport, headless=headless,
+                                  # Máy người dùng: không sandbox ngoài nhưng giữ sandbox riêng của Chromium.
+                                  root=root or (spec.mode == "none" and not self.config.chromium_sandbox))]
+        if self.config.cdp == "port":
+            await self._launch_chromium_port(spec, argv)
+            return
         to_child_r, to_child_w = os.pipe()
         from_child_r, from_child_w = os.pipe()
         # Chromium đọc lệnh ở fd 3, ghi phản hồi ở fd 4.
@@ -881,7 +941,38 @@ class Sessiond:
         reader = asyncio.StreamReader(limit=CDP_MAX_BYTES)
         await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), os.fdopen(from_child_r, "rb", 0))
         transport, _ = await loop.connect_write_pipe(asyncio.Protocol, os.fdopen(to_child_w, "wb", 0))
-        self.mux = CdpMux(reader, transport)
+        await self._after_launch(spec, CdpMux(reader, transport))
+
+    async def _launch_chromium_port(self, spec: sb.SandboxSpec, argv: list[str]) -> None:
+        """CDP qua cổng debug 127.0.0.1 ngẫu nhiên (Windows, Spec 173 §4): đọc `DevToolsActivePort` của hồ sơ."""
+        argv = [("--remote-debugging-port=0" if arg == "--remote-debugging-pipe" else arg) for arg in argv]
+        active = os.path.join(self.home, PROFILE_DIR, "DevToolsActivePort")
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(active)
+        self.chromium = await asyncio.create_subprocess_exec(
+            *spec.command(argv), env=spec.environ() or None, cwd=spec.cwd(), stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+        for _ in range(300):
+            if os.path.exists(active):
+                with open(active, encoding="utf-8") as handle:
+                    lines = handle.read().split()
+                if len(lines) >= 2:
+                    break
+            if self.chromium.returncode is not None:
+                raise RuntimeError(f"Chromium thoát ({self.chromium.returncode})")
+            await asyncio.sleep(0.1)
+        else:
+            raise RuntimeError("Chromium không mở cổng debug")
+        from websockets.asyncio.client import connect as ws_connect
+        socket = await ws_connect(f"ws://127.0.0.1:{int(lines[0])}{lines[1]}", max_size=CDP_MAX_BYTES, proxy=None,
+                                  compression=None, ping_interval=None, open_timeout=20)
+        pipe = WebSocketPipe(socket)
+        pipe.start()
+        await self._after_launch(spec, CdpMux(pipe.reader, pipe))
+
+    async def _after_launch(self, spec: sb.SandboxSpec, mux: "CdpMux") -> None:
+        loop = asyncio.get_running_loop()
+        self.mux = mux
         mux_task = loop.create_task(self.mux.run())
         self.observer = BrowserObserver(self.mux, download_dir=spec.home_path(DOWNLOADS_DIR),
                                         download_dir_host=os.path.join(self.home, DOWNLOADS_DIR),

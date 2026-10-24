@@ -45,6 +45,9 @@ from computer.backends import (
     StartRequest,
     backend_for,
 )
+from computer.devices import ONLINE_SECONDS as DEVICE_ONLINE_SECONDS
+from computer.devices import ComputerDevices
+from computer.devices import profile_id as device_profile_id
 from computer.netpolicy import DomainPolicy, NetworkRules, PolicyError
 from computer.settings import ComputerSettings, computer_settings
 from governance import crypto
@@ -53,6 +56,8 @@ from persistence.blobs import BlobNotFound, BlobStore, default_blob_store
 from persistence.schema import (
     COMPUTER_LIVE_STATUSES,
     computer_actions,
+    computer_device_sites,
+    computer_devices,
     computer_policies,
     computer_profiles,
     computer_saved_logins,
@@ -105,6 +110,8 @@ MESSAGES = {
     "computer_unavailable": "Máy tính của agent không mở được lúc này. Báo người dùng nếu việc cần máy tính.",
     "computer_session_lost": "Phiên trước đã kết thúc; trang đang mở không còn. Mở lại trang cần thiết.",
     "computer_starting": "Máy tính đang khởi động; thử lại sau vài giây.",
+    "computer_device_offline": ("Máy tính của người dùng đang tắt hoặc chưa chạy cai-helper. Báo người dùng bật helper "
+                                "trên máy của họ, hoặc chọn máy cloud trong hội thoại."),
 }
 
 
@@ -119,6 +126,7 @@ class SessionKey:
     agent_id: str
     principal_id: str
     kind: str  # browser | desktop
+    device_id: str | None = None  # máy của chính người dùng (Spec 173 §4); None = máy cloud
 
     @property
     def profile_key(self) -> str:
@@ -163,6 +171,7 @@ class SessionInfo:
     driver_run_id: str | None
     hold_until: datetime | None
     active_target_id: str | None = None
+    device_id: str | None = None
 
     def to_json(self) -> dict[str, Any]:
         iso = (lambda value: value.isoformat() if value else None)
@@ -173,7 +182,7 @@ class SessionInfo:
                 "blocked_hosts": dict(self.blocked_hosts), "created_at": iso(self.created_at),
                 "last_active_at": iso(self.last_active_at), "expires_at": iso(self.expires_at),
                 "ended_at": iso(self.ended_at), "end_reason": self.end_reason,
-                "waiting_for_user": self.hold_until is not None}
+                "waiting_for_user": self.hold_until is not None, "device_id": self.device_id}
 
 
 @dataclass(frozen=True)
@@ -206,7 +215,18 @@ def _info(row) -> SessionInfo:
         viewport=(row.viewport_width, row.viewport_height), blocked_hosts=dict(row.blocked_hosts or {}),
         created_at=row.created_at, last_active_at=row.last_active_at, expires_at=row.expires_at,
         ended_at=row.ended_at, end_reason=row.end_reason, driver_run_id=row.driver_run_id,
-        hold_until=row.hold_until, active_target_id=row.active_target_id)
+        hold_until=row.hold_until, active_target_id=row.active_target_id, device_id=row.device_id)
+
+
+def _key(row) -> SessionKey:
+    return SessionKey(row.org_id, row.agent_id, row.principal_id, row.kind, row.device_id)
+
+
+def _key_filter(key: SessionKey):
+    device = (computer_sessions.c.device_id.is_(None) if key.device_id is None
+              else computer_sessions.c.device_id == key.device_id)
+    return and_(computer_sessions.c.org_id == key.org_id, computer_sessions.c.agent_id == key.agent_id,
+                computer_sessions.c.principal_id == key.principal_id, computer_sessions.c.kind == key.kind, device)
 
 
 def _now(conn) -> datetime:
@@ -247,7 +267,9 @@ class ComputerSessions:
             self._backends[name] = self._backend_for(name)
         return self._backends[name]
 
-    def backend_name(self, kind: str) -> str:
+    def backend_name(self, kind: str, device_id: str | None = None) -> str:
+        if device_id is not None:
+            return "device"
         return self.settings.browser_backend if kind == "browser" else self.settings.desktop_backend
 
     # --- chính sách mạng (Spec 172 §4) ---
@@ -322,9 +344,7 @@ class ComputerSessions:
 
     def _claim(self, key: SessionKey, run_id: str) -> tuple[str, Any]:
         settings = self.settings
-        live = and_(computer_sessions.c.org_id == key.org_id, computer_sessions.c.agent_id == key.agent_id,
-                    computer_sessions.c.principal_id == key.principal_id, computer_sessions.c.kind == key.kind,
-                    computer_sessions.c.status.in_(COMPUTER_LIVE_STATUSES))
+        live = and_(_key_filter(key), computer_sessions.c.status.in_(COMPUTER_LIVE_STATUSES))
         with self._engine.begin() as conn:
             row = conn.execute(select(computer_sessions).where(live).with_for_update()).first()
             now = _now(conn)
@@ -350,17 +370,29 @@ class ComputerSessions:
                                          last_active_at=func.now(), hold_until=None))
                     return "lease", row
             conn.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": _CAPACITY_LOCK})
-            counts = conn.execute(select(
-                func.count(),
-                func.count().filter(computer_sessions.c.org_id == key.org_id),
-            ).where(computer_sessions.c.status.in_(COMPUTER_LIVE_STATUSES))).one()
-            if counts[0] >= settings.max_sessions or counts[1] >= settings.max_sessions_per_org:
-                raise _error("computer_capacity")
+            if key.device_id is not None:
+                # Máy người dùng (Spec 173 §4): không tính vào trần máy cloud; trần riêng mỗi máy.
+                if self._device_relay(conn, key) is None:
+                    raise _error("computer_device_offline")
+                on_device = conn.execute(select(func.count()).where(
+                    computer_sessions.c.org_id == key.org_id, computer_sessions.c.device_id == key.device_id,
+                    computer_sessions.c.status.in_(COMPUTER_LIVE_STATUSES))).scalar_one()
+                if on_device >= settings.max_sessions_per_device:
+                    raise _error("computer_capacity", f"máy của người dùng đã mở {on_device} phiên")
+            else:
+                counts = conn.execute(select(
+                    func.count(),
+                    func.count().filter(computer_sessions.c.org_id == key.org_id),
+                ).where(computer_sessions.c.status.in_(COMPUTER_LIVE_STATUSES),
+                        computer_sessions.c.device_id.is_(None))).one()
+                if counts[0] >= settings.max_sessions or counts[1] >= settings.max_sessions_per_org:
+                    raise _error("computer_capacity")
             session_id = f"cs_{uuid.uuid4().hex}"
             width, height = settings.viewport
             created = conn.execute(insert(computer_sessions).values(
                 session_id=session_id, org_id=key.org_id, agent_id=key.agent_id, principal_id=key.principal_id,
-                kind=key.kind, backend=self.backend_name(key.kind), status="starting", driver_run_id=run_id,
+                kind=key.kind, backend=self.backend_name(key.kind, key.device_id), device_id=key.device_id,
+                status="starting", driver_run_id=run_id,
                 driver_lease_until=func.now() + timedelta(seconds=STUCK_SECONDS), viewport_width=width,
                 viewport_height=height, expires_at=func.now() + timedelta(seconds=settings.max_seconds),
             ).returning(computer_sessions)).first()
@@ -374,12 +406,23 @@ class ComputerSessions:
             backend = self.backend(row.backend)
             if key.kind not in backend.kinds:
                 raise BackendUnavailable(f"backend {row.backend} không chạy loại {key.kind}")
-            archive, external_profile = self._load_profile(key, row.backend)
+            device = None
+            if key.device_id is not None:
+                # Hồ sơ trên máy người ở lại máy đó (Spec 173 §4): không khôi phục từ kho của cAI.
+                archive, external_profile = None, None
+                with self._engine.connect() as conn:
+                    relay_url = self._device_relay(conn, key)
+                if relay_url is None:
+                    raise BackendUnavailable("device_offline")
+                device = (key.device_id, relay_url)
+            else:
+                archive, external_profile = self._load_profile(key, row.backend)
             handle = backend.start(StartRequest(
                 session_id=row.session_id, org_id=key.org_id, kind=key.kind, rules=self.rules_for(key.org_id),
                 viewport=(row.viewport_width, row.viewport_height), max_seconds=settings.max_seconds,
                 max_download_bytes=settings.max_download_bytes, max_downloads=settings.max_downloads,
-                profile_archive=archive, external_profile_id=external_profile, profile_key=key.profile_key))
+                profile_archive=archive, external_profile_id=external_profile, profile_key=key.profile_key,
+                device=device, device_profile_id=device_profile_id(key.profile_key) if device else ""))
         except (BackendUnavailable, crypto.CryptoError, crypto.CryptoUnavailable, OSError) as exc:
             logger.warning("computer: không mở được phiên %s (%s) sau %.1f s: %s", row.session_id, row.backend,
                            time.monotonic() - began, exc)
@@ -387,6 +430,8 @@ class ComputerSessions:
                 conn.execute(update(computer_sessions).where(computer_sessions.c.session_id == row.session_id)
                              .values(status="failed", ended_at=func.now(), end_reason="start_failed",
                                      driver_run_id=None, driver_lease_until=None))
+            if key.device_id is not None and str(exc) == "device_offline":
+                raise _error("computer_device_offline") from None
             raise _error("computer_unavailable", str(exc)[:200]) from None
         logger.info("computer: phiên %s (%s) mở trong %.1f s", row.session_id, row.backend, time.monotonic() - began)
         sealed = crypto.seal_text(key.org_id, TOKEN_PURPOSE, handle.token) if handle.token else None
@@ -401,9 +446,7 @@ class ComputerSessions:
             lost = conn.execute(select(computer_actions.c.session_id).where(
                 computer_actions.c.org_id == key.org_id, computer_actions.c.run_id == run_id,
                 computer_actions.c.session_id != row.session_id,
-                computer_actions.c.session_id.in_(select(computer_sessions.c.session_id).where(
-                    computer_sessions.c.org_id == key.org_id, computer_sessions.c.agent_id == key.agent_id,
-                    computer_sessions.c.principal_id == key.principal_id, computer_sessions.c.kind == key.kind)),
+                computer_actions.c.session_id.in_(select(computer_sessions.c.session_id).where(_key_filter(key))),
             ).limit(1)).first()
         notes = [MESSAGES["computer_session_lost"]] if lost else []
         lease = self._lease(ready, notes=notes)
@@ -412,8 +455,7 @@ class ComputerSessions:
         return lease
 
     def _lease(self, row, *, notes: list[str]) -> Lease:
-        return Lease(session_id=row.session_id,
-                     key=SessionKey(row.org_id, row.agent_id, row.principal_id, row.kind),
+        return Lease(session_id=row.session_id, key=_key(row),
                      backend=self.backend(row.backend), handle=self._handle(row),
                      viewport=(row.viewport_width, row.viewport_height), active_target_id=row.active_target_id,
                      notes=notes)
@@ -421,7 +463,45 @@ class ComputerSessions:
     def _handle(self, row) -> Handle:
         token = crypto.open_text(row.org_id, TOKEN_PURPOSE, row.token_sealed) if row.token_sealed else ""
         return Handle(session_id=row.session_id, backend=row.backend, kind=row.kind, external_id=row.external_id or "",
-                      endpoint=row.endpoint or "", token=token, external_profile_id=row.external_profile_id)
+                      endpoint=row.endpoint or "", token=token, external_profile_id=row.external_profile_id,
+                      org_id=row.org_id)
+
+    def _device_relay(self, conn, key: SessionKey) -> str | None:
+        """Địa chỉ relay của máy người dùng khi máy đang hoạt động, đang nối và là máy của chính người của khóa."""
+        row = conn.execute(select(computer_devices.c.relay_url, computer_devices.c.connected_at,
+                                  computer_devices.c.last_seen_at, func.now().label("now")).where(
+            computer_devices.c.org_id == key.org_id, computer_devices.c.device_id == key.device_id,
+            computer_devices.c.principal_id == key.principal_id, computer_devices.c.status == "active")).first()
+        if row is None or row.connected_at is None or not row.relay_url or row.last_seen_at is None:
+            return None
+        if row.last_seen_at < row.now - timedelta(seconds=DEVICE_ONLINE_SECONDS):
+            return None
+        return row.relay_url
+
+    # --- site được phép trên máy người dùng (Spec 173 §6) ---
+
+    def approved_sites(self, session_id: str) -> list[str]:
+        """Site cho phép trong phiên trên máy người dùng: của phiên và của máy."""
+        with self._engine.connect() as conn:
+            row = conn.execute(select(computer_sessions.c.org_id, computer_sessions.c.device_id,
+                                      computer_sessions.c.approved_sites).where(
+                computer_sessions.c.session_id == session_id)).first()
+            if row is None or row.device_id is None:
+                return []
+            device_sites = conn.execute(select(computer_device_sites.c.site).where(
+                computer_device_sites.c.org_id == row.org_id,
+                computer_device_sites.c.device_id == row.device_id)).scalars().all()
+        return sorted({*(row.approved_sites or []), *device_sites})
+
+    def approve_site(self, session_id: str, site: str) -> None:
+        with self._engine.begin() as conn:
+            row = conn.execute(select(computer_sessions.c.approved_sites).where(
+                computer_sessions.c.session_id == session_id).with_for_update()).first()
+            if row is None:
+                return
+            sites = sorted({*(row.approved_sites or []), site})[-200:]
+            conn.execute(update(computer_sessions).where(computer_sessions.c.session_id == session_id)
+                         .values(approved_sites=sites))
 
     def _take_note(self, session_id: str) -> list[str]:
         with self._engine.begin() as conn:
@@ -479,9 +559,7 @@ class ComputerSessions:
     def live_session(self, key: SessionKey) -> SessionInfo | None:
         with self._engine.connect() as conn:
             row = conn.execute(select(computer_sessions).where(
-                computer_sessions.c.org_id == key.org_id, computer_sessions.c.agent_id == key.agent_id,
-                computer_sessions.c.principal_id == key.principal_id, computer_sessions.c.kind == key.kind,
-                computer_sessions.c.status.in_(COMPUTER_LIVE_STATUSES))).first()
+                _key_filter(key), computer_sessions.c.status.in_(COMPUTER_LIVE_STATUSES))).first()
         return _info(row) if row is not None else None
 
     def list_sessions(self, org_id: str, *, principal_id: str | None = None, live: bool = True,
@@ -712,7 +790,7 @@ class ComputerSessions:
         return True
 
     def _finish(self, row, *, reason: str, actor_id: str | None) -> None:
-        key = SessionKey(row.org_id, row.agent_id, row.principal_id, row.kind)
+        key = _key(row)
         saved = "not_started"
         if row.endpoint:
             try:
@@ -867,6 +945,10 @@ class ComputerSessions:
                     self.backend(backend_name).delete_profile(external)
                 except Exception:
                     logger.warning("computer: không xoá được hồ sơ ngoài %s", external, exc_info=True)
+        # Hồ sơ trên máy người dùng (Spec 173 §4): helper xoá ở nhịp kế tiếp, kể cả máy đang tắt khi nối lại.
+        ComputerDevices(self._engine).forget_profiles(
+            org_id, agent_id=agent_id, principal_id=principal_id,
+            profile_keys=lambda owner: [SessionKey(org_id, agent_id, owner, kind).profile_key for kind in ("browser",)])
         return {"sessions": len(live), "profiles": len(profiles), "logins": removed_logins}
 
     # --- mật khẩu đã lưu (Spec 171 §4) ---

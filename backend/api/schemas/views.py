@@ -1066,7 +1066,7 @@ class ComputerStepView(ContractModel):
     """Thẻ máy tính của bước đang chờ người (Spec 171 §3, Spec 172 §3): ảnh chụp của dòng trace `action_id`
     (`GET /computer/actions/{action_id}/screenshot`), khung phần tử, trang và lý do. `kind`: `action` = hành động hệ quả
     chờ duyệt; `sign_in` = agent nhờ đăng nhập (thẻ đăng nhập riêng); `handoff` = agent nhờ làm giúp một bước. `reason`
-    (chỉ `action`): mã ổn định (`submit_button`, `submit_detected`, `ask_list`, `provider_safety_check`…)."""
+    (chỉ `action`): mã ổn định (`submit_button`, `submit_detected`, `ask_list`, `provider_safety_check`, `device_site`…)."""
 
     kind: Literal["action", "sign_in", "handoff"]
     action_id: OpaqueId
@@ -1084,6 +1084,8 @@ class ComputerStepView(ContractModel):
     handoff_kind: str | None = None
     description: str = ""
     viewport: list[int] = []
+    # Spec 173 §6: phiên trên máy của chính người dùng (`reason = device_site` → ô "luôn cho phép site này trên máy này").
+    device_id: OpaqueId | None = None
 
 
 class StepApprovalView(ContractModel):

@@ -67,6 +67,10 @@ PUBLIC_ROUTES: dict[tuple[str, str], str] = {
     # của người tạo (authorize như lần chạy theo lịch), chờ duyệt mọi hành động ghi (`plan_first`), có audit.
     ("POST", "/api/v1/hooks/routines/{routine_id}"): ("Webhook routine: xác thực bằng khóa riêng của routine; lần chạy "
                                                       "theo quyền hiện hành của người tạo, hành động ghi chờ duyệt."),
+    # Spec 173 §2: helper trên máy người dùng chưa có danh tính; mã ghép một lần (10 phút, hash) do chính người đó tạo
+    # trong Cài đặt là bằng chứng. Máy mới thuộc đúng người tạo mã; sai mã tối đa 10 lần mỗi IP trong 10 phút (429).
+    ("POST", "/api/v1/computer/helper/pair"): ("Helper đổi mã ghép một lần lấy token máy của chính người tạo mã; giới "
+                                               "hạn lần sai theo IP, có audit computer.device_paired."),
 }
 
 # Mã mong đợi khi gọi route công khai không tham số trong môi trường test (mặc định 200). Đăng nhập Google chưa cấu hình
@@ -81,6 +85,8 @@ PUBLIC_STATUS: dict[tuple[str, str], int] = {
     ("POST", "/api/v1/auth/signup/orgs"): 422,
     # Không có khóa → 401 `invalid_webhook_key` (luồng thật ở tests/integration/test_routines.py).
     ("POST", "/api/v1/hooks/routines/{routine_id}"): 401,
+    # Thiếu body → 422 (luồng ghép thật ở tests/integration/test_computer_devices.py).
+    ("POST", "/api/v1/computer/helper/pair"): 422,
 }
 
 _CONFIGURATION = {
@@ -91,6 +97,7 @@ _CONFIGURATION = {
 
 V1 = "/api/v1"
 _COMPUTER_SESSION = f"cs_{'0' * 32}"
+_COMPUTER_DEVICE = f"cd_{'0' * 32}"
 
 ROUTES: dict[tuple[str, str], Expectation] = {
     # --- Conversation / request ---
@@ -490,6 +497,31 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         403, f"{V1}/computer/policy", {"mode": "allow_all", "expected_version": 0}),
     ("POST", f"{V1}/computer/admin/reset"): Expectation(
         403, f"{V1}/computer/admin/reset", {"agent_id": "coordinator"}),
+    # --- Máy của chính người dùng (Spec 173 §8): identity.read/link trên chính mình (owner rule S2), máy của người khác
+    # → 404; admin org = connector.manage (scope=org, ngắt máy). Websocket helper/relay xác thực bằng token máy, vé relay
+    # hoặc token phiên, kiểm ở tests/integration/test_computer_devices.py. ---
+    ("GET", f"{V1}/computer/devices"): Expectation(200, f"{V1}/computer/devices", reason=(
+        "200: owner rule S2 — scope=mine chỉ trả máy của chính viewer; scope=org cần connector.manage (403).")),
+    ("POST", f"{V1}/computer/devices/pairings"): Expectation(200, f"{V1}/computer/devices/pairings", reason=(
+        "200: owner rule S2 — mã ghép một lần cho máy của chính viewer (identity.link trên chính mình); máy ghép bằng "
+        "mã thuộc viewer, không chạm máy của người khác.")),
+    ("PATCH", f"{V1}/computer/devices/{{device_id}}"): Expectation(
+        404, f"{V1}/computer/devices/{_COMPUTER_DEVICE}", {"name": "Laptop"}, reason=HIDDEN),
+    ("DELETE", f"{V1}/computer/devices/{{device_id}}"): Expectation(
+        404, f"{V1}/computer/devices/{_COMPUTER_DEVICE}", reason=HIDDEN),
+    ("GET", f"{V1}/computer/devices/{{device_id}}/sites"): Expectation(
+        404, f"{V1}/computer/devices/{_COMPUTER_DEVICE}/sites", reason=HIDDEN),
+    ("POST", f"{V1}/computer/devices/{{device_id}}/sites"): Expectation(
+        404, f"{V1}/computer/devices/{_COMPUTER_DEVICE}/sites", {"site": "shop.example"}, reason=HIDDEN),
+    ("DELETE", f"{V1}/computer/devices/{{device_id}}/sites/{{site}}"): Expectation(
+        404, f"{V1}/computer/devices/{_COMPUTER_DEVICE}/sites/shop.example", reason=HIDDEN),
+    ("GET", f"{V1}/computer/conversations/{{conversation_id}}/device"): Expectation(
+        403, f"{V1}/computer/conversations/{{conversation_id}}/device"),
+    ("PUT", f"{V1}/computer/conversations/{{conversation_id}}/device"): Expectation(
+        403, f"{V1}/computer/conversations/{{conversation_id}}/device", {"device_id": None}),
+    ("GET", f"{V1}/computer/helper/download"): Expectation(200, f"{V1}/computer/helper/download", reason=(
+        "200: owner rule S2 — tải cai-helper (code công khai của chính API, không dữ liệu org) cho máy của chính viewer; "
+        "authorize identity.read trên chính mình, có audit.")),
     # --- Workspace, artifact theo người (Spec 068 §4, 084): owner rule S2 preference.* trên viewer; artifact/file người khác → 404 ---
     ("GET", f"{V1}/me/workspace"): Expectation(200, f"{V1}/me/workspace", reason=(
         "200: owner rule S2 — chỉ trả workspace của chính viewer (preference.read trên principal của mình); chưa lưu → "

@@ -184,6 +184,19 @@ READ_ROUTES = [
     ("get", "/api/v1/computer/policy"),
     ("put", "/api/v1/computer/policy"),
     ("post", "/api/v1/computer/admin/reset"),
+    # Máy tính của người dùng (Spec 173 §3, §5–§6): mã ghép dùng một lần (lần thứ hai là pairing_invalid), đổi tên, ngắt
+    # máy, thêm/bỏ site và chọn máy cho hội thoại theo trạng thái — không cần Idempotency-Key.
+    ("get", "/api/v1/computer/devices"),
+    ("post", "/api/v1/computer/devices/pairings"),
+    ("patch", "/api/v1/computer/devices/{device_id}"),
+    ("delete", "/api/v1/computer/devices/{device_id}"),
+    ("get", "/api/v1/computer/devices/{device_id}/sites"),
+    ("post", "/api/v1/computer/devices/{device_id}/sites"),
+    ("delete", "/api/v1/computer/devices/{device_id}/sites/{site}"),
+    ("get", "/api/v1/computer/conversations/{conversation_id}/device"),
+    ("put", "/api/v1/computer/conversations/{conversation_id}/device"),
+    ("get", "/api/v1/computer/helper/download"),
+    ("post", "/api/v1/computer/helper/pair"),
 ]
 
 # (method, path template, request path, json body)

@@ -128,6 +128,16 @@ def _domain_ask(decision: HostDecision | None) -> bool:
     return decision is not None and decision.verdict == "ask"
 
 
+# Site chưa được phép trên máy của chính người dùng (Spec 173 §6): như domain `ask`, lý do riêng cho thẻ duyệt.
+DEVICE_SITE = "device_site"
+
+
+def _ask_classification(decision: HostDecision, target_name: str = "") -> Classification:
+    if decision.reason == DEVICE_SITE:
+        return Classification(CONSEQUENTIAL, DEVICE_SITE, "site chưa được phép trên máy của người dùng", target_name)
+    return Classification(CONSEQUENTIAL, "domain_ask", "domain cần duyệt khi agent dùng", target_name)
+
+
 def classify_browser(member: str, args: dict, inspection: Inspection | None, *,
                      destination: HostDecision | None = None, current: HostDecision | None = None,
                      recent_approval: bool = False) -> Classification:
@@ -140,7 +150,7 @@ def classify_browser(member: str, args: dict, inspection: Inspection | None, *,
         if destination is not None and destination.verdict == "deny":
             return Classification(BLOCKED, destination.reason, f"domain bị chặn ({destination.reason})")
         if _domain_ask(destination):
-            return Classification(CONSEQUENTIAL, "domain_ask", "domain cần duyệt khi agent dùng")
+            return _ask_classification(destination)
         return Classification(NAVIGATE, "navigate", "mở trang")
     if member in READ_MEMBERS:
         return Classification(READ, "read", "")
@@ -188,7 +198,7 @@ _HANDOFF_DETAIL = {"password": "ô mật khẩu: người dùng tự đăng nh�
 
 def _with_domain(result: Classification, current: HostDecision | None) -> Classification:
     if result.level in (INTERACT, NAVIGATE) and _domain_ask(current):
-        return Classification(CONSEQUENTIAL, "domain_ask", "domain cần duyệt khi agent dùng", result.target_name)
+        return _ask_classification(current, result.target_name)
     return result
 
 

@@ -1177,3 +1177,46 @@ def test_0092_agent_computer_tables(engine, alembic_config):
         command.upgrade(alembic_config, "head")
     with engine.connect() as conn:
         assert tables(conn) >= set(names)
+
+
+def test_0098_computer_devices(engine, alembic_config):
+    """0098 (Spec 173) thêm bốn bảng máy của người dùng và `device_id` của phiên: một phiên sống cho mỗi khóa trên máy
+    cloud và mỗi máy người dùng riêng; hạ cấp đóng phiên trên máy người, xoá bảng, trả unique index cũ."""
+    names = {"computer_devices", "computer_device_pairings", "computer_device_sites", "computer_device_uses"}
+
+    def tables(conn) -> set[str]:
+        return set(conn.execute(text("SELECT table_name FROM information_schema.tables WHERE table_name LIKE"
+                                     " 'computer_device%'")).scalars())
+
+    row = ("INSERT INTO computer_sessions (session_id, org_id, agent_id, principal_id, kind, backend, status,"
+           " viewport_width, viewport_height, expires_at, device_id) VALUES (:id, 'org-mig93', 'a', 'user-mig93',"
+           " 'browser', :backend, 'ready', 1280, 800, now(), :device)")
+    with engine.begin() as conn:
+        assert tables(conn) == names
+        conn.execute(text("INSERT INTO principals (org_id, principal_id, kind, display_name) VALUES"
+                          " ('org-mig93', 'user-mig93', 'user', 'U') ON CONFLICT DO NOTHING"))
+        for device in ("cd-1", "cd-2"):
+            conn.execute(text("INSERT INTO computer_devices (device_id, org_id, principal_id, name, token_hash) VALUES"
+                              " (:id, 'org-mig93', 'user-mig93', 'Laptop', :hash)"), {"id": device, "hash": device})
+        conn.execute(text(row), {"id": "cs-93-cloud", "backend": "local", "device": None})
+        conn.execute(text(row), {"id": "cs-93-d1", "backend": "device", "device": "cd-1"})
+        conn.execute(text(row), {"id": "cs-93-d2", "backend": "device", "device": "cd-2"})
+    with pytest.raises(DBAPIError), engine.begin() as conn:
+        conn.execute(text(row), {"id": "cs-93-d1b", "backend": "device", "device": "cd-1"})
+    with pytest.raises(DBAPIError), engine.begin() as conn:
+        conn.execute(text(row), {"id": "cs-93-cloud-b", "backend": "local", "device": None})
+    with engine.begin() as conn:  # hạ cấp cần trả unique index cũ: chỉ còn một phiên sống cho khóa
+        conn.execute(text("UPDATE computer_sessions SET status = 'ended' WHERE session_id = 'cs-93-cloud'"))
+    command.downgrade(alembic_config, "0092")
+    try:
+        with engine.connect() as conn:
+            assert not tables(conn)
+            statuses = dict(conn.execute(text("SELECT session_id, status FROM computer_sessions"
+                                              " WHERE org_id = 'org-mig93'")).all())
+            assert statuses == {"cs-93-cloud": "ended", "cs-93-d1": "ended", "cs-93-d2": "ended"}
+    finally:
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM computer_sessions WHERE org_id = 'org-mig93'"))
+        command.upgrade(alembic_config, "head")
+    with engine.connect() as conn:
+        assert tables(conn) == names

@@ -61,6 +61,7 @@ _COPY_BLOCK = 1024 * 1024
 # Bảng có cột org không xuất, kèm lý do (Spec 113 §2). Mọi bảng có cột org khác đều được xuất.
 SKIPPED_TABLES: dict[str, str] = {
     "identity_link_codes": "Mã liên kết định danh dùng một lần (secret, chỉ lưu hash).",
+    "computer_device_pairings": "Mã ghép máy của người dùng dùng một lần, 10 phút (secret, chỉ lưu hash; Spec 173).",
     "idempotency_keys": "Khóa chống gửi trùng của API: dữ liệu vận hành, không phải dữ liệu của khách.",
     "outbox_events": "Hàng phát sự kiện realtime nội bộ.",
     "email_outbox": "Hàng gửi email (có thể chứa liên kết dùng một lần); dọn theo Spec 102.",
@@ -85,6 +86,11 @@ SKIPPED_COLUMNS: dict[str, dict[str, str]] = {
     },
     "computer_saved_logins": {"sealed": "Mật khẩu đã lưu cho site, mã hóa phong bì (secret)."},
     "computer_profiles": {"digest": "Hồ sơ trình duyệt (cookie, đăng nhập) đã mã hóa; file không xuất (SKIPPED_FILES)."},
+    # Máy của người dùng (Spec 173): hồ sơ trình duyệt ở lại máy người, không có trên platform.
+    "computer_devices": {
+        "token_hash": "Hash SHA-256 của token máy của helper.",
+        "relay_url": "Địa chỉ nội bộ của instance API mà helper đang nối (hạ tầng).",
+    },
 }
 # Blob không xuất (theo bảng trỏ tới nó): secret hoặc vô dụng ngoài platform.
 SKIPPED_FILES: dict[str, str] = {

@@ -269,6 +269,40 @@
         "outcome_kind": "final",
         "summary": "Trang bị chặn theo chính sách mạng của tổ chức."
       }
+    },
+    {
+      "agent": "web-agent",
+      "objective_contains": "PC11-MAY",
+      "tool_results_count": 0,
+      "calls": [
+        {
+          "name": "browser_navigate",
+          "arguments": {
+            "url": "http://shop.localhost:8779/"
+          }
+        }
+      ],
+      "text": "Mở cửa hàng mẫu trên máy tính của bạn."
+    },
+    {
+      "agent": "web-agent",
+      "objective_contains": "PC11-MAY",
+      "tool_results_count": 1,
+      "calls": [
+        {
+          "name": "browser_read_page",
+          "arguments": {}
+        }
+      ]
+    },
+    {
+      "agent": "web-agent",
+      "objective_contains": "PC11-MAY",
+      "tool_results_count": 2,
+      "outcome": {
+        "outcome_kind": "final",
+        "summary": "Đã mở cửa hàng mẫu trên máy tính của bạn (PC11)."
+      }
     }
   ]
 }

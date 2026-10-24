@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Globe } from 'lucide';
+import { Globe, Laptop } from 'lucide';
 import {
   getComputerSession, type ComputerSessionView, type ComputerStepView,
 } from '../../../api/client';
@@ -14,6 +14,7 @@ import { ComputerLiveView } from './ComputerLiveView';
 import { ComputerScreenshot } from './ComputerScreenshot';
 import { SignInForm } from './SignInForm';
 import { describeAction, hostOf, reasonLabel } from './computerLabels';
+import { useDeviceName } from './useDeviceName';
 
 /** Lựa chọn của thẻ máy tính: bước cần người không có "yêu cầu làm lại" (người làm xong hoặc bỏ qua). */
 export function computerChoices(step: ComputerStepView): ('approve' | 'reject' | 'revise')[] {
@@ -32,17 +33,23 @@ export function computerChoiceKey(step: ComputerStepView, choice: string, part: 
  * - `handoff`: agent nhờ làm một bước (CAPTCHA, xác minh, thanh toán) — live view để tiếp quản; xong thì "Xong, tiếp tục",
  *   không làm thì "Bỏ qua".
  */
-export function ComputerStepCard({ step, agentRef, devUser, pending }: {
+export function ComputerStepCard({ step, agentRef, devUser, pending, alwaysAllow = false, onAlwaysAllowChange }: {
   step: ComputerStepView;
   agentRef: string;
   devUser: string;
   /** Phiếu còn chờ: mới cần form/live view; phiếu đã quyết chỉ còn ảnh. */
   pending: boolean;
+  /** Spec 173 §6: ô "Luôn cho phép site này trên máy này" của bước `device_site` (phiếu duyệt gửi khi Duyệt). */
+  alwaysAllow?: boolean;
+  onAlwaysAllowChange?: (value: boolean) => void;
 }) {
   const { t } = useTranslation();
   const site = step.domain || hostOf(step.url);
   const page = step.title || hostOf(step.url);
   const human = step.kind !== 'action';
+  const deviceName = useDeviceName(step.device_id, devUser);
+  // Phiên vừa mở chưa có trang (about:blank): ảnh trắng không giúp người duyệt, chỉ hiện site sắp mở.
+  const blankPage = !step.url || step.url.startsWith('about:');
 
   return (
     <section aria-label={t(`computer.step.${step.kind}.region`)} className="space-y-3" data-testid="computer-step"
@@ -73,6 +80,15 @@ export function ComputerStepCard({ step, agentRef, devUser, pending }: {
             <dd className="break-words" title={step.url}>{page}</dd>
           </>
         )}
+        {step.device_id && (
+          <>
+            <dt className="text-[var(--muted-foreground)]">{t('computer.step.device')}</dt>
+            <dd className="flex items-center gap-1.5 break-words" data-testid="computer-step-device">
+              <MorphIcon icon={Laptop} size={12} className="flex-none text-[var(--muted-foreground)]" />
+              {deviceName || t('computer.step.yourComputer')}
+            </dd>
+          </>
+        )}
         {step.kind === 'action' && step.target_name && (
           <>
             <dt className="text-[var(--muted-foreground)]">{t('computer.step.target')}</dt>
@@ -89,12 +105,21 @@ export function ComputerStepCard({ step, agentRef, devUser, pending }: {
 
       {human && pending ? (
         <HumanStep step={step} devUser={devUser} site={site} />
-      ) : (
+      ) : blankPage ? null : (
         <ComputerScreenshot actionId={step.action_id} devUser={devUser} viewport={step.viewport}
           highlight={step.highlight} alt={t('computer.step.screenshotAlt', { page: page || site })} />
       )}
+      {step.reason === 'device_site' && step.device_id && site && pending && onAlwaysAllowChange && (
+        <label className="flex items-start gap-2 text-xs">
+          <input type="checkbox" className="mt-0.5 h-4 w-4 flex-none accent-[var(--selected)]" checked={alwaysAllow}
+            onChange={(event) => onAlwaysAllowChange(event.target.checked)} data-testid="computer-step-always-allow" />
+          <span>{t('computer.step.alwaysAllow', { site, device: deviceName || t('computer.step.thisComputer') })}</span>
+        </label>
+      )}
       {step.kind === 'action' && pending && (
-        <p className="text-xs text-[var(--muted-foreground)]">{t('computer.step.action.note')}</p>
+        <p className="text-xs text-[var(--muted-foreground)]">
+          {t(step.reason === 'device_site' ? 'computer.step.action.deviceNote' : 'computer.step.action.note')}
+        </p>
       )}
     </section>
   );

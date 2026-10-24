@@ -573,6 +573,68 @@ export interface paths {
      */
     post: operations["reset_my_agent_computer"];
   };
+  "/api/v1/computer/conversations/{conversation_id}/device": {
+    /**
+     * Get Conversation Computer Device
+     * @description Máy agent dùng cho trình duyệt trong hội thoại (None = máy cloud) và các máy của mình để chọn.
+     */
+    get: operations["get_conversation_computer_device"];
+    /**
+     * Select Conversation Computer Device
+     * @description "Dùng máy của tôi" (`device_id`) / "Dùng máy cloud" (`null`) cho hội thoại; phiên mới của agent theo lựa chọn.
+     */
+    put: operations["select_conversation_computer_device"];
+  };
+  "/api/v1/computer/devices": {
+    /**
+     * List Computer Devices
+     * @description Máy đã ghép của chính mình (`mine`) hoặc của cả org (`org`, admin).
+     */
+    get: operations["list_computer_devices"];
+  };
+  "/api/v1/computer/devices/pairings": {
+    /**
+     * Create Computer Device Pairing
+     * @description Mã ghép một lần (10 phút) cho `cai-helper pair`; mã cũ chưa dùng của mình bị huỷ.
+     */
+    post: operations["create_computer_device_pairing"];
+  };
+  "/api/v1/computer/devices/{device_id}": {
+    /**
+     * Revoke Computer Device
+     * @description Ngắt máy (chủ máy hoặc admin org): helper bị đóng kết nối và xoá hồ sơ trình duyệt local.
+     */
+    delete: operations["revoke_computer_device"];
+    /** Rename Computer Device */
+    patch: operations["rename_computer_device"];
+  };
+  "/api/v1/computer/devices/{device_id}/sites": {
+    /** List Computer Device Sites */
+    get: operations["list_computer_device_sites"];
+    /**
+     * Add Computer Device Site
+     * @description Luôn cho agent dùng site này trên máy (thẻ duyệt "Luôn cho phép site này").
+     */
+    post: operations["add_computer_device_site"];
+  };
+  "/api/v1/computer/devices/{device_id}/sites/{site}": {
+    /** Remove Computer Device Site */
+    delete: operations["remove_computer_device_site"];
+  };
+  "/api/v1/computer/helper/download": {
+    /**
+     * Download Computer Helper
+     * @description `cai-helper.pyz` (zipapp Python 3.12+) dựng từ chính code của API: helper và `sessiond` của máy cloud.
+     */
+    get: operations["download_computer_helper"];
+  };
+  "/api/v1/computer/helper/pair": {
+    /**
+     * Pair Computer Helper
+     * @description Helper đổi mã ghép lấy token máy (công khai; mã là bằng chứng, giới hạn lần sai theo IP).
+     */
+    post: operations["pair_computer_helper"];
+  };
   "/api/v1/computer/policy": {
     /**
      * Get Computer Network Policy
@@ -1626,6 +1688,14 @@ export interface components {
       text: string;
       /** Version */
       version: number;
+    };
+    /**
+     * AddDeviceSiteCommand
+     * @description Host hoặc site (`www.` bỏ đi; cho phép cả subdomain).
+     */
+    AddDeviceSiteCommand: {
+      /** Site */
+      site: string;
     };
     /**
      * AdminAgentStatView
@@ -3789,6 +3859,45 @@ export interface components {
       items: components["schemas"]["ComputerActionView"][];
     };
     /**
+     * ComputerDeviceView
+     * @description Một máy đã ghép. `online`: helper đang nối (nhịp trong 90 giây).
+     */
+    ComputerDeviceView: {
+      /** Connected At */
+      connected_at?: string | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Device Id */
+      device_id: string;
+      /** Helper Version */
+      helper_version?: string | null;
+      /** Last Seen At */
+      last_seen_at?: string | null;
+      /** Name */
+      name: string;
+      /** Online */
+      online: boolean;
+      /** Platform */
+      platform?: string | null;
+      /** Principal Id */
+      principal_id: string;
+      /** Revoked At */
+      revoked_at?: string | null;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "active" | "revoked";
+    };
+    /** ComputerDevicesView */
+    ComputerDevicesView: {
+      /** Items */
+      items: components["schemas"]["ComputerDeviceView"][];
+    };
+    /**
      * ComputerHighlightView
      * @description Khung của phần tử sẽ bị tác động, theo toạ độ của ảnh chụp (viewport của phiên).
      */
@@ -3829,6 +3938,8 @@ export interface components {
        * Format: date-time
        */
       created_at: string;
+      /** Device Id */
+      device_id?: string | null;
       /** End Reason */
       end_reason?: string | null;
       /** Ended At */
@@ -3876,7 +3987,7 @@ export interface components {
      * @description Thẻ máy tính của bước đang chờ người (Spec 171 §3, Spec 172 §3): ảnh chụp của dòng trace `action_id`
      * (`GET /computer/actions/{action_id}/screenshot`), khung phần tử, trang và lý do. `kind`: `action` = hành động hệ quả
      * chờ duyệt; `sign_in` = agent nhờ đăng nhập (thẻ đăng nhập riêng); `handoff` = agent nhờ làm giúp một bước. `reason`
-     * (chỉ `action`): mã ổn định (`submit_button`, `submit_detected`, `ask_list`, `provider_safety_check`…).
+     * (chỉ `action`): mã ổn định (`submit_button`, `submit_detected`, `ask_list`, `provider_safety_check`, `device_site`…).
      */
     ComputerStepView: {
       /** Action Id */
@@ -3886,6 +3997,8 @@ export interface components {
        * @default
        */
       description?: string;
+      /** Device Id */
+      device_id?: string | null;
       /**
        * Domain
        * @default
@@ -4408,6 +4521,15 @@ export interface components {
        * @enum {string}
        */
       action: "take" | "return";
+    };
+    /**
+     * ConversationDeviceView
+     * @description Máy dùng cho hội thoại (None = máy cloud) và các máy của người gọi để chọn.
+     */
+    ConversationDeviceView: {
+      device?: components["schemas"]["ComputerDeviceView"] | null;
+      /** Devices */
+      devices: components["schemas"]["ComputerDeviceView"][];
     };
     /**
      * ConversationFilePage
@@ -5212,6 +5334,50 @@ export interface components {
       /** Items */
       items: components["schemas"]["DevPersonaOrgView"][];
     };
+    /**
+     * DevicePairingView
+     * @description Mã ghép một lần (`ABCD-EFGH`), dán vào `cai-helper pair --code`.
+     */
+    DevicePairingView: {
+      /** Code */
+      code: string;
+      /**
+       * Expires At
+       * Format: date-time
+       */
+      expires_at: string;
+    };
+    /** DeviceRevokedReceipt */
+    DeviceRevokedReceipt: {
+      /** Device Id */
+      device_id: string;
+      /** Revoked */
+      revoked: boolean;
+    };
+    /** DeviceSiteReceipt */
+    DeviceSiteReceipt: {
+      /** Items */
+      items: components["schemas"]["DeviceSiteView"][];
+      /** Removed */
+      removed?: boolean | null;
+      /** Site */
+      site: string;
+    };
+    /** DeviceSiteView */
+    DeviceSiteView: {
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Site */
+      site: string;
+    };
+    /** DeviceSitesView */
+    DeviceSitesView: {
+      /** Items */
+      items: components["schemas"]["DeviceSiteView"][];
+    };
     /** DisableConnectorCommand */
     DisableConnectorCommand: {
       /** Expected Template Version */
@@ -5522,6 +5688,26 @@ export interface components {
        * @constant
        */
       status?: "ok";
+    };
+    /** HelperPairCommand */
+    HelperPairCommand: {
+      /** Code */
+      code: string;
+      /** Name */
+      name?: string | null;
+      /** Platform */
+      platform?: string | null;
+      /** Version */
+      version?: string | null;
+    };
+    /** HelperPairReceipt */
+    HelperPairReceipt: {
+      /** Device Id */
+      device_id: string;
+      /** Name */
+      name: string;
+      /** Token */
+      token: string;
     };
     /**
      * HiddenAgentsView
@@ -7161,6 +7347,11 @@ export interface components {
       /** Title */
       title: string | null;
     };
+    /** RenameDeviceCommand */
+    RenameDeviceCommand: {
+      /** Name */
+      name: string;
+    };
     /**
      * ReplyReceipt
      * @description Receipt của human reply vào đúng input wait của run.
@@ -8010,6 +8201,11 @@ export interface components {
       files: components["schemas"]["FileSearchHit"][];
       /** Messages */
       messages: components["schemas"]["MessageSearchHit"][];
+    };
+    /** SelectConversationDeviceCommand */
+    SelectConversationDeviceCommand: {
+      /** Device Id */
+      device_id?: string | null;
     };
     /**
      * SessionView
@@ -14794,6 +14990,709 @@ export interface operations {
       };
       /** @description Service Unavailable */
       503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Conversation Computer Device
+   * @description Máy agent dùng cho trình duyệt trong hội thoại (None = máy cloud) và các máy của mình để chọn.
+   */
+  get_conversation_computer_device: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        conversation_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ConversationDeviceView"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Select Conversation Computer Device
+   * @description "Dùng máy của tôi" (`device_id`) / "Dùng máy cloud" (`null`) cho hội thoại; phiên mới của agent theo lựa chọn.
+   */
+  select_conversation_computer_device: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        conversation_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SelectConversationDeviceCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ConversationDeviceView"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * List Computer Devices
+   * @description Máy đã ghép của chính mình (`mine`) hoặc của cả org (`org`, admin).
+   */
+  list_computer_devices: {
+    parameters: {
+      query?: {
+        scope?: "mine" | "org";
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ComputerDevicesView"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Create Computer Device Pairing
+   * @description Mã ghép một lần (10 phút) cho `cai-helper pair`; mã cũ chưa dùng của mình bị huỷ.
+   */
+  create_computer_device_pairing: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["DevicePairingView"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Revoke Computer Device
+   * @description Ngắt máy (chủ máy hoặc admin org): helper bị đóng kết nối và xoá hồ sơ trình duyệt local.
+   */
+  revoke_computer_device: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        device_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["DeviceRevokedReceipt"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /** Rename Computer Device */
+  rename_computer_device: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        device_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RenameDeviceCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ComputerDeviceView"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /** List Computer Device Sites */
+  list_computer_device_sites: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        device_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["DeviceSitesView"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Add Computer Device Site
+   * @description Luôn cho agent dùng site này trên máy (thẻ duyệt "Luôn cho phép site này").
+   */
+  add_computer_device_site: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        device_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AddDeviceSiteCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["DeviceSiteReceipt"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /** Remove Computer Device Site */
+  remove_computer_device_site: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        device_id: string;
+        site: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["DeviceSiteReceipt"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Download Computer Helper
+   * @description `cai-helper.pyz` (zipapp Python 3.12+) dựng từ chính code của API: helper và `sessiond` của máy cloud.
+   */
+  download_computer_helper: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": unknown;
+          "application/octet-stream": unknown;
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Pair Computer Helper
+   * @description Helper đổi mã ghép lấy token máy (công khai; mã là bằng chứng, giới hạn lần sai theo IP).
+   */
+  pair_computer_helper: {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["HelperPairCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["HelperPairReceipt"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };

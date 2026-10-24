@@ -2076,6 +2076,9 @@ computer_sessions = Table(
     Column("active_target_id", Text),
     Column("blocked_hosts", JSONB(), nullable=False, server_default=text("'{}'::jsonb")),
     Column("agent_note", Text),
+    # Phiên trên máy của chính người dùng (Spec 173 §4): máy đã ghép và site được phép trong phiên (§6).
+    Column("device_id", Text),
+    Column("approved_sites", JSONB(), nullable=False, server_default=text("'[]'::jsonb")),
     _created(),
     Column("last_active_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now()),
     Column("expires_at", TIMESTAMP(timezone=True), nullable=False),
@@ -2087,12 +2090,17 @@ computer_sessions = Table(
     CheckConstraint(_in("controller", COMPUTER_CONTROLLERS), name="controller"),
     CheckConstraint("viewport_width > 0 AND viewport_height > 0", name="viewport_positive"),
     _same_org_fk(["principal_id"], "principals", ["principal_id"]),
+    _same_org_fk(["device_id"], "computer_devices", ["device_id"]),
     UniqueConstraint("org_id", "session_id"),
     Index("ix_computer_sessions_org_id_principal_id", "org_id", "principal_id"),
 )
+# Khóa phiên sống: phiên cloud theo (org, agent, người, loại); phiên trên máy người thêm máy (Spec 173 §4).
 Index("uq_computer_sessions_live_key", computer_sessions.c.org_id, computer_sessions.c.agent_id,
       computer_sessions.c.principal_id, computer_sessions.c.kind, unique=True,
-      postgresql_where=text("status IN ('starting', 'ready', 'ending')"))
+      postgresql_where=text("status IN ('starting', 'ready', 'ending') AND device_id IS NULL"))
+Index("uq_computer_sessions_live_device_key", computer_sessions.c.org_id, computer_sessions.c.agent_id,
+      computer_sessions.c.principal_id, computer_sessions.c.kind, computer_sessions.c.device_id, unique=True,
+      postgresql_where=text("status IN ('starting', 'ready', 'ending') AND device_id IS NOT NULL"))
 # Bộ quét (Spec 170 §2) và trần phiên sống (§2) đọc phiên chưa kết thúc.
 Index("ix_computer_sessions_live", computer_sessions.c.status, computer_sessions.c.last_active_at,
       postgresql_where=text("status IN ('starting', 'ready', 'ending')"))
@@ -2185,4 +2193,74 @@ computer_policies = Table(
     Column("updated_by", Text, nullable=False),
     _version(), _updated(),
     CheckConstraint(_in("mode", COMPUTER_POLICY_MODES), name="mode"),
+)
+
+# --- Máy tính của chính người dùng (Spec 173, ADR 033, migration 0098) ---
+
+COMPUTER_DEVICE_STATUSES = ("active", "revoked")
+
+# Máy đã ghép của một người trong org. Token máy chỉ lưu sha256; `relay_url`: địa chỉ nội bộ của instance API đang giữ
+# kết nối của helper (worker nối đúng instance đó); `pending_forget`: id hồ sơ trình duyệt helper phải xoá khi nối lại.
+computer_devices = Table(
+    "computer_devices", metadata,
+    Column("device_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("principal_id", Text, nullable=False),
+    Column("name", Text, nullable=False),
+    Column("platform", Text),
+    Column("helper_version", Text),
+    Column("token_hash", Text, nullable=False),
+    Column("status", Text, nullable=False, server_default=text("'active'")),
+    Column("relay_url", Text),
+    Column("connected_at", TIMESTAMP(timezone=True)),
+    Column("last_seen_at", TIMESTAMP(timezone=True)),
+    Column("pending_forget", JSONB(), nullable=False, server_default=text("'[]'::jsonb")),
+    _created(),
+    Column("revoked_at", TIMESTAMP(timezone=True)),
+    Column("revoked_by", Text),
+    CheckConstraint(_in("status", COMPUTER_DEVICE_STATUSES), name="status"),
+    _same_org_fk(["principal_id"], "principals", ["principal_id"]),
+    UniqueConstraint("token_hash"),
+    UniqueConstraint("org_id", "device_id"),
+    Index("ix_computer_devices_org_id_principal_id", "org_id", "principal_id"),
+)
+
+# Mã ghép một lần (sha256), sống 10 phút; tạo mã mới xoá mã chưa dùng của cùng người (Spec 173 §2).
+computer_device_pairings = Table(
+    "computer_device_pairings", metadata,
+    Column("pairing_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("principal_id", Text, nullable=False),
+    Column("code_hash", Text, nullable=False),
+    Column("expires_at", TIMESTAMP(timezone=True), nullable=False),
+    Column("used_at", TIMESTAMP(timezone=True)),
+    Column("device_id", Text),
+    _created(),
+    _same_org_fk(["principal_id"], "principals", ["principal_id"]),
+    UniqueConstraint("code_hash"),
+    Index("ix_computer_device_pairings_org_id_principal_id", "org_id", "principal_id"),
+)
+
+# Site người cho phép luôn trên một máy (Spec 173 §6): host bỏ `www.`, khớp cả subdomain.
+computer_device_sites = Table(
+    "computer_device_sites", metadata,
+    Column("org_id", Text, nullable=False),
+    Column("device_id", Text, primary_key=True),
+    Column("site", Text, primary_key=True),
+    Column("created_by", Text, nullable=False),
+    _created(),
+    _same_org_fk(["device_id"], "computer_devices", ["device_id"]),
+)
+
+# Máy người chọn cho một hội thoại (Spec 173 §5); không có dòng = máy cloud.
+computer_device_uses = Table(
+    "computer_device_uses", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("conversation_id", Text, primary_key=True),
+    Column("principal_id", Text, primary_key=True),
+    Column("device_id", Text, nullable=False),
+    _updated(),
+    _same_org_fk(["conversation_id"], "conversations", ["conversation_id"]),
+    _same_org_fk(["device_id"], "computer_devices", ["device_id"]),
+    Index("ix_computer_device_uses_org_id_device_id", "org_id", "device_id"),
 )
