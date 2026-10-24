@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 from computer.browser import ElementInfo, Inspection
 from computer.netpolicy import HostDecision
+from harness.runtime.messages import platform_message
 
 READ = "read"
 NAVIGATE = "navigate"
@@ -52,7 +53,8 @@ _MUTATING_METHODS = ("post", "put", "patch", "delete")
 class Classification:
     level: str
     reason: str  # mã ổn định cho UI/trace
-    detail: str = ""  # chữ ngắn tiếng Việt cho thẻ duyệt và trace
+    # Chữ ngắn cho trace và model; lý do người đọc (hệ trọng, cần người) theo ngôn ngữ của người đọc (`_detail`).
+    detail: str = ""
     target_name: str = ""
 
     @property
@@ -134,8 +136,8 @@ DEVICE_SITE = "device_site"
 
 def _ask_classification(decision: HostDecision, target_name: str = "") -> Classification:
     if decision.reason == DEVICE_SITE:
-        return Classification(CONSEQUENTIAL, DEVICE_SITE, "site chưa được phép trên máy của người dùng", target_name)
-    return Classification(CONSEQUENTIAL, "domain_ask", "domain cần duyệt khi agent dùng", target_name)
+        return Classification(CONSEQUENTIAL, DEVICE_SITE, _detail(DEVICE_SITE), target_name)
+    return Classification(CONSEQUENTIAL, "domain_ask", _detail("domain_ask"), target_name)
 
 
 def classify_browser(member: str, args: dict, inspection: Inspection | None, *,
@@ -158,7 +160,7 @@ def classify_browser(member: str, args: dict, inspection: Inspection | None, *,
         return Classification(INTERACT, "close_tab", "đóng tab")
     if member == "file_upload":
         target = inspection.target if inspection else None
-        return Classification(CONSEQUENTIAL, "file_upload", "gửi file cho trang", _display_name(target))
+        return Classification(CONSEQUENTIAL, "file_upload", _detail("file_upload"), _display_name(target))
     if member == "handle_dialog":
         return _classify_dialog(args, inspection, recent_approval=recent_approval)
 
@@ -169,9 +171,9 @@ def classify_browser(member: str, args: dict, inspection: Inspection | None, *,
         element = target if member == "form_input" else (focused or target)
         sensitive = _sensitive_field(element)
         if sensitive:
-            return Classification(HANDOFF, f"{sensitive}_field", _HANDOFF_DETAIL[sensitive], _display_name(element))
+            return Classification(HANDOFF, f"{sensitive}_field", _detail(f"{sensitive}_field"), _display_name(element))
         if _captcha(element):
-            return Classification(HANDOFF, "captcha", "CAPTCHA cần người làm", _display_name(element))
+            return Classification(HANDOFF, "captcha", _detail("captcha"), _display_name(element))
         return _with_domain(Classification(INTERACT, "input", "nhập liệu", _display_name(element)), current)
 
     if member in ("key", "hold_key"):
@@ -179,21 +181,22 @@ def classify_browser(member: str, args: dict, inspection: Inspection | None, *,
 
     if member in CLICK_MEMBERS or member == "left_click_drag":
         if _captcha(target):
-            return Classification(HANDOFF, "captcha", "CAPTCHA cần người làm", _display_name(target))
+            return Classification(HANDOFF, "captcha", _detail("captcha"), _display_name(target))
         if target is not None:
             name = _display_name(target)
             if target.is_default_submit and _mutating_form(target):
-                return Classification(CONSEQUENTIAL, "form_submit", "nút gửi form", name)
+                return Classification(CONSEQUENTIAL, "form_submit", _detail("form_submit"), name)
             verb = consequential_verb(target.name)
             if verb and not _is_field(target):
-                return Classification(CONSEQUENTIAL, "verb", f"động từ “{verb}”", name)
+                return Classification(CONSEQUENTIAL, "verb", _detail("verb", verb=verb), name)
         return _with_domain(Classification(INTERACT, "click", "bấm", _display_name(target)), current)
 
     return _with_domain(Classification(INTERACT, "other", member), current)
 
 
-_HANDOFF_DETAIL = {"password": "ô mật khẩu: người dùng tự đăng nhập", "payment": "ô thẻ thanh toán: người dùng tự nhập",
-                   "one_time_code": "mã xác minh: người dùng tự nhập"}
+def _detail(code: str, **params: str) -> str:
+    """Lý do người đọc trên thẻ duyệt và câu hỏi duyệt (Spec 140 §8e): theo ngôn ngữ của requester (`reading_in`)."""
+    return platform_message(f"computer.detail.{code}", **params)
 
 
 def _with_domain(result: Classification, current: HostDecision | None) -> Classification:
@@ -207,20 +210,20 @@ def _classify_key(text: str, focused: ElementInfo | None, current: HostDecision 
     enters = any(chord.split("+")[-1] in ("enter", "return", "kp_enter") for chord in chords)
     sensitive = _sensitive_field(focused)
     if sensitive and any(len(chord.split("+")[-1]) == 1 or chord.split("+")[-1] in ("space",) for chord in chords):
-        return Classification(HANDOFF, f"{sensitive}_field", _HANDOFF_DETAIL[sensitive], _display_name(focused))
+        return Classification(HANDOFF, f"{sensitive}_field", _detail(f"{sensitive}_field"), _display_name(focused))
     if enters and focused is not None:
         if sensitive:
             # Enter trong ô mật khẩu gửi form đăng nhập: người dùng làm (Spec 171 §3).
-            return Classification(HANDOFF, f"{sensitive}_field", _HANDOFF_DETAIL[sensitive], _display_name(focused))
+            return Classification(HANDOFF, f"{sensitive}_field", _detail(f"{sensitive}_field"), _display_name(focused))
         if focused.in_form and _mutating_form(focused) and not focused.editable:
-            return Classification(CONSEQUENTIAL, "enter_submit", "Enter gửi form", _display_name(focused))
+            return Classification(CONSEQUENTIAL, "enter_submit", _detail("enter_submit"), _display_name(focused))
         if focused.in_form and focused.form_method == "get" and not focused.editable:
             return Classification(NAVIGATE, "enter_search", "Enter gửi form tìm kiếm", _display_name(focused))
         buttons = focused.form_buttons if focused.in_form else focused.page_buttons
         if focused.editable or focused.tag == "input":
             verb = next((v for v in (consequential_verb(b) for b in buttons) if v), None)
             if verb:
-                return Classification(CONSEQUENTIAL, "enter_composer", f"Enter có thể gửi (nút “{verb}”)",
+                return Classification(CONSEQUENTIAL, "enter_composer", _detail("enter_composer", verb=verb),
                                       _display_name(focused))
     return _with_domain(Classification(INTERACT, "key", "nhấn phím", _display_name(focused)), current)
 
@@ -234,7 +237,7 @@ def _classify_dialog(args: dict, inspection: Inspection | None, *, recent_approv
     if kind == "confirm" and accept and not recent_approval:
         message = str(dialog.get("message", ""))[:120]
         if consequential_verb(message):
-            return Classification(CONSEQUENTIAL, "dialog_confirm", f"đồng ý hộp thoại “{message}”")
+            return Classification(CONSEQUENTIAL, "dialog_confirm", _detail("dialog_confirm", message=message))
     return Classification(INTERACT, "dialog", "trả lời hộp thoại")
 
 
@@ -244,7 +247,7 @@ def classify_safety_checks(checks: list[dict]) -> Classification | None:
         return None
     first = checks[0]
     detail = str(first.get("message") or first.get("code") or "safety check")[:200]
-    return Classification(CONSEQUENTIAL, "safety_check", f"kiểm tra an toàn của model: {detail}")
+    return Classification(CONSEQUENTIAL, "safety_check", _detail("safety_check", detail=detail))
 
 
 def classify_desktop_app(member: str) -> Classification:

@@ -33,10 +33,11 @@ from computer.classify import (
 )
 from computer.client import SessiondError
 from computer.desktop import DesktopDriver
-from computer.members import BROWSER_MEMBERS, DESKTOP_MEMBERS, HUMAN_MEMBERS
 from computer.devices import site_allowed, site_of
+from computer.members import BROWSER_MEMBERS, DESKTOP_MEMBERS, HUMAN_MEMBERS
 from computer.netpolicy import HostDecision, PolicyError, parse_navigation_url, url_host
 from computer.service import ComputerError, ComputerSessions, Lease, SessionKey
+from harness.runtime.messages import platform_message
 
 logger = logging.getLogger("cai.computer")
 
@@ -605,18 +606,24 @@ def _check_args(member: str, args: dict[str, Any]) -> str | None:
 
 
 def _describe(member: str, args: dict[str, Any], name: str) -> str:
+    """Bước chờ duyệt, cho câu hỏi duyệt trong hội thoại và cho model: theo ngôn ngữ của requester (Spec 140 §8e)."""
     label = f"“{name[:80]}”" if name else ""
     if member in ("navigate", "new_tab"):
-        return f"mở {str(args.get('url', ''))[:200]}"
+        return platform_message("computer.describe.open", url=str(args.get("url", ""))[:200])
     if member == "file_upload":
-        return f"tải lên {', '.join(str(item) for item in args.get('files') or [])[:200]}"
+        return platform_message("computer.describe.upload",
+                                files=", ".join(str(item) for item in args.get("files") or [])[:200])
     if member in ("key", "hold_key"):
-        return f"nhấn {str(args.get('text', ''))[:40]}" + (f" trong {label}" if label else "")
+        keys = str(args.get("text", ""))[:40]
+        return (platform_message("computer.describe.key_in", keys=keys, target=label) if label
+                else platform_message("computer.describe.key", keys=keys))
     if member in ("type", "form_input"):
-        return f"nhập vào {label or 'ô đang chọn'}"
+        return (platform_message("computer.describe.type", target=label) if label
+                else platform_message("computer.describe.type_focused"))
     if member == "handle_dialog":
-        return "xác nhận hộp thoại của trang"
-    return f"bấm {label}" if label else f"{member} trên trang"
+        return platform_message("computer.describe.dialog")
+    return (platform_message("computer.describe.click", target=label) if label
+            else platform_message("computer.describe.other", member=member))
 
 
 def _desktop_offset(args: dict[str, Any], page_point: tuple[int, int]) -> tuple[int, int]:
