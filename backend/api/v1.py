@@ -982,6 +982,7 @@ def post_decision(
         proposal_revision=receipt["proposal_revision"],
         choice=receipt["choice"],
         processing_status=receipt["processing_status"],
+        status=receipt["status"],
     )
 
 

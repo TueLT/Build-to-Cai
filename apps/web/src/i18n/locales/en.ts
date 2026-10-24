@@ -2803,7 +2803,6 @@ export const en: Translations = {
       connector: 'Connector',
       tool: 'Tool',
       remoteTool: 'Server tool',
-      server: 'Server',
       args: 'Arguments to send',
       noArgs: 'No arguments.',
       statusTitle: 'Tool call status',
