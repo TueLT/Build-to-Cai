@@ -2935,6 +2935,7 @@ export const vi = {
         truncated: 'Chỉ hiện {{shown}} / {{total}} thay đổi.',
         blocked: 'Máy chủ sẽ từ chối lời gọi này ({{code}}): {{message}}',
         unavailable: 'Không lấy được bản xem trước ({{code}}); vẫn duyệt được theo đối số bên dưới.',
+        notSupported: 'Tool này không có bản xem trước; hãy duyệt theo đối số bên dưới.',
         target: 'Vùng',
         targetGeneric: 'Đích',
         kinds: { format: 'định dạng', note: 'ghi chú', insert_rows: 'chèn dòng' },

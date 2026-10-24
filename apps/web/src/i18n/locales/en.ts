@@ -2923,6 +2923,7 @@ export const en: Translations = {
         truncated: 'Showing {{shown}} of {{total}} changes.',
         blocked: 'The server will refuse this call ({{code}}): {{message}}',
         unavailable: 'Preview unavailable ({{code}}); you can still approve based on the arguments below.',
+        notSupported: 'This tool has no preview; approve based on the arguments below.',
         target: 'Range',
         targetGeneric: 'Target',
         kinds: { format: 'format', note: 'note', insert_rows: 'insert rows' },

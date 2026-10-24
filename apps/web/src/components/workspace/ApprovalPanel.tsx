@@ -84,7 +84,7 @@ function StepAction({ action }: { action: Record<string, unknown> }) {
     const { outcome_kind: _kind, tool, ...rest } = action;
     return (
       <div>
-        <p className="font-medium">{t('approval.step.tool')}: <span className="mono">{String(tool ?? '')}</span></p>
+        <p className="font-medium">{t('approval.step.tool')}: <span className="mono break-all">{String(tool ?? '')}</span></p>
         <pre className="mt-1 whitespace-pre-wrap break-words rounded-md bg-[var(--secondary)] p-2 text-xs">
           {JSON.stringify(rest, null, 2)}
         </pre>
@@ -132,7 +132,7 @@ function PlanDetails({ plan }: { plan: PlanApproval }) {
 function StepDetails({ step }: { step: StepApprovalView }) {
   const { t } = useTranslation();
   return (
-    <dl className="grid grid-cols-[130px,1fr] gap-x-3 gap-y-2.5" aria-label={t('approval.kind.step')}>
+    <dl className="grid grid-cols-[minmax(0,130px),minmax(0,1fr)] gap-x-3 gap-y-2.5" aria-label={t('approval.kind.step')}>
       <dt className="text-[var(--muted-foreground)]">{t('approval.step.description')}</dt>
       <dd className="whitespace-pre-wrap break-words font-medium text-[var(--foreground)]">{step.description}</dd>
       <dt className="text-[var(--muted-foreground)]">{t('approval.step.reason')}</dt>
@@ -169,13 +169,14 @@ function ToolEffectDetails({ tool, args }: { tool: ToolEffect; args: Record<stri
         <span className="badge red" data-testid="tool-effect-tier">{tool.risk_tier}</span>
       </h4>
       <p className="text-xs text-[var(--muted-foreground)]">{t('approval.toolEffect.intro')}</p>
-      <dl className="grid grid-cols-[130px,1fr] gap-x-3 gap-y-1.5">
+      {/* Id connector/tool dài (vd. `google-workspace.sheets_values_batch_update`) xuống dòng thay vì tràn trên điện thoại. */}
+      <dl className="grid grid-cols-[minmax(0,130px),minmax(0,1fr)] gap-x-3 gap-y-1.5">
         <dt className="text-[var(--muted-foreground)]">{t('approval.toolEffect.connector')}</dt>
-        <dd className="mono">{tool.connector_id ?? tool.connector}</dd>
+        <dd className="mono break-all">{tool.connector_id ?? tool.connector}</dd>
         <dt className="text-[var(--muted-foreground)]">{t('approval.toolEffect.tool')}</dt>
-        <dd className="mono">{tool.tool_id}</dd>
+        <dd className="mono break-all">{tool.tool_id}</dd>
         <dt className="text-[var(--muted-foreground)]">{t('approval.toolEffect.remoteTool')}</dt>
-        <dd className="mono">{tool.remote_tool}</dd>
+        <dd className="mono break-all">{tool.remote_tool}</dd>
       </dl>
       {tool.preview && <ToolWritePreview preview={tool.preview} />}
       <div>
@@ -187,7 +188,7 @@ function ToolEffectDetails({ tool, args }: { tool: ToolEffect; args: Record<stri
             <tbody>
               {entries.map(([name, value]) => (
                 <tr key={name} className="border-t border-[var(--border)]">
-                  <th scope="row" className="py-1 pr-3 text-left font-medium mono">{name}</th>
+                  <th scope="row" className="py-1 pr-3 text-left font-medium mono break-all">{name}</th>
                   <td className="py-1 mono break-all">{JSON.stringify(value)}</td>
                 </tr>
               ))}
@@ -216,7 +217,10 @@ function ToolWritePreview({ preview }: { preview: ToolWritePreviewData }) {
   if (preview.status === 'unavailable') {
     return (
       <p className="text-xs text-[var(--muted-foreground)]" data-testid="tool-preview-unavailable">
-        {t('approval.toolEffect.preview.unavailable', { code: preview.code ?? '' })}
+        {/* Tool không có bản xem trước không phải lỗi: câu thường, không có mã. Lỗi khác giữ mã để báo hỗ trợ. */}
+        {preview.code === 'preview_not_supported'
+          ? t('approval.toolEffect.preview.notSupported')
+          : t('approval.toolEffect.preview.unavailable', { code: preview.code ?? '' })}
       </p>
     );
   }
