@@ -1,0 +1,274 @@
+{
+  "format_version": 1,
+  "rules": [
+    {
+      "agent": "web-agent",
+      "objective_contains": "J8-GUI",
+      "tool_results_count": 0,
+      "calls": [
+        {
+          "name": "browser_navigate",
+          "arguments": {
+            "url": "http://shop.localhost:8779/login"
+          }
+        }
+      ],
+      "text": "Mở trang đăng nhập của cửa hàng mẫu."
+    },
+    {
+      "agent": "web-agent",
+      "objective_contains": "J8-GUI",
+      "tool_results_count": 1,
+      "calls": [
+        {
+          "name": "browser_request_sign_in",
+          "arguments": {
+            "site": "shop.localhost",
+            "reason": "Cửa hàng mẫu cần đăng nhập trước khi gửi liên hệ."
+          }
+        }
+      ]
+    },
+    {
+      "agent": "web-agent",
+      "objective_contains": "J8-GUI",
+      "tool_results_count": 2,
+      "calls": [
+        {
+          "name": "browser_navigate",
+          "arguments": {
+            "url": "http://shop.localhost:8779/contact"
+          }
+        }
+      ],
+      "text": "Mở form liên hệ."
+    },
+    {
+      "agent": "web-agent",
+      "objective_contains": "J8-GUI",
+      "tool_results_count": 3,
+      "calls": [
+        {
+          "name": "browser_read_page",
+          "arguments": {}
+        }
+      ]
+    },
+    {
+      "agent": "web-agent",
+      "objective_contains": "J8-GUI",
+      "tool_results_count": 4,
+      "calls": [
+        {
+          "name": "browser_left_click",
+          "arguments": {
+            "target": {
+              "type": "ref",
+              "ref": "$ref:textbox \"Họ tên"
+            }
+          }
+        }
+      ],
+      "text": "Điền họ tên."
+    },
+    {
+      "agent": "web-agent",
+      "objective_contains": "J8-GUI",
+      "tool_results_count": 5,
+      "calls": [
+        {
+          "name": "browser_type",
+          "arguments": {
+            "text": "Nguyễn Văn Á"
+          }
+        }
+      ]
+    },
+    {
+      "agent": "web-agent",
+      "objective_contains": "J8-GUI",
+      "tool_results_count": 6,
+      "calls": [
+        {
+          "name": "browser_left_click",
+          "arguments": {
+            "target": {
+              "type": "ref",
+              "ref": "$ref:button \"Gửi\""
+            }
+          }
+        }
+      ],
+      "text": "Gửi form liên hệ."
+    },
+    {
+      "agent": "web-agent",
+      "objective_contains": "J8-GUI",
+      "tool_results_count": 7,
+      "outcome": {
+        "outcome_kind": "final",
+        "summary": "Đã gửi form liên hệ trên cửa hàng mẫu (J8)."
+      }
+    },
+    {
+      "agent": "web-agent",
+      "objective_contains": "J8-RIENG",
+      "tool_results_count": 0,
+      "calls": [
+        {
+          "name": "browser_navigate",
+          "arguments": {
+            "url": "http://shop.localhost:8779/login"
+          }
+        }
+      ],
+      "text": "Mở trang đăng nhập."
+    },
+    {
+      "agent": "web-agent",
+      "objective_contains": "J8-RIENG",
+      "tool_results_count": 1,
+      "calls": [
+        {
+          "name": "browser_request_sign_in",
+          "arguments": {
+            "site": "shop.localhost",
+            "reason": "Cần đăng nhập để xem tài khoản."
+          }
+        }
+      ]
+    },
+    {
+      "agent": "web-agent",
+      "objective_contains": "J8-RIENG",
+      "tool_results_count": 2,
+      "calls": [
+        {
+          "name": "browser_navigate",
+          "arguments": {
+            "url": "http://shop.localhost:8779/account"
+          }
+        }
+      ]
+    },
+    {
+      "agent": "web-agent",
+      "objective_contains": "J8-RIENG",
+      "tool_results_count": 3,
+      "outcome": {
+        "outcome_kind": "final",
+        "summary": "Đã mở trang tài khoản sau khi bạn đăng nhập."
+      }
+    },
+    {
+      "agent": "web-agent",
+      "objective_contains": "J8-NHO",
+      "tool_results_count": 0,
+      "calls": [
+        {
+          "name": "browser_navigate",
+          "arguments": {
+            "url": "http://shop.localhost:8779/account"
+          }
+        }
+      ],
+      "text": "Mở trang tài khoản."
+    },
+    {
+      "agent": "web-agent",
+      "objective_contains": "J8-NHO",
+      "tool_results_count": 1,
+      "outcome": {
+        "outcome_kind": "final",
+        "summary": "Đã mở trang tài khoản, vẫn đăng nhập."
+      }
+    },
+    {
+      "agent": "web-agent",
+      "objective_contains": "J8-HETHAN",
+      "tool_results_count": 0,
+      "calls": [
+        {
+          "name": "browser_navigate",
+          "arguments": {
+            "url": "http://shop.localhost:8779/account"
+          }
+        }
+      ],
+      "text": "Mở trang tài khoản."
+    },
+    {
+      "agent": "web-agent",
+      "objective_contains": "J8-HETHAN",
+      "tool_results_count": 1,
+      "calls": [
+        {
+          "name": "browser_navigate",
+          "arguments": {
+            "url": "http://shop.localhost:8779/login"
+          }
+        }
+      ],
+      "text": "Phiên của site đã hết hạn; mở trang đăng nhập."
+    },
+    {
+      "agent": "web-agent",
+      "objective_contains": "J8-HETHAN",
+      "tool_results_count": 2,
+      "calls": [
+        {
+          "name": "browser_request_sign_in",
+          "arguments": {
+            "site": "shop.localhost",
+            "reason": "Phiên đăng nhập của cửa hàng mẫu đã hết hạn."
+          }
+        }
+      ]
+    },
+    {
+      "agent": "web-agent",
+      "objective_contains": "J8-HETHAN",
+      "tool_results_count": 3,
+      "calls": [
+        {
+          "name": "browser_navigate",
+          "arguments": {
+            "url": "http://shop.localhost:8779/account"
+          }
+        }
+      ]
+    },
+    {
+      "agent": "web-agent",
+      "objective_contains": "J8-HETHAN",
+      "tool_results_count": 4,
+      "outcome": {
+        "outcome_kind": "final",
+        "summary": "Đã đăng nhập lại và mở trang tài khoản."
+      }
+    },
+    {
+      "agent": "web-agent",
+      "objective_contains": "J8-CHAN",
+      "tool_results_count": 0,
+      "calls": [
+        {
+          "name": "browser_navigate",
+          "arguments": {
+            "url": "http://shop.localhost:8779/"
+          }
+        }
+      ],
+      "text": "Mở cửa hàng mẫu."
+    },
+    {
+      "agent": "web-agent",
+      "objective_contains": "J8-CHAN",
+      "tool_results_count": 1,
+      "outcome": {
+        "outcome_kind": "final",
+        "summary": "Trang bị chặn theo chính sách mạng của tổ chức."
+      }
+    }
+  ]
+}

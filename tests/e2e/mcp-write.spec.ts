@@ -24,12 +24,20 @@ test('tool ghi chạy qua effect sau khi con người duyệt đúng payload', {
   const args = tool.getByRole('table', { name: t('Đối số sẽ gửi') });
   await expect(args).toContainText('"TCK-1002"');
   await expect(args).toContainText('"closed"');
+  // Người duyệt không thấy địa chỉ máy chủ connector (địa chỉ nội bộ chỉ hiện ở trang quản trị).
+  await expect(tool.getByText(t('Máy chủ'), { exact: true })).toHaveCount(0);
+  await expect(tool).not.toContainText('127.0.0.1');
+  await expect(dialog.getByTestId('approval-status')).toHaveText(tKey('labels.proposalStatus.pending'));
+  await page.screenshot({ path: test.info().outputPath('approval-card.png'), fullPage: true });
 
   await dialog.getByRole('radio', { name: new RegExp(`^${tKey('approval.choice.approve.label')}`) }).check();
   await dialog.getByRole('button', { name: t('Duyệt và cho chạy') }).click();
   await expect(dialog.getByText(t('Trạng thái gọi tool'))).toBeVisible();
   await expect(dialog.getByText(t('Tool đã chạy xong'), { exact: true })).toBeVisible();
   await expect(dialog).toContainText(`${t('Lần gọi')}:`);
+  // Thẻ trạng thái ở đầu phiếu cập nhật ngay sau quyết định.
+  await expect(dialog.getByTestId('approval-status')).toHaveText(tKey('labels.proposalStatus.approved'));
+  await page.screenshot({ path: test.info().outputPath('approval-approved.png'), fullPage: true });
   await dialog.getByRole('button', { name: t('Đóng') }).first().click();
   await expect(dialog).toBeHidden();
 

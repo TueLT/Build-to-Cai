@@ -8,7 +8,10 @@ Một điểm enforce duy nhất trong cAI (ADR 011 D14), thứ tự cố địn
    `source.read` trên nguồn của tool để kết quả được vào context (kiểm access trước context, addendum
    P-A2); deny → `status="denied"` để run chờ quyền. Sau đó phạm vi tài nguyên hiệu lực (Spec 039,
    `integrations.tool_scopes`: phạm vi của agent gọi tool theo đọc/ghi ∩ `allowed_folders` của binding); rỗng hoặc
-   thiếu khi connector bắt buộc → lỗi `scope_denied`/`scope_required`, không gọi, có audit.
+   thiếu khi connector bắt buộc → lỗi `scope_denied`/`scope_required`, không gọi, có audit. Spec 111 §6: đối số khai
+   `url_args` ở mục danh mục (URL trang cần đọc) phải đã có nguyên văn trong tin của requester, file requester đính kèm,
+   tài liệu corpus hoặc kết quả tìm kiếm của run (`url_refusal`, graph gọi trước `call_tool`); chưa có → lỗi
+   `url_not_seen`, không gọi, có audit.
 3. **Drift.** Lần gọi đầu mỗi run (`verify_manifest`): origin hiện hành phải trùng origin đã pin và
    `tools/list` phải còn tool với đúng digest `inputSchema`, không tự khai `destructiveHint`. Lệch →
    `ToolDrift` (run dừng, không gọi).
@@ -16,7 +19,9 @@ Một điểm enforce duy nhất trong cAI (ADR 011 D14), thứ tự cố địn
    trần byte (`integrations.mcp_client`).
 5. **Credential.** `auth_ref` đọc từ env lúc gọi, chỉ nằm trong header HTTP; org của Template đi trong header
    `X-Cai-Org-Id` (Spec 018) để server dùng chung chọn tài khoản của org. Binding `account: user` (Spec 032) còn
-   gửi `X-Cai-Subject-Id` = initiator của run (caller truyền `subject_id`; thiếu → fail closed `subject_missing`).
+   gửi `X-Cai-Subject-Id` = initiator của run (caller truyền `subject_id`; thiếu → fail closed `subject_missing`), và chỉ
+   khi người đó đã đồng ý cho agent của lời gọi dùng tài khoản riêng (Spec 164, `consent_of`; thiếu → `user_consent_required`,
+   không gọi server, thẻ "Cho phép").
 6. **Kết quả.** Output là dữ liệu không tin cậy, cắt theo `CAI_MCP_MAX_OUTPUT_CHARS`, thành evidence
    `source_id = mcp:<tool_id>:<call_id>` (provider `mcp`) để cite và xem qua source viewer.
 7. **Lỗi.** Timeout/không khả dụng/lỗi giao thức → `status="error"` có cấu trúc; run không chết.
@@ -51,7 +56,7 @@ import dataclasses
 import hashlib
 import json
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -62,8 +67,9 @@ from domain.payload_schema import validate_instance
 from domain.sources import mcp_source_id
 from harness.runtime.ports import ToolDrift
 from harness.runtime.types import (
-    ConnectionNeeded, Evidence, SourceRef, ToolCallError, ToolCallOutcome, ToolCallResult, ToolOption,
+    ATTACHMENT_TOOL_ID, ConnectionNeeded, Evidence, SourceRef, ToolCallError, ToolCallOutcome, ToolCallResult, ToolOption,
 )
+from harness.runtime.url_provenance import read_texts, url_seen
 from integrations.mcp_client import (
     IDEMPOTENCY_META_KEY, McpCallError, McpSettings, call_tool, check_egress, check_tool_family, check_write_allowed,
     connector_settings, directory_entry, remote_error_code, remote_error_message, resolve_server, result_text,
@@ -116,6 +122,18 @@ CONNECTION_REASONS = {
 }
 CONNECT_CARD_NOTE = ("cAI tự hiện thẻ \"Kết nối\" cho connector này ngay dưới câu trả lời: nói ngắn gọn cần kết nối "
                      "tài khoản nào để làm tiếp, không cần hướng dẫn từng bước.")
+# Spec 111 §6: câu cố định cho model; không nhắc lại URL bị từ chối (để lần gọi sau không "thấy" URL trong chính lỗi này).
+URL_NOT_SEEN_MESSAGE = ("Chỉ đọc được URL đã có nguyên văn trong tin nhắn của người dùng hoặc trong dữ liệu đã đọc ở lượt "
+                        "này (kết quả tìm kiếm, trang đã đọc, tài liệu, file); URL tự ghép hoặc thêm dữ liệu vào URL bị "
+                        "chặn để dữ liệu không rò ra ngoài. Dùng đúng URL trong kết quả tìm kiếm, hoặc nhờ người dùng gửi "
+                        "link.")
+# Spec 164: người hỏi chưa đồng ý cho agent này dùng tài khoản riêng. Câu cố định do cAI viết; model không tự xin quyền.
+CONSENT_NOTE = ("Người yêu cầu chưa cho phép agent này dùng tài khoản riêng của họ cho connector này, nên cAI không gọi "
+                "tool. cAI tự hiện thẻ \"Cho phép\" dưới câu trả lời (chỉ người yêu cầu thấy): nói ngắn gọn bạn cần dùng "
+                "tài khoản nào để làm gì; đừng thử lại tool này trong lượt này và đừng dùng tài khoản khác thay.")
+# Callback của runner (Spec 164): (run_id, agent_id, connector_id, subject_id) → đã đồng ý chưa. None = không kiểm (làm mới
+# thẻ HTML theo quyền người xem: người xem tự bấm, không có agent quyết định).
+ConsentCheck = Callable[[str, str, str, str], bool]
 USER_ACCOUNT_NOTE = ("Người yêu cầu chưa kết nối (hoặc cần kết nối lại) tài khoản riêng của mình cho connector này; "
                      "tool không bao giờ dùng tài khoản của người khác hay của tổ chức thay thế.")
 
@@ -295,7 +313,9 @@ class McpToolGateway:
     def __init__(self, template: Template, *, permits: AccessCheck, audit: Callable[[ToolCallAudit], None],
                  settings: McpSettings | None = None, environment: str | None = None, files: Any = None,
                  subject_of: Callable[[str], str | None] | None = None, memos: Any = None,
-                 connection_org: str | None = None) -> None:
+                 connection_org: str | None = None,
+                 requester_texts: Callable[[str], Sequence[str]] | None = None,
+                 consent_of: ConsentCheck | None = None) -> None:
         self._template = template
         # Spec 087 §8: org gửi lên server MCP (`X-Cai-Org-Id`) là org gốc; space dùng tài khoản của org cha.
         self._connection_org = connection_org or template.org_id
@@ -309,10 +329,24 @@ class McpToolGateway:
         self._subject_of = subject_of
         # Spec 052 B2: kho memo trong một request (`persistence.tool_memos.PgToolMemos`); None = không tái dùng.
         self._memos = memos
+        # Spec 111 §6: run_id → chữ do người viết của request gốc (tin requester, objective run gốc); None = không có.
+        self._requester_texts = requester_texts
+        # Spec 164: đồng ý của subject cho agent dùng tài khoản riêng; None = không kiểm.
+        self._consent_of = consent_of
         self._bindings = {tool.tool_id: tool for tool in template.tools if tool.connector == "mcp"}
         self._manifests = {manifest.tool_id: manifest for manifest in template.tool_manifests}
         self._agents = {agent.member_id: agent for agent in template.agents}
         self._effects = {effect.effect_type: effect for effect in template.effects}
+
+    def _consent_needed(self, params: McpParams, connector_id: str, agent_id: str) -> ConnectionNeeded:
+        try:
+            entry = directory_entry(params)
+        except McpCallError:
+            entry = None
+        agent = self._agents.get(agent_id)
+        return ConnectionNeeded(connector_id=connector_id, connector_name=entry.name if entry is not None else None,
+                                account="user", reason="consent", agent_id=agent_id,
+                                agent_name=agent.display_name if agent is not None else None)
 
     def _params(self, tool_id: str) -> McpParams | None:
         binding = self._bindings.get(tool_id)
@@ -387,6 +421,64 @@ class McpToolGateway:
         if outcome.drift is not None:
             raise ToolDrift(f"tool_drift: {outcome.drift}")
         return outcome.result
+
+    def url_refusal(self, request: ToolCallOutcome, *, run_id: str, agent_id: str,
+                    results: Callable[[], Sequence[Mapping[str, Any]]]) -> ToolCallResult | None:
+        """Spec 111 §6: lời gọi tool đọc có đối số `url_args` (mục danh mục) với URL chưa có nguyên văn trong tin của
+        requester lẫn trong nguồn link tin được của run (`results`: kết quả tool + tài liệu của run, dạng JSON; lọc bằng
+        `_url_source`) → kết quả lỗi `url_not_seen` (đã audit, không gọi server). None = tool không khai `url_args`, hoặc
+        mọi URL đã thấy; binding sai để `call_tool` báo."""
+        params = self._params(request.tool_id)
+        if params is None or params.writes:
+            return None
+        try:
+            entry = directory_entry(params)
+        except McpCallError:
+            return None  # `call_tool` báo config_error, không gọi server
+        urls = [value.strip() for name in (entry.url_args if entry is not None else ())
+                if isinstance(value := request.args.get(name), str) and value.strip()]
+        texts: list[str] | None = None
+        said: list[str] | None = None
+        for url in urls:
+            texts = read_texts([item for item in results() if self._url_source(item)]) if texts is None else texts
+            if url_seen(url, texts):
+                continue
+            if said is None:
+                said = list(self._requester_texts(run_id)) if self._requester_texts is not None else []
+            if url_seen(url, said):
+                continue
+            manifest = self._manifests.get(request.tool_id)
+            call_id = uuid4().hex
+            self._audit(ToolCallAudit(
+                run_id=run_id, agent_id=agent_id, tool_id=request.tool_id, call_id=call_id, connector="mcp",
+                server_origin=manifest.server_origin if manifest else "",
+                args_digest=content_digest(normalize_args(manifest.input_schema if manifest else None, request.args)),
+                decision="deny", result="url_not_seen", duration_ms=0))
+            return ToolCallResult(tool_id=request.tool_id, call_id=call_id, status="error",
+                                  error=ToolCallError(code="url_not_seen", message=URL_NOT_SEEN_MESSAGE))
+        return None
+
+    def _url_source(self, result: Mapping[str, Any]) -> bool:
+        """Kết quả có được làm nguồn link không (Spec 111 §6): file requester đính kèm, tài liệu corpus (admin quản lý) và
+        kết quả tool **tìm kiếm** của mục khai `url_args` (tool của mục không nhận đối số URL, như `web_search`). Không tính
+        trang đã đọc bằng chính tool mở URL (trang của kẻ xấu đưa sẵn hàng loạt link để model chọn từng ký tự dữ liệu —
+        lỗ Anthropic đã đóng cho `web_fetch` 07/2026), kết quả connector khác (bình luận, ticket, ô Sheet có thể do người
+        ngoài viết), output sandbox, file/memory do agent lưu."""
+        tool_id = result.get("tool_id")
+        if tool_id is None:
+            return "query_id" in result  # `KnowledgeResult`
+        if tool_id == ATTACHMENT_TOOL_ID:
+            return True
+        params = self._params(str(tool_id))
+        manifest = self._manifests.get(str(tool_id))
+        if params is None or manifest is None:
+            return False
+        try:
+            entry = directory_entry(params)
+        except McpCallError:
+            return False
+        properties = (manifest.input_schema or {}).get("properties") or {}
+        return entry is not None and bool(entry.url_args) and not set(entry.url_args) & set(properties)
 
     def call_write_tool(self, tool_id: str, args: dict[str, Any], *, run_id: str, agent_id: str, scope_ref: str,
                         effect_key: str) -> GateOutcome:
@@ -561,6 +653,13 @@ class McpToolGateway:
             if not subject_id:
                 return failed("subject_missing", "tool cá nhân cần người dùng đã kết nối tài khoản của mình; run "
                                                  "không tra được subject (X-Cai-Subject-Id)")
+            # Spec 164 §2: chưa đồng ý cho agent này → không gọi server, thẻ "Cho phép" cho người hỏi.
+            connector_id = params.directory_id
+            if (self._consent_of is not None and connector_id is not None
+                    and not self._consent_of(run_id, agent_id, connector_id, subject_id)):
+                return failed("user_consent_required", "người yêu cầu chưa cho phép agent này dùng tài khoản riêng của "
+                                                       "họ cho connector này", limitations=[CONSENT_NOTE],
+                              connection=self._consent_needed(params, connector_id, agent_id))
         try:
             scope = call_scope(self._template, agent_id, params)
         except ScopeDenied as denied:

@@ -115,3 +115,19 @@ def test_parse_uses_response_format_json_schema():
     assert response.output_parsed == Summary(lines=["FIXTURE"])
     assert script.sent[0].body["response_format"]["type"] == "json_schema"
     assert script.sent[0].body["response_format"]["json_schema"]["name"] == "Summary"
+
+
+def test_computer_screenshots_follow_the_tool_messages_as_one_user_message():
+    # Spec 170 §7: message `tool` chỉ mang chữ; ảnh của lô đi trong message user ngay sau dãy message `tool`.
+    shot = {"type": "input_image", "detail": "auto", "image_url": "data:image/jpeg;base64,QUJD"}
+    items = [user("a"),
+             {"type": "function_call", "call_id": "c1", "name": "browser_screenshot", "arguments": "{}"},
+             {"type": "function_call", "call_id": "c2", "name": "browser_read_page", "arguments": "{}"},
+             {"type": "function_call_output", "call_id": "c1",
+              "output": [{"type": "input_text", "text": '{"status": "ok"}'}, shot]},
+             {"type": "function_call_output", "call_id": "c2", "output": '{"status": "ok"}'}]
+    messages = to_messages(None, items)
+    assert [message["role"] for message in messages] == ["user", "assistant", "tool", "tool", "user"]
+    assert messages[2]["content"] == '{"status": "ok"}'
+    assert messages[4]["content"] == [{"type": "text", "text": "Ảnh của kết quả c1:"},
+                                      {"type": "image_url", "image_url": {"url": shot["image_url"]}}]

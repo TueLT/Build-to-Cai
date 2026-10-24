@@ -251,6 +251,61 @@ def tree_reserve_from_env() -> tuple[int, int]:
     return steps, tokens
 
 
+# --- Trần riêng của agent và agent dùng máy tính (Spec 170 §13) ---
+
+# Mỗi thao tác trên trình duyệt/desktop thường là một lượt model, nên trần chung (16 lượt) dừng agent sau ~16 thao tác dù
+# Spec 172 cho 300 thao tác mỗi run. Mặc định máy tính đủ cho việc nhiều trang (mở, đọc, điền vài form, gửi: 20–60 lượt);
+# trần platform cho phép Template nâng tới ~2,5 thao tác mỗi lượt của 300 thao tác. Token theo ~25k vào mỗi lượt (cây trang
+# rút gọn + ảnh chụp, phần lớn đã cache); thời gian theo ~15–30 giây mỗi lượt (model + thao tác + mở máy).
+DEFAULT_AGENT_MAX_MODEL_STEPS_CEILING = 120
+DEFAULT_AGENT_MAX_TOKENS_CEILING = 3_000_000
+DEFAULT_AGENT_MAX_SECONDS_CEILING = 3600
+DEFAULT_COMPUTER_RUN_MAX_MODEL_STEPS = 80
+DEFAULT_COMPUTER_RUN_MAX_TOKENS = 2_000_000
+
+
+@dataclass(frozen=True)
+class AgentLimitCeilings:
+    """Trần platform cho `budget` của agent và trần một run mặc định của agent có tool máy tính (Spec 170 §13)."""
+
+    steps: int = DEFAULT_AGENT_MAX_MODEL_STEPS_CEILING
+    tokens: int = DEFAULT_AGENT_MAX_TOKENS_CEILING
+    seconds: int = DEFAULT_AGENT_MAX_SECONDS_CEILING
+    computer_steps: int = DEFAULT_COMPUTER_RUN_MAX_MODEL_STEPS
+    computer_tokens: int = DEFAULT_COMPUTER_RUN_MAX_TOKENS
+
+
+def agent_limit_ceilings_from_env() -> AgentLimitCeilings:
+    """`CAI_AGENT_MAX_MODEL_STEPS_CEILING` / `CAI_AGENT_MAX_TOKENS_CEILING`: `budget` của agent trong Template nâng hoặc hạ
+    trần một run tới tối đa mức này; `CAI_AGENT_MAX_SECONDS_CEILING`: thời gian cây tối đa khi cây có agent như vậy.
+    `CAI_COMPUTER_RUN_MAX_MODEL_STEPS` / `CAI_COMPUTER_RUN_MAX_TOKENS`: trần một run của agent có tool `browser` hoặc
+    `computer` mà không khai `budget`. Trần platform không nhỏ hơn trần chung; mặc định máy tính không vượt trần platform."""
+    run_steps, _ = run_budgets_from_env()
+    run_tokens, _, tree_seconds = token_time_budgets_from_env()
+    limits = AgentLimitCeilings(
+        steps=positive_number("CAI_AGENT_MAX_MODEL_STEPS_CEILING", integer=True,
+                              default=str(DEFAULT_AGENT_MAX_MODEL_STEPS_CEILING)),
+        tokens=positive_number("CAI_AGENT_MAX_TOKENS_CEILING", integer=True, default=str(DEFAULT_AGENT_MAX_TOKENS_CEILING)),
+        seconds=positive_number("CAI_AGENT_MAX_SECONDS_CEILING", integer=True,
+                                default=str(DEFAULT_AGENT_MAX_SECONDS_CEILING)),
+        computer_steps=positive_number("CAI_COMPUTER_RUN_MAX_MODEL_STEPS", integer=True,
+                                       default=str(DEFAULT_COMPUTER_RUN_MAX_MODEL_STEPS)),
+        computer_tokens=positive_number("CAI_COMPUTER_RUN_MAX_TOKENS", integer=True,
+                                        default=str(DEFAULT_COMPUTER_RUN_MAX_TOKENS)))
+    for ceiling, shared, names in ((limits.steps, run_steps, "CAI_AGENT_MAX_MODEL_STEPS_CEILING/CAI_RUN_MAX_MODEL_STEPS"),
+                                   (limits.tokens, run_tokens, "CAI_AGENT_MAX_TOKENS_CEILING/CAI_RUN_MAX_TOKENS"),
+                                   (limits.seconds, tree_seconds,
+                                    "CAI_AGENT_MAX_SECONDS_CEILING/CAI_RUN_TREE_MAX_SECONDS")):
+        if ceiling < shared:
+            first, second = names.split("/")
+            raise ConfigurationError(f"{first} không được nhỏ hơn {second}")
+    if limits.computer_steps > limits.steps:
+        raise ConfigurationError("CAI_COMPUTER_RUN_MAX_MODEL_STEPS không được vượt CAI_AGENT_MAX_MODEL_STEPS_CEILING")
+    if limits.computer_tokens > limits.tokens:
+        raise ConfigurationError("CAI_COMPUTER_RUN_MAX_TOKENS không được vượt CAI_AGENT_MAX_TOKENS_CEILING")
+    return limits
+
+
 # --- Context gọn và trọng số token cache (Spec 041) ---
 
 # Giá đọc cache / giá token vào thường của model trong `configs/models.json` (GPT-5.6: 0,1×, tài liệu prompt caching
@@ -908,3 +963,106 @@ def org_export_retention_days() -> int:
     """`CAI_ORG_EXPORT_RETENTION_DAYS` (mặc định 7, 1–30): số ngày tải được một bản xuất dữ liệu trước khi archive bị xóa
     (Spec 113 §2). Sai → từ chối khởi động (ADR 007)."""
     return _bounded_int(ORG_EXPORT_RETENTION_ENV, DEFAULT_ORG_EXPORT_RETENTION_DAYS, ORG_EXPORT_RETENTION_CEILING)
+
+
+ORG_DELETION_GRACE_ENV = "CAI_ORG_DELETION_GRACE_DAYS"
+DEFAULT_ORG_DELETION_GRACE_DAYS = 14
+ORG_DELETION_GRACE_CEILING = 30
+
+
+def org_deletion_grace_days() -> int:
+    """`CAI_ORG_DELETION_GRACE_DAYS` (mặc định 14, 1–30): số ngày ân hạn từ lúc lên lịch xóa tổ chức tới lúc job xóa vĩnh
+    viễn (Spec 113 §3.1). Sai → từ chối khởi động (ADR 007)."""
+    return _bounded_int(ORG_DELETION_GRACE_ENV, DEFAULT_ORG_DELETION_GRACE_DAYS, ORG_DELETION_GRACE_CEILING)
+
+
+# --- Thông báo ngoài app: web push và email (Spec 168) ---
+
+VAPID_PUBLIC_KEY_ENV = "CAI_VAPID_PUBLIC_KEY"
+VAPID_PRIVATE_KEY_ENV = "CAI_VAPID_PRIVATE_KEY"
+VAPID_SUBJECT_ENV = "CAI_VAPID_SUBJECT"
+PUSH_ALLOWED_HOSTS_ENV = "CAI_PUSH_ALLOWED_HOSTS"
+# Dịch vụ push của Chrome/Android, Firefox, Safari/iOS, Edge (Spec 168 §4); `*.` = mọi host con.
+DEFAULT_PUSH_ALLOWED_HOSTS = ("fcm.googleapis.com", "updates.push.services.mozilla.com", "*.push.apple.com",
+                              "*.notify.windows.com")
+NOTIFY_PUSH_DELAY_ENV = "CAI_NOTIFY_PUSH_DELAY_SECONDS"
+NOTIFY_EMAIL_DELAY_ENV = "CAI_NOTIFY_EMAIL_DELAY_SECONDS"
+# Đang dùng cAI ở thiết bị khác thì push đợi 3 phút; email khi 15 phút vẫn chưa đọc (Spec 168 §3).
+DEFAULT_NOTIFY_PUSH_DELAY_SECONDS = 180
+DEFAULT_NOTIFY_EMAIL_DELAY_SECONDS = 900
+NOTIFY_PUSH_DELAY_CEILING = 3600
+NOTIFY_EMAIL_DELAY_CEILING = 6 * 3600
+APP_BASE_URL_ENV = "CAI_APP_BASE_URL"
+_HOST_PATTERN = re.compile(r"^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$")
+
+
+@dataclass(frozen=True)
+class WebPushSettings:
+    """Khóa VAPID (RFC 8292) của deployment: `public_key` là điểm P-256 không nén, `private_key` là số bí mật 32 byte, cả
+    hai base64url. `private_key` là secret: không log, không đưa vào lỗi/response."""
+
+    public_key: str
+    private_key: str = field(repr=False)
+    subject: str
+    allowed_hosts: tuple[str, ...]
+
+
+def push_allowed_hosts() -> tuple[str, ...]:
+    """`CAI_PUSH_ALLOWED_HOSTS` (phẩy ngăn cách; trống = bốn dịch vụ push lớn): host endpoint push được nhận và được gọi
+    tới, để server không POST tới URL tùy ý (SSRF). Sai dạng → từ chối khởi động."""
+    raw = os.environ.get(PUSH_ALLOWED_HOSTS_ENV, "").strip()
+    if not raw:
+        return DEFAULT_PUSH_ALLOWED_HOSTS
+    hosts = tuple(item.strip().lower() for item in raw.split(",") if item.strip())
+    if not hosts or any(not _HOST_PATTERN.match(host) for host in hosts):
+        raise ConfigurationError(f"{PUSH_ALLOWED_HOSTS_ENV} phải là danh sách host, phẩy ngăn cách (`*.` cho host con)")
+    return hosts
+
+
+def web_push_settings() -> WebPushSettings | None:
+    """None = web push tắt (không đặt khóa VAPID): API báo `enabled: false`, web ẩn phần thiết bị. Đặt một nửa, khóa sai
+    dạng, khóa công khai không khớp khóa bí mật, hoặc `CAI_VAPID_SUBJECT` không phải `mailto:`/`https://` → từ chối khởi
+    động (ADR 007). Tạo cặp khóa: `python -m notify vapid-keys`."""
+    public = os.environ.get(VAPID_PUBLIC_KEY_ENV, "").strip()
+    private = os.environ.get(VAPID_PRIVATE_KEY_ENV, "").strip()
+    if not public and not private:
+        return None
+    if not (public and private):
+        raise ConfigurationError(f"cần đặt cả {VAPID_PUBLIC_KEY_ENV} và {VAPID_PRIVATE_KEY_ENV}")
+    from notify.push import check_vapid_keys  # cryptography chỉ nạp khi bật push
+
+    check_vapid_keys(public, private)
+    subject = os.environ.get(VAPID_SUBJECT_ENV, "").strip()
+    if not (subject.startswith("mailto:") and "@" in subject) and not subject.startswith("https://"):
+        raise ConfigurationError(f"{VAPID_SUBJECT_ENV} phải là mailto:<email> hoặc https://<trang liên hệ>")
+    return WebPushSettings(public_key=public, private_key=private, subject=subject, allowed_hosts=push_allowed_hosts())
+
+
+def notify_push_delay_seconds() -> int:
+    """`CAI_NOTIFY_PUSH_DELAY_SECONDS` (mặc định 180, tối đa 3600): người nhận đang dùng cAI ở thiết bị khác thì push đợi
+    chừng này kể từ lúc tạo thông báo, và chỉ gửi nếu vẫn chưa đọc."""
+    return _bounded_int(NOTIFY_PUSH_DELAY_ENV, DEFAULT_NOTIFY_PUSH_DELAY_SECONDS, NOTIFY_PUSH_DELAY_CEILING)
+
+
+def notify_email_delay_seconds() -> int:
+    """`CAI_NOTIFY_EMAIL_DELAY_SECONDS` (mặc định 900, tối đa 6 giờ): email chỉ đi khi thông báo đã tạo chừng này mà vẫn
+    chưa đọc."""
+    return _bounded_int(NOTIFY_EMAIL_DELAY_ENV, DEFAULT_NOTIFY_EMAIL_DELAY_SECONDS, NOTIFY_EMAIL_DELAY_CEILING)
+
+
+def app_base_url() -> str:
+    """Origin của web để dựng link trong email (`CAI_APP_BASE_URL`, vd `https://cai.hcao.site`). Trống → origin của
+    `CAI_GOOGLE_SIGNIN_REDIRECT_URI` (cùng origin với web), không có thì `http://localhost:5173`. Phải là URL http(s)
+    tuyệt đối không path/query; `http` chỉ ở local/test."""
+    raw = os.environ.get(APP_BASE_URL_ENV, "").strip().rstrip("/")
+    source = APP_BASE_URL_ENV
+    if not raw:
+        source = GOOGLE_SIGNIN_REDIRECT_URI_ENV
+        parts = urlsplit(os.environ.get(GOOGLE_SIGNIN_REDIRECT_URI_ENV, "").strip() or DEFAULT_GOOGLE_SIGNIN_REDIRECT_URI)
+        raw = f"{parts.scheme}://{parts.netloc}"
+    parts = urlsplit(raw)
+    if parts.scheme not in {"http", "https"} or not parts.netloc or parts.path or parts.query or parts.fragment:
+        raise ConfigurationError(f"{source} phải là origin http(s) tuyệt đối (vd https://cai.example.com)")
+    if parts.scheme == "http" and deployment_environment() not in {"local", "test"}:
+        raise ConfigurationError(f"{source} phải là https ngoài CAI_ENV local/test")
+    return f"{parts.scheme}://{parts.netloc}"

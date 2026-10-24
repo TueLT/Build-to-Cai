@@ -106,3 +106,27 @@ test('tự tạo tổ chức: chọn Template khởi đầu', { tag: ['@goal:H2'
   await expect(page).toHaveURL(/\/login/);
   expect(sent).toEqual({ org_name: 'Tiệm Nội Dung', display_name: 'Lan', template: 'content_team' });
 });
+
+/**
+ * Quy ước của Template trong danh mục (TP-4, `docs/guides/template-guide.md`), phần người dùng thấy trước khi thêm: agent có
+ * việc đầu tiên nên thử (cũng là gợi ý ở hội thoại trống, `ux-onboarding.spec.ts`), việc tự chạy ghi rõ bắt đầu tắt (cơ chế
+ * ở `routines-v2.spec.ts`, RT-6). `test_library_catalog` chặn mục danh mục có agent không có gợi ý nào.
+ */
+test('thư viện: việc đầu tiên nên thử và việc tự chạy bắt đầu tắt', { tag: ['@goal:H2', '@ns:TP-4'] }, async ({ page }, testInfo) => {
+  await signIn(page, ADMIN);
+  await page.goto('/library/catalog/starter');
+  await expect(page.getByRole('heading', { level: 1, name: 'Khởi đầu với trợ lý quản trị' })).toBeVisible();
+  const team = page.getByRole('region', { name: 'Đội agent' });
+  await expect(team.getByRole('heading', { name: 'Việc đầu tiên nên thử' })).toBeVisible();
+  await expect(team).toContainText('Dựng tổ chức của tôi từ đầu');
+  await expect(page.getByRole('region', { name: 'Việc tự chạy' })).toContainText('Không có.');
+  await page.screenshot({ path: testInfo.outputPath('library-first-tasks.png') });
+
+  await page.goto('/library/catalog/green_sm_fleet');
+  await expect(page.getByRole('heading', { level: 1, name: 'Quản lý đội xe (mẫu Green SM)' })).toBeVisible();
+  const routines = page.getByRole('region', { name: 'Việc tự chạy' });
+  await expect(routines).toContainText('Việc tự chạy của Template bắt đầu tắt khi thêm vào tổ chức; chỉ chạy khi bạn bật.');
+  await expect(routines.getByText('Bắt đầu tắt', { exact: true })).toHaveCount(3);
+  await routines.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath('library-routines-start-off.png') });
+});

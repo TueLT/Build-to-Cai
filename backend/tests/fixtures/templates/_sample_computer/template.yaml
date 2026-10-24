@@ -1,0 +1,9 @@
+# Template test cho máy tính của agent (Spec 170–172, journey J8): chỉ dùng cho E2E/dev, không trình diễn. Agent có
+# trình duyệt riêng; site fixture tổng hợp chạy trên loopback (tools/e2e/computer_site.py). Tách khỏi các mẫu khác để
+# chính sách mạng và đặt lại máy của org không ảnh hưởng test khác.
+format_version: 3
+template_id: _sample_computer
+name: Mẫu máy tính của agent (test)
+description: >-
+  Một agent có trình duyệt riêng làm việc trên site mẫu không có API: người xem trực tiếp, tiếp quản để đăng nhập, trả
+  quyền và duyệt bước gửi form. Quản trị org chỉnh chính sách mạng và đặt lại máy tính của agent.

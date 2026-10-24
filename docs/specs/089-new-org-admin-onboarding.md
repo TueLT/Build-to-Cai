@@ -162,6 +162,9 @@ npm run org:create -- --org <org_id> --name "<tên org>" --admin <principal_id> 
 
 ### 3. Drive qua tài khoản Google của admin
 
+> [Spec 163](163-admin-assistant-org-drive.md) đảo quyết định không gắn sẵn `drive_*` của org dưới đây: Template khởi đầu
+> bind sẵn Drive của tổ chức cho trợ lý, với mục phạm vi `unrestricted` (hai lý do bên dưới không còn chặn).
+
 - Trợ lý dùng họ `personal_drive_*` của connector `google-personal`: server dùng token của **người đang chat**, không bao giờ
   dùng tài khoản org (`configs/environments/local/mcp-directory.yaml`). Chỉ người giữ `org-admin` chạy được trợ lý, nên trợ
   lý chỉ đọc được những gì admin đọc được trên Drive.

@@ -18,6 +18,7 @@ from template.loader import template_digest
 from tests.template_fixtures import load_template_dir
 from template.runtime import TemplateAgentRegistry
 from tests.template_fixtures import FIXTURE_TEMPLATES
+from tests.stream_support import StreamViaCall
 
 REPO = Path(__file__).resolve().parents[3]
 ORCH, ANALYST, READER = "sample-orchestrator", "stock-analyst", "policy-reader"
@@ -32,7 +33,7 @@ def registry():
                                  active_agent_ids={agent.member_id for agent in template.agents})
 
 
-class FakeResponses:
+class FakeResponses(StreamViaCall):
     """Client giả: ghi lại tham số gọi và trả về decision dựng sẵn."""
 
     def __init__(self, decision, error: Exception | None = None):
@@ -316,9 +317,6 @@ def test_reasoning_effort_from_catalog_is_sent_and_dropped_once_rejected(tmp_pat
                                       "model.", response=httpx.Response(400, request=httpx.Request(
                                           "POST", "https://example.invalid")), body=None)
             return super().parse(**kwargs)
-
-        def stream(self, **kwargs):
-            raise AssertionError("không stream khi không xin tóm tắt")
 
     responses = Responses(decision(summary="ok"))
     port = OpenAIModelPort(FakeClient(responses), registry, max_output_tokens=10, request_timeout_seconds=1)

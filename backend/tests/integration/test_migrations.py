@@ -793,8 +793,8 @@ def _artifact_template(tmp_path):
                      encoding="utf-8")
     agent = directory / "agents" / "sample-orchestrator.yaml"
     agent.write_text(agent.read_text(encoding="utf-8").replace(
-        "routine_delete]",
-        "routine_delete, artifact_render]\nskills: [rendering-artifacts]"), encoding="utf-8")
+        "files_save]",
+        "files_save, artifact_render]\nskills: [rendering-artifacts]"), encoding="utf-8")
     (directory / "skills" / "rendering-artifacts").mkdir()
     (directory / "skills" / "rendering-artifacts" / "SKILL.md").write_text(
         "---\nskill_id: rendering-artifacts\nname: Dựng artifact\ndescription: Dùng khi cần hiện số liệu thành artifact\n"
@@ -1146,3 +1146,34 @@ def test_0077_conversation_title(engine, alembic_config):
         command.upgrade(alembic_config, "head")
     with engine.connect() as conn:
         assert columns(conn) == {"title"}
+
+
+def test_0092_agent_computer_tables(engine, alembic_config):
+    """0092 (Spec 170–172) thêm năm bảng `computer_*`; một khóa phiên chỉ có một phiên sống; hạ cấp xoá bảng."""
+    names = ("computer_sessions", "computer_profiles", "computer_actions", "computer_saved_logins", "computer_policies")
+
+    def tables(conn) -> set[str]:
+        return set(conn.execute(text("SELECT table_name FROM information_schema.tables WHERE table_name LIKE"
+                                     " 'computer_%'")).scalars())
+
+    with engine.begin() as conn:
+        assert tables(conn) >= set(names)
+        conn.execute(text("INSERT INTO principals (org_id, principal_id, kind, display_name) VALUES"
+                          " ('org-mig76', 'user-mig76', 'user', 'U') ON CONFLICT DO NOTHING"))
+        row = ("INSERT INTO computer_sessions (session_id, org_id, agent_id, principal_id, kind, backend, status,"
+               " viewport_width, viewport_height, expires_at) VALUES (:id, 'org-mig76', 'a', 'user-mig76', 'browser',"
+               " 'local', :status, 1280, 800, now())")
+        conn.execute(text(row), {"id": "cs-1", "status": "ended"})
+        conn.execute(text(row), {"id": "cs-2", "status": "ready"})
+    with pytest.raises(DBAPIError), engine.begin() as conn:
+        conn.execute(text(row), {"id": "cs-3", "status": "starting"})
+    with engine.begin() as conn:
+        conn.execute(text("DELETE FROM computer_sessions WHERE org_id = 'org-mig76'"))
+    command.downgrade(alembic_config, "0094")
+    try:
+        with engine.connect() as conn:
+            assert not tables(conn) & set(names)
+    finally:
+        command.upgrade(alembic_config, "head")
+    with engine.connect() as conn:
+        assert tables(conn) >= set(names)

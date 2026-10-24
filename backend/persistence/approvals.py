@@ -15,7 +15,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from domain.canonical import content_digest, proposal_content_digest
 from governance.approvals.records import ProposalRecord, ProposalStatus
 from persistence.lease_fence import check_in
-from persistence.schema import decisions, notifications, proposals
+from persistence.schema import decisions, notifications, proposals, runs
 from persistence.notifications import next_notification_sequence
 from persistence.audit import append_audit
 from persistence.outbox import append_event
@@ -129,10 +129,13 @@ class PgApprovalStore:
                 # Chỉ tạo một notification cho mỗi revision mới, cùng transaction với proposal.
                 notification_id = f"ntf_{uuid.uuid4().hex}"
                 sequence = next_notification_sequence(conn, org_id, approver_ref)
+                # Spec 168 §6: agent của run đề xuất (công tắc thông báo theo agent).
+                agent_id = conn.execute(select(runs.c.agent_id).where(
+                    runs.c.org_id == org_id, runs.c.run_id == run_id)).scalar_one_or_none()
                 conn.execute(insert(notifications).values(
                     notification_id=notification_id, org_id=org_id, recipient_id=approver_ref,
                     sequence=sequence, kind="approval.requested", target_ref=proposal_id,
-                    summary=approval_summary(payload, revision),
+                    summary=approval_summary(payload, revision), source_agent_id=agent_id,
                 ))
                 append_event(conn, org_id=org_id, aggregate_type="notification",
                     aggregate_id=notification_id, event_type="notification.created",

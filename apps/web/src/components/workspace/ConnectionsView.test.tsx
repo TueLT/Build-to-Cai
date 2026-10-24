@@ -574,6 +574,40 @@ describe('ConnectionsView — tool ghi của Google (Spec 023)', () => {
   });
 });
 
+describe('ConnectionsView — thêm tool cho connector đã bật (Spec 163 §3)', () => {
+  it('đã bật và đã kết nối: Thêm tool mở xem trước, tool đã bật được đánh dấu và khóa, chỉ gửi tool mới', async () => {
+    const preview = { ...PREVIEW, enabled: true, tools: [
+      { ...PREVIEW.tools[0], bindable: false, reason: 'already_enabled' },
+      { ...PREVIEW.tools[1] },
+    ] };
+    const stub = stubFetch((url, init) => {
+      if (url.endsWith('/api/v1/connectors')) return jsonResponse(listingWith(googleWith({ status: 'connected', email: EMAIL }, true)));
+      if (url.includes('/connectors/google-workspace/tools')) return jsonResponse(preview);
+      return handler(url, init);
+    });
+    renderWithToaster(<ConnectionsView devUser={ADMIN} />);
+    const details = await openDetails(await screen.findByRole('region', { name: 'Google Drive và Sheets' }), 'Google Drive và Sheets');
+    fireEvent.click(within(details).getByRole('button', { name: 'Thêm tool' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Thêm tool cho Google Drive và Sheets' });
+    const enabled = await within(dialog).findByRole('checkbox', { name: 'drive_read' });
+    expect(enabled).toBeChecked();
+    expect(enabled).toBeDisabled();
+    expect(dialog).toHaveTextContent('đã bật');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Thêm tool đã chọn' }));
+    expect(await toasts().findByText('Đã lưu Template version 5.')).toBeInTheDocument();
+    expect(stub.callsTo('/connectors/google-workspace/enable')[0].body).toMatchObject({ tools: ['drive_search'] });
+  });
+
+  it('agent khai không giới hạn thư mục: chi tiết nói rõ thay vì "đọc: không"', async () => {
+    const google = { ...googleWith({ status: 'connected', email: EMAIL }, true), scope_kind: 'folders', scope_required: false,
+      agent_scopes: [{ agent_id: 'admin-assistant', read: [], write: [], unrestricted: true }] };
+    stubFetch((url, init) => url.endsWith('/api/v1/connectors') ? jsonResponse(listingWith(google)) : handler(url, init));
+    renderWithToaster(<ConnectionsView devUser={ADMIN} />);
+    const details = await openDetails(await discover('Google Drive và Sheets'), 'Google Drive và Sheets');
+    expect(details).toHaveTextContent('admin-assistant — không giới hạn thư mục (khai trong Template)');
+  });
+});
+
 describe('ConnectionsView — phạm vi theo agent (Spec 039)', () => {
   it('chi tiết liệt kê phạm vi đọc/ghi của từng agent; tool khai một lần dùng chung', async () => {
     const google = { ...googleWith({ status: 'connected', email: EMAIL }, true),

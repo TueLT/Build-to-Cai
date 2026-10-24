@@ -34,6 +34,8 @@ const NS_TAG = /@ns:([A-Z]{2}-\d+)/g;
 const E2E_CONFIGS = [
   { config: null, report: 'playwright.json' },
   { config: 'playwright.failover.config.ts', report: 'playwright-failover.json' },
+  // E5 (Spec 140 D16): bản build production qua `vite preview`.
+  { config: 'playwright.perf.config.ts', report: 'playwright-perf.json' },
 ];
 // pytest: 0 pass, 1 có test hỏng, 5 không có test nào được chọn; mã khác là lỗi của chính lần chạy (collect, cấu hình).
 const PYTEST_OK_EXIT = new Set([0, 1, 5]);

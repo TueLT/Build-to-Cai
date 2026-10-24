@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
-import { Activity, BookOpen, Copy, ExternalLink, Keyboard, MessageSquareHeart } from 'lucide';
+import { Activity, BookOpen, Copy, Download, ExternalLink, Keyboard, MessageSquareHeart } from 'lucide';
 import { getAuthConfig, type AuthConfigView } from '../../api/client';
 import { BUILD, browserSummary, supportInfo } from '../../lib/buildInfo';
+import { installPlatform, promptInstall, useInstallState } from '../../lib/install';
 import { MorphIcon } from '../common/MorphIcon';
 import { toastSuccess, toastWarning } from '../common/Toaster';
 
@@ -14,8 +15,9 @@ const CARD = 'rounded-xl border border-[var(--border)] bg-[var(--background)]';
 const SECTION_HEADING = 'text-sm font-semibold';
 
 /**
- * Trang Trợ giúp `/help` (Spec 140 §7, D13; check E6; north-star ER-2, ER-3): bài hướng dẫn ngắn, gửi góp ý, link trang
- * trạng thái hệ thống khi deployment cấu hình (`CAI_STATUS_PAGE_URL`), và thông tin phiên bản chép được để gửi hỗ trợ.
+ * Trang Trợ giúp `/help` (Spec 140 §7, D13; check E6; north-star ER-2, ER-3, MO-2): bài hướng dẫn ngắn, cài cAI như ứng
+ * dụng (§8d), gửi góp ý, link trang trạng thái hệ thống khi deployment cấu hình (`CAI_STATUS_PAGE_URL`), và thông tin phiên
+ * bản chép được để gửi hỗ trợ.
  */
 export function HelpView({ userLabel, orgLabel, onSendFeedback, onShowShortcuts }: {
   userLabel: string;
@@ -88,6 +90,8 @@ export function HelpView({ userLabel, orgLabel, onSendFeedback, onShowShortcuts 
         {config?.help_center_url ? external(config.help_center_url, t('help.helpCenter'), BookOpen) : null}
       </section>
 
+      <InstallSection />
+
       <section aria-labelledby="help-contact" className="space-y-3">
         <h2 id="help-contact" className={SECTION_HEADING}>{t('help.contactTitle')}</h2>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -120,5 +124,40 @@ export function HelpView({ userLabel, orgLabel, onSendFeedback, onShowShortcuts 
         </dl>
       </section>
     </div>
+  );
+}
+
+/** Cài cAI lên máy (Spec 140 §8d, MO-2): nút gọi hộp cài khi trình duyệt cho phép, không thì cách cài tay theo nền tảng
+ * (nền tảng của máy này đứng đầu); đang chạy như ứng dụng thì chỉ báo vậy. */
+function InstallSection() {
+  const { t } = useTranslation();
+  const { canPrompt, installed } = useInstallState();
+  const platform = installPlatform();
+  const ways = (['ios', 'android', 'desktop'] as const).slice().sort((a, b) => Number(b === platform) - Number(a === platform));
+  const install = async () => {
+    const outcome = await promptInstall();
+    if (outcome === 'accepted') toastSuccess(t('help.install.done'));
+  };
+  return (
+    <section aria-labelledby="help-install" className="space-y-3">
+      <h2 id="help-install" className={SECTION_HEADING}>{t('help.install.title')}</h2>
+      <div className={`${CARD} space-y-3 p-4 text-sm`}>
+        {installed ? (
+          <p data-testid="install-state">{t('help.install.installed')}</p>
+        ) : (
+          <>
+            <p className="text-[var(--muted-foreground)]">{t('help.install.intro')}</p>
+            {canPrompt && (
+              <button type="button" className="btn primary small" onClick={() => void install()}>
+                <MorphIcon icon={Download} size={14} />{t('help.install.button')}
+              </button>
+            )}
+            <ul className="list-disc space-y-1 pl-5 text-[var(--muted-foreground)]">
+              {ways.map((way) => <li key={way}>{t(`help.install.ways.${way}`)}</li>)}
+            </ul>
+          </>
+        )}
+      </div>
+    </section>
   );
 }

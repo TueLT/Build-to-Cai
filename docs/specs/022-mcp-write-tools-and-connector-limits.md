@@ -40,7 +40,7 @@
 - Tool W/X **không** xuất hiện trong danh sách tool agent gọi trực tiếp; agent chỉ dùng được qua effect đã khai trong `effects` của agent.
 - Luồng:
   1. Agent đề xuất effect với payload (qua luồng đề xuất effect hiện có); payload validate theo schema pin.
-  2. Evidence rule và approval rule áp như effect khác; người duyệt (con người) thấy connector, tool, tier, payload đầy đủ.
+  2. Evidence rule và approval rule áp như effect khác; người duyệt (con người) thấy connector, tool, tier, payload đầy đủ. Phiếu duyệt không có địa chỉ máy chủ connector (`server_origin`): người duyệt không cần, và địa chỉ nội bộ chỉ hiện ở tab Kết nối của trang quản trị (bổ sung 22/10/2026, bước 3 của plan production, theo phê duyệt thường trực của owner ngày 21/10).
   3. Sau khi duyệt, platform ghi trạng thái effect `executing` rồi gọi tool qua gate `tool.execute` (quyền: requester có `agent.execute` trên agent đề xuất + tool bind cho agent; egress, drift của manifest pin, audit `tool_call`).
   4. Thành công → receipt (`status`, digest kết quả, `call_id`, thời điểm) và kết quả cho agent tiếp tục; lỗi có cấu trúc → effect thất bại, agent được báo.
   5. Crash/timeout sau khi đã gửi lời gọi mà chưa có kết quả → `effect_outcome_unconfirmed` (Spec 017), **không tự gọi lại**; hiển thị rõ để con người kiểm tra.

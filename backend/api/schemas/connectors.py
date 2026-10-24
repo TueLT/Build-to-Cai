@@ -19,7 +19,8 @@ AccountState = Literal["not_connected", "connected", "reauth_required", "unavail
 # Lý do một tool của server không bind được (mã ổn định để FE dịch).
 # `write_tool` (Spec 091 §4): tool ghi trên mục danh mục không `allow_write: true`. `destructive_hint` không còn sinh ra
 # (tool phá dữ liệu nay là tool ghi tier X), giữ trong enum cho tương thích.
-UnbindableReason = Literal["destructive_hint", "write_tool", "unsupported_schema", "tool_id_invalid", "tool_id_conflict"]
+UnbindableReason = Literal["destructive_hint", "write_tool", "unsupported_schema", "tool_id_invalid", "tool_id_conflict",
+                           "already_enabled"]
 # Sức khỏe tài khoản (Spec 130 §4) và hành động gợi ý cho trang Kết nối.
 AccountHealth = Literal["ok", "expiring", "reauth_required", "missing_scopes", "rate_limited", "degraded"]
 AccountAction = Literal["reconnect", "grant_write"]
@@ -43,6 +44,8 @@ class AgentScopeView(ContractModel):
     agent_id: OpaqueId
     read: list[str] = []
     write: list[str] = []
+    # Spec 163 §2: agent không giới hạn thư mục trên connector (khai trong Template).
+    unrestricted: bool = False
 
 
 class ConnectorLimitsView(ContractModel):

@@ -278,6 +278,14 @@ khóa `sk-fixture-good…`/`sk-ant-fixture-good…`, từ chối khóa khác và
 và worker dùng chung một `CAI_LOCAL_ENVELOPE_KEY` ngẫu nhiên. Chromium cài sẵn khác phiên bản Playwright (container cloud): đặt
 `PLAYWRIGHT_CHROMIUM_EXECUTABLE=/opt/pw-browsers/chromium`.
 
+`npm run test:e2e:perf` (Spec 140 D16, check E5, `playwright.perf.config.ts`, test trong `tests/e2e-perf/`): cùng backend,
+nhưng web là bản build production (`npm run build --workspace @cai/web` rồi `vite preview` ở cổng `CAI_E2E_PREVIEW_PORT`,
+mặc định **4173**, proxy `/api` như dev server). Kiểm ngân sách JS (ban đầu ≤ 300 KB gzip, mỗi chunk tải muộn ≤ 120 KB)
+và Core Web Vitals p75 (LCP ≤ 2,5 s, INP ≤ 200 ms, CLS ≤ 0,1) với CPU chậm như điện thoại tầm trung: hệ số tính theo
+máy chạy test (BenchmarkIndex của Lighthouse / 475, tối đa 4× như desktop mạnh, nhỏ hơn trên máy yếu hơn; Spec 140 §10),
+`CAI_PERF_CPU_SLOWDOWN` ghi đè; `CAI_PERF_RUNS` đổi số lần mở mỗi trang (mặc định 5). Bộ này chạy vài phút; số đo và
+hệ số đã dùng in ra log và nằm trong annotation của report. Chạy riêng, không song song với test khác.
+
 `npm run test:e2e:journeys` (check E2 của plan production, `tools/e2e/journeys.mjs`, `playwright.journeys.config.ts`):
 chạy các test hành trình gắn `@goal:J<n>` ở bốn project, tiếng Việt và tiếng Anh trên desktop (Desktop Chrome) và điện
 thoại (Pixel 7, 412 px, thanh bên là drawer): `vi-desktop`, `en-desktop`, `vi-phone`, `en-phone`. Mỗi project một lần

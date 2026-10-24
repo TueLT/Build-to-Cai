@@ -23,6 +23,7 @@ THREAD_SITES = {
     "integrations/mcp_client.py": "coroutine MCP chạy trong copy_context().run",
     "knowledge/corpus_autoload.py": "run_once là @system_entry, từng Template trong tenant_scope",
     "scripts/check_prompt_guardrails.py": "script gọi OpenAI, không đọc DB",
+    "computer/cdp.py": "thread đọc websocket CDP của máy agent; listener chỉ gửi lệnh CDP, không đọc DB",
 }
 
 

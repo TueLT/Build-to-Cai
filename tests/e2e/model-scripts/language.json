@@ -1,0 +1,17 @@
+{
+  "format_version": 1,
+  "rules": [
+    {
+      "agent": "sample-orchestrator",
+      "objective_contains": "LANG-E2E",
+      "phase": "step_decided",
+      "outcome": {"outcome_kind": "final", "summary": "LANG-E2E: the weekly stock summary is ready."}
+    },
+    {
+      "agent": "sample-orchestrator",
+      "objective_contains": "LANG-E2E",
+      "outcome": {"outcome_kind": "step_approval", "description": "Read the weekly stock summary (LANG-E2E)",
+                  "reason": "The request covers every warehouse", "action": null}
+    }
+  ]
+}

@@ -167,7 +167,7 @@ export function Dropdown<T extends string = string>({
           role="listbox"
           aria-labelledby={dropdownId}
           tabIndex={-1}
-          className={`absolute z-50 min-w-[160px] max-h-60 overflow-y-auto rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--card)] p-1 shadow-lg backdrop-blur-sm animate-fadeIn ${
+          className={`absolute z-50 min-w-[160px] max-h-60 overflow-y-auto rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--card)] p-1 shadow-lg animate-fadeIn ${
             placement === 'top' ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
           } ${align === 'right' ? 'right-0' : 'left-0'} ${
             width === 'full' ? 'w-full' : ''

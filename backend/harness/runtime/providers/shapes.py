@@ -91,6 +91,9 @@ class ProviderResponse:
     # Item nối vào transcript (Spec 046) thay cho item dựng lại từ output: giữ nguyên block của provider.
     cai_replay: list[dict[str, Any]] = field(default_factory=list)
     id: str | None = None
+    # Spec 172 §2: kiểm an toàn của provider theo `call_id` của lời gọi (OpenAI `pending_safety_checks` của tool
+    # `computer`); port gắn vào `ComputerQuery.provider_checks` để hành động luôn chờ người duyệt.
+    safety_checks: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
 
     @property
     def output_text(self) -> str:

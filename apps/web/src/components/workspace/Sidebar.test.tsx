@@ -50,6 +50,24 @@ describe('hội thoại trong sidebar (Spec 020)', () => {
   });
 });
 
+describe('thành viên chưa được cấp quyền agent nào (polish bước 8)', () => {
+  it('mục "Agent & cuộc trò chuyện" nói rõ chưa được cấp quyền thay vì để trống dưới tiêu đề', () => {
+    render(
+      <MemoryRouter>
+        <Sidebar
+          currentPage="workspace" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]}
+          onLogout={vi.fn()} pendingTaskCount={0} agents={[{ ...AGENT, can_execute: false }]} noAgentAccess
+          conversations={[]} conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
+          onNewConversation={vi.fn()} onSelectConversation={vi.fn()}
+          isMobileOpen={false} onCloseMobile={vi.fn()} onToggleSidebar={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+    const section = screen.getByRole('region', { name: 'Agent & cuộc trò chuyện' });
+    expect(within(section).getByRole('status')).toHaveTextContent('Chưa được cấp quyền dùng agent nào');
+  });
+});
+
 describe('trạng thái ở thanh bên (Spec 140 §6, AC-3)', () => {
   function renderWith(conversations: ConversationView[], inboxCount = 0) {
     render(
@@ -176,6 +194,25 @@ describe('vào thẳng một hội thoại (deep link)', () => {
       </MemoryRouter>
     );
     expect(screen.getByRole('button', { name: /Điều phối rà soát kho/, expanded: true })).toHaveTextContent('2 cuộc trò chuyện');
+    expect(screen.getByRole('button', { name: 'Tồn kho kho-a tuần này?' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('hội thoại về trước danh bạ agent: chờ danh bạ rồi mới mở nhóm, không mở nhầm "Hội thoại khác" (Spec 140 D16)', () => {
+    const titled = conversation('conv-2', '2026-09-28T02:00:00Z', 'Tồn kho kho-a tuần này?');
+    const sidebar = (agentsLoading: boolean) => (
+      <MemoryRouter>
+        <Sidebar
+          currentPage="workspace" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]}
+          onLogout={vi.fn()} pendingTaskCount={0} agents={agentsLoading ? [] : [AGENT]} agentsLoading={agentsLoading}
+          conversations={[titled]} conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
+          onNewConversation={vi.fn()} onSelectConversation={vi.fn()} activeConversationId="conv-2"
+          isMobileOpen={false} onCloseMobile={vi.fn()} onToggleSidebar={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+    const { rerender } = render(sidebar(true));
+    rerender(sidebar(false));
+    expect(screen.getByRole('button', { name: /Điều phối rà soát kho/, expanded: true })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Tồn kho kho-a tuần này?' })).toHaveAttribute('aria-current', 'page');
   });
 });
@@ -525,10 +562,11 @@ describe('sidebar — danh sách hội thoại đang tải', () => {
     expect(container.querySelector('.skeleton')).toBeNull();
   });
 
-  it('dòng agent đã hiện: chỉ dòng chữ role="status" (hội thoại nằm thu gọn trong dòng agent, skeleton không khớp)', () => {
+  it('dòng agent đã hiện: chỉ chữ role="status" cho trình đọc màn hình, không chiếm chỗ (không đẩy dòng agent, Spec 140 D16)', () => {
     const { container } = render(<MemoryRouter><Sidebar {...props} agents={[AGENT]} conversations={[]} conversationsLoading /></MemoryRouter>);
     const busy = container.querySelector('[aria-busy="true"]')!;
     expect(within(busy as HTMLElement).getByRole('status')).toHaveTextContent('Đang tải cuộc trò chuyện…');
+    expect(within(busy as HTMLElement).getByRole('status')).toHaveClass('sr-only');
     expect(container.querySelector('.skeleton')).toBeNull();
   });
 });

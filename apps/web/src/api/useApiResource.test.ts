@@ -142,4 +142,21 @@ describe('useApiResource', () => {
     await waitFor(() => expect(result.current.data).not.toBe(first));
     expect(result.current.data).toEqual({ items: [{ id: 'x', n: 2 }] });
   });
+
+  it('đã có dữ liệu: đọc lại mà dữ liệu không đổi thì không render lại lần nào (Spec 140 D16)', async () => {
+    const loader = vi.fn().mockImplementation(() => Promise.resolve({ items: [{ id: 'x' }] }));
+    let renders = 0;
+    const { result, rerender } = renderHook(({ rev }) => {
+      renders += 1;
+      return useApiResource(loader, [rev], undefined, 'no-render');
+    }, { initialProps: { rev: 0 } });
+    await waitFor(() => expect(result.current.data).not.toBeNull());
+    const next = deferred<{ items: { id: string }[] }>();
+    loader.mockReturnValueOnce(next.promise);
+    rerender({ rev: 1 });
+    const afterRerender = renders;
+    await act(async () => next.resolve({ items: [{ id: 'x' }] }));
+    expect(renders).toBe(afterRerender);
+    expect(result.current.loading).toBe(false);
+  });
 });

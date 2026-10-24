@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError, getAgentConfiguration, type AgentActivityItem, type TaskView } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
 import { useAgentActivity } from '../../api/useAgentActivity';
 import { useAgentHierarchy } from '../../api/useAgentHierarchy';
 import { useDirectory } from '../../api/useDirectory';
+import { useMutedAgents } from '../../api/useMutedAgents';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { LoadingRegion } from '../common/Loading';
 import { CaiMascot } from '../common/CaiMascot';
@@ -199,6 +200,8 @@ export function RegistryAgentProfile({
             <p className="text-[var(--muted-foreground)]">{t('inspector.noConfig')}</p>
           ))}
 
+          <NotifyOutsideSwitch agentId={agentId} devUser={devUser} />
+
           <div className="grid gap-2 pt-2">
             {/* Chỉ người chạy được agent (`agent.execute`, `can_execute` của danh bạ) mới thấy nút mở hội thoại; người
                 chỉ xem sơ đồ không có nút. Backend vẫn kiểm lại khi mở; lỗi hiện ở vùng nội dung. */}
@@ -251,5 +254,30 @@ export function RegistryAgentProfile({
         <AgentMemoryPanel agentId={agentId} devUser={devUser} />
       </TabPanel>
     </aside>
+  );
+}
+
+/** Spec 168 §6 (AC-5): tắt push và email từ agent này cho chính người xem; chuông trong app vẫn báo. */
+function NotifyOutsideSwitch({ agentId, devUser }: { agentId: string; devUser: string }) {
+  const { t } = useTranslation();
+  const muted = useMutedAgents(devUser);
+  const labelId = useId();
+  const helpId = useId();
+  const on = !muted.isMuted(agentId);
+  // Không đọc được danh sách (mạng, quyền): không hiện công tắc thay vì hiện trạng thái đoán.
+  if (muted.loadError) return null;
+  return (
+    <div className="space-y-2 border-t border-[var(--border)] pt-4">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0 space-y-0.5">
+          <p id={labelId} className="text-xs font-semibold text-[var(--muted-foreground)]">{t('inspector.notifyOutside')}</p>
+          <p id={helpId} className="text-xs text-[var(--muted-foreground)]">{t('inspector.notifyOutsideHelp')}</p>
+        </div>
+        <button type="button" role="switch" className="toggle-switch flex-none" aria-labelledby={labelId}
+          aria-describedby={helpId} aria-checked={on} disabled={muted.loading}
+          onClick={() => void muted.setMuted(agentId, on)} />
+      </div>
+      {muted.error && <ApiErrorBanner error={muted.error} />}
+    </div>
   );
 }

@@ -34,6 +34,8 @@ class TemplateConfigContent(ContractModel):
     rooms: list[dict[str, Any]]
     triggers: list[dict[str, Any]]
     rules: dict[str, Any]
+    # Spec 047: phạm vi mặc định theo connector (`template.yaml`) cho agent không tự khai `connector_scopes`.
+    default_scopes: dict[str, Any] = Field(default_factory=dict)
     people: dict[str, Any]
 
 
@@ -103,6 +105,8 @@ class SaveTemplateConfigCommand(CommandModel):
     rooms: list[dict[str, Any]] | None = None
     triggers: list[dict[str, Any]] | None = None
     rules: dict[str, Any] | None = None
+    default_scopes: dict[str, Any] | None = Field(default=None, description="Spec 047: phạm vi mặc định theo connector; "
+                                                                          "cần agent.configure trên agent bị ảnh hưởng")
     people: dict[str, Any] | None = None
 
 

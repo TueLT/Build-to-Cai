@@ -92,8 +92,8 @@ class ModelBinding(BaseModel):
 
 
 class AgentBudget(BaseModel):
-    """Budget riêng của agent do Template khai (Spec 036): chỉ hạ trần một run của agent này. Giá trị hiệu lực =
-    min(env, thiết lập org, giá trị này); không nâng được trần."""
+    """Budget riêng của agent do Template khai (Spec 036, Spec 170 §13): trần một run của agent này thay trần chung (nâng
+    hoặc hạ), trong trần platform; trường không khai dùng trần mặc định của agent (`agents.run_limits`)."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -128,7 +128,7 @@ class AgentConfig(BaseModel):
     disabled: bool = False
     # Spec 019: `interaction` (tranh luận) của agent moderator, pin trong snapshot của run.
     interaction: DebateConfig | None = None
-    # Spec 036: budget một run riêng của agent (Template `budget`), chỉ hạ trần.
+    # Spec 036, Spec 170 §13: budget một run riêng của agent (Template `budget`), nâng hoặc hạ tới trần platform.
     budget: AgentBudget | None = None
     # Legacy (Spec 042, trước sửa đổi 10/10/2026 của Spec 062): khối `planning` của snapshot đã pin trước đó, giữ nguyên
     # để snapshot cũ còn đọc được và khớp version (không backfill); Template không còn sinh field này. Agent lập kế hoạch

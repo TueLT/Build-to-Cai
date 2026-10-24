@@ -26,6 +26,7 @@ from persistence.harness_stores import PgAssignmentStore, PgRunStore
 from persistence.schema import model_usage_hourly, notifications, orgs, run_usage, runs, turn_requests
 from persistence.tenancy import tenant_scope
 from persistence.usage_ledger import CAP_ENV, UsageLedger, set_cap
+from persistence.user_preferences import load_preferences, save_preferences
 from task_services import usage as usage_service
 from task_services.platform import PlatformServices
 from task_services.usage import UsageAlerts, UsageGate
@@ -183,6 +184,28 @@ def test_cap_rejects_new_messages_fails_queued_requests_and_spares_own_keys(tena
     with engine.begin() as conn:
         set_cap(conn, org, actor="cli:owner", unlimited=True)
     assert tenant["send"](member, conv, "Tiếp tục").status_code == 202
+
+
+def test_platform_text_follows_each_readers_account_language(tenant, engine):
+    """Spec 140 §8e (E2): admin chọn tiếng Anh nhận thông báo hạn mức bằng tiếng Anh; requester chọn tiếng Anh nhận câu
+    request bị dừng (lượt worker của requester) bằng tiếng Anh; người chưa chọn vẫn tiếng Việt."""
+    org, admin, member, ledger = tenant["org"], tenant["admin"], tenant["member"], tenant["ledger"]
+    with engine.begin() as conn:
+        for user in (admin, member):
+            save_preferences(conn, org, user, current=load_preferences(conn, org, user), locale="en")
+    conv = tenant["conversation"](member)
+    assert tenant["send"](member, conv).status_code == 202
+    with tenant_scope(org):
+        for _ in range(9):
+            ledger.record(event(org))  # $1,098: hết hạn mức
+    with tenant["worker"]([FinalOutcome(summary="không được chạy")], UsageGate(engine)) as worker:
+        assert worker.poll_once().reason == "usage_cap_reached"
+    with engine.connect() as conn:
+        summaries = dict(conn.execute(select(notifications.c.kind, notifications.c.summary).where(
+            notifications.c.org_id == org)).all())
+    assert summaries["org.usage.warning"].startswith("Your organization has used 85% of this month's usage ($0.85")
+    assert summaries["org.usage.cap_reached"].startswith("Your organization has used all of this month's usage")
+    assert summaries["request.failed"].startswith("Your organization has used all of this month's free usage")
 
 
 def test_lowered_cap_blocks_and_alerts_admins_at_the_first_rejected_request(tenant, engine):

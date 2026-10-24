@@ -37,16 +37,25 @@ export function useTaskList(
   // Đã có danh sách để hiện: các lần đọc lại (SSE bump revision, reload) chạy ngầm, không bật `loading`
   // để view không thay danh sách bằng "đang tải" rồi hiện lại (giật layout).
   const loadedRef = useRef(false);
+  // Lần đọc trước lỗi và lần này chỉ là đọc lại ngầm (SSE bump revision): giữ thông báo lỗi tới khi có kết quả mới, không
+  // đổi sang "đang tải" rồi vẽ lại banner (giật, và mất trạng thái của banner như "Đã sao chép"). Đổi người hay bấm "Thử
+  // lại" thì xóa lỗi như cũ.
+  const errorRef = useRef<ApiError | null>(null);
+  errorRef.current = error;
+  const lastRead = useRef<{ devUser: string; attempt: number } | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
     let cancelTimer = () => {};
-    if (!loadedRef.current) {
+    const background = lastRead.current?.devUser === devUser && lastRead.current.attempt === attempt;
+    lastRead.current = { devUser, attempt };
+    const keepError = background && errorRef.current !== null;
+    if (!loadedRef.current && !keepError) {
       setLoading(true);
       setHasMore(false);
     }
-    setError(null);
+    if (!keepError) setError(null);
     // Bỏ cursor cũ: "Tải thêm" không chạy trong lúc trang đầu đang được đọc lại.
     cursorRef.current = null;
     moreController.current?.abort();

@@ -1,0 +1,24 @@
+roles:
+  - role_id: web-owner
+    title: Người giao việc trên web
+    responsibilities: Giao việc trên các trang web cho agent, xem trực tiếp, đăng nhập và duyệt bước gửi
+    reports_to: null
+    # Quyền dùng tool (kể cả browser) sinh từ agent.execute trên agent bind tool (Spec 016).
+    permissions:
+      - {action: agent.execute, resource: agent:web-agent}
+      - {action: agent.read, resource: agent:web-agent}
+      - {action: task.read, resource: agent:web-agent}
+      # Chỉnh giới hạn một lần chạy của agent ở trang Thành viên (Spec 170 §13; người dùng thường, không phải admin).
+      - {action: agent.configure, resource: agent:web-agent}
+
+  - role_id: org-admin
+    title: Quản trị org
+    responsibilities: Quản trị platform trong org; chính sách mạng và máy tính của agent
+    reports_to: null
+    permissions:
+      - {action: admin.view, resource: org:self}
+      - {action: connector.manage, resource: org:self}
+      - {action: agent.execute, resource: agent:web-agent}
+      - {action: agent.read, resource: agent:web-agent}
+      - {action: agent.configure, resource: agent:web-agent}
+      - {action: task.read, resource: agent:web-agent}

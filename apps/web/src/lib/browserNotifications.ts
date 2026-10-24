@@ -13,7 +13,10 @@ export function browserNotificationPermission(): BrowserNotificationPermission {
 }
 
 const listeners = new Set<() => void>();
-const emit = () => { for (const listener of [...listeners]) listener(); };
+const emit = () => {
+  permissionSnapshot = null;
+  for (const listener of [...listeners]) listener();
+};
 
 export async function requestBrowserNotificationPermission(): Promise<BrowserNotificationPermission> {
   if (browserNotificationPermission() === 'unsupported') return 'unsupported';
@@ -25,20 +28,28 @@ export async function requestBrowserNotificationPermission(): Promise<BrowserNot
   return browserNotificationPermission();
 }
 
+// `Notification.permission` không rẻ trên Chromium, mà `useSyncExternalStore` đọc snapshot mỗi lần vẽ: giữ giá trị đã đọc,
+// đọc lại khi có lý do (xin quyền xong, quay lại tab).
+let permissionSnapshot: BrowserNotificationPermission | null = null;
+const readPermission = () => (permissionSnapshot ??= browserNotificationPermission());
+
 /** Quyền có thể đổi trong cài đặt trình duyệt: đọc lại khi quay lại tab. */
 function subscribe(listener: () => void) {
-  listeners.add(listener);
-  window.addEventListener('focus', listener);
-  document.addEventListener('visibilitychange', listener);
+  const refresh = () => { permissionSnapshot = null; listener(); };
+  // Người nghe mới (màn vừa mở) đọc lại một lần: quyền có thể đã đổi lúc không ai nghe.
+  permissionSnapshot = null;
+  listeners.add(refresh);
+  window.addEventListener('focus', refresh);
+  document.addEventListener('visibilitychange', refresh);
   return () => {
-    listeners.delete(listener);
-    window.removeEventListener('focus', listener);
-    document.removeEventListener('visibilitychange', listener);
+    listeners.delete(refresh);
+    window.removeEventListener('focus', refresh);
+    document.removeEventListener('visibilitychange', refresh);
   };
 }
 
 export function useBrowserNotificationPermission(): BrowserNotificationPermission {
-  return useSyncExternalStore(subscribe, browserNotificationPermission, () => 'unsupported');
+  return useSyncExternalStore(subscribe, readPermission, () => 'unsupported');
 }
 
 /** Người dùng đang không nhìn cAI: tab ẩn hoặc cửa sổ khác đang ở trên. */
@@ -46,7 +57,11 @@ export function userIsAway(): boolean {
   return document.visibilityState === 'hidden' || !document.hasFocus();
 }
 
-export interface SystemNotice { title: string; body: string; tag: string; onClick: () => void }
+export interface SystemNotice {
+  title: string; body: string; tag: string; onClick: () => void;
+  /** Đường dẫn mở khi bấm thông báo hiện qua service worker (`public/sw.js`, Spec 168), vd `/notifications/<id>`. */
+  url?: string;
+}
 
 /**
  * Hiện một thông báo hệ thống. Chrome Android không cho `new Notification()` trong trang (chỉ qua service worker),
@@ -54,7 +69,8 @@ export interface SystemNotice { title: string; body: string; tag: string; onClic
  */
 export async function showSystemNotice(notice: SystemNotice): Promise<void> {
   if (browserNotificationPermission() !== 'granted') return;
-  const options: NotificationOptions = { body: notice.body, tag: notice.tag, icon: '/icon-192.png' };
+  const options: NotificationOptions = { body: notice.body, tag: notice.tag, icon: '/icon-192.png',
+    data: { url: notice.url ?? '/' } };
   try {
     const shown = new window.Notification(notice.title, options);
     shown.onclick = () => { window.focus(); notice.onClick(); shown.close(); };
