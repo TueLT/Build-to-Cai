@@ -103,8 +103,10 @@ flowchart LR
    0600 trên POSIX. Token không in ra màn hình, không vào log.
 4. Thu hồi: người (hoặc admin org có `connector.manage`) bấm "Ngắt máy" → `revoked`, kết nối đang mở bị đóng (mã 4401
    `revoked`), phiên đang chạy trên máy kết thúc. Helper nhận 4401 `revoked` thì xoá token và hồ sơ trình duyệt local.
-   Người rời org → mọi máy của họ trong org bị thu hồi cùng giao dịch xoá thành viên (job dọn của bước 3 gọi
-   `revoke_principal`). Audit `computer.device_revoked`.
+   Người rời org → mọi máy của họ trong org bị thu hồi ngay sau khi xoá thành viên (`revoke_member_devices`);
+   heartbeat cũng thu hồi máy của người không còn hoạt động. Audit `computer.device_revoked`. Xoá tổ chức (Spec
+   113): dòng máy bị xoá cùng tenant; helper nối lại nhận 4401 `invalid_token` và báo ghép lại, hồ sơ trình duyệt
+   local còn tới khi người xoá thư mục helper (helper không xoá dữ liệu khi chỉ thấy token sai).
 5. Mỗi người tối đa `CAI_COMPUTER_MAX_DEVICES_PER_PERSON` (mặc định 5) máy đang hoạt động trong một org.
 
 ## 3. Kênh điều khiển và relay

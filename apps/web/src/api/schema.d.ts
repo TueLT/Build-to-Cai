@@ -1209,6 +1209,26 @@ export interface paths {
      */
     post: operations["mark_notification_read"];
   };
+  "/api/v1/org/deletion": {
+    /**
+     * Get Org Deletion
+     * @description Lịch xóa của tổ chức (`none` | `scheduled`), tên phải gõ để xác nhận và số ngày ân hạn.
+     */
+    get: operations["get_org_deletion"];
+    /**
+     * Schedule Org Deletion
+     * @description Lên lịch xóa vĩnh viễn tổ chức (org gốc và mọi space) sau `CAI_ORG_DELETION_GRACE_DAYS` ngày. Tên không khớp → 422
+     * `confirm_name_mismatch`; đã có lịch → 409 `deletion_scheduled`. Báo mọi thành viên (`org.deletion_scheduled`), audit
+     * `org.deletion_scheduled`.
+     */
+    post: operations["schedule_org_deletion"];
+    /**
+     * Cancel Org Deletion
+     * @description Hủy lịch xóa trong ân hạn. Không có lịch → 409 `no_deletion_scheduled`; job đã bắt đầu xóa → 409
+     * `deletion_in_progress`. Báo mọi thành viên (`org.deletion_cancelled`), audit `org.deletion_cancelled`.
+     */
+    delete: operations["cancel_org_deletion"];
+  };
   "/api/v1/org/exports": {
     /**
      * List Org Exports
@@ -6801,6 +6821,38 @@ export interface components {
       template_id: string;
       /** Version */
       version?: number | null;
+    };
+    /**
+     * OrgDeletionRequest
+     * @description Lên lịch xóa tổ chức: gõ đúng tên tổ chức (so sau khi bỏ khoảng trắng hai đầu, phân biệt hoa thường).
+     */
+    OrgDeletionRequest: {
+      /** Confirm Org Name */
+      confirm_org_name: string;
+    };
+    /**
+     * OrgDeletionView
+     * @description Lịch xóa của tổ chức. `status` là `scheduled` cả khi job đã bắt đầu xóa (không hủy được nữa). `org_name` là tên
+     * phải gõ để xác nhận; `grace_days` là số ngày ân hạn của lần lên lịch kế tiếp.
+     */
+    OrgDeletionView: {
+      /** Grace Days */
+      grace_days: number;
+      /** Org Name */
+      org_name: string;
+      /** Requested At */
+      requested_at?: string | null;
+      /** Requested By */
+      requested_by?: string | null;
+      /** Requested By Name */
+      requested_by_name?: string | null;
+      /** Scheduled For */
+      scheduled_for?: string | null;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "none" | "scheduled";
     };
     /**
      * OrgExportReceipt
@@ -20529,6 +20581,141 @@ export interface operations {
       };
       /** @description Not Implemented */
       501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Org Deletion
+   * @description Lịch xóa của tổ chức (`none` | `scheduled`), tên phải gõ để xác nhận và số ngày ân hạn.
+   */
+  get_org_deletion: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["OrgDeletionView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Schedule Org Deletion
+   * @description Lên lịch xóa vĩnh viễn tổ chức (org gốc và mọi space) sau `CAI_ORG_DELETION_GRACE_DAYS` ngày. Tên không khớp → 422
+   * `confirm_name_mismatch`; đã có lịch → 409 `deletion_scheduled`. Báo mọi thành viên (`org.deletion_scheduled`), audit
+   * `org.deletion_scheduled`.
+   */
+  schedule_org_deletion: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["OrgDeletionRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        content: {
+          "application/json": components["schemas"]["OrgDeletionView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Cancel Org Deletion
+   * @description Hủy lịch xóa trong ân hạn. Không có lịch → 409 `no_deletion_scheduled`; job đã bắt đầu xóa → 409
+   * `deletion_in_progress`. Báo mọi thành viên (`org.deletion_cancelled`), audit `org.deletion_cancelled`.
+   */
+  cancel_org_deletion: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        content: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };

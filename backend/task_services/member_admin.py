@@ -13,12 +13,12 @@
 
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 
 from api.errors import ApiError
 from governance.auth.actions import Action, ResourceType
 from persistence.orgs import org_tree
-from persistence.schema import member_profiles, principals, role_memberships
+from persistence.schema import member_profiles, principals, role_memberships, user_sessions
 from task_services import template_writes as writes
 from task_services.platform import Conflict, NotFound
 from template.errors import TemplateError
@@ -123,6 +123,10 @@ class MemberAdminServices:
                                     "member.deleted", member_id, idempotency_key, digest)
             conn.execute(update(principals).where(principals.c.principal_id == member_id, principals.c.org_id == org)
                          .values(status="disabled", version=principals.c.version + 1))
+            # Spec 113 §7 (AV-10): người bị gỡ mất mọi phiên đăng nhập ở org này ngay; thêm lại không hồi sinh phiên cũ.
+            conn.execute(update(user_sessions).where(
+                user_sessions.c.org_id == org, user_sessions.c.principal_id == member_id,
+                user_sessions.c.revoked_at.is_(None)).values(revoked_at=func.now()))
         # Spec 173 §2: máy đã ghép của người rời org bị thu hồi ngay (helper đóng kết nối và xoá hồ sơ local).
         revoke_member_devices(self.engine, org, member_id, actor_id=caller)
         return response

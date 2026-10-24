@@ -14039,6 +14039,98 @@
         "title": "OpenSpaceCommand",
         "type": "object"
       },
+      "OrgDeletionRequest": {
+        "additionalProperties": false,
+        "description": "Lên lịch xóa tổ chức: gõ đúng tên tổ chức (so sau khi bỏ khoảng trắng hai đầu, phân biệt hoa thường).",
+        "properties": {
+          "confirm_org_name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Confirm Org Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "confirm_org_name"
+        ],
+        "title": "OrgDeletionRequest",
+        "type": "object"
+      },
+      "OrgDeletionView": {
+        "additionalProperties": false,
+        "description": "Lịch xóa của tổ chức. `status` là `scheduled` cả khi job đã bắt đầu xóa (không hủy được nữa). `org_name` là tên\nphải gõ để xác nhận; `grace_days` là số ngày ân hạn của lần lên lịch kế tiếp.",
+        "properties": {
+          "grace_days": {
+            "title": "Grace Days",
+            "type": "integer"
+          },
+          "org_name": {
+            "title": "Org Name",
+            "type": "string"
+          },
+          "requested_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested At"
+          },
+          "requested_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested By"
+          },
+          "requested_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested By Name"
+          },
+          "scheduled_for": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduled For"
+          },
+          "status": {
+            "enum": [
+              "none",
+              "scheduled"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "org_name",
+          "grace_days"
+        ],
+        "title": "OrgDeletionView",
+        "type": "object"
+      },
       "OrgExportReceipt": {
         "additionalProperties": false,
         "description": "Bản xuất vừa xếp hàng; worker dựng archive rồi gửi thông báo `org.export_ready` cho người yêu cầu.",
@@ -44049,6 +44141,245 @@
         "summary": "Mark Notification Read",
         "tags": [
           "notifications"
+        ]
+      }
+    },
+    "/api/v1/org/deletion": {
+      "delete": {
+        "description": "Hủy lịch xóa trong ân hạn. Không có lịch → 409 `no_deletion_scheduled`; job đã bắt đầu xóa → 409\n`deletion_in_progress`. Báo mọi thành viên (`org.deletion_cancelled`), audit `org.deletion_cancelled`.",
+        "operationId": "cancel_org_deletion",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Cancel Org Deletion",
+        "tags": [
+          "data"
+        ]
+      },
+      "get": {
+        "description": "Lịch xóa của tổ chức (`none` | `scheduled`), tên phải gõ để xác nhận và số ngày ân hạn.",
+        "operationId": "get_org_deletion",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgDeletionView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Get Org Deletion",
+        "tags": [
+          "data"
+        ]
+      },
+      "post": {
+        "description": "Lên lịch xóa vĩnh viễn tổ chức (org gốc và mọi space) sau `CAI_ORG_DELETION_GRACE_DAYS` ngày. Tên không khớp → 422\n`confirm_name_mismatch`; đã có lịch → 409 `deletion_scheduled`. Báo mọi thành viên (`org.deletion_scheduled`), audit\n`org.deletion_scheduled`.",
+        "operationId": "schedule_org_deletion",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrgDeletionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgDeletionView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Schedule Org Deletion",
+        "tags": [
+          "data"
         ]
       }
     },

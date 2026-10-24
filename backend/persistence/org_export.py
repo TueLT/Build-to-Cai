@@ -67,6 +67,7 @@ SKIPPED_TABLES: dict[str, str] = {
     "email_outbox": "Hàng gửi email (có thể chứa liên kết dùng một lần); dọn theo Spec 102.",
     "tool_call_memos": "Bộ nhớ đệm kết quả tool trong một run.",
     "org_exports": "Chính các bản xuất (archive cũ không nằm trong archive mới).",
+    "org_deletions": "Lịch xóa tổ chức và bản ghi còn lại sau khi xóa (Spec 113 §3.4): dữ liệu vận hành.",
 }
 # Cột không xuất trong bảng được xuất: secret, hoặc dữ liệu tính lại được. Cột kiểu vector luôn bị bỏ (tính lại được từ
 # văn bản đi kèm).

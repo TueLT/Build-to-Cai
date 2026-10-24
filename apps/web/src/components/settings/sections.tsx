@@ -75,7 +75,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   // Spec 122: chi phí model và hạn mức tháng, chỉ khi GET /settings/usage trả 200 (`admin.view`).
   { id: 'usage', path: 'usage', group: 'org', icon: ChartColumn,
     render: ({ devUser }) => <UsageSettings devUser={devUser} />, useVisible: useUsageAccess },
-  // Spec 113: xuất dữ liệu của tổ chức, chỉ khi GET /org/exports trả 200 (`role.manage` ở org gốc).
+  // Spec 113: xuất dữ liệu và xóa tổ chức, chỉ khi GET /org/deletion trả 200 (`role.manage` ở org gốc).
   { id: 'data', path: 'data', group: 'org', icon: Database,
     render: ({ devUser }) => <DataSettings devUser={devUser} />, useVisible: useDataSettingsAccess },
 ];

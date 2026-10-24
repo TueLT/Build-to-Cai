@@ -19,7 +19,7 @@ TABLES = ("computer_devices", "computer_device_pairings", "computer_device_sites
 LIVE = "status IN ('starting', 'ready', 'ending')"
 
 revision = "0098"
-down_revision = "0092"
+down_revision = "0093"
 branch_labels = None
 depends_on = None
 
