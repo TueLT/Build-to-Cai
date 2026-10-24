@@ -415,6 +415,25 @@ Quyết định (D21, theo phê duyệt thường trực):
       ngưỡng ở Trang chính (2,1–2,5 s, cả bản trước sửa): phần tử LCP của Trang chính là dòng bước của thẻ "Bắt đầu", hiện
       khi danh bạ, chế độ duyệt, connector cá nhân và lần đọc đầu đều về. LCP gồm cả thời gian API, mà backend trên cloud
       chậm hơn laptop (cùng bản, laptop đo hội thoại 1,79 s ở 6,2×), nên laptop là nơi quyết định.
+  - Lượt laptop 4 (24/10, `9a8e0cc`, 4×, BenchmarkIndex 2944): `ux-navigation` qua, E2E chỉ còn 2 lỗi có sẵn trên main;
+    bộ tốc độ chỉ trượt LCP hội thoại (3028 ms). Full Vitest bắt một lỗi thật: mascot SVG giữ số frame của animation cũ
+    (idle 6 frame) khi đổi sang animation ít frame hơn (4 frame), `frames[frameIndex]` undefined. Nay về frame 0 khi đổi
+    animation (`CaiMascotSvgNode`), có test.
+  - Sửa LCP hội thoại sau lượt 4. Trace: phần tử LCP là dòng kết quả việc giao (từ trao đổi giữa agent), chờ danh sách
+    hội thoại rồi bốn lượt chờ mạng nối nhau (request → run gốc → run con → history và trao đổi), lượt nào cũng chờ thêm
+    luồng chính đang vẽ dữ liệu lúc vào app. Dòng hoạt động không nằm trên đường này (làm chậm `/activity` 1,5 s không đổi
+    LCP; làm chậm `/messages` 1,5 s thì LCP chậm theo).
+    - Biết org là đọc trước nội dung của hội thoại trên URL, trước cả các lần đọc lúc vào app; lượt poll đầu sau khi mở
+      dùng bản đó. Có event SSE từ lúc đọc trước (vd `ready`) thì hiện bản đó rồi đọc lại.
+    - Còn hai lượt chờ mạng: trao đổi giữa agent đọc cùng request; run con (`child_run_id`) đọc cùng run gốc (chỉ giữ run
+      thuộc cây, đọc gợi ý lỗi thì đọc lại như child thường); history đọc song song với cây run khi mọi request đã kết
+      thúc. Lần đọc đầu khi mở cũng đọc song song khi còn request chạy hay chờ duyệt, rồi đọc lại theo thứ tự run trước
+      history (thứ tự giữ "run đã kết thúc thì history có câu trả lời").
+    - Event SSE tới trong lúc lần đọc đầu chạy không hủy lần đọc đó; đọc lại ngay sau khi nó về.
+    - A/B trên cloud (4×, cùng máy, xen kẽ, 5 lần mỗi lượt): LCP p75 3,20 / 2,87 s → 2,00 / 2,03 s; chỉ hai lượt chờ mà
+      không đọc trước theo org: 2,58 / 2,42 s. Bộ tốc độ trên cloud: mọi trang qua, hội thoại 2,08 s. Giá phải trả: mở
+      thẳng hội thoại còn việc đang chạy hay chờ duyệt đọc thêm một lượt sau LCP; link tới hội thoại không tồn tại có thêm
+      hai 404 ở console (đọc trước trước khi biết hội thoại có trong danh sách).
 - `apps/web/src/i18n/strings.test.ts`: key en/vi trùng nhau (lá), chuỗi en không có dấu tiếng Việt (trừ danh sách cho
   phép: tên riêng, ví dụ), không có `t('…', '…')` fallback, JSX không có chữ tiếng Việt viết cứng.
 
