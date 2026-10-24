@@ -6,7 +6,7 @@ import {
   ApiError, cancelRequest, cancelWaitingRequest, createConversation, pauseRequest, postMessage, postRunGuidance, postRunReply,
   listAgentThreads, listMessages, listRequests, loadRunTree, resumeRequest, stopRun as stopRunRequest,
   uploadConversationFile, POLL_INTERVAL_MS, POLL_MAX_ATTEMPTS,
-  type AgentThreadSummary, type ChoiceAnswerCommand, type ConversationFileView, type ConversationView, type DebateJudgmentCommand,
+  currentOrgId, holdOtherReads, type AgentThreadSummary, type CallOptions, type ChoiceAnswerCommand, type ConversationFileView, type ConversationView, type DebateJudgmentCommand,
   type Message, type RequestView,
   type RunView,
 } from './client';
@@ -14,6 +14,8 @@ import { TERMINAL_REQUEST_STATUSES, TERMINAL_RUN_STATUSES } from '../components/
 import { reuseItems, reuseRecord } from './sameData';
 import type { SentMessage } from '../components/workspace/ConversationView';
 import { rememberTargetAgent } from './useDirectory';
+import { dateOptions } from '../lib/locale';
+import { withAbort } from './withAbort';
 
 /** Đuôi file được nhận (Spec 026; PDF/DOCX: Spec 169); backend vẫn kiểm cả nội dung thật. */
 export const ALLOWED_UPLOAD_EXTENSIONS = ['csv', 'xlsx', 'txt', 'md', 'json', 'png', 'jpg', 'jpeg', 'pdf', 'docx'] as const;
@@ -52,6 +54,97 @@ export function revokesAccess(error: ApiError): boolean {
   return error.kind === 'forbidden' || error.kind === 'not_found' || error.kind === 'unauthenticated';
 }
 
+/** Một lần đọc hội thoại: request, cây run, history, trao đổi giữa agent (đọc lỗi thì null: giữ danh sách cũ).
+ * `speculative`: history đã đọc song song với cây run khi còn request chưa kết thúc — hiện được ngay nhưng phải đọc lại. */
+interface ConversationSnapshot {
+  page: Awaited<ReturnType<typeof listRequests>>;
+  views: RunView[];
+  messages: Awaited<ReturnType<typeof listMessages>>;
+  threadPage: Awaited<ReturnType<typeof listAgentThreads>> | null;
+  speculative: boolean;
+}
+
+/** Bản đọc trước của hội thoại mở thẳng còn dùng được trong khoảng này (thường chỉ vài trăm ms). */
+const PREFETCH_MAX_AGE_MS = 10_000;
+
+/** Đọc request/run trước rồi mới history: trạng thái terminal đã commit cùng câu trả lời, nên run đọc sau history có thể đã
+ * kết thúc mà history chưa có câu trả lời. Mở hội thoại chỉ cần hai lượt chờ mạng thay vì bốn (Spec 140 D16):
+ * - trao đổi giữa agent không phụ thuộc thứ tự, đọc cùng request; run con của nó (`child_run_id`) đọc cùng run gốc;
+ * - mọi request đã kết thúc lúc đọc thì câu trả lời đã có từ trước: history đọc song song với cây run;
+ * - `speculative` (lần đọc đầu khi mở): history đọc song song cả khi còn request chưa kết thúc; nơi gọi phải đọc lại.
+ * `settledRuns`: run đã kết thúc đọc ở lần trước, không GET lại (hội thoại dài: hàng chục GET mỗi event SSE). */
+async function readConversation(conversationId: string, options: CallOptions,
+  settledRuns: ReadonlyMap<string, RunView>, speculative: boolean): Promise<ConversationSnapshot> {
+  const [page, threadPage] = await Promise.all([
+    listRequests(conversationId, options),
+    // Trao đổi giữa agent chỉ để hiển thị thẻ giao việc: đọc lỗi thì giữ danh sách cũ, không làm hỏng hội thoại.
+    listAgentThreads(conversationId, options).catch((cause: unknown) => {
+      if (options.signal?.aborted) throw cause;
+      return null;
+    }),
+  ]);
+  const roots = page.items.flatMap(request => request.run_id ? [request.run_id] : []);
+  // Chỉ run con của các run gốc đang đọc (hội thoại dài: trao đổi của request ngoài trang này không đọc thêm).
+  const hints = threadPage?.items.flatMap(thread => thread.child_run_id && roots.includes(thread.root_run_id)
+    ? [thread.child_run_id] : []) ?? [];
+  const tree = () => loadRunTree(roots, options, settledRuns, hints);
+  const finished = page.items.every(request => TERMINAL_REQUEST_STATUSES.includes(request.status));
+  if (finished || speculative) {
+    const [views, messages] = await Promise.all([tree(), listMessages(conversationId, options)]);
+    return { page, views, messages, threadPage, speculative: !finished };
+  }
+  const views = await tree();
+  const messages = await listMessages(conversationId, options);
+  return { page, views, messages, threadPage, speculative: false };
+}
+
+/* Mở thẳng một hội thoại (F5, deep link): trang cần danh sách hội thoại để có ConversationView, nên nội dung hội thoại
+   đọc trước, cùng lúc hoặc trước cả các lần đọc lúc vào app, thay vì chờ danh sách về rồi mới đọc (Spec 140 D16, LCP của
+   hội thoại). Chỉ lượt poll đầu sau khi mở đúng hội thoại đó (cùng người, cùng org) dùng bản này; `revision` là revision
+   SSE lúc đọc (0: trước khi có stream): có event mới từ lúc đó thì hiện bản đọc trước rồi đọc lại ngay. */
+let prefetched: { key: string; revision: number; at: number; snapshot: Promise<ConversationSnapshot> } | null = null;
+
+const prefetchKey = (conversationId: string, devUser: string, org = currentOrgId()) =>
+  `${devUser}:${org ?? ''}:${conversationId}`;
+
+/** `org`: org đọc (`null`: org gốc); mặc định là org đang chọn. Lúc tải trang `api/boot.ts` đọc trước khi `App` chọn org. */
+export function prefetchConversation(conversationId: string, devUser: string, revision = 0,
+  org = currentOrgId()): Promise<unknown> {
+  const key = prefetchKey(conversationId, devUser, org);
+  if (prefetched?.key === key && prefetched.revision === revision && Date.now() - prefetched.at < PREFETCH_MAX_AGE_MS) {
+    return prefetched.snapshot;
+  }
+  const snapshot = readConversation(conversationId, { devUser, first: true, org }, new Map(), true);
+  // Bản đọc trước hỏng: lượt poll đầu tự đọc lại và tự báo lỗi.
+  snapshot.catch(() => {});
+  prefetched = { key, revision, at: Date.now(), snapshot };
+  return snapshot;
+}
+
+/* Mở thẳng hội thoại: các GET khác lúc vào app chờ tới khi lượt đọc đầu đã vẽ ra màn (không chỉ tới khi dữ liệu về): máy
+   chậm thì kết quả của chúng về giữa lúc vẽ nội dung và mỗi cái một lần vẽ lại cả app, đẩy nội dung ra sau (Spec 140 D16). */
+let shownWaiters: (() => void)[] = [];
+const shownAfter = new WeakMap<Promise<unknown>, Promise<unknown>>();
+
+function conversationShown(): Promise<void> {
+  return new Promise((resolve) => { shownWaiters.push(resolve); });
+}
+
+/** Giữ các GET khác (`holdOtherReads`) tới khi bản đọc trước `snapshot` đã vẽ; bản đọc hỏng thì thả ngay. */
+export function holdUntilShown(snapshot: Promise<unknown>): void {
+  let until = shownAfter.get(snapshot);
+  if (!until) {
+    until = snapshot.then(conversationShown, () => undefined);
+    shownAfter.set(snapshot, until);
+  }
+  holdOtherReads(until);
+}
+
+/** Test: mỗi test bắt đầu không có bản đọc trước của test trước. */
+export function clearConversationPrefetch(): void {
+  prefetched = null;
+}
+
 export function useConversation(
   devUser: string,
   onChanged: () => void,
@@ -75,6 +168,8 @@ export function useConversation(
   const [pollExhausted, setPollExhausted] = useState(false);
   const [pollAttempt, setPollAttempt] = useState(0);
   const [pollEpoch, setPollEpoch] = useState(0);
+  // Số lượt đọc đầu (sau khi mở) đã áp: đổi thì effect báo "đã vẽ" sau khung hình kế (`holdUntilShown`).
+  const [firstReads, setFirstReads] = useState(0);
   const pollGeneration = useRef(0);
   const [pendingWait, setPendingWait] = useState<{ runId: string; waitId: string | null; revision: number | null } | null>(null);
   // Spec 026: file đang soạn kèm tin nhắn; giữ ở hook (không ở view) để không mất khi hội thoại mới vừa được tạo.
@@ -91,6 +186,17 @@ export function useConversation(
   latest.current = { requests, threads, runs, history };
   // Run đã kết thúc của hội thoại đang mở (đã đọc qua route có kiểm quyền): không GET lại ở các lần poll sau.
   const settledRuns = useRef(new Map<string, RunView>());
+  // Hội thoại có sẵn vừa mở: lần đọc đầu chỉ là tải nội dung (danh sách task/thông báo/hội thoại vừa đọc lúc vào app), nên
+  // không đọc lại các danh sách đó (mở thẳng một hội thoại bớt 5 request tranh nhau với dòng hoạt động; Spec 140 D16).
+  const freshOpen = useRef(false);
+  // Bản đọc trước (`prefetchConversation`) so revision SSE lúc đọc với revision hiện tại.
+  const revisionRef = useRef(updates.revision);
+  revisionRef.current = updates.revision;
+  // Lượt poll đầu sau khi mở (pollGeneration lúc mở): mutation gọi startPolling thì bản đọc trước không còn dùng được.
+  const openPoll = useRef(0);
+  // Event SSE tới trong lúc lần đọc đầu đang chạy: không hủy lần đọc đó (trang trống lâu hơn), đọc lại ngay sau khi nó về.
+  const firstReadRunning = useRef(false);
+  const rereadAfterFirst = useRef(false);
   useEffect(() => () => { generation.current += 1; }, []);
 
   const startPolling = useCallback(() => {
@@ -109,6 +215,12 @@ export function useConversation(
     busy.current = false;
     setSending(false);
     setConversation(next);
+    freshOpen.current = Boolean(next);
+    openPoll.current = pollGeneration.current;
+    // Từ lúc mở (không chờ effect poll): event SSE tới cùng lượt render với lúc mở cũng chỉ hẹn đọc lại, không bỏ bản đọc
+    // trước.
+    firstReadRunning.current = Boolean(next);
+    rereadAfterFirst.current = false;
     setTargetAgentId(next?.target_agent_id ?? '');
     setPendingWait(null);
     setAttachments([]);
@@ -118,8 +230,14 @@ export function useConversation(
   }, []);
 
   useEffect(() => {
-    if (conversation) startPolling();
+    if (!conversation) return;
+    if (firstReadRunning.current) rereadAfterFirst.current = true;
+    else startPolling();
   }, [updates.revision, updates.fallback, startPolling]);
+
+  const prefetch = useCallback((conversationId: string) => {
+    prefetchConversation(conversationId, devUser, revisionRef.current);
+  }, [devUser]);
 
   useEffect(() => {
     if (!polling || !conversation) return;
@@ -129,24 +247,32 @@ export function useConversation(
     let active = true;
     let cancelTimer = () => {};
     const valid = () => active && current === generation.current && currentPoll === pollGeneration.current;
+    const conversationId = conversation.conversation_id;
+    if (freshOpen.current) firstReadRunning.current = true;
+    const early = prefetched;
+    const fromPrefetch = early && freshOpen.current && currentPoll === openPoll.current
+      && early.key === prefetchKey(conversationId, devUser) && Date.now() - early.at < PREFETCH_MAX_AGE_MS ? early : null;
     async function poll() {
       try {
-        const options = { devUser, signal: controller.signal };
-        // Đọc request/run trước rồi mới history: trạng thái terminal đã commit cùng câu trả lời.
-        const page = await listRequests(conversation!.conversation_id, options);
-        // Run đã kết thúc đọc ở lần trước không GET lại (hội thoại dài: hàng chục GET mỗi event SSE).
-        const views = await loadRunTree(page.items.flatMap(request => request.run_id ? [request.run_id] : []), options,
-          settledRuns.current);
-        // History đọc sau run (lý do ở trên); trao đổi giữa agent không phụ thuộc thứ tự nên đọc song song với history.
-        const [messages, threadPage] = await Promise.all([
-          listMessages(conversation!.conversation_id, options),
-          // Trao đổi giữa agent chỉ để hiển thị thẻ giao việc: đọc lỗi thì giữ danh sách cũ, không làm hỏng hội thoại.
-          listAgentThreads(conversation!.conversation_id, options).catch((cause: unknown) => {
+        // Lần đọc đầu sau khi mở không chờ các GET lúc vào app (`holdOtherReads`).
+        const options = { devUser, signal: controller.signal, first: freshOpen.current };
+        const read = () => readConversation(conversationId, options, settledRuns.current, freshOpen.current);
+        const { page, views, messages, threadPage, speculative } = fromPrefetch
+          ? await withAbort(fromPrefetch.snapshot, controller.signal).catch((cause: unknown) => {
             if (controller.signal.aborted) throw cause;
-            return null;
-          }),
-        ]);
+            return read();
+          })
+          : await read();
         if (!valid()) return;
+        const firstRead = freshOpen.current;
+        freshOpen.current = false;
+        if (prefetched === early) prefetched = null;
+        firstReadRunning.current = false;
+        // Hiện bản này rồi đọc lại khi: history đọc song song với run còn chạy, bản đọc trước có event mới sau đó, hoặc event
+        // tới trong lúc lần đọc đầu chạy.
+        const reread = speculative || rereadAfterFirst.current
+          || (fromPrefetch !== null && fromPrefetch.revision !== revisionRef.current);
+        rereadAfterFirst.current = false;
         for (const run of views) if (TERMINAL_RUN_STATUSES.includes(run.status)) settledRuns.current.set(run.run_id, run);
         // Dữ liệu đọc lại giống dữ liệu đang giữ thì giữ nguyên reference: view hội thoại không dựng lại timeline.
         const snapshot = latest.current;
@@ -163,11 +289,13 @@ export function useConversation(
         setRuns(nextRuns);
         setHistory(nextHistory);
         setError(null);
+        if (firstRead) setFirstReads((count) => count + 1);
         const storedIds = new Set(messages.items.map(message => message.message_id));
         setOutbox(items => items.filter(item => !item.messageId || !storedIds.has(item.messageId)));
         const stillPending = pendingWait && views.some(run => run.run_id === pendingWait.runId &&
           run.status === 'waiting_human' && run.wait_id === pendingWait.waitId && run.wait_revision === pendingWait.revision);
         if (pendingWait && !stillPending) setPendingWait(null);
+        if (reread) { startPolling(); return; }
         const byId = Object.fromEntries(views.map(run => [run.run_id, run]));
         const settled = !stillPending && page.items.every(request =>
           TERMINAL_REQUEST_STATUSES.includes(request.status) ||
@@ -175,9 +303,10 @@ export function useConversation(
         );
         // Hội thoại không đổi gì so với lần đọc trước (event SSE của nơi khác): danh sách task/thông báo/hội thoại đã tự
         // đọc lại theo `revision`, không gọi thêm một lượt nữa.
-        if (settled) { setPolling(false); if (dataChanged) changed.current(); return; }
+        if (settled) { setPolling(false); if (dataChanged && !firstRead) changed.current(); return; }
       } catch (cause) {
         if (!valid() || controller.signal.aborted) return;
+        firstReadRunning.current = false;
         const failure = asApiError(cause);
         setError(failure);
         // Chỉ khi quyền bị thu hồi (401/403/404) mới bỏ nội dung đang giữ; lỗi mạng/5xx tạm thời giữ
@@ -186,6 +315,8 @@ export function useConversation(
         settledRuns.current = new Map();
         if (revokesAccess(failure)) { setHistory([]); setRequests([]); setRuns({}); setThreads([]); }
         setPolling(false);
+        // Event tới trong lúc lần đọc đầu chạy: vẫn đọc lại theo event đó như trước.
+        if (rereadAfterFirst.current) { rereadAfterFirst.current = false; startPolling(); }
         return;
       }
       if (!valid()) return;
@@ -196,7 +327,7 @@ export function useConversation(
     }
     void poll();
     return () => { active = false; controller.abort(); cancelTimer(); };
-  }, [conversation, devUser, polling, pollAttempt, pendingWait, pollEpoch, updates.fallback]);
+  }, [conversation, devUser, polling, pollAttempt, pendingWait, pollEpoch, updates.fallback, startPolling]);
 
   /** Hội thoại đang mở; chưa có thì tạo (tải file lên trước tin nhắn đầu tiên cần có hội thoại). */
   const ensureConversation = useCallback(async (): Promise<ConversationView> => {
@@ -291,7 +422,7 @@ export function useConversation(
     const followUpSend = !creating && !!options?.followUpAssignmentId && !!options.targetAgentId;
     const expectPosted = inRoom && !followUpSend && !(options?.mentions ?? []).some(ref => ref.startsWith('agent:'));
     setSending(true); setError(null);
-    setOutbox(items => [...items, { localId, text, sentAt: new Date().toLocaleTimeString(),
+    setOutbox(items => [...items, { localId, text, sentAt: new Date().toLocaleTimeString(undefined, dateOptions()),
       ...(expectPosted ? { posted: true } : {}),
       ...(options?.followUpAssignmentId ? { followUpAssignmentId: options.followUpAssignmentId } : {}) }]);
     try {
@@ -467,8 +598,23 @@ export function useConversation(
     startPolling();
   }, [runs, startPolling]);
 
+  useEffect(() => {
+    if (!firstReads || !shownWaiters.length) return undefined;
+    // rAF chạy ngay trước khi vẽ khung hình này; setTimeout trong đó chạy khi đã vẽ xong.
+    let timer = 0;
+    const frame = requestAnimationFrame(() => {
+      timer = window.setTimeout(() => {
+        const waiters = shownWaiters;
+        shownWaiters = [];
+        for (const resolve of waiters) resolve();
+      }, 0);
+    });
+    return () => { cancelAnimationFrame(frame); window.clearTimeout(timer); };
+  }, [firstReads]);
+
   return { conversation, targetAgentId, setTargetAgentId, history, outbox, requests, runs, threads,
-    sending, error, polling, pollExhausted, startPolling, sendMessage, openConversation, replyToRun, pendingWait, followDecision,
+    sending, error, polling, pollExhausted, startPolling, sendMessage, openConversation, prefetchConversation: prefetch,
+    replyToRun, pendingWait, followDecision,
     cancelWaiting, cancelQueued, pause, resume, steer, stopRun,
     attachments, attachFiles, attachExisting, removeAttachment, uploading, ensureConversation };
 }

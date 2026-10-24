@@ -8,6 +8,8 @@ nghiệp xem lúc rảnh/bận (`calendar_freebusy_shared`, mặc định bật,
 - Chế độ chỉ áp cho request kế tiếp (pin lúc tạo request); không đổi request đang chạy, không tự duyệt phiếu đang chờ.
 - Spec 140 §5: ngôn ngữ (`locale`) và preference thông báo (`notification_preferences`, kênh × nhóm) cùng route, cùng
   version; mỗi trường tùy chọn (không gửi = giữ), audit `preference.updated` một dòng cho mỗi trường đổi.
+- Spec 140 §8c (ST-3): múi giờ (`timezone`, IANA; `""` = bỏ múi giờ riêng). Agent dùng múi giờ của requester cho lịch
+  chạy và giờ hẹn (`requester_timezone` trong message của yêu cầu); web hiện ngày giờ theo múi giờ này.
 """
 from sqlalchemy import insert, select
 
@@ -32,7 +34,7 @@ class UserPreferenceServices:
         return {"approval_mode": prefs.approval_mode,
                 "effective_approval_mode": "plan_first" if org_disabled else prefs.approval_mode,
                 "org_auto_mode_disabled": org_disabled, "calendar_freebusy_shared": prefs.calendar_freebusy_shared,
-                "locale": prefs.locale, "notification_preferences": notifications_view(prefs.notification_preferences),
+                "locale": prefs.locale, "timezone": prefs.timezone, "notification_preferences": notifications_view(prefs.notification_preferences),
                 "version": prefs.version, "updated_at": prefs.updated_at}
 
     def get(self, caller: str) -> dict:
@@ -43,7 +45,7 @@ class UserPreferenceServices:
             return self._view(prefs, org_auto_mode_disabled(conn, context.org_id))
 
     def save(self, caller: str, *, expected_version: int, idempotency_key: str, approval_mode: str | None = None,
-             calendar_freebusy_shared: bool | None = None, locale: str | None = None,
+             calendar_freebusy_shared: bool | None = None, locale: str | None = None, timezone: str | None = None,
              notification_preferences: dict | None = None) -> dict:
         context = self.services.viewer(caller)
         org, principal = context.org_id, context.initiator_user_id
@@ -51,7 +53,7 @@ class UserPreferenceServices:
         fields = {"operation": UPDATE_OPERATION, "expected_version": expected_version, "requester": caller}
         # Trường chỉ có trong digest khi được gửi: digest của lời gọi chỉ đổi chế độ duyệt giữ nguyên như trước.
         for name, value in (("approval_mode", approval_mode), ("calendar_freebusy_shared", calendar_freebusy_shared),
-                            ("locale", locale), ("notification_preferences", notifications)):
+                            ("locale", locale), ("timezone", timezone), ("notification_preferences", notifications)):
             if value is not None:
                 fields[name] = value
         digest = content_digest(fields)
@@ -71,7 +73,7 @@ class UserPreferenceServices:
                 raise Conflict("Thiết lập đã được sửa ở nơi khác. Tải lại trước khi lưu để tránh ghi đè.")
             saved = save_preferences(conn, org, principal, current=current, approval_mode=approval_mode,
                                      calendar_freebusy_shared=calendar_freebusy_shared, locale=locale,
-                                     notification_preferences=notifications)
+                                     timezone=timezone, notification_preferences=notifications)
             conn.execute(insert(idempotency_keys).values(
                 org_id=org, requester_id=principal, operation=UPDATE_OPERATION, idempotency_key=idempotency_key,
                 payload_digest=digest, result_ref={"version": saved.version}))
@@ -84,6 +86,8 @@ class UserPreferenceServices:
                 append_audit(**audit, reason_code=f"calendar_freebusy_shared_{state}")
             if locale is not None and locale != current.locale:
                 append_audit(**audit, reason_code=f"locale_{locale}")
+            if timezone is not None and (timezone or None) != current.timezone:
+                append_audit(**audit, reason_code="timezone")
             if notifications is not None and notifications != current.notification_preferences:
                 append_audit(**audit, reason_code="notification_preferences")
             return self._view(saved, org_auto_mode_disabled(conn, org))

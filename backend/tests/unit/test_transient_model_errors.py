@@ -31,6 +31,7 @@ from harness.runtime.types import (
 )
 from observability.tracing import _segment_input
 from runtime_config import ConfigurationError, provider_retry_settings
+from tests.stream_support import StreamViaCall
 
 REQUEST = httpx.Request("POST", "https://api.openai.com/v1/responses")
 
@@ -103,7 +104,7 @@ class Usage:
         return {"input_tokens": self.input_tokens, "output_tokens": self.output_tokens}
 
 
-class FlakyResponses:
+class FlakyResponses(StreamViaCall):
     """`responses.parse` ném lần lượt các lỗi trong `errors`, rồi trả decision `final`."""
 
     def __init__(self, errors, *, on_call=None):

@@ -315,7 +315,10 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 
   // Vạch "Tin mới": đã đọc tới đâu ở lần mở trước (chụp lúc mở), rồi ghi lại tin mới nhất đang thấy.
   const seenKey = conversation ? `${SEEN_KEY}.${currentPersona.id}.${conversation.conversation_id}` : null;
-  const [unreadAfter] = useState(() => readSeen(seenKey));
+  // Chụp khi hội thoại có mặt: mở thẳng (F5, deep link) thì view dựng trước, lúc hội thoại chưa về (App giữ key theo id).
+  const [seen, setSeen] = useState(() => ({ key: seenKey, after: readSeen(seenKey) }));
+  if (seen.key === null && seenKey !== null) setSeen({ key: seenKey, after: readSeen(seenKey) });
+  const unreadAfter = seen.after;
   // Các phép tính trên cả history/requests dưới đây bọc useMemo: không chạy lại theo từng phím gõ ở khung soạn.
   const latestSequence = React.useMemo(() => history.reduce((max, message) => Math.max(max, message.sequence), -1), [history]);
   useEffect(() => {

@@ -793,8 +793,8 @@ def _artifact_template(tmp_path):
                      encoding="utf-8")
     agent = directory / "agents" / "sample-orchestrator.yaml"
     agent.write_text(agent.read_text(encoding="utf-8").replace(
-        "routine_delete]",
-        "routine_delete, artifact_render]\nskills: [rendering-artifacts]"), encoding="utf-8")
+        "files_save]",
+        "files_save, artifact_render]\nskills: [rendering-artifacts]"), encoding="utf-8")
     (directory / "skills" / "rendering-artifacts").mkdir()
     (directory / "skills" / "rendering-artifacts" / "SKILL.md").write_text(
         "---\nskill_id: rendering-artifacts\nname: Dựng artifact\ndescription: Dùng khi cần hiện số liệu thành artifact\n"
@@ -1169,7 +1169,7 @@ def test_0092_agent_computer_tables(engine, alembic_config):
         conn.execute(text(row), {"id": "cs-3", "status": "starting"})
     with engine.begin() as conn:
         conn.execute(text("DELETE FROM computer_sessions WHERE org_id = 'org-mig76'"))
-    command.downgrade(alembic_config, "0091")
+    command.downgrade(alembic_config, "0094")
     try:
         with engine.connect() as conn:
             assert not tables(conn) & set(names)

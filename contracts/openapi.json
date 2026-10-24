@@ -83,6 +83,51 @@
         "title": "AcceptedRequest",
         "type": "object"
       },
+      "AccessView": {
+        "additionalProperties": false,
+        "description": "Mục người gọi dùng được, cho giao diện ẩn/hiện (Spec 140 PR 8b); route vẫn tự kiểm quyền. Mỗi cờ = route tương ứng\nkhông trả 403: `admin` (`/admin/overview`; cũng là `/admin/roles`, `/settings/usage`), `tickets` (`/tickets`: tạo hoặc\nxử lý), `model_settings` (`/settings/model`), `provider_keys` (`/settings/provider-keys`), `connectors_admin`\n(`/connectors`), `data_export` (`/org/exports`), `computer_policy` (`/computer/policy`).",
+        "properties": {
+          "admin": {
+            "title": "Admin",
+            "type": "boolean"
+          },
+          "computer_policy": {
+            "title": "Computer Policy",
+            "type": "boolean"
+          },
+          "connectors_admin": {
+            "title": "Connectors Admin",
+            "type": "boolean"
+          },
+          "data_export": {
+            "title": "Data Export",
+            "type": "boolean"
+          },
+          "model_settings": {
+            "title": "Model Settings",
+            "type": "boolean"
+          },
+          "provider_keys": {
+            "title": "Provider Keys",
+            "type": "boolean"
+          },
+          "tickets": {
+            "title": "Tickets",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "admin",
+          "tickets",
+          "model_settings",
+          "provider_keys",
+          "connectors_admin",
+          "data_export",
+          "computer_policy"
+        ],
+        "title": "AccessView",
+        "type": "object"
+      },
       "AccountLinkCommand": {
         "additionalProperties": false,
         "description": "Body tùy chọn của account-link (Spec 130 §2): `account_id` = kết nối lại đúng tài khoản đó; bỏ trống = thêm\ntài khoản mới.",
@@ -8045,6 +8090,11 @@
       "ConversationView": {
         "additionalProperties": false,
         "properties": {
+          "awaiting_routine": {
+            "default": false,
+            "title": "Awaiting Routine",
+            "type": "boolean"
+          },
           "conversation_id": {
             "minLength": 1,
             "title": "Conversation Id",
@@ -9790,6 +9840,9 @@
             "minimum": 0.0,
             "title": "Proposal Revision",
             "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ProposalStatus"
           }
         },
         "required": [
@@ -9797,7 +9850,8 @@
           "proposal_id",
           "proposal_revision",
           "choice",
-          "processing_status"
+          "processing_status",
+          "status"
         ],
         "title": "DecisionReceipt",
         "type": "object"
@@ -10311,6 +10365,178 @@
           "created_at"
         ],
         "title": "FeedbackReceipt",
+        "type": "object"
+      },
+      "FilePreviewTable": {
+        "additionalProperties": false,
+        "description": "Bảng xem trước: tiêu đề cột và các dòng đầu (tối đa 20) của sheet đầu, lưu sẵn lúc tạo file.",
+        "properties": {
+          "column_count": {
+            "minimum": 0.0,
+            "title": "Column Count",
+            "type": "integer"
+          },
+          "columns": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "row_count": {
+            "minimum": 0.0,
+            "title": "Row Count",
+            "type": "integer"
+          },
+          "rows": {
+            "default": [],
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "sheets": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/FileSheetView"
+            },
+            "title": "Sheets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "row_count",
+          "column_count"
+        ],
+        "title": "FilePreviewTable",
+        "type": "object"
+      },
+      "FilePreviewText": {
+        "additionalProperties": false,
+        "description": "Chữ xem trước: tối đa 20.000 ký tự đầu; `chars` là độ dài cả file; `format` để web chọn cách hiện.",
+        "properties": {
+          "chars": {
+            "minimum": 0.0,
+            "title": "Chars",
+            "type": "integer"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "format": {
+            "enum": [
+              "markdown",
+              "json",
+              "plain"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "pages": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "content",
+          "chars",
+          "format"
+        ],
+        "title": "FilePreviewText",
+        "type": "object"
+      },
+      "FilePreviewView": {
+        "additionalProperties": false,
+        "description": "Xem trước file của hội thoại (Spec 140 §8b, CV-12), cùng quyền với `GET /files/{file_id}/content`. `preview`:\n`table` / `text` có dữ liệu ở đây; `image`, `html` web hiện từ nội dung file; `none`: chỉ tải về.",
+        "properties": {
+          "file_id": {
+            "minLength": 1,
+            "title": "File Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "table",
+              "text",
+              "image",
+              "file"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "mime_type": {
+            "title": "Mime Type",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "preview": {
+            "enum": [
+              "table",
+              "text",
+              "image",
+              "html",
+              "none"
+            ],
+            "title": "Preview",
+            "type": "string"
+          },
+          "size_bytes": {
+            "minimum": 0.0,
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "table": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FilePreviewTable"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FilePreviewText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "file_id",
+          "name",
+          "mime_type",
+          "kind",
+          "size_bytes",
+          "preview"
+        ],
+        "title": "FilePreviewView",
         "type": "object"
       },
       "FileSearchHit": {
@@ -21190,7 +21416,7 @@
       },
       "ToolEffectView": {
         "additionalProperties": false,
-        "description": "Tool ghi mà effect `kind: tool` sẽ gọi sau khi duyệt (Spec 022): theo Template version run đã pin.\n\nKhông có URL hay credential; `server_origin` là origin đã pin trong manifest. Đối số tool là\n`canonical_payload.fields` (đã validate theo `input_schema`).",
+        "description": "Tool ghi mà effect `kind: tool` sẽ gọi sau khi duyệt (Spec 022): theo Template version run đã pin.\n\nKhông có URL, địa chỉ máy chủ connector hay credential: người duyệt là người dùng nghiệp vụ, không cần địa chỉ máy chủ,\nvà địa chỉ nội bộ (vd. `http://10.0.x.x`) chỉ hiện ở trang quản trị (tab Kết nối). Đối số tool là\n`canonical_payload.fields` (đã validate theo `input_schema`).",
         "properties": {
           "connector": {
             "const": "mcp",
@@ -21245,10 +21471,6 @@
             "title": "Risk Tier",
             "type": "string"
           },
-          "server_origin": {
-            "title": "Server Origin",
-            "type": "string"
-          },
           "tool_id": {
             "minLength": 1,
             "title": "Tool Id",
@@ -21260,7 +21482,6 @@
           "connector",
           "remote_tool",
           "risk_tier",
-          "server_origin",
           "input_schema"
         ],
         "title": "ToolEffectView",
@@ -22246,7 +22467,7 @@
       },
       "UpdateUserPreferencesCommand": {
         "additionalProperties": false,
-        "description": "PUT: đặt preference của chính mình; lệch `expected_version` → 409. Mỗi trường tùy chọn, không gửi = giữ.\n`approval_mode` áp cho request kế tiếp; `calendar_freebusy_shared` (Spec 057 Q14): cho đồng nghiệp xem lúc rảnh/bận;\n`locale`, `notification_preferences` (Spec 140 §5): gửi bản đầy đủ của nhóm/kênh muốn đổi (khóa thiếu = mặc định).",
+        "description": "PUT: đặt preference của chính mình; lệch `expected_version` → 409. Mỗi trường tùy chọn, không gửi = giữ.\n`approval_mode` áp cho request kế tiếp; `calendar_freebusy_shared` (Spec 057 Q14): cho đồng nghiệp xem lúc rảnh/bận;\n`locale`, `notification_preferences` (Spec 140 §5): gửi bản đầy đủ của nhóm/kênh muốn đổi (khóa thiếu = mặc định).\n`timezone` (Spec 140 §8c): tên IANA; chuỗi rỗng = bỏ múi giờ riêng (theo trình duyệt / org).",
         "properties": {
           "approval_mode": {
             "anyOf": [
@@ -22303,6 +22524,18 @@
                 "type": "null"
               }
             ]
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
           }
         },
         "required": [
@@ -22825,6 +23058,17 @@
             "default": false,
             "title": "Org Auto Mode Disabled",
             "type": "boolean"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
           },
           "updated_at": {
             "anyOf": [
@@ -38769,6 +39013,126 @@
         ]
       }
     },
+    "/api/v1/files/{file_id}/preview": {
+      "get": {
+        "description": "Xem trước file (Spec 140 §8b, CV-12): bảng (cột + dòng đầu), chữ/tài liệu (ký tự đầu); ảnh/HTML web tự hiện.\nQuyền như tải về; file đã xóa → 410 `file_deleted`.",
+        "operationId": "preview_file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "File Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilePreviewView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Gone"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Preview File",
+        "tags": [
+          "files"
+        ]
+      }
+    },
     "/api/v1/hidden-agents": {
       "get": {
         "description": "Agent chính viewer đã ẩn khỏi thanh bên (owner rule S2 `preference.read`), theo thứ tự ẩn.",
@@ -39058,6 +39422,96 @@
         "summary": "Fire Routine Webhook",
         "tags": [
           "hooks"
+        ]
+      }
+    },
+    "/api/v1/me/access": {
+      "get": {
+        "description": "Mục nào của app viewer dùng được (Spec 140 PR 8b), thay các lần gọi thử 403 khi mở app. Mỗi cờ chạy đúng kiểm quyền\n(có audit) của route tương ứng; cờ chỉ để ẩn/hiện, route vẫn tự kiểm quyền.",
+        "operationId": "get_my_access",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Get My Access",
+        "tags": [
+          "preferences"
         ]
       }
     },
@@ -40062,7 +40516,7 @@
         ]
       },
       "put": {
-        "description": "Đặt preference của chính mình (`preference.write`): chế độ duyệt, lúc rảnh/bận, ngôn ngữ, thông báo (Spec 140 §5);\nlệch `expected_version` → 409; audit `preference.updated`. Chế độ duyệt áp cho request kế tiếp.",
+        "description": "Đặt preference của chính mình (`preference.write`): chế độ duyệt, lúc rảnh/bận, ngôn ngữ, thông báo (Spec 140 §5),\nmúi giờ (Spec 140 §8c);\nlệch `expected_version` → 409; audit `preference.updated`. Chế độ duyệt áp cho request kế tiếp.",
         "operationId": "update_user_preferences",
         "parameters": [
           {

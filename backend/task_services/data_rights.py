@@ -18,6 +18,7 @@ from persistence.blobs import BlobNotFound, BlobStore, default_blob_store
 from persistence.org_export import ExportInProgress, export_row, list_exports, request_export, tenant_orgs
 from persistence.schema import orgs
 from task_services import template_writes as writes
+from task_services.platform import Denied
 
 _STREAM_BLOCK = 1024 * 1024
 
@@ -65,6 +66,18 @@ class DataRightsServices:
                          resource_id=receipt["export_id"], decision="allow", payload_digest=digest,
                          reason_code="orgs=" + ",".join(scope))
         return receipt
+
+    def can_export(self, caller: str) -> bool:
+        """Probe có audit cho `GET /me/access` (Spec 140 PR 8b): cùng kiểm quyền với `exports` (mục Dữ liệu của Cài đặt)."""
+        try:
+            self._owner(caller, {"operation": "org.export.list"})
+        except Denied:
+            return False
+        except ApiError as error:
+            if error.status_code == 403:
+                return False
+            raise
+        return True
 
     def exports(self, caller: str) -> dict[str, Any]:
         context, _ = self._owner(caller, {"operation": "org.export.list"})

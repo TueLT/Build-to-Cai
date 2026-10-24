@@ -135,6 +135,8 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     ("GET", f"{V1}/conversations/{{conversation_id}}/files"): Expectation(
         403, f"{V1}/conversations/{{conversation_id}}/files"),
     ("GET", f"{V1}/files/{{file_id}}/content"): Expectation(403, f"{V1}/files/{{file_id}}/content"),
+    # Spec 140 §8b: xem trước file kiểm quyền như tải về.
+    ("GET", f"{V1}/files/{{file_id}}/preview"): Expectation(403, f"{V1}/files/{{file_id}}/preview"),
     ("DELETE", f"{V1}/files/{{file_id}}"): Expectation(403, f"{V1}/files/{{file_id}}"),
     ("POST", f"{V1}/requests/{{request_id}}/cancel"): Expectation(
         403, f"{V1}/requests/{{request_id}}/cancel", {"expected_version": 1}),
@@ -257,6 +259,9 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         "200: owner rule S2 — chỉ trả agent ẩn của chính viewer; chưa ẩn → agent_ids rỗng.")),
     ("PUT", f"{V1}/hidden-agents"): Expectation(200, f"{V1}/hidden-agents", {"agent_ids": ["{agent_id}"]}, reason=(
         "200: owner rule S2 — chỉ đổi thanh bên của chính viewer, không đổi quyền hay dữ liệu của người khác.")),
+    # Spec 140 PR 8b: cờ mục dùng được của chính viewer; mỗi cờ là kết quả kiểm quyền (có audit) của route tương ứng.
+    ("GET", f"{V1}/me/access"): Expectation(200, f"{V1}/me/access", reason=(
+        "200: chỉ trả cờ của chính viewer (member không role: mọi cờ false); không lộ dữ liệu, route thật vẫn kiểm quyền.")),
     # Spec 054 §1: preference của chính viewer (owner rule S2 preference.*); không có route cho preference người khác.
     ("GET", f"{V1}/me/preferences"): Expectation(200, f"{V1}/me/preferences", reason=(
         "200: owner rule S2 — chỉ trả preference của chính viewer; chưa chọn → approval_mode auto.")),

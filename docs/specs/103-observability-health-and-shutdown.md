@@ -26,6 +26,12 @@ Metric chi phí model (`ModelCostUSD`, step 4), dashboard người dùng, trace 
   `trace_id`, `span_id`, `exception`). Log của uvicorn đi qua cùng handler; log truy cập của health check bị bỏ.
 - Mọi dạng (cả chữ ở local) che secret: giá trị biến môi trường kiểu secret (kể cả biến nạp từ Secrets Manager), mẫu
   Bearer, key OpenAI/Anthropic/LangSmith/GitHub/AWS, JWT, mật khẩu trong URL kết nối → `[REDACTED]`.
+- Tham số query mang mã dùng một lần hoặc chữ ký cũng bị che, vì log truy cập của uvicorn ghi nguyên URL: `code`,
+  `state` (callback OAuth), `token`, `access_token`, `id_token`, `refresh_token`, `client_secret`, `api_key`, `key`,
+  `sig`, `signature`, `X-Amz-Signature`/`X-Amz-Credential`/`X-Amz-Security-Token` (URL ký trước của S3), ví dụ
+  `GET /api/v1/auth/google/callback?state=[REDACTED]&code=[REDACTED]` (check B7 của kế hoạch production). Link mời
+  hoặc link một lần nào sau này đặt token trong query thì được che sẵn; token nằm trong path thì phải đưa tên tham số
+  mới vào `_QUERY_SECRET` hoặc chuyển sang query.
 
 ## 2. Trace
 
@@ -68,6 +74,11 @@ Spec 102). Driver awslogs của ECS đưa vào CloudWatch, CloudWatch tách thà
 
 Đã chạy: `pytest tests/unit/test_observability_runtime.py` (11 test), `pytest tests/integration/test_readiness.py`
 (PostgreSQL 16 local) — đạt. Chưa chạy trên ECS/X-Ray thật (vòng 2).
+
+Check B7 (bước 3 của kế hoạch): `tests/integration/test_log_redaction.py` chạy app thật dưới uvicorn thật với
+`CAI_LOG_FORMAT=json`, `CAI_LOG_LEVEL=DEBUG`, gửi callback Google có `state`/`code`, `?token=`, giá trị biến môi trường
+secret trong path, header Authorization và cookie phiên; mọi dòng log là JSON và không chứa giá trị nào (kể cả dạng đã
+URL-encode). Bỏ phần che query thì test đỏ.
 
 ## Nguồn
 

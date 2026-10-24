@@ -172,6 +172,7 @@ def conversation_view(row: dict[str, Any]) -> ConversationView:
         waiting_proposal_id=row.get("waiting_proposal_id"),
         working=bool(row.get("working")),
         unread=bool(row.get("unread")),
+        awaiting_routine=bool(row.get("awaiting_routine")),
     )
 
 

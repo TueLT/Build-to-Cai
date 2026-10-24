@@ -14,4 +14,10 @@ describe('header org đang chọn (Spec 087 §7)', () => {
     setSessionAuth('google');
     expect(identityHeaders('user-a')).toEqual({ 'X-CAI-Org': 'org-space' });
   });
+
+  it('org của riêng một request (đọc trước lúc tải trang) thắng org đang chọn; null là org gốc', () => {
+    setCurrentOrg('org-space');
+    expect(identityHeaders('user-a', 'org-other')).toEqual({ 'X-Dev-User': 'user-a', 'X-CAI-Org': 'org-other' });
+    expect(identityHeaders('user-a', null)).toEqual({ 'X-Dev-User': 'user-a' });
+  });
 });

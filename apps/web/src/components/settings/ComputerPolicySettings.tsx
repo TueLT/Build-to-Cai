@@ -26,13 +26,6 @@ const draftOf = (policy: NetworkPolicyView): Draft => ({
 });
 const patterns = (text: string) => [...new Set(text.split(/[\n,]/).map((item) => item.trim().toLowerCase()).filter(Boolean))];
 
-/** Mục chỉ hiện khi `GET /computer/policy` trả 200 (admin org). */
-export function useComputerPolicyAccess(devUser: string): boolean | null {
-  const probe = useApiResource((signal) => getComputerPolicy({ devUser, signal }).then(() => true), [devUser]);
-  if (probe.data === true) return true;
-  return probe.loading ? null : false;
-}
-
 /**
  * Cài đặt › Tổ chức › Máy tính của agent (Spec 172 §4, AD-7, AD-10, PC-7): chính sách mạng của org — cho mọi site trừ danh
  * sách chặn, hoặc chỉ các site được phép; site cần duyệt mỗi lần agent dùng; danh sách chặn của hệ thống (không sửa ở

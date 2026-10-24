@@ -59,6 +59,8 @@ async function openStep(page: Page, kind: 'sign_in' | 'action',
   const step = dialog.getByTestId('computer-step');
   // Dải của hội thoại cập nhật theo nhịp đọc: ngay sau một quyết định nút có thể còn trỏ yêu cầu vừa duyệt.
   await expect(async () => {
+    // Máy bận: cú bấm của lần thử trước có thể đã mở dialog rồi mới hết giờ; dialog còn mở thì che nút mở ở lần sau.
+    if (await dialog.isVisible()) await dialog.getByRole('button', { name: 'Đóng' }).first().click();
     await open();
     const pending = dialog.getByRole('radio').first();
     const ready = await step.and(page.locator(`[data-kind="${kind}"]`)).waitFor({ timeout: 8_000 })

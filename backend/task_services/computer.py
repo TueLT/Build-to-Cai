@@ -341,6 +341,14 @@ class ComputerServices:
 
     # --- quản trị (AD-7, AD-10) ---
 
+    def can_manage_policy(self, caller: str) -> bool:
+        """Probe có audit cho `GET /me/access` (Spec 140 PR 8b): cùng kiểm quyền với `policy` (Cài đặt › Mạng máy tính)."""
+        try:
+            self._admin(caller, "computer.policy:read")
+        except Denied:
+            return False
+        return True
+
     def policy(self, caller: str) -> dict[str, Any]:
         context = self._admin(caller, "computer.policy:read")
         policy, version = self.sessions.policy(context.org_id)

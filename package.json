@@ -61,6 +61,7 @@
     "test:db": "uv run --directory backend pytest tests/integration -n auto --dist loadfile",
     "test:e2e": "playwright test",
     "test:e2e:failover": "playwright test -c playwright.failover.config.ts",
+    "test:e2e:perf": "playwright test -c playwright.perf.config.ts",
     "test:load": "uv run --directory backend python ../tools/load/run.py",
     "eval": "uv run --directory backend python -m evals",
     "eval:compare": "uv run --directory backend python -m evals compare",
@@ -68,6 +69,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "4.13.0",
-    "@playwright/test": "1.64.1"
+    "@playwright/test": "1.64.1",
+    "web-vitals": "6.2.2"
   }
 }

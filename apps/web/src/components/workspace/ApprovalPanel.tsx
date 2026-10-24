@@ -155,7 +155,8 @@ function StepDetails({ step }: { step: StepApprovalView }) {
 
 /**
  * Effect gọi tool ghi (Spec 022): connector, tool, mức rủi ro và **đúng đối số** sẽ gửi (payload.fields của
- * canonical payload đã bind digest). Không có URL hay credential; máy chủ chỉ là origin đã pin.
+ * canonical payload đã bind digest). Không có URL, địa chỉ máy chủ connector hay credential: người duyệt không cần, và địa
+ * chỉ nội bộ không lộ ra ngoài trang quản trị.
  */
 function ToolEffectDetails({ tool, args }: { tool: ToolEffect; args: Record<string, unknown> }) {
   const { t } = useTranslation();
@@ -175,8 +176,6 @@ function ToolEffectDetails({ tool, args }: { tool: ToolEffect; args: Record<stri
         <dd className="mono">{tool.tool_id}</dd>
         <dt className="text-[var(--muted-foreground)]">{t('approval.toolEffect.remoteTool')}</dt>
         <dd className="mono">{tool.remote_tool}</dd>
-        <dt className="text-[var(--muted-foreground)]">{t('approval.toolEffect.server')}</dt>
-        <dd className="mono break-all">{tool.server_origin}</dd>
       </dl>
       {tool.preview && <ToolWritePreview preview={tool.preview} />}
       <div>
@@ -494,8 +493,10 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
     };
   }, [handoffPolling, handoffAttempt, proposalId, devUser, view]);
 
+  // Vừa gửi quyết định: trạng thái phiếu lấy từ biên nhận (phiếu đã đổi trạng thái), không đợi đọc lại.
+  const status = receipt?.status ?? view?.status;
   // Chỉ yêu cầu còn chờ mới "quá hạn"; yêu cầu đã có quyết định không hiện cảnh báo hạn màu đỏ.
-  const expired = view ? view.status === 'pending' && new Date(view.expires_at).getTime() < Date.now() : false;
+  const expired = view ? status === 'pending' && new Date(view.expires_at).getTime() < Date.now() : false;
   const decided = receipt !== null;
   const canDecide = Boolean(view) && !decided && view?.status === 'pending' && !expired;
 
@@ -546,7 +547,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
                 <span className="flex items-center gap-1.5">
                   <span className="badge purple" data-testid="approval-kind">{t(`approval.kind.${kind}`)}</span>
-                  <span className="badge" data-testid="approval-status">{proposalStatusLabel(view.status)}</span>
+                  <span className="badge" data-testid="approval-status">{proposalStatusLabel(status ?? view.status)}</span>
                 </span>
                 <span className={expired ? 'font-medium text-[var(--red)]' : 'text-[var(--muted-foreground)]'}>
                   {t('approval.panel.expires', { time: formatDateTime(view.expires_at) })}

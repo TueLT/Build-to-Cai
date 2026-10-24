@@ -351,13 +351,22 @@ export function SharedAnswerNote({ message }: { message: Message }) {
 }
 
 /** Dòng gọn thay câu trả lời bị ẩn (server đã thay chữ, không trả nguồn/chi tiết): "xem riêng" của người khác trong phòng,
- * hoặc người xem thiếu quyền đọc nguồn (`withheld_reason = access`) — khi đó có thể kèm hành động xin quyền (`action`). */
+ * hoặc người xem thiếu quyền đọc nguồn (`withheld_reason = access`) — khi đó có thể kèm hành động xin quyền (`action`).
+ * Chữ lấy theo lý do từ catalog của web (theo ngôn ngữ người xem, Spec 140 §8e); lý do lạ thì dùng chữ của server. */
 export function WithheldAnswer({ message, action }: { message: Message; action?: React.ReactNode }) {
+  const { t } = useTranslation();
+  const refDisplay = useRefDisplay();
+  const text = message.withheld_reason === 'access' ? t('rooms.withheld.access')
+    : message.withheld_reason === 'private' ? t('rooms.withheld.private', {
+      author: refDisplay(message.author_ref).label,
+      requester: message.requester_ref ? refDisplay(message.requester_ref).label : t('rooms.withheld.requester'),
+    })
+    : message.text;
   return (
     <div id={`message-${message.message_id}`} data-testid="withheld-answer" data-reason={message.withheld_reason ?? undefined}
       className="msg-prose flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[length:var(--chat-small)] leading-5 text-[var(--muted-foreground)]">
       <MorphIcon icon={Lock} size={12} className="flex-none" />
-      <span className="min-w-0 flex-1 break-words">{message.text}</span>
+      <span className="min-w-0 flex-1 break-words">{text}</span>
       {action}
     </div>
   );

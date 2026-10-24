@@ -23,3 +23,6 @@ tools:
     description: Đề xuất sửa lịch chạy của requester
   - tool_id: routine_delete
     description: Đề xuất xóa lịch chạy của requester
+  # Spec 140 §8b (CV-12): điều phối lưu file kết quả vào hội thoại (thẻ xem trước/tải xuống dưới câu trả lời).
+  - tool_id: files_save
+    description: Lưu file mới vào hội thoại cho các yêu cầu sau (không xóa/ghi đè)

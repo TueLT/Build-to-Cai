@@ -54,6 +54,8 @@ export const vi = {
     data_other: 'đọc dữ liệu {{count}} lần',
     file_one: 'đọc {{count}} tệp',
     file_other: 'đọc {{count}} tệp',
+    save_one: 'lưu {{count}} tệp',
+    save_other: 'lưu {{count}} tệp',
     calc_one: 'chạy phép tính {{count}} lần',
     calc_other: 'chạy phép tính {{count}} lần',
     memory_one: 'dùng ghi nhớ {{count}} lần',
@@ -76,6 +78,7 @@ export const vi = {
       document: 'tra tài liệu',
       data: 'đọc dữ liệu',
       file: 'đọc tệp',
+      save: 'lưu tệp',
       calc: 'chạy phép tính',
       memory: 'xem ghi nhớ',
       skill: 'đọc kỹ năng',
@@ -261,6 +264,18 @@ export const vi = {
     showShortcuts: 'Xem phím tắt',
     helpCenter: 'Trung tâm trợ giúp đầy đủ',
     opensInNewTab: '(mở trong thẻ mới)',
+    install: {
+      title: 'Cài cAI lên máy',
+      intro: 'Cài cAI như một ứng dụng: mở từ màn hình chính hoặc thanh tác vụ, trong cửa sổ riêng, không cần tìm tab.',
+      button: 'Cài cAI',
+      done: 'Đã cài cAI. Mở từ màn hình chính hoặc danh sách ứng dụng.',
+      installed: 'cAI đang chạy như ứng dụng trên máy này.',
+      ways: {
+        ios: 'iPhone, iPad: mở cAI bằng Safari, bấm nút Chia sẻ rồi chọn "Thêm vào MH chính".',
+        android: 'Android: trong Chrome, mở menu ⋮ rồi chọn "Cài đặt ứng dụng" hoặc "Thêm vào màn hình chính".',
+        desktop: 'Máy tính: trong Chrome hoặc Edge, bấm biểu tượng cài ở cuối thanh địa chỉ, hoặc menu ⋮ › "Cài đặt cAI".',
+      },
+    },
     contactTitle: 'Liên hệ',
     sendFeedback: 'Gửi góp ý',
     sendFeedbackHint: 'Báo lỗi hoặc đề xuất ý tưởng cho quản trị viên.',
@@ -337,7 +352,16 @@ export const vi = {
     send: 'Gửi',
     newLine: 'Xuống dòng',
     mention: 'Nhắc agent hoặc người',
+    dictation: 'Bật/tắt đọc chính tả',
     then: 'rồi',
+  },
+  dictation: {
+    start: 'Đọc chính tả',
+    stop: 'Dừng đọc chính tả',
+    listening: 'Đang nghe… hãy nói',
+    privacy: 'giọng nói do trình duyệt xử lý, cAI không lưu âm thanh',
+    denied: 'Trình duyệt đang chặn micro. Bấm biểu tượng ổ khóa cạnh địa chỉ trang, cho phép micro, rồi thử lại.',
+    failed: 'Không nhận được giọng nói lúc này. Kiểm tra micro và mạng rồi thử lại.',
   },
   apiError: {
     server: 'cAI gặp lỗi khi xử lý việc này. Hãy thử lại sau ít phút; nếu vẫn lỗi, gửi mã yêu cầu cho quản trị viên.',
@@ -2162,11 +2186,19 @@ export const vi = {
     },
     language: {
       title: 'Ngôn ngữ',
-      intro: 'Áp dụng ngay, chỉ trên trình duyệt này.',
+      intro: 'Áp dụng ngay và lưu vào tài khoản, nên máy khác, email và thông báo cũng theo ngôn ngữ này.',
       options: {
         vi: { label: 'Tiếng Việt' },
         en: { label: 'English' },
       },
+    },
+    timeZone: {
+      title: 'Múi giờ',
+      intro: 'Ngày giờ trong app, lịch chạy mới và giờ agent hẹn cho bạn theo múi giờ này. Lưu vào tài khoản nên áp dụng trên mọi máy.',
+      label: 'Múi giờ',
+      browser: 'Theo trình duyệt ({{zone}})',
+      now: 'Bây giờ là {{time}} ({{offset}})',
+      failed: 'Không lưu được múi giờ. Thử lại sau.',
     },
     appearance: {
       title: 'Giao diện chat',
@@ -2854,7 +2886,6 @@ export const vi = {
       connector: 'Connector',
       tool: 'Tool',
       remoteTool: 'Tool phía máy chủ',
-      server: 'Máy chủ',
       args: 'Đối số sẽ gửi',
       noArgs: 'Không có đối số.',
       statusTitle: 'Trạng thái gọi tool',
@@ -3701,6 +3732,19 @@ export const vi = {
     reattach: 'Đính kèm lại {{name}}',
     delete: 'Xóa {{name}}',
     deleteFailed: 'Không xóa được {{name}}.',
+    // Spec 140 §8b (CV-12): xem trước mọi file agent tạo.
+    previewAction: 'Xem trước',
+    previewOpen: 'Xem trước {{name}}',
+    preview: {
+      loading: 'Đang mở {{name}}…',
+      failed: 'Không xem trước được tệp này lúc này. Tải về để mở.',
+      unsupported: 'Chưa xem trước được loại tệp này. Tải về để mở bằng ứng dụng trên máy.',
+      tooLarge: 'Tệp HTML quá lớn để xem trước. Tải về để mở.',
+      rows: 'Hiện {{shown}} / {{total}} dòng đầu',
+      sheets: 'Sheet đầu tiên; tệp có {{count}} sheet',
+      truncated: 'Hiện {{shown}} / {{total}} ký tự đầu. Tải về để xem hết.',
+      close: 'Đóng',
+    },
     // Spec 067 §1: file HTML agent lưu (dashboard) hiện inline dưới câu trả lời.
     htmlPreview: {
       frame: 'Xem trước {{name}}',
@@ -3823,6 +3867,11 @@ export const vi = {
     runningList: 'Việc đang chạy trong phòng',
     noneRunning: 'Không có việc nào đang chạy.',
     runningFor: 'Đang làm cho {{name}}',
+    withheld: {
+      access: 'Nội dung này dựa trên nguồn bạn chưa có quyền đọc nên đang được ẩn. Nhờ quản trị viên của tổ chức cấp quyền đọc nguồn đó để xem.',
+      private: '{{author}} đã trả lời riêng cho {{requester}}.',
+      requester: 'người yêu cầu',
+    },
     private: {
       note: 'Chỉ bạn thấy câu trả lời này: nó trích nguồn mà một số thành viên phòng không đọc được.',
       kept: 'Đã giữ riêng — chỉ bạn thấy câu trả lời này.',

@@ -1,4 +1,5 @@
 import React from 'react';
+import { DictationButton, DictationPreview, insertAt, useDictation } from './Dictation';
 
 /** Ô soạn tự cao theo nội dung tới mức này (px), quá thì cuộn trong ô. */
 const MAX_HEIGHT_PX = 200;
@@ -31,6 +32,8 @@ export interface ChatComposerProps {
   inputRef?: React.Ref<HTMLTextAreaElement>;
   /** Gợi ý phụ, luân phiên sau `placeholder` khi ô còn trống và chưa bị khoá; không truyền thì placeholder đứng yên. */
   placeholderHints?: string[];
+  /** Spec 140 D14 (CV-4): nút micro đọc chính tả cạnh nút gửi và Ctrl/⌘+D; chỉ hiện khi trình duyệt hỗ trợ. */
+  dictation?: boolean;
 }
 
 /**
@@ -56,6 +59,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   header,
   inputRef,
   placeholderHints,
+  dictation: dictationEnabled = false,
 }) => {
   const ownRef = React.useRef<HTMLTextAreaElement | null>(null);
   const setRefs = React.useCallback((node: HTMLTextAreaElement | null) => {
@@ -67,6 +71,12 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   const fitHeight = React.useCallback(() => {
     const element = ownRef.current;
     if (!element) return;
+    // Ô trống cao đúng một dòng (`rows={1}`, placeholder không xuống dòng): khỏi đo `scrollHeight`, vốn bắt trình duyệt
+    // tính layout cả trang ngay lúc gắn vào (lúc mở hội thoại; Spec 140 D16).
+    if (!element.value) {
+      element.style.height = '';
+      return;
+    }
     element.style.height = 'auto';
     element.style.height = `${Math.min(element.scrollHeight, MAX_HEIGHT_PX)}px`;
   }, []);
@@ -113,7 +123,26 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     } catch { /* trình duyệt chưa hỗ trợ animate pseudo-element: đổi chữ không hiệu ứng */ }
   }, [hintIndex]);
 
+  // Câu đọc chính tả đã chốt chèn vào vị trí con trỏ khi ô nhập đang focus (nút micro không lấy focus), không thì nối vào
+  // cuối; đọc chữ từ ô nhập (luôn mới nhất), con trỏ đứng sau chữ vừa chèn.
+  const dictation = useDictation((text) => {
+    const element = ownRef.current;
+    const current = element?.value ?? value;
+    const focused = !!element && element.ownerDocument.activeElement === element;
+    const next = insertAt(current, focused ? element.selectionStart : current.length,
+      focused ? element.selectionEnd : current.length, text);
+    onChange(next.value);
+    requestAnimationFrame(() => { element?.focus(); element?.setSelectionRange(next.caret, next.caret); });
+  });
+  const canDictate = dictationEnabled && dictation.supported;
+
   const handleKeyDown =(event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    // Ctrl/⌘+D: bật/tắt đọc chính tả (như Grok Bot); chặn luôn phím đánh dấu trang của trình duyệt khi ô nhập đang focus.
+    if (canDictate && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'd') {
+      event.preventDefault();
+      dictation.toggle();
+      return;
+    }
     onKeyDown?.(event);
     if (event.defaultPrevented || event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
     event.preventDefault();
@@ -121,10 +150,11 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   };
 
   return (
-    <form onSubmit={onSubmit} className={`relative ${className}`}>
+    <form onSubmit={(event) => { dictation.cancel(); onSubmit(event); }} className={`relative ${className}`}>
       {popover}
       <div className="flex w-full flex-col rounded-2xl border border-[var(--border)] bg-[var(--background)] shadow-xs">
         {header}
+        {canDictate && <DictationPreview dictation={dictation} />}
         {/* Điện thoại: ô nhập chiếm cả dòng trên, công cụ và nút gửi ở dòng dưới (một dòng thì ô nhập chỉ còn vài chữ). */}
         <div className={`flex w-full items-end max-sm:flex-wrap ${compact ? 'gap-1.5 p-1.5' : 'gap-2 py-2 pl-2 pr-2.5'}`}>
           {leading}
@@ -146,7 +176,12 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               compact ? 'py-1 text-xs leading-5' : 'py-1.5 text-sm leading-6'
             }`}
           />
-          {trailing && <div className={`flex flex-none items-end max-sm:ml-auto ${compact ? 'gap-1.5' : 'gap-2'}`}>{trailing}</div>}
+          {(trailing || canDictate) && (
+            <div className={`flex flex-none items-end max-sm:ml-auto ${compact ? 'gap-1.5' : 'gap-2'}`}>
+              {canDictate && <DictationButton dictation={dictation} disabled={disabled} />}
+              {trailing}
+            </div>
+          )}
         </div>
       </div>
     </form>
