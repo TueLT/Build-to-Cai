@@ -311,6 +311,10 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     ("GET", f"{V1}/org/exports"): Expectation(403, f"{V1}/org/exports"),
     ("GET", f"{V1}/org/exports/{{export_id}}/download"): Expectation(
         403, f"{V1}/org/exports/exp_{'0' * 32}/download"),
+    # Spec 113 §3: xem, lên lịch và hủy lịch xóa tổ chức cũng cần role.manage ở org gốc (kiểm trước khi so tên).
+    ("GET", f"{V1}/org/deletion"): Expectation(403, f"{V1}/org/deletion"),
+    ("POST", f"{V1}/org/deletion"): Expectation(403, f"{V1}/org/deletion", body={"confirm_org_name": "x"}),
+    ("DELETE", f"{V1}/org/deletion"): Expectation(403, f"{V1}/org/deletion"),
     ("GET", f"{V1}/admin/feedback"): Expectation(403, f"{V1}/admin/feedback"),
     ("GET", f"{V1}/admin/template-versions"): Expectation(403, f"{V1}/admin/template-versions"),
     ("GET", f"{V1}/admin/template-versions/diff"): Expectation(

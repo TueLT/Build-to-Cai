@@ -37,6 +37,8 @@ pytestmark = pytest.mark.goal("B6")
 
 URL = "/api/v1/org/exports"
 SECRET = f"SECRET-{uuid.uuid4().hex}"
+# Hạn lease và hạn archive được so với `now()` của Postgres: mốc "đã qua" lấy theo cùng đồng hồ đó.
+PAST = text("now() - interval '1 second'")
 
 
 def drain(engine, store) -> None:
@@ -201,7 +203,7 @@ def test_dead_worker_is_replaced_and_attempts_run_out_with_a_notification(root, 
         # Theo đồng hồ của DB (claim so với now() của DB): đồng hồ máy chạy test có thể lệch với Postgres trong Docker.
         with engine.begin() as conn:
             conn.execute(update(org_exports).where(org_exports.c.export_id == export_id).values(
-                lease_until=text("now() - interval '1 minute'")))
+                lease_until=PAST))
 
     first = claim_mine()
     expire_lease()  # worker đầu "chết" giữa chừng
@@ -245,7 +247,7 @@ def test_expired_archive_is_deleted_and_download_is_gone(root, engine):
 
     with engine.begin() as conn:
         conn.execute(update(org_exports).where(org_exports.c.export_id == export_id).values(
-            expires_at=datetime.now(UTC) - timedelta(seconds=1)))
+            expires_at=PAST))
     assert expire_exports(engine, store) >= 1
     row = export_status(engine, export_id)
     assert (row["status"], row["archive_digest"]) == ("expired", None)

@@ -2186,3 +2186,39 @@ computer_policies = Table(
     _version(), _updated(),
     CheckConstraint(_in("mode", COMPUTER_POLICY_MODES), name="mode"),
 )
+
+
+# Spec 113 §3: lịch xóa tổ chức (cả tenant) và bản ghi còn lại sau khi xóa. Không có khóa ngoại tới `orgs` nên không bị
+# xóa theo; khi purge xong `requested_by`/`cancelled_by` bị đặt NULL (không còn id người). Trigger append-only của
+# migration cho xóa dòng của một org chỉ khi org nằm trong `org_ids` của một dòng `purging` (`cai_purge_allows`).
+ORG_DELETION_STATUSES = ("scheduled", "cancelled", "purging", "purged")
+org_deletions = Table(
+    "org_deletions", metadata,
+    Column("deletion_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("org_ids", ARRAY(Text), nullable=False),
+    Column("status", Text, nullable=False),
+    Column("requested_by", Text),
+    _created(),
+    _created_seq(),
+    Column("scheduled_for", TIMESTAMP(timezone=True), nullable=False),
+    Column("cancelled_by", Text),
+    Column("cancelled_at", TIMESTAMP(timezone=True)),
+    Column("started_at", TIMESTAMP(timezone=True)),
+    Column("lease_until", TIMESTAMP(timezone=True)),
+    Column("attempts", Integer, nullable=False, server_default=text("0")),
+    Column("purged_at", TIMESTAMP(timezone=True)),
+    Column("error_code", Text),
+    Column("summary", JSONB()),
+    Column("connectors", JSONB()),
+    Column("connectors_pending", Boolean, nullable=False, server_default=text("false")),
+    Column("connectors_attempts", Integer, nullable=False, server_default=text("0")),
+    Column("connectors_next_at", TIMESTAMP(timezone=True)),
+    CheckConstraint(_in("status", ORG_DELETION_STATUSES), name="status"),
+    CheckConstraint("attempts >= 0 AND connectors_attempts >= 0", name="attempts_non_negative"),
+    Index("ix_org_deletions_org_id_created_seq", "org_id", "created_seq"),
+    Index("uq_org_deletions_org_id_active", "org_id", unique=True,
+          postgresql_where=text("status IN ('scheduled', 'purging')")),
+    Index("ix_org_deletions_due", "scheduled_for", postgresql_where=text("status IN ('scheduled', 'purging')")),
+    Index("ix_org_deletions_connectors_next_at", "connectors_next_at", postgresql_where=text("connectors_pending")),
+)

@@ -963,3 +963,14 @@ def org_export_retention_days() -> int:
     """`CAI_ORG_EXPORT_RETENTION_DAYS` (mặc định 7, 1–30): số ngày tải được một bản xuất dữ liệu trước khi archive bị xóa
     (Spec 113 §2). Sai → từ chối khởi động (ADR 007)."""
     return _bounded_int(ORG_EXPORT_RETENTION_ENV, DEFAULT_ORG_EXPORT_RETENTION_DAYS, ORG_EXPORT_RETENTION_CEILING)
+
+
+ORG_DELETION_GRACE_ENV = "CAI_ORG_DELETION_GRACE_DAYS"
+DEFAULT_ORG_DELETION_GRACE_DAYS = 14
+ORG_DELETION_GRACE_CEILING = 30
+
+
+def org_deletion_grace_days() -> int:
+    """`CAI_ORG_DELETION_GRACE_DAYS` (mặc định 14, 1–30): số ngày ân hạn từ lúc lên lịch xóa tổ chức tới lúc job xóa vĩnh
+    viễn (Spec 113 §3.1). Sai → từ chối khởi động (ADR 007)."""
+    return _bounded_int(ORG_DELETION_GRACE_ENV, DEFAULT_ORG_DELETION_GRACE_DAYS, ORG_DELETION_GRACE_CEILING)

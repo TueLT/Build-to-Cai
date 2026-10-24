@@ -13,7 +13,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from api.main import create_app
-from persistence.schema import audit_events, principals
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import insert
+
+from persistence.schema import audit_events, principals, user_sessions
 from task_services.platform import PlatformServices
 from template.repository import policy_repository
 from test_effect_routing import ORG_B, seed_template
@@ -111,8 +115,17 @@ def test_create_update_delete_roundtrip(members_env):
     assert member(client, "user-sample-manager")["role_ids"] == ["ops-manager"]
     assert member(client, "stock-analyst")["supervisor_ref"] == "user-sample-manager"
 
+    session_id = f"ses_{uuid.uuid4().hex}"
+    with services.engine.begin() as conn:
+        conn.execute(insert(user_sessions).values(
+            session_id=session_id, token_hash=f"tok-{uuid.uuid4().hex}", org_id=ORG, principal_id=NEW,
+            auth_method="google", expires_at=datetime.now(UTC) + timedelta(days=1)))
     removed = delete(client, NEW)
     assert removed.status_code == 200, removed.text[:300]
+    # Spec 113 §7: phiên đăng nhập của người bị gỡ bị thu hồi.
+    with services.engine.connect() as conn:
+        assert conn.execute(select(user_sessions.c.revoked_at).where(
+            user_sessions.c.session_id == session_id)).scalar_one() is not None
     listing = client.get("/api/v1/members", headers={"X-Dev-User": ADMIN}).json()["items"]
     assert NEW not in {item["member_id"] for item in listing}
     # Principal bị vô hiệu: không còn đăng nhập được.

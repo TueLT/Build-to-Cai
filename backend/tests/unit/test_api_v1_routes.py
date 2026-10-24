@@ -151,6 +151,11 @@ READ_ROUTES = [
     ("post", "/api/v1/org/exports"),
     ("get", "/api/v1/org/exports"),
     ("get", "/api/v1/org/exports/{export_id}/download"),
+    # Xóa tổ chức (Spec 113 §3): `role.manage` ở org gốc. Mỗi org gốc một lịch đang chờ (409 `deletion_scheduled`), hủy
+    # lần hai 409 `no_deletion_scheduled`, nên không cần Idempotency-Key.
+    ("get", "/api/v1/org/deletion"),
+    ("post", "/api/v1/org/deletion"),
+    ("delete", "/api/v1/org/deletion"),
     # Corpus nguồn Drive (Spec 032): trạng thái + làm mới (làm mới lặp lại an toàn, không cần Idempotency-Key).
     ("get", "/api/v1/corpora"),
     ("post", "/api/v1/corpora/{corpus_id}/refresh"),
@@ -508,6 +513,9 @@ IMPLEMENTED = {
     ("post", "/api/v1/org/exports"),
     ("get", "/api/v1/org/exports"),
     ("get", "/api/v1/org/exports/{export_id}/download"),
+    ("get", "/api/v1/org/deletion"),
+    ("post", "/api/v1/org/deletion"),
+    ("delete", "/api/v1/org/deletion"),
 }
 
 # (template, request path)
@@ -544,6 +552,7 @@ READ_REQUESTS = [
     ("/api/v1/admin/audit/export", "/api/v1/admin/audit/export?format=jsonl"),
     ("/api/v1/org/exports", "/api/v1/org/exports"),
     ("/api/v1/org/exports/{export_id}/download", f"/api/v1/org/exports/exp_{'0' * 32}/download"),
+    ("/api/v1/org/deletion", "/api/v1/org/deletion"),
 ]
 
 PENDING_READS = [(template, path) for template, path in READ_REQUESTS if ("get", template) not in IMPLEMENTED]

@@ -3629,3 +3629,42 @@ flowchart LR
 
 - Việc của người khác không có ở đây (admin xem cả org ở G13); việc con trong cây run xem trong hội thoại.
 - Đã xong chỉ 7 ngày; việc cũ hơn xem trong từng hội thoại.
+
+## 64. Xóa tổ chức có ân hạn và job xóa cả tenant (Spec 113, migration 0093)
+
+[Spec 113](../specs/113-org-data-export-deletion-and-retention.md) §3, check B6 và hàng north-star DA-2, AV-10. Hướng dẫn
+vận hành: [Rút quyền, ngừng dùng và xử lý sự cố](../guides/offboarding-and-incident.md).
+
+- **Quyền.** Như bản xuất: `role.manage` trên org gốc (`DataRightsServices._owner`), gọi từ một space → 403
+  `root_org_only`. Lịch áp cho cả tenant: org gốc và mọi space, kể cả space tạo ra trong ân hạn.
+- **Route** (`api/data_rights.py`). `GET /api/v1/org/deletion` → `{status: none|scheduled, scheduled_for, requested_by,
+  requested_by_name, requested_at, org_name, grace_days}` (cũng là probe hiện mục Cài đặt › Dữ liệu).
+  `POST /api/v1/org/deletion` body `{confirm_org_name}` → 202; 422 `confirm_name_mismatch` (so sau khi bỏ khoảng trắng hai
+  đầu, phân biệt hoa thường), 409 `deletion_scheduled`. `DELETE /api/v1/org/deletion` → 204; 409 `no_deletion_scheduled`,
+  409 `deletion_in_progress` (job đã nhận). Audit `org.deletion_scheduled`, `org.deletion_cancelled`; thông báo cùng tên
+  cho mọi người dùng đang hoạt động của mọi org trong tenant.
+- **Dữ liệu.** Bảng `org_deletions` (không khóa ngoại tới `orgs`, bật RLS): `status` `scheduled | cancelled | purging |
+  purged`, `org_ids` (các org của tenant lúc nhận việc), `scheduled_for` = lúc lên lịch + `CAI_ORG_DELETION_GRACE_DAYS`
+  (mặc định 14, 1–30), lease/attempts, `summary` (số dòng đã xóa theo bảng, số file), trạng thái thu hồi token connector.
+  Unique một phần: mỗi org gốc một lịch `scheduled`/`purging`. Sau khi xóa, `requested_by`/`cancelled_by` về NULL: bản
+  ghi còn lại không có id người.
+- **Trigger append-only.** `cai_purge_allows(org)` đúng khi transaction đặt `cai.purge_org` chứa org VÀ org thuộc một lịch
+  `purging`. Sáu hàm trigger (decisions, audit_events, run_config_snapshots, template_versions, artifact_versions,
+  template_defs) cho DELETE đi qua khi hàm đúng; UPDATE và DELETE khác vẫn bị từ chối với thông báo cũ.
+- **Job** (`persistence/org_deletion.py`). Luồng `cai-org-deletions` của worker nhận lịch tới hạn bằng `FOR UPDATE SKIP
+  LOCKED` (lease 30 phút, `attempts` là fence, lỗi thì thử lại sau 5 phút, quá 5 lần → `purge_failed`). Thứ tự, làm lại
+  được: xóa phiên và khóa mọi principal người dùng của tenant → `forget` token ở từng server connector → xóa checkpoint
+  LangGraph của các run → bỏ ghim template của org → xóa dòng mọi bảng có cột org theo thứ tự ngược khóa ngoại dưới
+  `tenant_scope(org gốc)` → kiểm còn dòng nào không (còn → lỗi, thử lại) → xóa blob → xóa space rồi org gốc → `purged`.
+  Giữ lại `org_deletions` và `model_usage_hourly` (sổ chi phí). Server connector lỗi không chặn việc xóa: leader thử lại
+  `retry_connector_forgets` sau 1, 2, 4… giờ (trần 24 giờ, 10 lần).
+- **CLI vận hành.** `npm run org:deletion -- list | schedule | cancel | expedite | retry` (`task_services/org_deletion_admin.py`,
+  quyền admin DB). `expedite` dời `scheduled_for` về bây giờ, audit `org.deletion_expedited`; `retry` đặt lại lượt thử của
+  lịch `purge_failed`.
+- **Gỡ thành viên** (`task_services/member_admin.py`) giờ cũng thu hồi mọi phiên của người đó ở org.
+- **FE.** Cài đặt › Dữ liệu có thẻ "Xóa tổ chức" (`DataSettings.tsx`): giải thích cái gì còn lại, hộp thoại gõ tên tổ chức để
+  xác nhận, cảnh báo ngày xóa và nút hủy khi đã lên lịch. Thông báo `org.deletion_*` mở Cài đặt › Dữ liệu.
+- **Test.** `tests/integration/test_org_deletion.py` (lên lịch/hủy/thông báo; xóa sạch mọi dòng, blob, checkpoint của
+  tenant mà không đụng tenant khác; chết giữa chừng, worker chết, hết lượt; trigger append-only ngoài job; thu hồi connector
+  thử lại; CLI), `test_data_rights.py` (ân hạn, mọi bảng có cột org đều được xóa theo thứ tự khóa ngoại),
+  `test_member_admin.py`, web `dataSettings.test.tsx`, E2E `org-deletion.spec.ts` (J6).

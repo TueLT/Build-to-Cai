@@ -37,7 +37,7 @@ from persistence.schema import role_memberships, runs
 from runtime_config import (
     DEFAULT_RUN_MAX_TOKENS, DEFAULT_RUN_TREE_MAX_MODEL_STEPS, DEFAULT_RUN_TREE_MAX_SECONDS, DEFAULT_RUN_TREE_MAX_TOKENS,
     DEFAULT_RUN_TREE_RESERVE_STEPS, DEFAULT_RUN_TREE_RESERVE_TOKENS, ConfigurationError, answer_streaming_enabled,
-    apply_tracing_policy, deployment_environment, org_export_retention_days, org_requests_per_hour, positive_number, run_budgets_from_env, token_time_budgets_from_env,
+    apply_tracing_policy, deployment_environment, org_deletion_grace_days, org_export_retention_days, org_requests_per_hour, positive_number, run_budgets_from_env, token_time_budgets_from_env,
     tree_reserve_from_env, cached_input_weight, context_policy_from_env, DEFAULT_BUDGET_CACHED_INPUT_WEIGHT,
     DEFAULT_CONTEXT_CHILD_EVIDENCE_CHARS, DEFAULT_CONTEXT_CLEAR_TRIGGER_CHARS, DEFAULT_CONTEXT_KEEP_TOOL_RESULTS,
     reasoning_summary_max_chars, reasoning_summary_mode, model_protocol, DEFAULT_MODEL_PROTOCOL,
@@ -129,6 +129,7 @@ from persistence.approvals import PgApprovalStore, PgProposalRecorder
 from persistence.auto_approvals import PgAutoApprover, requester_texts
 from persistence.audit import PgToolCallAudit
 from persistence.blobs import BlobGarbageCollector, default_blob_store
+from persistence.org_deletion import retry_connector_forgets, run_next_purge
 from persistence.org_export import expire_exports, run_next_export
 from persistence.checkpoint import postgres_checkpointer
 from persistence.conversation_files import PgRunAttachments
@@ -1443,8 +1444,9 @@ def main() -> None:
     # Spec 170 §2: phiên máy tính rảnh/quá tuổi/kẹt kết thúc (lưu hồ sơ), lease của run đã dừng nhả, trace cũ được dọn.
     computer_sessions = ComputerSessions(engine, settings=computer_settings())
     blob_store = default_blob_store()
-    # Spec 113 §2: hạn tải bản xuất sai thì dừng worker ngay.
+    # Spec 113 §2–§3: hạn tải bản xuất và ân hạn xóa tổ chức sai thì dừng worker ngay.
     org_export_retention_days()
+    org_deletion_grace_days()
     # Spec 102: outbox email; backend đọc lúc khởi động để cấu hình sai (vd SES thiếu CAI_EMAIL_FROM) dừng worker ngay.
     emails = EmailDispatcher(engine, email_backend_from_env())
     # Spec 093 §3: corpus Drive chưa nạp tự nạp ở thread nền (cùng loader/embedder với nút làm mới).
@@ -1481,6 +1483,15 @@ def main() -> None:
                     stop.wait(settings.poll_seconds)
 
         threading.Thread(target=export_loop, name="cai-org-exports", daemon=True).start()
+
+        def deletion_loop() -> None:
+            # Spec 113 §3.3: xóa vĩnh viễn một tenant có thể mất vài phút; thread riêng, lịch xóa có lease nên nhiều
+            # process worker không xóa trùng.
+            while not stop.is_set():
+                if run_stage("org deletions", lambda: run_next_purge(engine, blob_store), None) is None:
+                    stop.wait(settings.poll_seconds)
+
+        threading.Thread(target=deletion_loop, name="cai-org-deletions", daemon=True).start()
         while not stop.is_set():
             vitals.progress()
             # Spec 029 §1: việc định kỳ không có khóa hàng riêng chỉ chạy ở leader (một process giữ advisory lock).
@@ -1503,6 +1514,8 @@ def main() -> None:
                 run_stage("email purge", emails.purge_once, 0)
                 # Spec 113 §2: bản xuất quá hạn tải → xóa archive.
                 run_stage("expire org exports", lambda: expire_exports(engine, blob_store), 0)
+                # Spec 113 §3.3: thu hồi token connector còn lỗi của tổ chức đã xóa (lùi dần).
+                run_stage("retry connector forgets", lambda: retry_connector_forgets(engine), 0)
             if leading and time.monotonic() - last_memo_purge >= MEMO_PURGE_INTERVAL_SECONDS:
                 last_memo_purge = time.monotonic()
                 run_stage("purge tool memos", lambda: purge_finished_memos(engine), 0)

@@ -46,6 +46,7 @@
     "usage:report": "uv run --env-file ../.env --directory backend python -m task_services.usage_report",
     "usage:orgs": "uv run --env-file ../.env --directory backend python -m task_services.usage_admin orgs",
     "usage:cap": "uv run --env-file ../.env --directory backend python -m task_services.usage_admin cap",
+    "org:deletion": "uv run --env-file ../.env --directory backend python -m task_services.org_deletion_admin",
     "cache:probe": "uv run --env-file ../.env --directory backend python -m observability.prompt_cache_probe",
     "build": "npm run build --workspace @cai/web",
     "typecheck": "npm run typecheck --workspace @cai/web",
