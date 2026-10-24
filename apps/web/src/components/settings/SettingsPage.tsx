@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { ChevronLeft, ChevronRight } from 'lucide';
@@ -57,15 +58,18 @@ export function SettingsView({ devUser }: { devUser: string }) {
         </Link>
       ) : nav}
       <div className="min-w-0 flex-1">
-        <Routes>
-          <Route index element={first ? <Navigate to={`/settings/${first.path}`} replace />
-            : <LoadingRegion loading label={t('settings.loading')} />} />
-          {visible.map((section) => (
-            <Route key={section.id} path={`${section.path}/*`} element={section.render({ devUser })} />
-          ))}
-          {/* Mục còn đang probe: giữ khung chờ, không chuyển hướng (người có quyền mở thẳng URL vẫn vào được). */}
-          <Route path="*" element={pending ? <LoadingRegion loading label={t('settings.loading')} /> : <Navigate to="/settings" replace />} />
-        </Routes>
+        {/* Trang của mục là chunk riêng (sections.tsx): lúc tải, menu mục vẫn đứng, chỉ phần nội dung chờ. */}
+        <Suspense fallback={<LoadingRegion loading label={t('settings.loading')} />}>
+          <Routes>
+            <Route index element={first ? <Navigate to={`/settings/${first.path}`} replace />
+              : <LoadingRegion loading label={t('settings.loading')} />} />
+            {visible.map((section) => (
+              <Route key={section.id} path={`${section.path}/*`} element={section.render({ devUser })} />
+            ))}
+            {/* Mục còn đang probe: giữ khung chờ, không chuyển hướng (người có quyền mở thẳng URL vẫn vào được). */}
+            <Route path="*" element={pending ? <LoadingRegion loading label={t('settings.loading')} /> : <Navigate to="/settings" replace />} />
+          </Routes>
+        </Suspense>
       </div>
     </div>
   );

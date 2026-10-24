@@ -52,7 +52,7 @@ from governance.auth.actions import Action, ResourceType
 from governance.auth.repository import PolicyNotFound
 from governance.ports import PolicyRepository
 from harness.coordination.orchestrator import ChildResultConflict, Coordinator, InvalidRunState
-from harness.runtime.messages import platform_message
+from harness.runtime.messages import platform_message, reading_in
 from harness.runtime.types import ChildResult, DecisionInput, HumanTaskResult
 from persistence.audit import append_audit
 from persistence.human_tasks import TERMINAL_TASK_STATUSES, human_result_of
@@ -63,6 +63,7 @@ from persistence.outbox import append_event
 from persistence.queue import DEFAULT_LEASE_SECONDS, ClaimedRequest, TurnQueue
 from agents.snapshot import GRAPH_VERSION
 from persistence.run_configs import GraphVersionRetired, MissingRunConfiguration
+from persistence.user_preferences import user_locale
 from persistence.effect import mark_interrupted_effects
 from persistence.harness_stores import PgRunStore
 from persistence.run_tree import (
@@ -199,7 +200,8 @@ class Worker:
         token = claimed.fencing_token
         try:
             # Spec 087 §7: lượt làm việc trong org của request (requester có thể ở nhiều org).
-            with self._heartbeat(claimed.request_id, token), acting_in_org(claimed.org_id):
+            with (self._heartbeat(claimed.request_id, token), acting_in_org(claimed.org_id),
+                  self._reading_for(claimed.org_id, claimed.requester_id)):
                 processed = self._process(claimed)
         except LeaseLost:
             return self._lease_lost(claimed.request_id, token, None)
@@ -256,13 +258,30 @@ class Worker:
 
     def _in_pass(self, run_id: str, work: Callable[[], Processed | None]) -> Processed | None:
         """Chạy một lượt resume dưới lease của request gốc; None nếu worker khác đang giữ lượt. Lượt làm việc trong org
-        của run (Spec 087 §7), để context của requester dựng trong lượt ở đúng org đó."""
-        with acting_in_org(self._run_org(run_id)):
+        của run (Spec 087 §7), để context của requester dựng trong lượt ở đúng org đó; chữ platform của lượt theo ngôn
+        ngữ của requester (Spec 140 §8e)."""
+        org_id, initiator_id = self._run_owner(run_id)
+        with acting_in_org(org_id), self._reading_for(org_id, initiator_id):
             return self._pass(run_id, work)
 
-    def _run_org(self, run_id: str) -> str | None:
+    def _run_owner(self, run_id: str) -> tuple[str | None, str | None]:
         with self._engine.connect() as conn:
-            return conn.execute(select(runs.c.org_id).where(runs.c.run_id == run_id)).scalar_one_or_none()
+            row = conn.execute(select(runs.c.org_id, runs.c.initiator_id).where(runs.c.run_id == run_id)).one_or_none()
+        return (row.org_id, row.initiator_id) if row is not None else (None, None)
+
+    def _locale_of(self, org_id: str | None, principal_id: str | None) -> str | None:
+        """Ngôn ngữ tài khoản của người đọc chữ platform (Spec 140 §8e); lỗi đọc thì tiếng Việt, không chặn lượt."""
+        if org_id is None or principal_id is None:
+            return None
+        try:
+            with self._engine.connect() as conn:
+                return user_locale(conn, org_id, principal_id)
+        except Exception:  # noqa: BLE001 — ngôn ngữ chỉ là cách hiển thị
+            logger.exception("không đọc được ngôn ngữ của %s", principal_id)
+            return None
+
+    def _reading_for(self, org_id: str | None, principal_id: str | None):
+        return reading_in(self._locale_of(org_id, principal_id))
 
     def _pass(self, run_id: str, work: Callable[[], Processed | None]) -> Processed | None:
         request_id = self._root_request_id(run_id)
@@ -359,6 +378,10 @@ class Worker:
         R-02 (review 03/10/2026): cây đã có kết quả con xong (hoặc report của run gốc) → không bỏ phần đã có: run con chưa
         xong `failed` (`attempts_exhausted`), run gốc `succeeded` với kết quả một phần do platform lập
         (`Coordinator.partial_answer`, tin trong hội thoại), request `finished`, audit `worker.request_partial`."""
+        with self._reading_for(row.org_id, row.requester_id):
+            return self._dead_letter_as_requester(conn, row, roots)
+
+    def _dead_letter_as_requester(self, conn: Connection, row: Any, roots: list[dict[str, Any]]) -> Processed:
         partial = self._partial_answers(roots, row.attempts)
         self._close_runs(roots, ATTEMPTS_EXHAUSTED, platform_message(
             "request.attempts_exhausted", attempts=str(row.attempts)), keep=set(partial))
@@ -669,7 +692,7 @@ class Worker:
             # Kiểm lại dưới khóa: decision có thể vừa được ghi ngay trước khi hết hạn.
             if conn.execute(self._expired_approval_statement().where(runs.c.run_id == run_id)).first() is None:
                 return None
-            message = platform_message("approval.expired")
+            message = platform_message("approval.expired", locale=user_locale(conn, root.org_id, root.initiator_id))
             self._close_runs([{"run_id": root.run_id}], APPROVAL_EXPIRED, message)
             if request is not None and request.status == "active":
                 TurnQueue.fail_locked(conn, request.request_id, APPROVAL_EXPIRED)
@@ -730,9 +753,11 @@ class Worker:
         return results
 
     def _retire_root(self, run_id: str) -> Processed | None:
-        code, message = GraphVersionRetired.code, platform_message("run.graph_version_retired")
+        code = GraphVersionRetired.code
         with self._engine.begin() as conn:
             root = conn.execute(select(runs).where(runs.c.run_id == run_id)).one()
+            message = platform_message("run.graph_version_retired",
+                                       locale=user_locale(conn, root.org_id, root.initiator_id))
             request = None
             if root.request_id is not None:
                 request = conn.execute(select(turn_requests).where(turn_requests.c.request_id == root.request_id)

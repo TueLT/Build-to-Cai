@@ -183,7 +183,7 @@ Quyết định đã xác nhận với người yêu cầu task (06/10/2026):
 - Danh sách "Yêu cầu của tôi" cho người gửi **chưa làm** (người gửi không có `admin.view` nên không thấy trạng thái ticket; xem §9).
 
 **Tham số của agent**
-- `budget` (mới trong `CreateConfigurationRevisionCommand`, `AgentConfigurationView`, `AgentConfigurationRevisionView`): trần riêng của agent cho **một lần chạy**, gồm `max_model_steps` (số lượt gọi model) và `max_tokens` (token vào + ra). Đây là `budget` đã có trong Template của [Spec 036](036-run-budgets.md); chỉ hạ được trần, hiệu lực = min(env, thiết lập org, giá trị của agent).
+- `budget` (mới trong `CreateConfigurationRevisionCommand`, `AgentConfigurationView`, `AgentConfigurationRevisionView`): trần riêng của agent cho **một lần chạy**, gồm `max_model_steps` (số lượt gọi model) và `max_tokens` (token vào + ra). Đây là `budget` đã có trong Template của [Spec 036](036-run-budgets.md); từ [Spec 170 §13](170-agent-computer-sessions-and-tools.md) giá trị của agent thay trần mặc định (nâng hoặc hạ) tới trần platform `CAI_AGENT_MAX_*_CEILING`; `budget_ceilings` trả trần platform (`max_*`, đầu thanh trượt) và trần mặc định của agent (`default_*`).
 - Ngữ nghĩa khi lưu: không gửi `budget` = giữ trần hiện có; `null` hoặc object rỗng = bỏ trần riêng (dùng trần chung); giá trị = đặt trần. Trần vượt trần env bị validator Template từ chối (422 `invalid_configuration`; với yêu cầu thì thất bại lúc áp).
 - `budget_ceilings` trong `GET /agents/{id}/configuration`: trần chung hiệu lực của một lần chạy (env ∩ thiết lập org) để giới hạn thanh trượt. Chỉ để hiển thị; server vẫn kiểm theo trần env.
 - Không đổi model catalog hay snapshot run: `budget` đã nằm trong cấu hình agent được pin.

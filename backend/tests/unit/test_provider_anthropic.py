@@ -305,3 +305,17 @@ def test_anthropic_rate_limit_headers_feed_the_shared_bucket():
     with capture_rate_headers() as seen:
         client.responses.create(**request())
     assert [(item.limit_tokens, item.remaining_tokens) for item in seen] == [(400000, 390000)]
+
+
+def test_computer_tool_output_with_screenshot_becomes_text_and_image_blocks():
+    # Spec 170 §7: kết quả tool máy tính là danh sách chữ + ảnh → block text/image trong tool_result.
+    shot = {"type": "input_image", "detail": "auto", "image_url": "data:image/jpeg;base64,QUJD"}
+    items = [user("a"), {"type": "function_call", "call_id": "call_1", "name": "browser_screenshot", "arguments": "{}"},
+             {"type": "function_call_output", "call_id": "call_1",
+              "output": [{"type": "input_text", "text": '{"status": "ok"}'}, shot]}, step()]
+    (result,) = [block for block in to_messages(items)[2]["content"] if block["type"] == "tool_result"]
+    assert result["content"] == [
+        {"type": "text", "text": '{"status": "ok"}'},
+        {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": "QUJD"}}]
+    blind = to_messages(items, image_input=False)[2]["content"][0]["content"]
+    assert [block["type"] for block in blind] == ["text", "text"]

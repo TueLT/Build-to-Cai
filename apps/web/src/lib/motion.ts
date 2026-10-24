@@ -3,8 +3,9 @@ import { useEffect, useState, type RefObject } from 'react';
 /**
  * Tiện ích chuyển động dùng chung:
  * - `usePrefersReducedMotion`: người dùng bật "giảm chuyển động" ở hệ điều hành.
- * - `subscribeFrames`: MỘT vòng `requestAnimationFrame` cho mọi animation chạy bằng JS (mascot…), chỉ chạy khi có người
- *   nghe; trước đây mỗi mascot một vòng rAF riêng, chục con trên sidebar là chục callback mỗi khung hình suốt phiên.
+ * - `subscribeFrames`: MỘT vòng `requestAnimationFrame` cho animation cần mượt từng khung hình (chữ đang stream…), chỉ
+ *   chạy khi có người nghe.
+ * - `subscribeSpriteTicks`: đồng hồ của sprite (mascot 6–10 fps), không dùng rAF.
  * - `useInView`: phần tử có đang nằm trong vùng nhìn thấy không (khuất thì dừng animation).
  */
 
@@ -57,6 +58,37 @@ export function subscribeFrames(listener: FrameListener): () => void {
   return () => {
     listeners.delete(listener);
     if (!listeners.size && handle) { cancel(handle); handle = 0; }
+  };
+}
+
+/**
+ * Đồng hồ sprite: một `setInterval` chung cho mỗi tốc độ khung hình. Trước đây mascot nghe vòng rAF 60 Hz chỉ để đổi
+ * hình 6–10 lần mỗi giây, nên trình duyệt dựng một khung hình mỗi lần rAF: ~13% luồng chính ở mọi trang có thanh bên
+ * khi CPU chậm 4× (Spec 140 D16). Tab ẩn thì bỏ nhịp. Trả hàm hủy; hết người nghe thì dừng timer.
+ */
+const spriteClocks = new Map<number, { timer: number; listeners: Set<() => void> }>();
+
+export function subscribeSpriteTicks(fps: number, listener: () => void): () => void {
+  let clock = spriteClocks.get(fps);
+  if (!clock) {
+    const listeners = new Set<() => void>();
+    const timer = window.setInterval(() => {
+      if (document.hidden) return;
+      for (const tick of [...listeners]) {
+        try { tick(); } catch { /* một animation lỗi không được dừng các animation khác */ }
+      }
+    }, 1000 / fps);
+    clock = { timer, listeners };
+    spriteClocks.set(fps, clock);
+  }
+  const own = clock;
+  own.listeners.add(listener);
+  return () => {
+    own.listeners.delete(listener);
+    if (!own.listeners.size && spriteClocks.get(fps) === own) {
+      window.clearInterval(own.timer);
+      spriteClocks.delete(fps);
+    }
   };
 }
 

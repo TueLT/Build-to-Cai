@@ -1,33 +1,31 @@
 /**
- * Hook thăm dò quyền cho thanh bên (mục Quản trị, Tickets) và tiện ích số ticket. Tách khỏi `AdminView`/`TicketsView`
- * để App dùng được mà không kéo cả màn đó vào bundle đầu (hai màn này tải muộn qua `React.lazy`).
+ * Quyền của thanh bên (mục Quản trị, Tickets) và tiện ích số ticket. Tách khỏi `AdminView`/`TicketsView` để App dùng được
+ * mà không kéo cả màn đó vào bundle đầu (hai màn này tải muộn qua `React.lazy`). Quyền đọc từ `GET /me/access` (Spec 140
+ * PR 8b), không gọi thử route rồi xem 403.
  */
-import { getAdminOverview, listTickets } from '../../api/client';
-import { useApiResource } from '../../api/useApiResource';
+import { useAccessFlag } from '../../api/useAccess';
 
-/** Mục "Quản trị" chỉ hiện khi API cho phép (Spec 013 §5): thử GET /admin/overview, 403 thì ẩn. */
+type AccessState = 'unknown' | 'yes' | 'no';
+const state = (flag: boolean | null): AccessState => (flag === null ? 'unknown' : flag ? 'yes' : 'no');
+
+/** Mục "Quản trị" chỉ hiện khi có `admin.view` (Spec 013 §5). */
 export function useAdminAccess(devUser: string): boolean {
   return useAdminAccessState(devUser) === 'yes';
 }
 
-/** Như `useAdminAccess` nhưng phân biệt "chưa biết" (đang thăm dò) với "không có quyền": người có quyền Quản trị chỉ dùng
- *  một màn Quản trị, nên App chỉ chuyển hướng khi đã chắc chắn (không nháy các trang khác lúc đang thăm dò). */
-export function useAdminAccessState(devUser: string): 'unknown' | 'yes' | 'no' {
-  const probe = useApiResource((signal) => getAdminOverview({ devUser, signal }).then(() => true), [devUser]);
-  if (probe.data === true) return 'yes';
-  return probe.loading ? 'unknown' : 'no';
+/** Như `useAdminAccess` nhưng phân biệt "chưa biết" (đang đọc) với "không có quyền": người có quyền Quản trị chỉ dùng
+ *  một màn Quản trị, nên App chỉ chuyển hướng khi đã chắc chắn (không nháy các trang khác lúc đang đọc). */
+export function useAdminAccessState(devUser: string): AccessState {
+  return state(useAccessFlag(devUser, 'admin'));
 }
 
 export function useTicketAccess(devUser: string): boolean {
   return useTicketAccessState(devUser) === 'yes';
 }
 
-/** Trang Tickets: "chưa biết" khi đang thăm dò, để App chỉ hiện trang "không có quyền" khi đã chắc (Spec 140 §2). */
-export function useTicketAccessState(devUser: string): 'unknown' | 'yes' | 'no' {
-  const probe = useApiResource((signal) => listTickets({ devUser, signal })
-    .then((list) => list.can_create || list.can_manage).catch(() => false), [devUser], undefined, `tickets:access:${devUser}`);
-  if (probe.data === true) return 'yes';
-  return probe.data === false ? 'no' : 'unknown';
+/** Trang Tickets (gửi hoặc xử lý ticket): "chưa biết" khi đang đọc, để App chỉ hiện "không có quyền" khi đã chắc. */
+export function useTicketAccessState(devUser: string): AccessState {
+  return state(useAccessFlag(devUser, 'tickets'));
 }
 
 /** Số ticket từ `T-n` (target_ref của thông báo ticket); null khi không phải số ticket. */

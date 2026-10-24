@@ -90,6 +90,8 @@ _CONFIGURATION = {
 }
 
 V1 = "/api/v1"
+_COMPUTER_SESSION = f"cs_{'0' * 32}"
+
 ROUTES: dict[tuple[str, str], Expectation] = {
     # --- Conversation / request ---
     ("GET", f"{V1}/conversations"): Expectation(200, f"{V1}/conversations", reason=OWN_ITEMS),
@@ -133,6 +135,8 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     ("GET", f"{V1}/conversations/{{conversation_id}}/files"): Expectation(
         403, f"{V1}/conversations/{{conversation_id}}/files"),
     ("GET", f"{V1}/files/{{file_id}}/content"): Expectation(403, f"{V1}/files/{{file_id}}/content"),
+    # Spec 140 §8b: xem trước file kiểm quyền như tải về.
+    ("GET", f"{V1}/files/{{file_id}}/preview"): Expectation(403, f"{V1}/files/{{file_id}}/preview"),
     ("DELETE", f"{V1}/files/{{file_id}}"): Expectation(403, f"{V1}/files/{{file_id}}"),
     ("POST", f"{V1}/requests/{{request_id}}/cancel"): Expectation(
         403, f"{V1}/requests/{{request_id}}/cancel", {"expected_version": 1}),
@@ -255,6 +259,9 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         "200: owner rule S2 — chỉ trả agent ẩn của chính viewer; chưa ẩn → agent_ids rỗng.")),
     ("PUT", f"{V1}/hidden-agents"): Expectation(200, f"{V1}/hidden-agents", {"agent_ids": ["{agent_id}"]}, reason=(
         "200: owner rule S2 — chỉ đổi thanh bên của chính viewer, không đổi quyền hay dữ liệu của người khác.")),
+    # Spec 140 PR 8b: cờ mục dùng được của chính viewer; mỗi cờ là kết quả kiểm quyền (có audit) của route tương ứng.
+    ("GET", f"{V1}/me/access"): Expectation(200, f"{V1}/me/access", reason=(
+        "200: chỉ trả cờ của chính viewer (member không role: mọi cờ false); không lộ dữ liệu, route thật vẫn kiểm quyền.")),
     # Spec 168: kênh thông báo ngoài app của chính viewer (owner rule S2 preference.*); không có route cho người khác.
     ("GET", f"{V1}/muted-agents"): Expectation(200, f"{V1}/muted-agents", reason=OWN_ITEMS),
     ("PUT", f"{V1}/muted-agents"): Expectation(200, f"{V1}/muted-agents", {"agent_ids": ["{agent_id}"]}, reason=(
@@ -319,6 +326,10 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     ("GET", f"{V1}/org/exports"): Expectation(403, f"{V1}/org/exports"),
     ("GET", f"{V1}/org/exports/{{export_id}}/download"): Expectation(
         403, f"{V1}/org/exports/exp_{'0' * 32}/download"),
+    # Spec 113 §3: xem, lên lịch và hủy lịch xóa tổ chức cũng cần role.manage ở org gốc (kiểm trước khi so tên).
+    ("GET", f"{V1}/org/deletion"): Expectation(403, f"{V1}/org/deletion"),
+    ("POST", f"{V1}/org/deletion"): Expectation(403, f"{V1}/org/deletion", body={"confirm_org_name": "x"}),
+    ("DELETE", f"{V1}/org/deletion"): Expectation(403, f"{V1}/org/deletion"),
     ("GET", f"{V1}/admin/feedback"): Expectation(403, f"{V1}/admin/feedback"),
     ("GET", f"{V1}/admin/template-versions"): Expectation(403, f"{V1}/admin/template-versions"),
     ("GET", f"{V1}/admin/template-versions/diff"): Expectation(
@@ -473,6 +484,43 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     # --- Corpus nguồn Drive (Spec 032 §1): connector.manage trên org của viewer, kiểm trước khi đọc Template ---
     ("GET", f"{V1}/corpora"): Expectation(403, f"{V1}/corpora"),
     ("POST", f"{V1}/corpora/{{corpus_id}}/refresh"): Expectation(403, f"{V1}/corpora/handbook/refresh"),
+    # --- Máy tính của agent (Spec 171 §6, Spec 172 §4): chủ phiên = identity.read/link trên chính mình (owner rule S2),
+    # phiên của người khác → 404; admin = connector.manage trên org. Websocket live view không nằm trong bảng (không phải
+    # route HTTP): vé do `live-ticket` cấp sau khi kiểm chủ phiên, kiểm ở tests/integration/test_computer_api.py. ---
+    ("GET", f"{V1}/computer/sessions"): Expectation(200, f"{V1}/computer/sessions", reason=(
+        "200: owner rule S2 — scope=mine chỉ trả phiên của chính viewer; scope=org cần connector.manage (403).")),
+    ("GET", f"{V1}/computer/sessions/{{session_id}}"): Expectation(
+        404, f"{V1}/computer/sessions/{_COMPUTER_SESSION}", reason=HIDDEN),
+    ("POST", f"{V1}/computer/sessions/{{session_id}}/control"): Expectation(
+        404, f"{V1}/computer/sessions/{_COMPUTER_SESSION}/control", {"action": "take"}, reason=HIDDEN),
+    ("POST", f"{V1}/computer/sessions/{{session_id}}/end"): Expectation(
+        404, f"{V1}/computer/sessions/{_COMPUTER_SESSION}/end", reason=HIDDEN),
+    ("GET", f"{V1}/computer/sessions/{{session_id}}/actions"): Expectation(
+        404, f"{V1}/computer/sessions/{_COMPUTER_SESSION}/actions", reason=HIDDEN),
+    ("GET", f"{V1}/computer/actions/{{action_id}}/screenshot"): Expectation(
+        404, f"{V1}/computer/actions/ca_{'0' * 32}/screenshot", reason=HIDDEN),
+    ("POST", f"{V1}/computer/sessions/{{session_id}}/live-ticket"): Expectation(
+        404, f"{V1}/computer/sessions/{_COMPUTER_SESSION}/live-ticket", reason=HIDDEN),
+    ("POST", f"{V1}/computer/sessions/{{session_id}}/sign-in/fields"): Expectation(
+        404, f"{V1}/computer/sessions/{_COMPUTER_SESSION}/sign-in/fields", reason=HIDDEN),
+    ("POST", f"{V1}/computer/sessions/{{session_id}}/sign-in"): Expectation(
+        404, f"{V1}/computer/sessions/{_COMPUTER_SESSION}/sign-in",
+        {"origin": "https://shop.example", "values": {"f_1": "x"}}, reason=HIDDEN),
+    ("POST", f"{V1}/computer/sessions/{{session_id}}/sign-in/saved"): Expectation(
+        404, f"{V1}/computer/sessions/{_COMPUTER_SESSION}/sign-in/saved", {"login_id": f"cl_{'0' * 32}"},
+        reason=HIDDEN),
+    ("GET", f"{V1}/computer/saved-logins"): Expectation(200, f"{V1}/computer/saved-logins", reason=OWN_ITEMS),
+    ("DELETE", f"{V1}/computer/saved-logins/{{login_id}}"): Expectation(
+        404, f"{V1}/computer/saved-logins/cl_{'0' * 32}", reason=HIDDEN),
+    ("POST", f"{V1}/computer/agents/{{agent_id}}/reset"): Expectation(
+        200, f"{V1}/computer/agents/coordinator/reset", {"logins": True}, reason=(
+            "200: owner rule S2 — chỉ kết thúc phiên và xoá hồ sơ/mật khẩu đã lưu của chính viewer với agent đó; "
+            "máy của người khác không đổi (admin dùng /computer/admin/reset).")),
+    ("GET", f"{V1}/computer/policy"): Expectation(403, f"{V1}/computer/policy"),
+    ("PUT", f"{V1}/computer/policy"): Expectation(
+        403, f"{V1}/computer/policy", {"mode": "allow_all", "expected_version": 0}),
+    ("POST", f"{V1}/computer/admin/reset"): Expectation(
+        403, f"{V1}/computer/admin/reset", {"agent_id": "coordinator"}),
     # --- Workspace, artifact theo người (Spec 068 §4, 084): owner rule S2 preference.* trên viewer; artifact/file người khác → 404 ---
     ("GET", f"{V1}/me/workspace"): Expectation(200, f"{V1}/me/workspace", reason=(
         "200: owner rule S2 — chỉ trả workspace của chính viewer (preference.read trên principal của mình); chưa lưu → "

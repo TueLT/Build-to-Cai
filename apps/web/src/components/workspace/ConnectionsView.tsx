@@ -19,6 +19,7 @@ import {
   type MyConnectorView,
 } from '../../api/client';
 import { useApiResource, type ApiResource } from '../../api/useApiResource';
+import { useAccessFlag } from '../../api/useAccess';
 import { useApprovalMode } from '../../api/useApprovalMode';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { toast } from '../common/Toaster';
@@ -110,10 +111,9 @@ function clearOAuthReturn() {
   window.history.replaceState(window.history.state, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
 }
 
-/** Mục quản trị chỉ hiện khi API cho phép: thử GET /connectors, 403 thì ẩn (Spec 032: trang vẫn hiện phần cá nhân). */
+/** Phần quản trị chỉ hiện khi có `connector.manage` (`/me/access`, Spec 140 PR 8b); trang vẫn hiện phần cá nhân (Spec 032). */
 export function useConnectionsAccess(devUser: string): boolean {
-  const probe = useApiResource((signal) => listConnectors({ devUser, signal }).then(() => true), [devUser]);
-  return probe.data === true;
+  return useAccessFlag(devUser, 'connectors_admin') === true;
 }
 
 export function ConnectionsView({ devUser, navigateExternal = defaultNavigate }: ConnectionsViewProps) {
@@ -306,6 +306,20 @@ function MyConnectorCard({ item, showName, devUser, onLink, onUnlink, onAccounts
             {!item.enabled && <span className="badge">{t('connections.my.disabledByAdmin')}</span>}
           </p>
         </div>
+        {/* Một tài khoản: nút nằm cùng hàng với trạng thái (điện thoại thì xuống dòng), không đứng riêng một hàng trống. */}
+        {!multi && (item.enabled || account.status !== 'not_connected') && (
+          <div className="ml-auto flex gap-2">
+            {account.status !== 'not_connected' && (
+              <button type="button" className="btn" onClick={onUnlink}>{t('connections.disconnect')}</button>
+            )}
+            {item.enabled && (
+              <button type="button" className="btn primary" onClick={() => onLink()}>
+                {account.status === 'reauth_required' ? t('connections.account.reconnect')
+                  : writeMissing ? t('connections.account.reconnectForWrite') : t('connections.connect')}
+              </button>
+            )}
+          </div>
+        )}
       </div>
       {writeMissing && <p role="note" className="text-xs text-[var(--amber,inherit)]">{t('connections.account.writeMissing')}</p>}
       {item.enabled && (item.tool_ids ?? []).length > 0 && (
@@ -316,28 +330,14 @@ function MyConnectorCard({ item, showName, devUser, onLink, onUnlink, onAccounts
           </ul>
         </div>
       )}
-      {multi ? (
+      {multi && (
         <ConnectedAccounts scope="my" connectorId={item.connector_id} connectorName={item.name}
           accounts={account.accounts ?? []} devUser={devUser} onLink={onLink} onChanged={onAccountsChanged}
           picker={item.picker} canAdd={item.enabled} />
-      ) : (
-        <>
-          {/* Admin chưa bật: agent chưa dùng được tài khoản nên không mời kết nối; tài khoản đã có vẫn ngắt được. */}
-          {!item.enabled && <p role="note" className="text-xs text-[var(--muted-foreground)]">{t('connections.my.disabledNote')}</p>}
-          {(item.enabled || account.status !== 'not_connected') && (
-            <div className="flex justify-end gap-2">
-              {account.status !== 'not_connected' && (
-                <button type="button" className="btn" onClick={onUnlink}>{t('connections.disconnect')}</button>
-              )}
-              {item.enabled && (
-                <button type="button" className="btn primary" onClick={() => onLink()}>
-                  {account.status === 'reauth_required' ? t('connections.account.reconnect')
-                    : writeMissing ? t('connections.account.reconnectForWrite') : t('connections.connect')}
-                </button>
-              )}
-            </div>
-          )}
-        </>
+      )}
+      {/* Admin chưa bật: agent chưa dùng được tài khoản nên không mời kết nối; tài khoản đã có vẫn ngắt được. */}
+      {!multi && !item.enabled && (
+        <p role="note" className="text-xs text-[var(--muted-foreground)]">{t('connections.my.disabledNote')}</p>
       )}
     </section>
   );
@@ -497,7 +497,7 @@ function AdminConnectorsSection({ devUser, navigate, onNotice, autoConnectId, on
           {needle ? t('connections.noMatch') : t('connections.yoursEmpty')}
         </p>
       ) : (
-        <ul className="grid gap-3 md:grid-cols-2" aria-label={t('connections.listLabel')}>
+        <ul className="grid grid-cols-1 gap-3 md:grid-cols-2" aria-label={t('connections.listLabel')}>
           {shown.map((item) => (
             <li key={item.connector_id}>
               <ConnectorSummary item={item} onOpen={() => setDetail(item.connector_id)} onConnect={() => connect(item)} />

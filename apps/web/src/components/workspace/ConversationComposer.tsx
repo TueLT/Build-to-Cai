@@ -63,6 +63,14 @@ interface ConversationComposerProps {
   stopping?: boolean;
 }
 
+/** Ảnh chụp màn hình dán vào có tên chung ("image.png"): đặt tên theo giờ dán để các ảnh trong hội thoại phân biệt được. */
+function namePastedFile(file: File): File {
+  const match = /^image\.(png|jpe?g)$/i.exec(file.name);
+  if (!match) return file;
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
+  return new File([file], `pasted-${stamp}.${match[1].toLowerCase()}`, { type: file.type, lastModified: file.lastModified });
+}
+
 /**
  * Khung soạn tin của màn hội thoại: ô nhập, menu "+" (đính kèm, file của hội thoại, "@", "/"), menu "@"/"/"/"#n",
  * kéo thả file, chip file đang soạn, chỉ báo "đang nhập" (phòng), nút gửi.
@@ -91,6 +99,13 @@ export const ConversationComposer = forwardRef<ConversationComposerHandle, Conve
   // Spec 060: chỉ phòng có nhiều người mới cần chỉ báo "đang nhập"; hội thoại riêng chỉ có một người.
   const typingPeers = useTypingPeers(conversationId, viewerId, isRoom);
   const typingReporter = useTypingReporter(conversationId, viewerId, isRoom);
+  /** Spec 140 D19 (CV-2): dán ảnh/tệp vào ô nhập = đính kèm; dán chữ vẫn vào ô nhập như thường. */
+  const onPaste = (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const files = Array.from(event.clipboardData?.files ?? []);
+    if (!canAttach || files.length === 0) return;
+    event.preventDefault();
+    onAttachFiles?.(files.map(namePastedFile));
+  };
 
   useImperativeHandle(ref, () => ({
     focus: () => inputRef.current?.focus(),
@@ -197,9 +212,10 @@ export const ConversationComposer = forwardRef<ConversationComposerHandle, Conve
       <ChatComposer
         compact
         header={header}
+        dictation
         inputRef={inputRef}
         onKeyDown={onKeyDown}
-        inputProps={picker.inputProps}
+        inputProps={{ ...picker.inputProps, onPaste }}
         popover={inputValue === '#' && hashTasks.length > 0 ? (
           <HashTaskMenu tasks={hashTasks} onPick={(task) => {
             setInputValue(`#${task.number} `);

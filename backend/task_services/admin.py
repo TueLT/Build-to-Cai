@@ -58,7 +58,7 @@ from runtime_config import (
 from task_services.pagination import InvalidCursor, Page, decode_cursor, encode_cursor, resolve_limit
 from task_services.connectors import owned_tool_ids, tool_users
 from task_services.corpora import drive_statuses, last_error
-from task_services.platform import NotFound, PlatformServices
+from task_services.platform import Denied, NotFound, PlatformServices
 from template.connectors import DIRECTORY_REF_PREFIX, McpParams
 from template.discovery import schema_compatible
 from template.errors import TemplateNotConfigured
@@ -202,6 +202,14 @@ class AdminServices:
         context = self._services.viewer(verified_user_id)
         self._services.authorize(context, Action.ADMIN_VIEW, ResourceType.ADMIN, context.org_id)
         return context
+
+    def can_view(self, verified_user_id: str) -> bool:
+        """Probe có audit cho `GET /me/access` (Spec 140 PR 8b): cùng kiểm quyền với mọi route của dashboard."""
+        try:
+            self._admin(verified_user_id)
+        except Denied:
+            return False
+        return True
 
     # --- Tổng quan ---
 

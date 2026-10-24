@@ -57,6 +57,11 @@ variable "agent_computer" {
     memory      = number
     port        = number
     environment = map(string)
+    # Trình duyệt chạy ở đâu: "ecs" (task Fargate cùng image desktop, không cần gì thêm) hoặc "agentcore" (cần custom
+    # browser AgentCore chế độ VPC và proxy egress của cAI, Spec 170 §3).
+    browser_backend      = optional(string, "ecs")
+    agentcore_browser_id = optional(string, "")
+    egress_proxy         = optional(string, "")
   })
   default = {
     enabled     = false

@@ -1,4 +1,5 @@
 import type { CreateRoutineCommand, RoutineView } from '../../api/client';
+import { userTimeZone } from '../../lib/locale';
 
 /** Spec 165 §1: bốn dạng lịch của routine (cùng tên với API). */
 export type RoutineFrequency = 'daily' | 'hourly' | 'monthly' | 'once';
@@ -40,7 +41,8 @@ export function emptyDraft(agentId: string, today: Date = new Date()): RoutineDr
   // Lịch một lần mặc định là ngày mai: giờ mặc định của hôm nay có thể đã qua.
   const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
   return {
-    agent_id: agentId, task_content: '', frequency: 'daily', times: ['09:00'], timezone: 'Asia/Ho_Chi_Minh',
+    // Spec 140 §8c: lịch mới theo múi giờ của người dùng (đã chọn ở Tùy chọn, không thì của trình duyệt).
+    agent_id: agentId, task_content: '', frequency: 'daily', times: ['09:00'], timezone: userTimeZone(),
     weekdays: null, every_hours: 2, until_time: '', month_day: today.getDate(), run_on: localDate(tomorrow), ends_on: '',
     enabled: false,
   };

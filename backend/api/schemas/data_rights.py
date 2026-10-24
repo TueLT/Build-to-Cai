@@ -1,7 +1,9 @@
-"""Schema của `/api/v1/org` (Spec 113): xuất dữ liệu của tổ chức (hợp đồng Spec 140 §9)."""
+"""Schema của `/api/v1/org` (Spec 113): xuất dữ liệu và xóa tổ chức (hợp đồng Spec 140 §9)."""
 
 from datetime import datetime
 from typing import Literal
+
+from pydantic import Field
 
 from api.schemas.common import ContractModel, OpaqueId
 
@@ -34,3 +36,22 @@ class OrgExportsView(ContractModel):
     """20 bản xuất gần nhất của tổ chức, mới nhất trước."""
 
     items: list[OrgExportView]
+
+
+class OrgDeletionRequest(ContractModel):
+    """Lên lịch xóa tổ chức: gõ đúng tên tổ chức (so sau khi bỏ khoảng trắng hai đầu, phân biệt hoa thường)."""
+
+    confirm_org_name: str = Field(min_length=1, max_length=200)
+
+
+class OrgDeletionView(ContractModel):
+    """Lịch xóa của tổ chức. `status` là `scheduled` cả khi job đã bắt đầu xóa (không hủy được nữa). `org_name` là tên
+    phải gõ để xác nhận; `grace_days` là số ngày ân hạn của lần lên lịch kế tiếp."""
+
+    status: Literal["none", "scheduled"]
+    scheduled_for: datetime | None = None
+    requested_by: str | None = None
+    requested_by_name: str | None = None
+    requested_at: datetime | None = None
+    org_name: str
+    grace_days: int

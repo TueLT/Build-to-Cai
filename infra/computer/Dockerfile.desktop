@@ -1,0 +1,32 @@
+# Image desktop của máy tính agent trên AWS ECS Fargate (Spec 170 §3, ADR 032): `npm run computer:build`.
+# Một task cho mỗi phiên: `sessiond --from-env` sở hữu Xvfb, openbox, Chromium, trình soạn thảo và proxy egress của phiên;
+# worker/API nối vào cổng 7070 bằng bearer token (task chỉ nhận sha256 của token). Task Fargate là sandbox (microVM):
+# không bubblewrap, user non-root, không credential AWS nào ngoài execution role kéo image (task role để trống).
+FROM python:3.12-slim-bookworm
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        chromium \
+        xvfb xauth openbox xdotool x11-utils imagemagick l3afpad \
+        fonts-noto-core fonts-noto-color-emoji ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip install --no-cache-dir websockets==16.1.1 \
+    && useradd --create-home --uid 10001 cai \
+    && mkdir -p /var/cai/session /tmp/.X11-unix \
+    && chown cai:cai /var/cai/session \
+    && chmod 1777 /tmp/.X11-unix
+
+# sessiond chỉ cần gói `computer` (không DB, không khóa, không model).
+COPY backend/computer/ /app/computer/
+WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    CAI_COMPUTER_CHROMIUM=/usr/bin/chromium \
+    CAI_SESSIOND_DIR=/var/cai/session \
+    CAI_SESSIOND_SANDBOX=none \
+    CAI_SESSIOND_PORT=7070
+USER 10001
+EXPOSE 7070
+HEALTHCHECK --interval=15s --timeout=3s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:7070/health', timeout=2)"
+CMD ["python", "-m", "computer.sessiond", "--from-env"]

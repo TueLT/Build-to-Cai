@@ -1,0 +1,24 @@
+{
+  "source": "Shape from https://platform.claude.com/docs/en/agents-and-tools/tool-use/browser-use-tool and computer-use-tool (read 2026-10-21). Synthetic data, not a recording.",
+  "message": {
+    "id": "msg_fixture_1",
+    "model": "claude-fixture",
+    "stop_reason": "tool_use",
+    "usage": {"input_tokens": 1200, "output_tokens": 180, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0},
+    "content": [
+      {"type": "text", "text": "Mở trang liên hệ rồi đọc form."},
+      {"type": "tool_use", "id": "toolu_fixture_1", "name": "navigate", "toolset_name": "browser",
+       "input": {"url": "https://shop.example/contact"}},
+      {"type": "tool_use", "id": "toolu_fixture_2", "name": "read_page", "toolset_name": "browser",
+       "input": {"filter": "interactive"}},
+      {"type": "tool_use", "id": "toolu_fixture_3", "name": "file_upload", "toolset_name": "browser",
+       "input": {"target": {"type": "ref", "ref": "ref_4"}, "paths": ["/mnt/user-data/bao-gia.pdf"]}},
+      {"type": "tool_use", "id": "toolu_fixture_4", "name": "left_click", "toolset_name": "computer",
+       "input": {"coordinate": [512, 742]}},
+      {"type": "tool_use", "id": "toolu_fixture_5", "name": "wait", "toolset_name": "computer",
+       "input": {"duration": 120}},
+      {"type": "tool_use", "id": "toolu_fixture_6", "name": "browser_request_sign_in",
+       "input": {"reason": "Trang cần đăng nhập", "site": "shop.example"}}
+    ]
+  }
+}

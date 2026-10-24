@@ -29,6 +29,13 @@ from task_services import document_text
 from task_services.platform import Conflict, Denied, NotFound
 
 UPLOAD_ACTION = "conversation.file.upload"
+# Xem trước (Spec 140 §8b): số ký tự đầu của file chữ/tài liệu trả cho web.
+PREVIEW_TEXT_CHARS = 20_000
+_DOCUMENT_EXTENSIONS = {"application/pdf": "pdf",
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx"}
+_TEXT_MIMES = ("application/json", "application/xml", "application/javascript", "application/x-yaml",
+               "application/yaml", "application/x-sh")
+_TEXT_FORMATS = {"md": "markdown", "markdown": "markdown", "json": "json"}
 
 # Mã lỗi → HTTP status (Spec 026 acceptance 1: từ chối có mã lỗi rõ).
 _STATUS = {"file_type_not_allowed": 415, "file_content_mismatch": 422, "file_empty": 422, "file_too_large": 413,
@@ -127,17 +134,60 @@ class FileServices:
             raise NotFound(file_id)
         return context, row
 
-    def content(self, verified_user_id: str, file_id: str) -> tuple[dict[str, Any], bytes]:
+    def _readable(self, verified_user_id: str, file_id: str) -> tuple[Any, dict[str, Any]]:
+        """Kiểm quyền đọc nội dung file: như đọc hội thoại; file agent lưu thêm kiểm theo câu trả lời đã tạo ra nó."""
         context, row = self._file(verified_user_id, file_id)
         self._services._read_conversation(context, verified_user_id, row["conversation_id"])
         if row["deleted_at"] is not None:
             raise ApiError(410, "file_deleted", "File đã bị xóa.")
         if row.get("origin") == "agent":
             self._services.authorize_history_source(context, f"file:{file_id}", conversation_id=row["conversation_id"])
+        return context, row
+
+    def content(self, verified_user_id: str, file_id: str) -> tuple[dict[str, Any], bytes]:
+        context, row = self._readable(verified_user_id, file_id)
         try:
             return row, self._files.content(context.org_id, file_id)
         except BlobNotFound:
             raise ApiError(410, "file_content_missing", "Nội dung file không còn trong kho.") from None
+
+    # --- Xem trước (Spec 140 §8b, CV-12) ---
+
+    def preview(self, verified_user_id: str, file_id: str) -> dict[str, Any]:
+        """Phần xem trước của file, cùng quyền với tải về: bảng → tiêu đề cột và các dòng đầu đã lưu lúc tạo file; chữ
+        (TXT/MD/JSON, file chữ code sinh ra) và tài liệu (PDF/DOCX) → tối đa `PREVIEW_TEXT_CHARS` ký tự đầu (tài liệu agent
+        tạo được rút chữ lúc xem, trong process con như lúc tải lên); ảnh và HTML do web tự hiện từ nội dung; loại khác
+        → `none` (chỉ tải về)."""
+        context, row = self._readable(verified_user_id, file_id)
+        base = {key: row[key] for key in ("file_id", "name", "mime_type", "kind", "size_bytes")}
+        meta, mime = row.get("table_meta"), row["mime_type"]
+        if row["kind"] == "table" and meta:
+            return base | {"preview": "table", "table": {
+                "columns": meta.get("columns") or [], "rows": meta.get("preview") or [],
+                "row_count": meta.get("row_count", 0), "column_count": meta.get("column_count", 0),
+                "sheets": meta.get("sheets") or []}}
+        if row["kind"] == "image":
+            return base | {"preview": "image"}
+        if mime == "text/html":
+            return base | {"preview": "html"}
+        extension = row["name"].rsplit(".", 1)[-1].lower() if "." in row["name"] else ""
+        try:
+            if row.get("text_meta") is not None:
+                return base | _text_preview(self._files.text(context.org_id, file_id), "plain",
+                                            row["text_meta"].get("pages"))
+            if mime in _DOCUMENT_EXTENSIONS:
+                try:
+                    document = document_text.extract(_DOCUMENT_EXTENSIONS[mime],
+                                                     self._files.content(context.org_id, file_id))
+                except UploadRejected:
+                    return base | {"preview": "none"}
+                return base | _text_preview(document.text, "plain", document.pages)
+            if row["kind"] == "text" or mime.startswith("text/") or mime in _TEXT_MIMES:
+                return base | _text_preview(self._files.text(context.org_id, file_id),
+                                            _TEXT_FORMATS.get(extension, "plain"))
+        except BlobNotFound:
+            raise ApiError(410, "file_content_missing", "Nội dung file không còn trong kho.") from None
+        return base | {"preview": "none"}
 
     # --- Xóa ---
 
@@ -177,6 +227,12 @@ def attachment_views(files: PgConversationFiles, org_id: str, rows: list[dict[st
              "kind": described[item]["kind"], "size_bytes": described[item]["size_bytes"],
              "deleted": described[item]["deleted_at"] is not None}
             for item in row.get("attachment_refs") or [] if item in described]
+
+
+def _text_preview(text: str, text_format: str, pages: int | None = None) -> dict[str, Any]:
+    return {"preview": "text", "text": {"content": text[:PREVIEW_TEXT_CHARS], "chars": len(text),
+                                        "truncated": len(text) > PREVIEW_TEXT_CHARS, "format": text_format,
+                                        "pages": pages}}
 
 
 def saved_file_cards(engine, org_id: str, rows: list[dict[str, Any]]) -> None:

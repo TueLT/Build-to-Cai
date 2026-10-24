@@ -152,10 +152,16 @@ class AgentConfigurationServices:
             delegate_agent_ids=list(agent.delegate_agent_ids), disabled=agent.disabled,
             reasoning_effort=agent.reasoning_effort, budget=agent.budget.model_dump() if agent.budget else None)
 
-    def _budget_ceilings(self, org):
-        """Trần chung hiệu lực của một run (env ∩ thiết lập org): giới hạn trên của thanh trượt budget trong editor."""
+    def _budget_ceilings(self, org, agent):
+        """Giới hạn của thanh trượt budget trong editor (Spec 170 §13): trần platform và trần một run mặc định của agent
+        (trần chung hiệu lực env ∩ thiết lập org; agent có tool máy tính dùng trần máy tính)."""
+        from agents.run_limits import default_run_limits
         from persistence.model_settings import EnvDefaults, current_model_settings
-        from runtime_config import run_budgets_from_env, token_time_budgets_from_env
+        from runtime_config import (
+            agent_limit_ceilings_from_env,
+            run_budgets_from_env,
+            token_time_budgets_from_env,
+        )
 
         per_run, per_tree = run_budgets_from_env()
         run_tokens, tree_tokens, tree_seconds = token_time_budgets_from_env()
@@ -165,7 +171,10 @@ class AgentConfigurationServices:
                           tree_max_seconds=tree_seconds)
         with self.engine.connect() as conn:
             effective = current_model_settings(conn, org).effective(env)
-        return dict(max_model_steps=effective.max_model_steps, max_tokens=effective.max_tokens)
+        ceilings = agent_limit_ceilings_from_env()
+        steps, tokens = default_run_limits(agent, effective.max_model_steps, effective.max_tokens, ceilings)
+        return dict(max_model_steps=ceilings.steps, max_tokens=ceilings.tokens, default_max_model_steps=steps,
+                    default_max_tokens=tokens)
 
     def _can_execute(self, context, agent_id: str) -> bool:
         """Viewer chạy được agent không (`agent.execute`, như ghim agent — Spec 040): web chỉ hiện agent này ở thanh bên và
@@ -224,7 +233,7 @@ class AgentConfigurationServices:
             tool_options=registry.tool_options,
             applied_revision=agent.config_revision, pending_revision=None, version=agent.config_revision,
             template_version=registry.template_pin.version, shared_instructions=registry.shared_instructions,
-            budget_ceilings=self._budget_ceilings(context.org_id), **self._edit_modes(context, agent_id))
+            budget_ceilings=self._budget_ceilings(context.org_id, agent), **self._edit_modes(context, agent_id))
 
     def _edit_modes(self, context, agent_id):
         """Spec 058: probe `agent.configure` (có audit, digest probe); không có thì xét `template.propose`."""
@@ -288,7 +297,7 @@ class AgentConfigurationServices:
                 tuning = ({"reasoning_effort": body.reasoning_effort}
                           if "reasoning_effort" in body.model_fields_set else {})
                 # Spec 058 §11: không gửi `budget` = giữ trần hiện có; null hoặc object rỗng = bỏ trần riêng. Trần không vượt
-                # trần env: validator Template báo 422 rõ thay vì để min() âm thầm hạ.
+                # trần platform (Spec 170 §13): validator Template báo 422 rõ thay vì để min() âm thầm hạ.
                 if "budget" in body.model_fields_set:
                     budget = body.budget.model_dump(exclude_none=True) if body.budget else {}
                     tuning |= {"budget": budget or None}

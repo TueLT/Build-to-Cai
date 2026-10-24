@@ -78,7 +78,7 @@ from persistence.google_identities import identities_of
 from persistence.orgs import root_org
 from persistence.schema import idempotency_keys, orgs, template_defs
 from runtime_config import ConfigurationError
-from task_services.platform import Conflict, NotFound
+from task_services.platform import Conflict, Denied, NotFound
 from template.connectors import DIRECTORY_REF_PREFIX, WRITE_TIERS, McpParams, default_tier, outward
 from template.definition import SlotError, parse_slots, probe_values, render_content
 from template.discovery import manifest_from_tool
@@ -157,6 +157,14 @@ class ConnectorServices:
             return pin.version, load_template(conn, org_id, pin.version)
 
     # --- Danh mục + trạng thái ---
+
+    def can_list(self, caller: str) -> bool:
+        """Probe có audit cho `GET /me/access` (Spec 140 PR 8b): cùng kiểm quyền với `listing` (phần quản trị Kết nối)."""
+        try:
+            self._manage(caller, _read_digest("connector.list", "*"))
+        except Denied:
+            return False
+        return True
 
     def listing(self, caller: str) -> dict[str, Any]:
         context = self._manage(caller, _read_digest("connector.list", "*"))

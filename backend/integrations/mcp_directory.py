@@ -32,6 +32,7 @@ connectors:
     human_approval: true                  # tùy chọn (Spec 132, plan B3): mọi tool ghi luôn chờ người duyệt
     picker: true                          # tùy chọn (Spec 131 §5): server có trang chọn file (Google Picker)
     reuse_tools: [export_x, describe_x]   # tùy chọn (Spec 052): tool (tên ở server) được tái dùng kết quả trong một request
+    url_args: [url]                       # tùy chọn (Spec 111 §6): đối số là URL phải đã thấy trong hội thoại/dữ liệu đã đọc
     reuse_cover_args:                     # tùy chọn (R-03): arg của tool trong reuse_tools → loại, cho tái dùng file phủ
       columns: columns
       filters: filters
@@ -57,6 +58,12 @@ mục đó được (seed/validate báo lỗi, lời gọi bị từ chối).
 `human_approval` (Spec 132 §5, plan B3): sàn duyệt của deployment cho connector đăng bài, chi tiền hay nhắn khách hàng:
 mọi effect gọi tool ghi của mục đi đường người duyệt, Template khai `approval: auto` cũng không hạ được (bộ duyệt tự động
 không bao giờ duyệt thay).
+
+`url_args` (Spec 111 §6): tên đối số (của mọi tool của mục) mang URL trang mà server sẽ mở, như `url` của `web_fetch`.
+cAI chỉ gọi khi URL đã có nguyên văn trong tin của requester hoặc trong dữ liệu run đã đọc (kết quả tìm kiếm, trang đã
+đọc, tài liệu, file), để model bị prompt injection không ghép dữ liệu riêng vào URL gửi ra ngoài
+(`harness.runtime.url_provenance`); chưa thấy → lỗi `url_not_seen`, không gọi server. Mục nào cho agent mở URL bất kỳ
+(đọc web, trình duyệt) đều nên khai.
 
 `allow_write` (Spec 022 §1) là trần của deployment: mục không khai `allow_write: true` thì seed/validate Template
 bind tool tier W/X trỏ tới mục đó bị từ chối, và gate lúc gọi cũng từ chối (fail closed) nếu mục bị đổi về `false`.
@@ -175,6 +182,9 @@ class DirectoryEntry(BaseModel):
     reuse_tools: tuple[Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.-]{1,128}$")], ...] = ()
     # R-03: tên arg → loại, để file `result: file` đã có phủ lời gọi mới hẹp hơn (xem docstring module); rỗng = chỉ tái
     # dùng lời gọi trùng hệt.
+    # Spec 111 §6: đối số mang URL server sẽ mở; URL phải đã thấy trong tin requester/dữ liệu run đã đọc. Rỗng = không kiểm.
+    url_args: tuple[Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.-]{1,128}$")], ...] = Field(
+        default=(), max_length=10)
     reuse_cover_args: dict[Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.-]{1,128}$")],
                            Literal["columns", "filters", "limit"]] = Field(default_factory=dict, max_length=20)
 

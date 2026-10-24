@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CaiMascotAnim, CaiMascotColor, MASCOT_FRAME_H, MASCOT_FRAME_W } from '../../lib/caiMascotSprite';
+import { usePrefersReducedMotion } from '../../lib/motion';
 import { CaiMascotSvgNode } from './CaiMascotSvgNode';
 
 export type DiagramAgentStatus = 'idle' | 'waiting' | 'working';
@@ -46,12 +47,6 @@ const colors = {
 function DiagramDefs() {
   return (
     <defs>
-      {/* Hạt dữ liệu nền nhỏ, có quầng sáng mờ, dùng cho tuyến trôi lặp vô hạn */}
-      <g id="ambientDataBit">
-        <circle r="4.5" fill={colors.ambientParticle} fillOpacity="0.22" />
-        <circle r="1.7" fill={colors.ambientParticle} fillOpacity="0.9" />
-      </g>
-
       {/* Lưới chấm mạch điện tử rất mờ phủ nền, tránh cảm giác trống trải quanh mascot */}
       <pattern id="circuitGridPattern" width="60" height="60" patternUnits="userSpaceOnUse">
         <path
@@ -153,6 +148,92 @@ function savePositions(positions: Record<string, Position>) {
   try { window.localStorage.setItem(POSITIONS_KEY, JSON.stringify(positions)); } catch { /* chỉ là tiện ích theo trình duyệt */ }
 }
 
+/** Cạnh cha → con: đường cong bậc ba từ (x0, y0) tới (x3, y3), hai điểm điều khiển (x0, mid) và (x3, mid). */
+type Curve = readonly [x0: number, y0: number, x3: number, y3: number, mid: number];
+
+/** Keyframe của một hạt dữ liệu: chạy dọc cạnh với tốc độ đều (như `animateMotion`), hiện dần ở đầu, mờ dần ở cuối. */
+function dataBitKeyframes([x0, y0, x3, y3, mid]: Curve): Keyframe[] {
+  const SAMPLES = 64;
+  const STEPS = 24;
+  const at = (t: number) => {
+    const u = 1 - t;
+    return [x0 * (u * u * u + 3 * u * u * t) + x3 * (3 * u * t * t + t * t * t), y0 * u * u * u + mid * 3 * u * t + y3 * t * t * t];
+  };
+  const points = Array.from({ length: SAMPLES + 1 }, (_, i) => at(i / SAMPLES));
+  const lengths = [0];
+  for (let i = 1; i <= SAMPLES; i += 1) {
+    lengths.push(lengths[i - 1] + Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]));
+  }
+  const total = lengths[SAMPLES] || 1;
+  const frames: Keyframe[] = [];
+  let j = 0;
+  for (let k = 0; k <= STEPS; k += 1) {
+    const offset = k / STEPS;
+    const target = total * offset;
+    while (j < SAMPLES - 1 && lengths[j + 1] < target) j += 1;
+    const f = clamp((target - lengths[j]) / (lengths[j + 1] - lengths[j] || 1), 0, 1);
+    const x = points[j][0] + (points[j + 1][0] - points[j][0]) * f;
+    const y = points[j][1] + (points[j + 1][1] - points[j][1]) * f;
+    const opacity = 0.75 * Math.min(1, offset / 0.15, (1 - offset) / 0.15);
+    frames.push({ offset, opacity, transform: `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)` });
+  }
+  return frames;
+}
+
+/**
+ * Hạt dữ liệu chạy trên các cạnh: Web Animations trên transform/opacity của phần tử HTML phủ lên sơ đồ, nên compositor
+ * chạy và luồng chính rảnh. `animateMotion` của SVG trước đây vẽ lại cả sơ đồ mỗi khung hình (khoảng nửa luồng chính
+ * của Trang chính khi CPU chậm 4×, Spec 140 D16). Giảm chuyển động thì không có hạt.
+ */
+function DataBits({ edges, width, height, scale }: {
+  edges: { id: string; curve: Curve }[];
+  width: number;
+  height: number;
+  scale: number;
+}) {
+  const reducedMotion = usePrefersReducedMotion();
+  const bitRefs = useRef<Record<string, HTMLSpanElement | null>>({});
+  const running = useRef(new Map<string, Animation>());
+  const shape = edges.map((edge) => `${edge.id}:${edge.curve.join(',')}`).join('|');
+  useEffect(() => {
+    const previous = running.current;
+    const next = new Map<string, Animation>();
+    if (!reducedMotion) {
+      edges.forEach((edge, index) => {
+        const element = bitRefs.current[edge.id];
+        if (!element || typeof element.animate !== 'function') return;
+        const animation = element.animate(dataBitKeyframes(edge.curve), {
+          duration: (7.5 + (index % 3)) * 1000, delay: ((index * 1.3) % 5) * 1000, iterations: Infinity, fill: 'backwards',
+        });
+        // Kéo agent làm đổi cạnh: hạt chạy tiếp từ chỗ cũ thay vì quay về đầu.
+        const elapsed = previous.get(edge.id)?.currentTime;
+        if (elapsed != null) animation.currentTime = elapsed;
+        next.set(edge.id, animation);
+      });
+    }
+    previous.forEach((animation) => animation.cancel());
+    running.current = next;
+    // `shape` gói id và hình của mọi cạnh; `edges` là mảng mới mỗi lần vẽ.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shape, reducedMotion]);
+  useEffect(() => () => running.current.forEach((animation) => animation.cancel()), []);
+  if (reducedMotion) return null;
+  return (
+    <div aria-hidden className="pointer-events-none absolute left-0 top-0 origin-top-left"
+      style={{ width, height, transform: `scale(${scale})` }}>
+      {edges.map((edge) => (
+        <span key={edge.id} ref={(node) => { bitRefs.current[edge.id] = node; }}
+          className="absolute -left-[4.5px] -top-[4.5px] h-[9px] w-[9px] opacity-0">
+          <svg width="9" height="9" viewBox="-4.5 -4.5 9 9">
+            <circle r="4.5" fill={colors.ambientParticle} fillOpacity="0.22" />
+            <circle r="1.7" fill={colors.ambientParticle} fillOpacity="0.9" />
+          </svg>
+        </span>
+      ))}
+    </div>
+  );
+}
+
 /**
  * Sơ đồ vẽ theo agent thật (registry): mascot mỗi agent một màu, trạng thái là chấm tròn cạnh tên.
  * Kéo (chuột/chạm) hoặc phím mũi tên để đổi vị trí; vị trí nhớ theo trình duyệt, không ghi lên server.
@@ -220,7 +301,8 @@ function RegistryDiagram({ agents, selectedAgentId, onSelectAgent, className }: 
     const y1 = from.top + mascotHeight(parent.depth) + 36;
     const y2 = to.top - 8;
     const mid = (y1 + y2) / 2;
-    return [{ id: `${parent.agent.id}->${item.agent.id}`, d: `M ${from.x} ${y1} C ${from.x} ${mid}, ${to.x} ${mid}, ${to.x} ${y2}`, x1: from.x, y1 }];
+    const curve: Curve = [from.x, y1, to.x, y2, mid];
+    return [{ id: `${parent.agent.id}->${item.agent.id}`, d: `M ${from.x} ${y1} C ${from.x} ${mid}, ${to.x} ${mid}, ${to.x} ${y2}`, x1: from.x, y1, curve }];
   });
   const junctions = [...new Map(edges.map((edge) => [`${edge.x1}:${edge.y1}`, edge])).values()];
 
@@ -307,95 +389,82 @@ function RegistryDiagram({ agents, selectedAgentId, onSelectAgent, className }: 
         {agents.length === 0 ? (
           <p className="py-10 text-xs text-[var(--muted-foreground)]">{t('workspace.hierarchy.empty')}</p>
         ) : (
-          <svg
-            ref={svgRef}
-            viewBox={`0 0 ${canvasW} ${height}`}
-            className="w-full h-auto"
-            style={{ overflow: 'visible' }}
-            role="group"
-            aria-label={`${t('workspace.hierarchy.title')}. ${t('workspace.hierarchy.dragHint')}`}
-          >
-            <DiagramDefs />
-            <rect x="0" y="0" width={canvasW} height={height} fill="url(#circuitGridPattern)" />
+          <div className="relative w-full">
+            <svg
+              ref={svgRef}
+              viewBox={`0 0 ${canvasW} ${height}`}
+              className="w-full h-auto"
+              style={{ overflow: 'visible' }}
+              role="group"
+              aria-label={`${t('workspace.hierarchy.title')}. ${t('workspace.hierarchy.dragHint')}`}
+            >
+              <DiagramDefs />
+              <rect x="0" y="0" width={canvasW} height={height} fill="url(#circuitGridPattern)" />
 
-            <g strokeLinecap="round" fill="none">
-              {edges.map((edge) => (
-                <path key={edge.id} d={edge.d} stroke={colors.primaryCircuit} strokeWidth="2.4" />
-              ))}
-              {junctions.map((edge) => (
-                <circle key={`j-${edge.id}`} cx={edge.x1} cy={edge.y1} r="3.5" fill={colors.junctionCenter} />
-              ))}
-            </g>
+              <g strokeLinecap="round" fill="none">
+                {edges.map((edge) => (
+                  <path key={edge.id} d={edge.d} stroke={colors.primaryCircuit} strokeWidth="2.4" />
+                ))}
+                {junctions.map((edge) => (
+                  <circle key={`j-${edge.id}`} cx={edge.x1} cy={edge.y1} r="3.5" fill={colors.junctionCenter} />
+                ))}
+              </g>
 
-            <g pointerEvents="none">
-              {edges.map((edge, index) => {
-                const dur = `${7.5 + (index % 3)}s`;
-                const begin = `${(index * 1.3) % 5}s`;
+              {placed.map((item) => {
+                const { agent, depth } = item;
+                const { x, top } = positionOf(item);
+                const scale = scaleForDepth(depth);
+                const bottom = top + mascotHeight(depth);
+                const width = MASCOT_FRAME_W * scale;
+                const status = AGENT_STATUS_VIEW[agent.status ?? 'idle'];
+                const statusLabel = t(status.labelKey);
+                const selected = selectedAgentId === agent.id;
+                const dragging = drag.current?.id === agent.id && drag.current.moved;
+                const label = truncate(agent.name, 22);
                 return (
-                  <g key={`p-${edge.id}`} opacity="0.75">
-                    <animate attributeName="opacity" values="0;0.75;0.75;0" keyTimes="0;0.15;0.85;1" dur={dur} begin={begin} repeatCount="indefinite" />
-                    <g>
-                      <animateMotion dur={dur} begin={begin} repeatCount="indefinite" path={edge.d} />
-                      <use href="#ambientDataBit" />
+                  <g
+                    key={agent.id}
+                    className="agent-mascot-node"
+                    style={{ cursor: dragging ? 'grabbing' : 'grab', touchAction: 'none' }}
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={selected}
+                    aria-label={`${agent.name} — ${agent.role} — ${statusLabel}`}
+                    onPointerDown={(event) => onPointerDown(event, item)}
+                    onPointerMove={(event) => onPointerMove(event, item)}
+                    onPointerUp={() => onPointerUp(item)}
+                    onPointerCancel={() => { drag.current = null; }}
+                    onKeyDown={(event) => onKeyDown(event, item)}
+                  >
+                    <title>{`${agent.name}\n${agent.role}\n${statusLabel}\n${t('workspace.hierarchy.dragHint')}`}</title>
+                    <ellipse cx={x} cy={bottom - 4} rx={width * 0.24} ry={scale} fill="url(#nodeShadowGradient)" />
+                    {selected && selectionBox && (
+                      <rect
+                        x={selectionBox.x}
+                        y={selectionBox.y}
+                        width={selectionBox.width}
+                        height={selectionBox.height}
+                        rx="12"
+                        fill={colors.selectionFill}
+                        fillOpacity={colors.selectionOpacity}
+                        stroke={colors.selectionStroke}
+                        strokeWidth="1.8"
+                        strokeDasharray="4 2"
+                      />
+                    )}
+                    <g ref={(node) => { contentRefs.current[agent.id] = node; }}>
+                    <CaiMascotSvgNode color={agent.color ?? 'blue'} anim={status.anim} scale={scale} cx={x} topY={top} />
+                    <text x={x} y={bottom + 18} textAnchor="middle" fontSize={LABEL_FONT} fontWeight="600" fill="var(--foreground)" fontFamily="ui-sans-serif, system-ui, sans-serif">
+                      <tspan fill={status.dot} fontSize="14" dy="1">●</tspan>
+                      <tspan dx="4" dy="-1">{label}</tspan>
+                    </text>
                     </g>
                   </g>
                 );
               })}
-            </g>
-
-            {placed.map((item) => {
-              const { agent, depth } = item;
-              const { x, top } = positionOf(item);
-              const scale = scaleForDepth(depth);
-              const bottom = top + mascotHeight(depth);
-              const width = MASCOT_FRAME_W * scale;
-              const status = AGENT_STATUS_VIEW[agent.status ?? 'idle'];
-              const statusLabel = t(status.labelKey);
-              const selected = selectedAgentId === agent.id;
-              const dragging = drag.current?.id === agent.id && drag.current.moved;
-              const label = truncate(agent.name, 22);
-              return (
-                <g
-                  key={agent.id}
-                  className="agent-mascot-node"
-                  style={{ cursor: dragging ? 'grabbing' : 'grab', touchAction: 'none' }}
-                  role="button"
-                  tabIndex={0}
-                  aria-pressed={selected}
-                  aria-label={`${agent.name} — ${agent.role} — ${statusLabel}`}
-                  onPointerDown={(event) => onPointerDown(event, item)}
-                  onPointerMove={(event) => onPointerMove(event, item)}
-                  onPointerUp={() => onPointerUp(item)}
-                  onPointerCancel={() => { drag.current = null; }}
-                  onKeyDown={(event) => onKeyDown(event, item)}
-                >
-                  <title>{`${agent.name}\n${agent.role}\n${statusLabel}\n${t('workspace.hierarchy.dragHint')}`}</title>
-                  <ellipse cx={x} cy={bottom - 4} rx={width * 0.24} ry={scale} fill="url(#nodeShadowGradient)" />
-                  {selected && selectionBox && (
-                    <rect
-                      x={selectionBox.x}
-                      y={selectionBox.y}
-                      width={selectionBox.width}
-                      height={selectionBox.height}
-                      rx="12"
-                      fill={colors.selectionFill}
-                      fillOpacity={colors.selectionOpacity}
-                      stroke={colors.selectionStroke}
-                      strokeWidth="1.8"
-                      strokeDasharray="4 2"
-                    />
-                  )}
-                  <g ref={(node) => { contentRefs.current[agent.id] = node; }}>
-                  <CaiMascotSvgNode color={agent.color ?? 'blue'} anim={status.anim} scale={scale} cx={x} topY={top} />
-                  <text x={x} y={bottom + 18} textAnchor="middle" fontSize={LABEL_FONT} fontWeight="600" fill="var(--foreground)" fontFamily="ui-sans-serif, system-ui, sans-serif">
-                    <tspan fill={status.dot} fontSize="14" dy="1">●</tspan>
-                    <tspan dx="4" dy="-1">{label}</tspan>
-                  </text>
-                  </g>
-                </g>
-              );
-            })}
-          </svg>
+            </svg>
+            <DataBits edges={edges} width={canvasW} height={height} scale={frameW ? frameW / canvasW : 1} />
+          </div>
         )}
       </div>
     </div>

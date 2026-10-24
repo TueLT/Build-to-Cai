@@ -1,0 +1,23 @@
+{
+  "format_version": 1,
+  "rules": [
+    {
+      "agent": "sample-orchestrator",
+      "objective_contains": "PREVIEW-E2E",
+      "when": ["tool_results"],
+      "outcome": {"outcome_kind": "final", "summary": "PREVIEW-E2E: đã lưu bản tổng hợp và bảng tồn kho vào hội thoại."}
+    },
+    {
+      "agent": "sample-orchestrator",
+      "objective_contains": "PREVIEW-E2E",
+      "calls": [
+        {"name": "files_save", "arguments": {
+          "name": "tong-hop.md", "file_id": null,
+          "content": "# Tổng hợp tồn kho tuần\n\n- **kho-a** thiếu 3 thùng\n- kho-b đủ hàng\n\nDữ liệu tổng hợp (PREVIEW-E2E).\n"}},
+        {"name": "files_save", "arguments": {
+          "name": "ton-kho.csv", "file_id": null,
+          "content": "kho,so_luong,trang_thai\nkho-a,7,thieu\nkho-b,12,du\nkho-c,0,het\n"}}
+      ]
+    }
+  ]
+}

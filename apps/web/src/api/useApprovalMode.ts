@@ -10,7 +10,7 @@
  *
  * Spec 140 §5: cùng bản ghi còn có ngôn ngữ của tài khoản (`locale`, để email/thông báo gửi đúng ngôn ngữ và máy khác
  * mở đúng ngôn ngữ) và preference thông báo kênh × nhóm (`notification_preferences`). Mỗi lần lưu chỉ gửi trường đổi
- * (server giữ trường không gửi).
+ * (server giữ trường không gửi). Spec 140 §8c: múi giờ riêng (`timezone`, IANA; null = theo trình duyệt).
  *
  * Một trạng thái dùng chung cho cả workspace: `App` dựng bằng `useApprovalModeState` và đưa qua `ApprovalModeContext`,
  * nên đổi ở chip cạnh ô nhập thì trang Cài đặt thấy ngay và ngược lại. Bấm đổi cập nhật ngay trên màn hình rồi mới lưu;
@@ -40,6 +40,9 @@ export interface ApprovalModeState {
   /** Ngôn ngữ đã lưu cho tài khoản (null = chưa chọn, theo trình duyệt). */
   locale: AccountLocale | null;
   setLocale: (locale: AccountLocale) => Promise<void>;
+  /** Múi giờ đã chọn (null = theo trình duyệt); `''` khi lưu = bỏ múi giờ riêng. */
+  timezone: string | null;
+  setTimezone: (timezone: string) => Promise<void>;
   /** Preference thông báo (null khi server chưa trả). */
   notifications: NotificationPreferences | null;
   setNotifications: (next: NotificationPreferences) => Promise<void>;
@@ -51,7 +54,7 @@ export interface ApprovalModeState {
 const DEFAULT_STATE: ApprovalModeState = {
   mode: 'auto', effective: 'auto', orgDisabled: false, loaded: false, saving: false, error: null,
   setMode: async () => {}, freebusyShared: true, setFreebusyShared: async () => {},
-  locale: null, setLocale: async () => {}, notifications: null, setNotifications: async () => {}, version: 0,
+  locale: null, setLocale: async () => {}, timezone: null, setTimezone: async () => {}, notifications: null, setNotifications: async () => {}, version: 0,
 };
 
 export const ApprovalModeContext = createContext<ApprovalModeState>(DEFAULT_STATE);
@@ -61,10 +64,12 @@ interface LocalPrefs {
   mode: ApprovalMode;
   freebusy: boolean | undefined;
   locale: AccountLocale | null;
+  timezone: string | null;
   notifications: NotificationPreferences | null;
   version: number;
 }
-type PrefsChange = { mode?: ApprovalMode; freebusy?: boolean; locale?: AccountLocale; notifications?: NotificationPreferences };
+type PrefsChange = { mode?: ApprovalMode; freebusy?: boolean; locale?: AccountLocale; timezone?: string;
+  notifications?: NotificationPreferences };
 
 export function useApprovalModeState(devUser: string): ApprovalModeState {
   const resource = useApiResource((signal) => getUserPreferences({ devUser, signal }), [devUser], undefined,
@@ -82,11 +87,12 @@ export function useApprovalModeState(devUser: string): ApprovalModeState {
   // `undefined` = server chưa trả field (backend chưa có Spec 057): không gửi lại, hiện mặc định bật.
   const freebusy = current ? current.freebusy : server?.calendar_freebusy_shared;
   const locale = current ? current.locale : server?.locale ?? null;
+  const timezone = current ? current.timezone : server?.timezone ?? null;
   const notifications = current ? current.notifications : server?.notification_preferences ?? null;
   const version = current?.version ?? server?.version ?? 0;
   const orgDisabled = server?.org_auto_mode_disabled ?? false;
-  const stateRef = useRef<LocalPrefs>({ mode, freebusy, locale, notifications, version });
-  stateRef.current = { mode, freebusy, locale, notifications, version };
+  const stateRef = useRef<LocalPrefs>({ mode, freebusy, locale, timezone, notifications, version });
+  stateRef.current = { mode, freebusy, locale, timezone, notifications, version };
 
   /** PUT chỉ trường đổi (server giữ trường không gửi); màn hình đổi ngay, lỗi thì đọc lại bản server. */
   const save = useCallback(async (change: PrefsChange) => {
@@ -96,6 +102,7 @@ export function useApprovalModeState(devUser: string): ApprovalModeState {
       mode: change.mode ?? base.mode,
       freebusy: change.freebusy ?? base.freebusy,
       locale: change.locale ?? base.locale,
+      timezone: change.timezone === undefined ? base.timezone : change.timezone || null,
       notifications: change.notifications ?? base.notifications,
       version: base.version,
     };
@@ -107,6 +114,7 @@ export function useApprovalModeState(devUser: string): ApprovalModeState {
       if (change.mode !== undefined) body.approval_mode = change.mode;
       if (change.freebusy !== undefined) body.calendar_freebusy_shared = change.freebusy;
       if (change.locale !== undefined) body.locale = change.locale;
+      if (change.timezone !== undefined) body.timezone = change.timezone;
       if (change.notifications !== undefined) {
         const { channels: { email, browser }, categories } = change.notifications;
         body.notification_preferences = { channels: { email, browser }, categories };
@@ -114,7 +122,7 @@ export function useApprovalModeState(devUser: string): ApprovalModeState {
       const saved = await saveUserPreferences(body, { devUser });
       if (call !== latest.current) return;
       setLocal({ mode: saved.approval_mode, freebusy: saved.calendar_freebusy_shared ?? next.freebusy,
-        locale: saved.locale ?? next.locale, notifications: saved.notification_preferences ?? next.notifications,
+        locale: saved.locale ?? next.locale, timezone: saved.timezone ?? null, notifications: saved.notification_preferences ?? next.notifications,
         version: saved.version });
     } catch (cause) {
       if (call !== latest.current) return;
@@ -129,11 +137,13 @@ export function useApprovalModeState(devUser: string): ApprovalModeState {
   const setMode = useCallback((next: ApprovalMode) => save({ mode: next }), [save]);
   const setFreebusyShared = useCallback((shared: boolean) => save({ freebusy: shared }), [save]);
   const setLocale = useCallback((next: AccountLocale) => save({ locale: next }), [save]);
+  const setTimezone = useCallback((next: string) => save({ timezone: next }), [save]);
   const setNotifications = useCallback((next: NotificationPreferences) => save({ notifications: next }), [save]);
 
   return useMemo(() => ({
     mode, effective: orgDisabled ? 'plan_first' : mode, orgDisabled, loaded: Boolean(server), saving, error, setMode,
-    freebusyShared: freebusy ?? true, setFreebusyShared, locale, setLocale, notifications, setNotifications, version,
-  }), [mode, orgDisabled, server, saving, error, setMode, freebusy, setFreebusyShared, locale, setLocale, notifications,
-    setNotifications, version]);
+    freebusyShared: freebusy ?? true, setFreebusyShared, locale, setLocale, timezone, setTimezone, notifications,
+    setNotifications, version,
+  }), [mode, orgDisabled, server, saving, error, setMode, freebusy, setFreebusyShared, locale, setLocale, timezone,
+    setTimezone, notifications, setNotifications, version]);
 }

@@ -1509,8 +1509,11 @@ user_preferences = Table(
     # thông báo theo kênh × nhóm (`{}` = mặc định của platform, xem task_services/notification_preferences.py).
     Column("locale", Text),
     Column("notification_preferences", JSONB(), nullable=False, server_default=text("'{}'::jsonb")),
+    # Spec 140 §8c (migration 0094, ST-3): múi giờ IANA của người dùng (NULL = theo trình duyệt / múi giờ của org).
+    Column("timezone", Text),
     CheckConstraint(_in("approval_mode", APPROVAL_MODES), name="approval_mode"),
     CheckConstraint("locale IS NULL OR locale IN ('vi', 'en')", name="locale"),
+    CheckConstraint("timezone IS NULL OR char_length(timezone) BETWEEN 1 AND 64", name="timezone"),
     CheckConstraint("version >= 1", name="version_positive"),
     _same_org_fk(["principal_id"], "principals", ["principal_id"]),
 )
@@ -2085,6 +2088,201 @@ org_exports = Table(
     Index("ix_org_exports_status_created_seq", "status", "created_seq",
           postgresql_where=text("status IN ('queued', 'running', 'ready')")),
 )
+
+# --- Máy tính của agent (Spec 170–172, ADR 032, migration 0092) ---
+
+COMPUTER_KINDS = ("browser", "desktop")
+# `starting`: đang mở trên backend; `ready`: dùng được; `ending`: đang lưu hồ sơ rồi dừng (phiên mới của cùng khóa chờ,
+# để không khôi phục hồ sơ cũ); `ended`: đã dừng; `failed`: không mở được hoặc mất giữa chừng (Spec 170 §2). Một khóa
+# (org, agent, người, loại) có tối đa một phiên sống (`COMPUTER_LIVE_STATUSES`).
+COMPUTER_SESSION_STATUSES = ("starting", "ready", "ending", "ended", "failed")
+COMPUTER_LIVE_STATUSES = ("starting", "ready", "ending")
+COMPUTER_CONTROLLERS = ("agent", "user")
+COMPUTER_ACTION_CLASSES = ("read", "navigate", "interact", "consequential", "handoff", "blocked", "control")
+# `pending`: hành động chờ người duyệt hoặc bước giao cho người (thẻ duyệt hiện ảnh của dòng này); duyệt xong thành
+# `approved` (kết quả và ảnh sau hành động ghi vào cùng dòng) hoặc `denied`.
+COMPUTER_ACTION_DECISIONS = ("allowed", "pending", "approved", "denied", "refused", "failed", "blocked")
+COMPUTER_ACTORS = ("agent", "user", "platform")
+COMPUTER_POLICY_MODES = ("allow_all", "allowlist")
+
+# Phiên máy tính: token `sessiond` mã hoá (purpose `computer.session`), lease của run đang lái (`driver_run_id`,
+# `driver_lease_until`), người đang điều khiển, giữ chờ người (`hold_until`), trang hiện tại cho UI. `blocked_hosts`: số
+# request bị proxy chặn theo host (Spec 172 §5). `agent_note`: ghi chú platform cho kết quả tool kế tiếp của agent (người
+# vừa trả quyền, phiên trước đã kết thúc), xoá khi đã báo.
+computer_sessions = Table(
+    "computer_sessions", metadata,
+    Column("session_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("agent_id", Text, nullable=False),
+    Column("principal_id", Text, nullable=False),
+    Column("kind", Text, nullable=False),
+    Column("backend", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("endpoint", Text),
+    Column("token_sealed", JSONB()),
+    Column("external_id", Text),
+    Column("external_profile_id", Text),
+    Column("controller", Text, nullable=False, server_default=text("'agent'")),
+    Column("controller_principal_id", Text),
+    Column("control_since", TIMESTAMP(timezone=True)),
+    Column("driver_run_id", Text),
+    Column("driver_lease_until", TIMESTAMP(timezone=True)),
+    Column("hold_until", TIMESTAMP(timezone=True)),
+    Column("viewport_width", Integer, nullable=False),
+    Column("viewport_height", Integer, nullable=False),
+    Column("current_url", Text),
+    Column("current_title", Text),
+    # Tab đang dùng của agent (CDP target id): mỗi lời gọi tool dựng driver mới trên cùng phiên.
+    Column("active_target_id", Text),
+    Column("blocked_hosts", JSONB(), nullable=False, server_default=text("'{}'::jsonb")),
+    Column("agent_note", Text),
+    _created(),
+    Column("last_active_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now()),
+    Column("expires_at", TIMESTAMP(timezone=True), nullable=False),
+    Column("ended_at", TIMESTAMP(timezone=True)),
+    Column("end_reason", Text),
+    _created_seq(),
+    CheckConstraint(_in("kind", COMPUTER_KINDS), name="kind"),
+    CheckConstraint(_in("status", COMPUTER_SESSION_STATUSES), name="status"),
+    CheckConstraint(_in("controller", COMPUTER_CONTROLLERS), name="controller"),
+    CheckConstraint("viewport_width > 0 AND viewport_height > 0", name="viewport_positive"),
+    _same_org_fk(["principal_id"], "principals", ["principal_id"]),
+    UniqueConstraint("org_id", "session_id"),
+    Index("ix_computer_sessions_org_id_principal_id", "org_id", "principal_id"),
+)
+Index("uq_computer_sessions_live_key", computer_sessions.c.org_id, computer_sessions.c.agent_id,
+      computer_sessions.c.principal_id, computer_sessions.c.kind, unique=True,
+      postgresql_where=text("status IN ('starting', 'ready', 'ending')"))
+# Bộ quét (Spec 170 §2) và trần phiên sống (§2) đọc phiên chưa kết thúc.
+Index("ix_computer_sessions_live", computer_sessions.c.status, computer_sessions.c.last_active_at,
+      postgresql_where=text("status IN ('starting', 'ready', 'ending')"))
+
+# Hồ sơ đã lưu theo khóa phiên: local = digest blob của tar.gz đã mã hoá (purpose `computer.profile`); AgentCore = id
+# browser profile ở AWS (Spec 170 §4).
+computer_profiles = Table(
+    "computer_profiles", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("agent_id", Text, primary_key=True),
+    Column("principal_id", Text, primary_key=True),
+    Column("kind", Text, primary_key=True),
+    Column("backend", Text, nullable=False),
+    Column("digest", Text),
+    Column("size_bytes", BigInteger, nullable=False, server_default=text("0")),
+    Column("external_profile_id", Text),
+    _updated(),
+    CheckConstraint(_in("kind", COMPUTER_KINDS), name="kind"),
+    CheckConstraint("size_bytes >= 0", name="size_non_negative"),
+    _same_org_fk(["principal_id"], "principals", ["principal_id"]),
+    Index("ix_computer_profiles_org_id_digest", "org_id", "digest"),
+)
+
+# Trace hành động (Spec 172 §7): args đã che, lớp, quyết định, kết quả ngắn, trang, ảnh chụp sau hành động (blob của
+# org). Tiếp quản chỉ một dòng `control` không ảnh. `run_id` NULL với hành động của người/platform ngoài run.
+computer_actions = Table(
+    "computer_actions", metadata,
+    Column("action_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("session_id", Text, nullable=False),
+    Column("run_id", Text),
+    Column("agent_id", Text, nullable=False),
+    Column("principal_id", Text, nullable=False),
+    Column("call_id", Text),
+    Column("member", Text, nullable=False),
+    Column("args", JSONB(), nullable=False, server_default=text("'{}'::jsonb")),
+    Column("classification", Text, nullable=False),
+    Column("reason", Text),
+    Column("decision", Text, nullable=False),
+    Column("outcome", Text),
+    Column("url", Text),
+    Column("title", Text),
+    Column("screenshot_digest", Text),
+    # Ảnh trả cho model của lời gọi (screenshot/zoom/ảnh cuối lô desktop), tham chiếu `cimg:<action_id>` (Spec 170 §7).
+    Column("image_digest", Text),
+    # Nội dung đã trả model của lời gọi đọc (nguồn `browser:`/`computer:<action_id>`), cho source viewer của citation.
+    Column("evidence_text", Text),
+    Column("evidence_hash", Text),
+    Column("actor", Text, nullable=False),
+    Column("started_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now()),
+    Column("duration_ms", Integer),
+    _created_seq(),
+    CheckConstraint(_in("classification", COMPUTER_ACTION_CLASSES), name="classification"),
+    CheckConstraint(_in("decision", COMPUTER_ACTION_DECISIONS), name="decision"),
+    CheckConstraint(_in("actor", COMPUTER_ACTORS), name="actor"),
+    _same_org_fk(["session_id"], "computer_sessions", ["session_id"]),
+    _same_org_fk(["run_id"], "runs", ["run_id"]),
+    Index("ix_computer_actions_org_id_session_id_created_seq", "org_id", "session_id", "created_seq"),
+    Index("ix_computer_actions_org_id_run_id", "org_id", "run_id"),
+    Index("ix_computer_actions_org_id_screenshot_digest", "org_id", "screenshot_digest"),
+    Index("ix_computer_actions_org_id_image_digest", "org_id", "image_digest"),
+    Index("ix_computer_actions_started_at", "started_at"),
+)
+
+# Mật khẩu đã lưu (Spec 171 §4): chỉ dùng lại khi chính người đó chọn trong thẻ đăng nhập, cùng agent và cùng origin.
+# `sealed` = envelope purpose `computer.login` của `{username, password}`; `username_hint` đã che.
+computer_saved_logins = Table(
+    "computer_saved_logins", metadata,
+    Column("login_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("agent_id", Text, nullable=False),
+    Column("principal_id", Text, nullable=False),
+    Column("origin", Text, nullable=False),
+    Column("username_hint", Text, nullable=False),
+    Column("sealed", JSONB(), nullable=False),
+    _created(),
+    Column("last_used_at", TIMESTAMP(timezone=True)),
+    _same_org_fk(["principal_id"], "principals", ["principal_id"]),
+    UniqueConstraint("org_id", "agent_id", "principal_id", "origin"),
+)
+
+# Chính sách mạng của org (Spec 172 §4). Chưa có dòng = `allow_all`, danh sách rỗng.
+computer_policies = Table(
+    "computer_policies", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("mode", Text, nullable=False),
+    Column("allow", JSONB(), nullable=False, server_default=text("'[]'::jsonb")),
+    Column("deny", JSONB(), nullable=False, server_default=text("'[]'::jsonb")),
+    Column("ask", JSONB(), nullable=False, server_default=text("'[]'::jsonb")),
+    Column("updated_by", Text, nullable=False),
+    _version(), _updated(),
+    CheckConstraint(_in("mode", COMPUTER_POLICY_MODES), name="mode"),
+)
+
+
+# Spec 113 §3: lịch xóa tổ chức (cả tenant) và bản ghi còn lại sau khi xóa. Không có khóa ngoại tới `orgs` nên không bị
+# xóa theo; khi purge xong `requested_by`/`cancelled_by` bị đặt NULL (không còn id người). Trigger append-only của
+# migration cho xóa dòng của một org chỉ khi org nằm trong `org_ids` của một dòng `purging` (`cai_purge_allows`).
+ORG_DELETION_STATUSES = ("scheduled", "cancelled", "purging", "purged")
+org_deletions = Table(
+    "org_deletions", metadata,
+    Column("deletion_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("org_ids", ARRAY(Text), nullable=False),
+    Column("status", Text, nullable=False),
+    Column("requested_by", Text),
+    _created(),
+    _created_seq(),
+    Column("scheduled_for", TIMESTAMP(timezone=True), nullable=False),
+    Column("cancelled_by", Text),
+    Column("cancelled_at", TIMESTAMP(timezone=True)),
+    Column("started_at", TIMESTAMP(timezone=True)),
+    Column("lease_until", TIMESTAMP(timezone=True)),
+    Column("attempts", Integer, nullable=False, server_default=text("0")),
+    Column("purged_at", TIMESTAMP(timezone=True)),
+    Column("error_code", Text),
+    Column("summary", JSONB()),
+    Column("connectors", JSONB()),
+    Column("connectors_pending", Boolean, nullable=False, server_default=text("false")),
+    Column("connectors_attempts", Integer, nullable=False, server_default=text("0")),
+    Column("connectors_next_at", TIMESTAMP(timezone=True)),
+    CheckConstraint(_in("status", ORG_DELETION_STATUSES), name="status"),
+    CheckConstraint("attempts >= 0 AND connectors_attempts >= 0", name="attempts_non_negative"),
+    Index("ix_org_deletions_org_id_created_seq", "org_id", "created_seq"),
+    Index("uq_org_deletions_org_id_active", "org_id", unique=True,
+          postgresql_where=text("status IN ('scheduled', 'purging')")),
+    Index("ix_org_deletions_due", "scheduled_for", postgresql_where=text("status IN ('scheduled', 'purging')")),
+    Index("ix_org_deletions_connectors_next_at", "connectors_next_at", postgresql_where=text("connectors_pending")),
+)
+
 
 # Spec 164 §1: đồng ý của một người cho agent dùng tài khoản riêng (binding `account: user`) của connector. `agent_id`
 # null = mọi agent. `once`: gắn hội thoại, hết hạn `expires_at`, lượt đầu tiên của chính người đó dùng thì ghi `request_id`.

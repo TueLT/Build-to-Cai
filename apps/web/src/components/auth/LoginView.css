@@ -403,8 +403,10 @@
     #201a23;
 }
 
+/* Không bắt đầu từ opacity 0: chữ vẽ lúc trong suốt không được tính là LCP, có lần Chromium không ghi LCP nào (Spec 140
+   D16); bắt đầu từ .4 vẫn là hiệu ứng hiện dần. */
 @keyframes login-signin-enter {
-  from { opacity: 0; transform: translateY(8px); }
+  from { opacity: .4; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
 }
 @media (max-width: 900px) {

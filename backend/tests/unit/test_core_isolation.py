@@ -1,7 +1,8 @@
 """Isolation của core (Spec 009 acceptance 1; ADR 009 §1.3, §6): core không chứa ID hay từ khóa kịch bản.
 
 Quét mọi file text trong `backend/`, trừ `tests/` (test được phép nhắc tên cũ để kiểm fail-closed),
-`migrations/` (lịch sử schema bất biến, không sửa migration cũ), `.venv/` và cache. Khớp phân biệt
+`migrations/` (lịch sử schema bất biến, không sửa migration cũ), `.venv/`, cache và `var/` (dữ liệu chạy của máy dev:
+blob, sandbox, hồ sơ trình duyệt của agent — không phải code). Khớp phân biệt
 hoa thường đúng như chuỗi trong acceptance:
 
 - ID/tên có dấu gạch (`agent-coordinator`, `tai_xe`...) không thể trùng từ thông thường;
@@ -19,7 +20,7 @@ import pytest
 
 BACKEND = Path(__file__).resolve().parents[2]
 REPO = BACKEND.parent
-EXCLUDED_DIRS = {"tests", "migrations", ".venv", "__pycache__", ".pytest_cache"}
+EXCLUDED_DIRS = {"tests", "migrations", ".venv", "__pycache__", ".pytest_cache", "var"}
 
 FORBIDDEN = (
     "agent-headline",

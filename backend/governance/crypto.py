@@ -1,4 +1,5 @@
-"""Mã hóa phong bì cho secret của org (Spec 121 §2): khóa API riêng của org (BYOK) và các secret sau này.
+"""Mã hóa phong bì cho secret của org (Spec 121 §2, Spec 170 §4): khóa API riêng của org (BYOK), hồ sơ trình duyệt,
+mật khẩu đã lưu và token phiên của máy tính agent.
 
 Mỗi secret có một data key AES-256 riêng: nội dung mã hóa AES-256-GCM bằng data key, data key được bọc bởi khóa chủ.
 Ngữ cảnh mã hóa `{cai:org, cai:purpose}` gắn vào cả hai lớp (AAD của GCM và EncryptionContext của KMS), nên bản mã chép
@@ -12,15 +13,18 @@ sang org khác hoặc dùng cho mục đích khác không giải mã được.
   0600) file khóa `CAI_LOCAL_ENVELOPE_KEY_FILE` (mặc định `.local/envelope.key` ở gốc repo), để API và worker trên cùng
   máy dev dùng chung một khóa mà không cần cấu hình. KMS tự xoay khóa (bản mã mang id khóa).
 
-Lỗi không bao giờ chứa nội dung secret hay data key.
+`Sealed.to_json()` / `to_bytes()` là dạng lưu (cột JSONB / kho blob); `seal` / `open_sealed` / `seal_text` / `open_text`
+dùng envelope của env hiện hành (`default_envelope`). Lỗi không bao giờ chứa nội dung secret hay data key.
 """
 
 import base64
+import binascii
 import hashlib
 import json
 import os
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -35,6 +39,8 @@ DEFAULT_KEY_FILE = Path(__file__).resolve().parents[2] / ".local" / "envelope.ke
 CONTEXT_ORG = "cai:org"
 CONTEXT_PURPOSE = "cai:purpose"
 NONCE_BYTES = 12
+_SEALED_VERSION = 1
+_BLOB_MAGIC = b"CAIENV1\n"
 
 
 class CryptoUnavailable(RuntimeError):
@@ -51,11 +57,56 @@ class Sealed:
     wrapped_key: bytes  # data key đã bọc bằng khóa chủ
     key_id: str  # ARN KMS key, hoặc `local:<vân tay khóa chủ>`
 
+    def to_json(self) -> dict[str, object]:
+        """Dạng cột JSONB."""
+        return {"v": _SEALED_VERSION, "key_id": self.key_id, "wrapped_key": _b64(self.wrapped_key),
+                "ciphertext": _b64(self.ciphertext)}
+
+    @classmethod
+    def from_json(cls, data: object) -> "Sealed":
+        if not isinstance(data, dict) or data.get("v") != _SEALED_VERSION:
+            raise CryptoError("bản mã không hợp lệ")
+        try:
+            return cls(ciphertext=_unb64(data["ciphertext"]), wrapped_key=_unb64(data["wrapped_key"]),
+                       key_id=str(data["key_id"]))
+        except (KeyError, TypeError, ValueError, binascii.Error):
+            raise CryptoError("bản mã không hợp lệ") from None
+
+    def to_bytes(self) -> bytes:
+        """Dạng nhị phân cho kho blob: magic, độ dài header JSON (4 byte), header, ciphertext thô."""
+        header = json.dumps({"v": _SEALED_VERSION, "key_id": self.key_id, "wrapped_key": _b64(self.wrapped_key)},
+                            separators=(",", ":")).encode()
+        return _BLOB_MAGIC + len(header).to_bytes(4, "big") + header + self.ciphertext
+
+    @classmethod
+    def from_bytes(cls, raw: bytes) -> "Sealed":
+        start = len(_BLOB_MAGIC) + 4
+        if not raw.startswith(_BLOB_MAGIC) or len(raw) < start:
+            raise CryptoError("bản mã không hợp lệ")
+        size = int.from_bytes(raw[len(_BLOB_MAGIC):start], "big")
+        try:
+            header = json.loads(raw[start:start + size])
+        except ValueError:
+            raise CryptoError("bản mã không hợp lệ") from None
+        if not isinstance(header, dict):
+            raise CryptoError("bản mã không hợp lệ")
+        return cls.from_json({**header, "ciphertext": _b64(raw[start + size:])})
+
 
 class Envelope(Protocol):
     def seal(self, plaintext: bytes, *, org_id: str, purpose: str) -> Sealed: ...
 
     def open(self, sealed: Sealed, *, org_id: str, purpose: str) -> bytes: ...
+
+
+def _b64(raw: bytes) -> str:
+    return base64.b64encode(raw).decode("ascii")
+
+
+def _unb64(text: object) -> bytes:
+    if not isinstance(text, str):
+        raise ValueError("cần chuỗi base64")
+    return base64.b64decode(text.encode("ascii"), validate=True)
 
 
 def encryption_context(org_id: str, purpose: str) -> dict[str, str]:
@@ -184,3 +235,34 @@ def envelope_from_env(env: Mapping[str, str] | None = None, *, kms_client: Any =
         return LocalEnvelope(master, previous)
     except ValueError as exc:
         raise CryptoUnavailable(str(exc)) from None
+
+
+_ENV_NAMES = (KMS_KEY_ENV, LOCAL_KEY_ENV, PREVIOUS_KEYS_ENV, KEY_FILE_ENV, "CAI_ENV")
+
+
+@lru_cache(maxsize=4)
+def _cached_envelope(values: tuple[str, ...]) -> Envelope:
+    return envelope_from_env(dict(zip(_ENV_NAMES, values, strict=True)))
+
+
+def default_envelope() -> Envelope:
+    """Envelope theo env hiện hành; cache theo giá trị các biến (đổi env trong test là có envelope mới).
+    `CryptoUnavailable` khi deployment chưa có khóa chủ."""
+    return _cached_envelope(tuple(os.environ.get(name, "") for name in _ENV_NAMES))
+
+
+def seal(org_id: str, purpose: str, plaintext: bytes, *, envelope: Envelope | None = None) -> Sealed:
+    return (envelope or default_envelope()).seal(plaintext, org_id=org_id, purpose=purpose)
+
+
+def open_sealed(org_id: str, purpose: str, sealed: Sealed, *, envelope: Envelope | None = None) -> bytes:
+    return (envelope or default_envelope()).open(sealed, org_id=org_id, purpose=purpose)
+
+
+def seal_text(org_id: str, purpose: str, text: str) -> dict[str, object]:
+    """Chuỗi → bản mã dạng JSONB."""
+    return seal(org_id, purpose, text.encode("utf-8")).to_json()
+
+
+def open_text(org_id: str, purpose: str, data: object) -> str:
+    return open_sealed(org_id, purpose, Sealed.from_json(data)).decode("utf-8")

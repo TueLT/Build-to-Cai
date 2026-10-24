@@ -86,7 +86,7 @@ def test_only_role_with_agent_create_sees_options_limited_to_what_it_holds(sampl
     # chạy).
     assert [t["tool_id"] for t in data["tool_options"]] == [
         "metrics_query", "memory", "template_request_change", "routine_list", "routine_create", "routine_update",
-        "routine_delete"]
+        "routine_delete", "files_save"]
     assert [c["corpus_id"] for c in data["corpus_options"]] == ["stock-policy"]
     assert {d["agent_id"] for d in data["delegate_options"]} == {ORCH, ANALYST, READER}
     assert [e["effect_type"] for e in data["effect_options"]] == ["assign_task"]

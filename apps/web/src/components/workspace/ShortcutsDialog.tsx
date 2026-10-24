@@ -29,6 +29,7 @@ export function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () 
       { keys: [['Enter']], label: t('shortcuts.send') },
       { keys: [['Shift', 'Enter']], label: t('shortcuts.newLine') },
       { keys: [['@']], label: t('shortcuts.mention') },
+      { keys: [[mod, 'D']], label: t('shortcuts.dictation') },
     ] },
   ];
   return (

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import App from './App';
+import { preloadAllPages } from './lazyPages';
 import { SESSION_STORAGE_KEY } from './auth/session';
 import { jsonResponse, stubFetch } from './test/apiStub';
 import { MANAGER, member } from './test/fixtures';
@@ -34,7 +35,8 @@ const ROOM = {
 const ASSISTANT = { agent_id: 'admin-assistant', name: 'Tro ly quan tri', description: '', role: 'r', applied_revision: 1, disabled: false,
   can_execute: true, administers_template: true };
 
-function stubApi(options: { membersDelayMs?: number; me?: Record<string, unknown>; rooms?: unknown[]; admin?: boolean; assistant?: boolean } = {}) {
+function stubApi(options: { membersDelayMs?: number; me?: Record<string, unknown>; rooms?: unknown[]; admin?: boolean; assistant?: boolean;
+  conversations?: unknown[] } = {}) {
   return stubFetch((url, init) => {
     const path = url.replace(/^.*\/api\/v1/, '').split('?')[0];
     // Spec 057: không có cookie phiên → 401 (luồng người mẫu như cũ).
@@ -45,7 +47,7 @@ function stubApi(options: { membersDelayMs?: number; me?: Record<string, unknown
     if (path === '/conversations' && init?.method === 'POST') {
       return jsonResponse({ ...CONVERSATION, conversation_id: 'conv-new' }, 201);
     }
-    if (path === '/conversations') return jsonResponse({ items: [CONVERSATION], next_cursor: null });
+    if (path === '/conversations') return jsonResponse({ items: options.conversations ?? [CONVERSATION], next_cursor: null });
     if (path === '/conversations/conv-a/messages') return jsonResponse({ items: [MESSAGE], next_cursor: null });
     if (path.endsWith('/requests')) return jsonResponse({ items: [], next_cursor: null });
     if (path.endsWith('/messages') && init?.method === 'POST') {
@@ -56,6 +58,11 @@ function stubApi(options: { membersDelayMs?: number; me?: Record<string, unknown
     if (path === '/members') return jsonResponse({ items: MEMBERS, next_cursor: null });
     if (path === '/tasks' || path === '/notifications') return jsonResponse({ items: [], next_cursor: null });
     if (path === '/rooms') return jsonResponse({ items: options.rooms ?? [], next_cursor: null });  // Spec 055: mặc định không có phòng
+    if (path === '/me/preferences' && init?.method !== 'PUT') {
+      return jsonResponse({ approval_mode: 'auto', effective_approval_mode: 'auto', org_auto_mode_disabled: false, version: 0,
+        updated_at: null });
+    }
+    if (path === '/connectors/my') return jsonResponse({ template_version: 1, subject: MANAGER, expected_email: null, items: [] });
     if (path === '/admin/overview') {
       return options.admin ? jsonResponse({ org_id: 'org-sample', window_start: '2026-09-25T00:00:00Z', generated_at: '2026-09-25T00:00:00Z',
         runs_running: 0, runs_waiting: 0, runs_failed: 0, approvals_pending: 0, approvals_expired: 0, dead_letters: 0,
@@ -65,6 +72,11 @@ function stubApi(options: { membersDelayMs?: number; me?: Record<string, unknown
     return undefined;
   });
 }
+
+// Các màn là chunk tải muộn (Spec 140 D16): nạp sẵn một lần để test đầu tiên không hết giờ lúc chờ biên dịch module.
+beforeAll(async () => {
+  await preloadAllPages();
+}, 60_000);
 
 beforeEach(() => {
   window.sessionStorage.setItem(SESSION_STORAGE_KEY, MANAGER);
@@ -77,7 +89,7 @@ afterEach(() => {
 async function openConversationA() {
   window.history.pushState({}, '', '/conversations/conv-a');
   render(<App />);
-  await screen.findByText('Tin nhan cu cua hoi thoai A');
+  await screen.findByText('Tin nhan cu cua hoi thoai A', undefined, { timeout: 5000 });
 }
 
 /** Chờ thêm vài vòng fetch/render: URL không được bị kéo về hội thoại cũ. */
@@ -89,9 +101,10 @@ async function settle() {
 async function sendFirstMessage(stub: ReturnType<typeof stubApi>) {
   fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Xin chao' } });
   fireEvent.submit(screen.getByRole('combobox').closest('form')!);
-  await waitFor(() => expect(stub.callsTo('/conversations').some((call) => call.method === 'POST')).toBe(true));
-  return (stub.callsTo('/conversations').find((call) => call.method === 'POST')?.body as { target_agent_id?: string })
-    ?.target_agent_id;
+  // Chỉ POST tạo hội thoại (không tính POST /conversations/{id}/read khi hội thoại đang mở được đánh dấu đã đọc).
+  const created = () => stub.callsTo('/conversations').find((call) => call.method === 'POST' && /\/conversations$/.test(call.url));
+  await waitFor(() => expect(created()).toBeDefined());
+  return (created()?.body as { target_agent_id?: string })?.target_agent_id;
 }
 
 describe('App — hội thoại mới từ sidebar khi đang mở một hội thoại', () => {
@@ -124,6 +137,28 @@ describe('App — giao việc ở Trang chính', () => {
   });
 });
 
+describe('App — hội thoại mở sẵn cho routine chưa chạy (Spec 140 §1)', () => {
+  it('không hiện ở thanh bên (không có số hội thoại dưới agent), mở theo id vẫn được như nút "Mở" ở Hoạt động', async () => {
+    const stub = stubApi({ conversations: [{ ...CONVERSATION, conversation_id: 'conv-r', awaiting_routine: true }] });
+    window.history.pushState({}, '', '/conversations/conv-r');
+    render(<App />);
+    await waitFor(() => expect(stub.callsTo('/conversations/conv-r/messages').length).toBeGreaterThan(0));
+    const row = document.querySelector(`[data-agent-id="${ROOT}"]`);
+    expect(row).not.toBeNull();
+    expect(row!.querySelector('.agent-count')).toBeNull();
+    await settle();
+    expect(window.location.pathname).toBe('/conversations/conv-r');
+  });
+
+  it('thẻ "Bắt đầu" ở Trang chính không tính là đã giao việc', async () => {
+    stubApi({ conversations: [{ ...CONVERSATION, conversation_id: 'conv-r', awaiting_routine: true }] });
+    window.history.pushState({}, '', '/workspace');
+    render(<App />);
+    const card = await screen.findByRole('region', { name: 'Bắt đầu với cAI' });
+    expect(within(card).getByText(/^Đã xong 0\//)).toBeInTheDocument();
+  });
+});
+
 describe('App — mục Phòng ở sidebar', () => {
   it('người dùng thường thấy phòng mình là thành viên', async () => {
     stubApi({ rooms: [ROOM] });
@@ -134,7 +169,7 @@ describe('App — mục Phòng ở sidebar', () => {
   it('admin (có admin.view): không có phòng chat; thanh bên Tổng quan, Template, Thư viện, Quản trị; hội thoại ở lại', async () => {
     const stub = stubApi({ rooms: [ROOM], admin: true });
     await openConversationA();
-    await waitFor(() => expect(stub.callsTo('/api/v1/admin/overview').length).toBeGreaterThan(0));
+    await waitFor(() => expect(stub.callsTo('/api/v1/me/access').length).toBeGreaterThan(0));
     await settle();
     expect(window.location.pathname).toBe('/conversations/conv-a');
     expect(screen.queryByTestId('sidebar-rooms')).toBeNull();
@@ -149,7 +184,7 @@ describe('App — mục Phòng ở sidebar', () => {
     const stub = stubApi({ admin: true });
     window.history.pushState({}, '', '/tasks');
     render(<App />);
-    await waitFor(() => expect(stub.callsTo('/api/v1/admin/overview').length).toBeGreaterThan(0));
+    await waitFor(() => expect(stub.callsTo('/api/v1/me/access').length).toBeGreaterThan(0));
     await waitFor(() => expect(window.location.pathname).toBe('/overview'));
   });
 });
@@ -161,7 +196,7 @@ describe('App — nút Hỏi trợ lý trên màn Quản trị', () => {
     render(<App />);
     // Chunk Quản trị tải muộn (lazy): chờ hàng tab hiện rồi mới kiểm.
     await screen.findByRole('tab', { name: 'Lượt chạy & hàng đợi' }, { timeout: 5000 });
-    await waitFor(() => expect(stub.callsTo('/api/v1/admin/overview').length).toBeGreaterThan(0));
+    await waitFor(() => expect(stub.callsTo('/api/v1/me/access').length).toBeGreaterThan(0));
     expect(screen.queryByRole('button', { name: 'Hỏi Tro ly quan tri' })).not.toBeInTheDocument();
   });
 
@@ -169,7 +204,7 @@ describe('App — nút Hỏi trợ lý trên màn Quản trị', () => {
     const stub = stubApi({ admin: true });
     window.history.pushState({}, '', '/admin');
     render(<App />);
-    await waitFor(() => expect(stub.callsTo('/api/v1/admin/overview').length).toBeGreaterThan(0));
+    await waitFor(() => expect(stub.callsTo('/api/v1/me/access').length).toBeGreaterThan(0));
     await settle();
     expect(screen.queryByRole('button', { name: /^Hỏi / })).not.toBeInTheDocument();
   });

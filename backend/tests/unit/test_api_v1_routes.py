@@ -23,6 +23,7 @@ READ_ROUTES = [
     # File tải lên hội thoại (Spec 026).
     ("get", "/api/v1/conversations/{conversation_id}/files"),
     ("get", "/api/v1/files/{file_id}/content"),
+    ("get", "/api/v1/files/{file_id}/preview"),
     ("get", "/api/v1/approvals/{proposal_id}"),
     ("get", "/api/v1/approvals/{proposal_id}/effect"),
     ("get", "/api/v1/notifications"),
@@ -131,6 +132,8 @@ READ_ROUTES = [
     # Spec 140 §6 (AG-4): agent ẩn khỏi thanh bên của chính mình.
     ("get", "/api/v1/hidden-agents"),
     ("put", "/api/v1/hidden-agents"),
+    # Spec 140 PR 8b: mục dùng được của chính người dùng.
+    ("get", "/api/v1/me/access"),
     # Spec 168: thông báo ngoài app của chính mình (agent tắt thông báo, hiện diện, thiết bị web push).
     ("get", "/api/v1/muted-agents"),
     ("put", "/api/v1/muted-agents"),
@@ -160,6 +163,11 @@ READ_ROUTES = [
     ("post", "/api/v1/org/exports"),
     ("get", "/api/v1/org/exports"),
     ("get", "/api/v1/org/exports/{export_id}/download"),
+    # Xóa tổ chức (Spec 113 §3): `role.manage` ở org gốc. Mỗi org gốc một lịch đang chờ (409 `deletion_scheduled`), hủy
+    # lần hai 409 `no_deletion_scheduled`, nên không cần Idempotency-Key.
+    ("get", "/api/v1/org/deletion"),
+    ("post", "/api/v1/org/deletion"),
+    ("delete", "/api/v1/org/deletion"),
     # Corpus nguồn Drive (Spec 032): trạng thái + làm mới (làm mới lặp lại an toàn, không cần Idempotency-Key).
     ("get", "/api/v1/corpora"),
     ("post", "/api/v1/corpora/{corpus_id}/refresh"),
@@ -174,6 +182,25 @@ READ_ROUTES = [
     # 429), không cần Idempotency-Key.
     ("get", "/api/v1/me/artifacts/{ref}/data"),
     ("post", "/api/v1/me/artifacts/{ref}/refresh"),
+    # Máy tính của agent (Spec 171 §6, Spec 172 §4): thao tác theo trạng thái (tiếp quản khi đã tiếp quản, kết thúc/đặt lại
+    # máy đã dừng không đổi gì), vé live view và đăng nhập riêng không lặp lại được (giá trị chỉ trong body), chính sách
+    # mạng ghi đè theo expected_version — không cần Idempotency-Key.
+    ("get", "/api/v1/computer/sessions"),
+    ("get", "/api/v1/computer/sessions/{session_id}"),
+    ("post", "/api/v1/computer/sessions/{session_id}/control"),
+    ("post", "/api/v1/computer/sessions/{session_id}/end"),
+    ("get", "/api/v1/computer/sessions/{session_id}/actions"),
+    ("get", "/api/v1/computer/actions/{action_id}/screenshot"),
+    ("post", "/api/v1/computer/sessions/{session_id}/live-ticket"),
+    ("post", "/api/v1/computer/sessions/{session_id}/sign-in/fields"),
+    ("post", "/api/v1/computer/sessions/{session_id}/sign-in"),
+    ("post", "/api/v1/computer/sessions/{session_id}/sign-in/saved"),
+    ("get", "/api/v1/computer/saved-logins"),
+    ("delete", "/api/v1/computer/saved-logins/{login_id}"),
+    ("post", "/api/v1/computer/agents/{agent_id}/reset"),
+    ("get", "/api/v1/computer/policy"),
+    ("put", "/api/v1/computer/policy"),
+    ("post", "/api/v1/computer/admin/reset"),
 ]
 
 # (method, path template, request path, json body)
@@ -498,6 +525,9 @@ IMPLEMENTED = {
     ("post", "/api/v1/org/exports"),
     ("get", "/api/v1/org/exports"),
     ("get", "/api/v1/org/exports/{export_id}/download"),
+    ("get", "/api/v1/org/deletion"),
+    ("post", "/api/v1/org/deletion"),
+    ("delete", "/api/v1/org/deletion"),
 }
 
 # (template, request path)
@@ -534,6 +564,7 @@ READ_REQUESTS = [
     ("/api/v1/admin/audit/export", "/api/v1/admin/audit/export?format=jsonl"),
     ("/api/v1/org/exports", "/api/v1/org/exports"),
     ("/api/v1/org/exports/{export_id}/download", f"/api/v1/org/exports/exp_{'0' * 32}/download"),
+    ("/api/v1/org/deletion", "/api/v1/org/deletion"),
 ]
 
 PENDING_READS = [(template, path) for template, path in READ_REQUESTS if ("get", template) not in IMPLEMENTED]

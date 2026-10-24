@@ -13,7 +13,10 @@ export function browserNotificationPermission(): BrowserNotificationPermission {
 }
 
 const listeners = new Set<() => void>();
-const emit = () => { for (const listener of [...listeners]) listener(); };
+const emit = () => {
+  permissionSnapshot = null;
+  for (const listener of [...listeners]) listener();
+};
 
 export async function requestBrowserNotificationPermission(): Promise<BrowserNotificationPermission> {
   if (browserNotificationPermission() === 'unsupported') return 'unsupported';
@@ -25,20 +28,28 @@ export async function requestBrowserNotificationPermission(): Promise<BrowserNot
   return browserNotificationPermission();
 }
 
+// `Notification.permission` không rẻ trên Chromium, mà `useSyncExternalStore` đọc snapshot mỗi lần vẽ: giữ giá trị đã đọc,
+// đọc lại khi có lý do (xin quyền xong, quay lại tab).
+let permissionSnapshot: BrowserNotificationPermission | null = null;
+const readPermission = () => (permissionSnapshot ??= browserNotificationPermission());
+
 /** Quyền có thể đổi trong cài đặt trình duyệt: đọc lại khi quay lại tab. */
 function subscribe(listener: () => void) {
-  listeners.add(listener);
-  window.addEventListener('focus', listener);
-  document.addEventListener('visibilitychange', listener);
+  const refresh = () => { permissionSnapshot = null; listener(); };
+  // Người nghe mới (màn vừa mở) đọc lại một lần: quyền có thể đã đổi lúc không ai nghe.
+  permissionSnapshot = null;
+  listeners.add(refresh);
+  window.addEventListener('focus', refresh);
+  document.addEventListener('visibilitychange', refresh);
   return () => {
-    listeners.delete(listener);
-    window.removeEventListener('focus', listener);
-    document.removeEventListener('visibilitychange', listener);
+    listeners.delete(refresh);
+    window.removeEventListener('focus', refresh);
+    document.removeEventListener('visibilitychange', refresh);
   };
 }
 
 export function useBrowserNotificationPermission(): BrowserNotificationPermission {
-  return useSyncExternalStore(subscribe, browserNotificationPermission, () => 'unsupported');
+  return useSyncExternalStore(subscribe, readPermission, () => 'unsupported');
 }
 
 /** Người dùng đang không nhìn cAI: tab ẩn hoặc cửa sổ khác đang ở trên. */

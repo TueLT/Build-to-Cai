@@ -290,6 +290,9 @@ def test_agent_parameters_request_lists_changes_and_applies_budget_then_clears_i
     view = client.get(f"{V1}/agents/{ORCH}/configuration", headers=headers(DIRECTOR)).json()
     ceilings = view["budget_ceilings"]
     assert ceilings["max_model_steps"] >= 1 and ceilings["max_tokens"] >= 1
+    # Spec 170 §13: trần platform không nhỏ hơn trần mặc định của agent (agent điều phối không có tool máy tính).
+    assert ceilings["default_max_model_steps"] <= ceilings["max_model_steps"]
+    assert ceilings["default_max_tokens"] <= ceilings["max_tokens"]
 
     start = view["budget"]
     entry = _request_agent(client, _agent_body(view, reasoning_effort="high",

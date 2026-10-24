@@ -85,6 +85,8 @@ class SourceProvider(StrEnum):
     SANDBOX = "sandbox"
     # File người dùng tải lên hội thoại (Spec 026): `file:<file_id>`, dữ liệu do người dùng cung cấp.
     FILE = "file"
+    # Trang/màn hình máy tính của agent lúc một hành động (Spec 170): `browser:<action_id>` / `computer:<action_id>`.
+    COMPUTER = "computer"
     # Báo cáo của agent con trong danh sách nguồn của câu trả lời (sửa đổi Spec 050, 04/10/2026): nút của cây nguồn,
     # `source_kind = "agent_report"`, không phải nguồn dữ liệu.
     AGENT = "agent"
