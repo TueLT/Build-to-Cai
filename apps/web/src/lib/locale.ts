@@ -31,7 +31,8 @@ export function setUserTimeZone(value: string | null | undefined): void {
   }
   try {
     new Intl.DateTimeFormat('en', { timeZone: value });
-    chosenTimeZone = value;
+    // Trùng múi giờ của trình duyệt thì như chưa chọn: cùng kết quả, mà `zonedParts` đi đường nhanh.
+    chosenTimeZone = value === browserTimeZone() ? undefined : value;
   } catch {
     chosenTimeZone = undefined;
   }
@@ -59,7 +60,13 @@ const PARTS_CACHE_LIMIT = 5000;
 /** Năm, tháng (1–12), ngày, giờ (0–23), phút của một thời điểm theo múi giờ hiển thị (thay cho `getHours()`…, vốn theo
  * múi giờ của máy). */
 export function zonedParts(date: Date): ZonedParts {
-  const key = chosenTimeZone ?? '';
+  // Chưa chọn múi giờ: múi giờ hiển thị là của máy, các getter của `Date` cho đúng kết quả mà không cần `formatToParts`
+  // (lúc mở hội thoại, hàng trăm mốc thời gian; Spec 140 D16).
+  if (!chosenTimeZone) {
+    return { year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate(), hour: date.getHours(),
+      minute: date.getMinutes() };
+  }
+  const key = chosenTimeZone;
   const cacheKey = `${key}|${Math.floor(date.getTime() / 60_000)}`;
   const cached = partsByMinute.get(cacheKey);
   if (cached) return cached;

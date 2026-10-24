@@ -65,7 +65,9 @@ export function useScrollEdges(
     children?.observe(element, { childList: true });
 
     element.addEventListener('scroll', schedule, { passive: true });
-    update();
+    // Lần đầu cũng chờ khung hình: đọc số đo ngay trong effect bắt trình duyệt tính layout cả trang giữa lúc React còn vẽ
+    // (mở hội thoại; Spec 140 D16).
+    schedule();
     return () => {
       element.removeEventListener('scroll', schedule);
       resize?.disconnect();

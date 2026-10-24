@@ -32,8 +32,9 @@ const MANAGER = 'user-sample-manager';
 const WEB_VITALS = readFileSync(resolve(repoRoot, 'node_modules', 'web-vitals', 'dist', 'web-vitals.iife.js'), 'utf8');
 
 /** Vì sao LCP muộn (in khi một trang vượt ngưỡng): phần tử LCP, GET API bắt đầu trước LCP (bắt đầu–xong, ms từ lúc mở trang),
- *  tổng khung hình dài (long animation frame) trước LCP. */
-type Trace = { element: string | null; domInteractive: number; longFramesMs: number; api: string[] };
+ *  tổng khung hình dài (long animation frame) trước LCP, và từng khung đó: bắt đầu+dài, phần vẽ (style/layout/paint), các
+ *  script dài nhất (ai gọi → file, ms; `MessagePort.onmessage` là một lượt render của React). */
+type Trace = { element: string | null; domInteractive: number; longFramesMs: number; api: string[]; frames: string[] };
 type Sample = { lcp: number | null; inp: number | null; cls: number | null; trace?: Trace };
 /** sessionStorage + localStorage của một phiên đã đăng nhập (phiên người mẫu nằm ở sessionStorage, Playwright không lưu). */
 type Storage = { session: Record<string, string>; local: Record<string, string> };
@@ -132,7 +133,15 @@ async function measuredPage(browser: Browser, rate: number, storage?: Storage) {
     }).observe({ type: 'largest-contentful-paint', buffered: true });
     try {
       new PerformanceObserver((list) => {
-        for (const entry of list.getEntries()) window.__frames.push([entry.startTime, entry.duration]);
+        for (const entry of list.getEntries()) {
+          const scripts = (entry.scripts || []).filter((script) => script.duration >= 20)
+            .sort((a, b) => b.duration - a.duration).slice(0, 3)
+            .map((script) => script.invokerType + ' ' + String(script.invoker).split('/assets/').pop().slice(0, 50)
+              + ' → ' + String(script.sourceURL).split('/').pop() + ' ' + Math.round(script.duration) + ' ms'
+              + (script.forcedStyleAndLayoutDuration >= 10 ? ' (layout ' + Math.round(script.forcedStyleAndLayoutDuration) + ')' : ''));
+          const render = entry.renderStart ? entry.startTime + entry.duration - entry.renderStart : 0;
+          window.__frames.push([entry.startTime, entry.duration, Math.round(render), scripts]);
+        }
       }).observe({ type: 'long-animation-frame', buffered: true });
     } catch {}`);
   return { context, page };
@@ -141,7 +150,8 @@ async function measuredPage(browser: Browser, rate: number, storage?: Storage) {
 /** Số đo của lần mở trang, kèm `Trace` của LCP. */
 async function sample(page: Page): Promise<Sample> {
   return page.evaluate(() => {
-    const saved = window as unknown as { __vitals: Sample; __lcpElement: string | null; __frames: [number, number][] };
+    const saved = window as unknown as { __vitals: Sample; __lcpElement: string | null;
+      __frames: [number, number, number, string[]][] };
     const at = saved.__vitals.lcp ?? 0;
     const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
     const api = (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
@@ -151,9 +161,12 @@ async function sample(page: Page): Promise<Sample> {
         const path = `${url.pathname.replace('/api/v1', '')}${url.search}`.replace(/[a-z]+_[0-9a-f]{8,}/g, ':id');
         return `${Math.round(entry.startTime)}–${Math.round(entry.responseEnd)} ${path}`;
       });
-    const longFramesMs = saved.__frames.filter(([start]) => start < at).reduce((sum, [, duration]) => sum + duration, 0);
+    const before = saved.__frames.filter(([start]) => start < at);
+    const longFramesMs = before.reduce((sum, [, duration]) => sum + duration, 0);
+    const frames = before.map(([start, duration, render, scripts]) =>
+      `${Math.round(start)}+${Math.round(duration)} (vẽ ${render})${scripts.length ? `: ${scripts.join('; ')}` : ''}`);
     return { ...saved.__vitals, trace: { element: saved.__lcpElement, domInteractive: Math.round(navigation?.domInteractive ?? 0),
-      longFramesMs: Math.round(longFramesMs), api } };
+      longFramesMs: Math.round(longFramesMs), api, frames } };
   });
 }
 

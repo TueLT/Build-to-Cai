@@ -92,10 +92,11 @@ export function setCurrentOrg(org: string | null): void {
 export function currentOrgId(): string | null {
   return currentOrg;
 }
-/** Header danh tính cho mọi request (fetch, XHR, SSE): `X-Dev-User` (người mẫu) và `X-CAI-Org` (org đang chọn, nếu có). */
-export function identityHeaders(devUser: string | undefined): Record<string, string> {
+/** Header danh tính cho mọi request (fetch, XHR, SSE): `X-Dev-User` (người mẫu) và `X-CAI-Org` (org đang chọn, hay `org`
+ * của riêng request đó, nếu có). */
+export function identityHeaders(devUser: string | undefined, org: string | null = currentOrg): Record<string, string> {
   const headers: Record<string, string> = currentAuthMethod === 'google' || !devUser ? {} : { [DEV_USER_HEADER]: devUser };
-  if (currentOrg) headers[ORG_HEADER] = currentOrg;
+  if (org) headers[ORG_HEADER] = org;
   return headers;
 }
 
@@ -237,6 +238,9 @@ export interface CallOptions {
   signal?: AbortSignal;
   /** GET cần để vẽ hội thoại (nội dung, danh sách hội thoại, danh bạ): không chờ `holdOtherReads`. */
   first?: boolean;
+  /** Org của riêng request này (`null`: org gốc); không có thì theo org đang chọn (`setCurrentOrg`). Dùng khi đọc trước
+   * lúc tải trang, trước khi `App` chọn org (`api/boot.ts`). */
+  org?: string | null;
 }
 
 /* Mở thẳng một hội thoại (F5, deep link): nội dung hội thoại đọc trước, các GET khác lúc vào app (thanh bên, thông báo,
@@ -244,8 +248,12 @@ export interface CallOptions {
    và máy chủ xử lý gần như lần lượt, nên mười mấy GET lúc vào app đẩy nội dung hội thoại ra sau ~0,5 s (Spec 140 D16). */
 const HOLD_MAX_MS = 2_500;
 let held: Promise<void> | null = null;
+let heldUntil: Promise<unknown> | null = null;
 
 export function holdOtherReads(until: Promise<unknown>): void {
+  // Cùng một lượt đọc (đọc trước lúc tải trang rồi `App` gọi lại khi chọn org): giữ hạn chờ đã tính từ lần đầu.
+  if (held && heldUntil === until) return;
+  heldUntil = until;
   const gate: Promise<void> = Promise.race([
     until.then(() => undefined, () => undefined),
     new Promise<void>((resolve) => { setTimeout(resolve, HOLD_MAX_MS); }),
@@ -289,7 +297,7 @@ async function request<T>(path: string, options: RequestOptions): Promise<T> {
   const method = options.method ?? 'GET';
   const headers: Record<string, string> = {
     Accept: 'application/json',
-    ...identityHeaders(options.devUser),
+    ...identityHeaders(options.devUser, options.org),
   };
   if (method !== 'GET') {
     headers['Content-Type'] = 'application/json';

@@ -45,14 +45,15 @@ import { HiddenAgentsContext, useHiddenAgentsState } from './api/useHiddenAgents
 import { useMarkConversationRead } from './api/useMarkConversationRead';
 import { ApprovalModeContext, useApprovalModeState } from './api/useApprovalMode';
 import { clearSession, loadSession, saveSession } from './auth/session';
-import { loadOrg, saveOrg } from './auth/orgSelection';
+import { pickOrg, saveOrg } from './auth/orgSelection';
 import { LoginView } from './components/auth/LoginView';
 import { SignupView } from './components/auth/SignupView';
 import { CalendarChainNotice } from './components/auth/CalendarChainNotice';
 import { clearApiResourceCache, readShared, useApiResource } from './api/useApiResource';
 import { useTaskList } from './api/useTaskList';
-import { prefetchConversation, useConversation } from './api/useConversation';
-import { holdOtherReads, listConversations } from './api/client';
+import { holdUntilShown, prefetchConversation, useConversation } from './api/useConversation';
+import { listConversations } from './api/client';
+import { conversationSlug, takeBootAuth, takeBootMemberships } from './api/boot';
 import { Sidebar } from './components/workspace/Sidebar';
 import { ShellChrome } from './components/workspace/ShellChrome';
 import { ScrollEdges } from './components/common/ScrollEdges';
@@ -219,8 +220,10 @@ function AppRoutes() {
 
   useEffect(() => {
     const controller = new AbortController();
-    getAuthMe(controller.signal)
+    // Lúc tải trang `api/boot.ts` đã hỏi (không chờ lượt vẽ đầu).
+    (takeBootAuth() ?? getAuthMe(controller.signal))
       .then((me) => {
+        if (controller.signal.aborted) return;
         if (me.auth_method === 'google' && me.principal_id) {
           setSessionAuth('google');
           setGoogle(me);
@@ -306,13 +309,6 @@ function AppRoutes() {
   );
 }
 
-/** Slug sau "/conversations/": id thật hoặc "new"; không dùng useParams vì Routes nằm cùng cấp. */
-function conversationSlug(pathname: string): string | null {
-  return pathname.startsWith('/conversations/')
-    ? decodeURIComponent(pathname.slice('/conversations/'.length).split('/')[0] ?? '')
-    : null;
-}
-
 /**
  * Org đang làm việc của người ở nhiều org (Spec 087 §7). Hỏi `GET /auth/memberships` trước khi dựng workspace để mọi
  * request đầu tiên đã mang `X-CAI-Org` đúng; org nhớ trong phiên tab (`auth/orgSelection`) chỉ dùng khi người đó còn là
@@ -332,12 +328,11 @@ function useOrgSelection(principal: string | null, onFallback?: () => void) {
     }
     setState({ principal, ready: false, orgs: [], org: null });
     const controller = new AbortController();
-    getMemberships(principal, controller.signal)
+    (takeBootMemberships(principal) ?? getMemberships(principal, controller.signal))
       .then((page) => {
+        if (controller.signal.aborted) return;
         const items = page.items;
-        const saved = loadOrg(principal);
-        const root = items[0]?.org_id ?? null;
-        const org = saved && items.some((item) => item.org_id === saved) ? saved : root;
+        const { org, root, saved } = pickOrg(principal, items);
         if (saved && org !== saved) {
           saveOrg(principal, null);
           fallback.current?.();
@@ -346,7 +341,7 @@ function useOrgSelection(principal: string | null, onFallback?: () => void) {
         // Mở thẳng một hội thoại (F5, deep link): đọc nội dung ngay khi biết org, các lần đọc khác lúc vào app chờ nó
         // (Spec 140 D16).
         const opened = conversationSlug(window.location.pathname);
-        if (opened && opened !== 'new' && !(saved && org !== saved)) holdOtherReads(prefetchConversation(opened, principal));
+        if (opened && opened !== 'new' && !(saved && org !== saved)) holdUntilShown(prefetchConversation(opened, principal));
         setState({ principal, ready: true, org, orgs: items.map((item) => ({ ...item, current: item.org_id === org })) });
       })
       .catch(() => {
@@ -575,6 +570,9 @@ function WorkspaceApp({
   const { conversation, targetAgentId, setTargetAgentId, history, outbox, requests, runs,
     sending, error: conversationError, polling, pollExhausted, startPolling, sendMessage } = chat;
   const currentRoom = conversation ? rooms.find((item) => item.conversation_id === conversation.conversation_id) : undefined;
+  // URL là một hội thoại có sẵn mà hội thoại đó chưa mở xong (F5, deep link, mở từ thông báo).
+  const openingConversation = !!conversationIdParam && conversationIdParam !== 'new'
+    && conversation?.conversation_id !== conversationIdParam;
 
   // Đổi trang thì tự đóng Inspector và drawer sidebar mobile.
   const changePage = useCallback((page: NavPage) => {
@@ -1115,7 +1113,9 @@ function WorkspaceApp({
                                 path="/conversations/:conversationId"
                                 element={
                                   <ConversationView
-                                    key={conversation?.conversation_id ?? "new"}
+                                    // Mở thẳng một hội thoại (F5, deep link): key theo id trên URL ngay lúc chờ, view dựng một lần rồi
+                                    // hiện nội dung khi hội thoại về, không dựng view "hội thoại mới" rồi dựng lại (Spec 140 D16).
+                                    key={conversation?.conversation_id ?? (openingConversation ? conversationIdParam : 'new')}
                                     replyPending={Boolean(chat.pendingWait)}
                                     conversation={conversation}
                                     targetAgentId={targetAgentId}
@@ -1162,8 +1162,7 @@ function WorkspaceApp({
                                     onStartAgentConversation={(agentId) => void startAgentConversation(agentId)}
                                     onConfigureAgent={configureAgent}
                                     onOpenConversationById={goToConversation}
-                                    opening={!!conversationIdParam && conversationIdParam !== 'new'
-                                      && conversation?.conversation_id !== conversationIdParam}
+                                    opening={openingConversation}
                                     onOpenAccessSettings={canViewAdmin
                                       ? () => navigate(pathForPage('admin'), { state: { adminTab: 'roles' } }) : undefined}
                                     onRequestAccessTicket={canUseTickets

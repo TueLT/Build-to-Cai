@@ -6,7 +6,7 @@ import {
   ApiError, cancelRequest, cancelWaitingRequest, createConversation, pauseRequest, postMessage, postRunGuidance, postRunReply,
   listAgentThreads, listMessages, listRequests, loadRunTree, resumeRequest, stopRun as stopRunRequest,
   uploadConversationFile, POLL_INTERVAL_MS, POLL_MAX_ATTEMPTS,
-  currentOrgId, type AgentThreadSummary, type CallOptions, type ChoiceAnswerCommand, type ConversationFileView, type ConversationView, type DebateJudgmentCommand,
+  currentOrgId, holdOtherReads, type AgentThreadSummary, type CallOptions, type ChoiceAnswerCommand, type ConversationFileView, type ConversationView, type DebateJudgmentCommand,
   type Message, type RequestView,
   type RunView,
 } from './client';
@@ -104,18 +104,40 @@ async function readConversation(conversationId: string, options: CallOptions,
    SSE lúc đọc (0: trước khi có stream): có event mới từ lúc đó thì hiện bản đọc trước rồi đọc lại ngay. */
 let prefetched: { key: string; revision: number; at: number; snapshot: Promise<ConversationSnapshot> } | null = null;
 
-const prefetchKey = (conversationId: string, devUser: string) => `${devUser}:${currentOrgId() ?? ''}:${conversationId}`;
+const prefetchKey = (conversationId: string, devUser: string, org = currentOrgId()) =>
+  `${devUser}:${org ?? ''}:${conversationId}`;
 
-export function prefetchConversation(conversationId: string, devUser: string, revision = 0): Promise<unknown> {
-  const key = prefetchKey(conversationId, devUser);
+/** `org`: org đọc (`null`: org gốc); mặc định là org đang chọn. Lúc tải trang `api/boot.ts` đọc trước khi `App` chọn org. */
+export function prefetchConversation(conversationId: string, devUser: string, revision = 0,
+  org = currentOrgId()): Promise<unknown> {
+  const key = prefetchKey(conversationId, devUser, org);
   if (prefetched?.key === key && prefetched.revision === revision && Date.now() - prefetched.at < PREFETCH_MAX_AGE_MS) {
     return prefetched.snapshot;
   }
-  const snapshot = readConversation(conversationId, { devUser, first: true }, new Map(), true);
+  const snapshot = readConversation(conversationId, { devUser, first: true, org }, new Map(), true);
   // Bản đọc trước hỏng: lượt poll đầu tự đọc lại và tự báo lỗi.
   snapshot.catch(() => {});
   prefetched = { key, revision, at: Date.now(), snapshot };
   return snapshot;
+}
+
+/* Mở thẳng hội thoại: các GET khác lúc vào app chờ tới khi lượt đọc đầu đã vẽ ra màn (không chỉ tới khi dữ liệu về): máy
+   chậm thì kết quả của chúng về giữa lúc vẽ nội dung và mỗi cái một lần vẽ lại cả app, đẩy nội dung ra sau (Spec 140 D16). */
+let shownWaiters: (() => void)[] = [];
+const shownAfter = new WeakMap<Promise<unknown>, Promise<unknown>>();
+
+function conversationShown(): Promise<void> {
+  return new Promise((resolve) => { shownWaiters.push(resolve); });
+}
+
+/** Giữ các GET khác (`holdOtherReads`) tới khi bản đọc trước `snapshot` đã vẽ; bản đọc hỏng thì thả ngay. */
+export function holdUntilShown(snapshot: Promise<unknown>): void {
+  let until = shownAfter.get(snapshot);
+  if (!until) {
+    until = snapshot.then(conversationShown, () => undefined);
+    shownAfter.set(snapshot, until);
+  }
+  holdOtherReads(until);
 }
 
 /** Test: mỗi test bắt đầu không có bản đọc trước của test trước. */
@@ -146,6 +168,8 @@ export function useConversation(
   const [pollExhausted, setPollExhausted] = useState(false);
   const [pollAttempt, setPollAttempt] = useState(0);
   const [pollEpoch, setPollEpoch] = useState(0);
+  // Số lượt đọc đầu (sau khi mở) đã áp: đổi thì effect báo "đã vẽ" sau khung hình kế (`holdUntilShown`).
+  const [firstReads, setFirstReads] = useState(0);
   const pollGeneration = useRef(0);
   const [pendingWait, setPendingWait] = useState<{ runId: string; waitId: string | null; revision: number | null } | null>(null);
   // Spec 026: file đang soạn kèm tin nhắn; giữ ở hook (không ở view) để không mất khi hội thoại mới vừa được tạo.
@@ -265,6 +289,7 @@ export function useConversation(
         setRuns(nextRuns);
         setHistory(nextHistory);
         setError(null);
+        if (firstRead) setFirstReads((count) => count + 1);
         const storedIds = new Set(messages.items.map(message => message.message_id));
         setOutbox(items => items.filter(item => !item.messageId || !storedIds.has(item.messageId)));
         const stillPending = pendingWait && views.some(run => run.run_id === pendingWait.runId &&
@@ -572,6 +597,20 @@ export function useConversation(
     setPendingWait({ runId, waitId: run?.wait_id ?? null, revision });
     startPolling();
   }, [runs, startPolling]);
+
+  useEffect(() => {
+    if (!firstReads || !shownWaiters.length) return undefined;
+    // rAF chạy ngay trước khi vẽ khung hình này; setTimeout trong đó chạy khi đã vẽ xong.
+    let timer = 0;
+    const frame = requestAnimationFrame(() => {
+      timer = window.setTimeout(() => {
+        const waiters = shownWaiters;
+        shownWaiters = [];
+        for (const resolve of waiters) resolve();
+      }, 0);
+    });
+    return () => { cancelAnimationFrame(frame); window.clearTimeout(timer); };
+  }, [firstReads]);
 
   return { conversation, targetAgentId, setTargetAgentId, history, outbox, requests, runs, threads,
     sending, error, polling, pollExhausted, startPolling, sendMessage, openConversation, prefetchConversation: prefetch,

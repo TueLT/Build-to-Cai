@@ -43,6 +43,19 @@ describe('holdOtherReads', () => {
     expect(stub.callsTo('/me/preferences')).toHaveLength(1);
   });
 
+  it('giữ lại cùng một lượt đọc (lúc tải trang rồi lúc App chọn org): hạn 2,5 s tính từ lần đầu', async () => {
+    vi.useFakeTimers();
+    const stub = stubAll();
+    const until = new Promise<void>(() => {});
+    holdOtherReads(until);
+    await vi.advanceTimersByTimeAsync(2_000);
+    holdOtherReads(until);
+    const preferences = getUserPreferences(OPTIONS);
+    await vi.advanceTimersByTimeAsync(600);
+    await preferences;
+    expect(stub.callsTo('/me/preferences')).toHaveLength(1);
+  });
+
   it('lượt đọc trước treo: GET khác chờ tối đa 2,5 s', async () => {
     vi.useFakeTimers();
     const stub = stubAll();

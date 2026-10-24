@@ -71,6 +71,12 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   const fitHeight = React.useCallback(() => {
     const element = ownRef.current;
     if (!element) return;
+    // Ô trống cao đúng một dòng (`rows={1}`, placeholder không xuống dòng): khỏi đo `scrollHeight`, vốn bắt trình duyệt
+    // tính layout cả trang ngay lúc gắn vào (lúc mở hội thoại; Spec 140 D16).
+    if (!element.value) {
+      element.style.height = '';
+      return;
+    }
     element.style.height = 'auto';
     element.style.height = `${Math.min(element.scrollHeight, MAX_HEIGHT_PX)}px`;
   }, []);

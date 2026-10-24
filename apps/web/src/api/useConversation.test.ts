@@ -1,8 +1,8 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { describeApiError } from './client';
-import { clearConversationPrefetch, prefetchConversation, useConversation } from './useConversation';
+import { describeApiError, getUserPreferences } from './client';
+import { clearConversationPrefetch, holdUntilShown, prefetchConversation, useConversation } from './useConversation';
 import { errorResponse, jsonResponse, stubFetch } from '../test/apiStub';
 
 const CONVERSATION = { conversation_id: 'conv-1', target_agent_id: 'sample-orchestrator', created_at: '2026-09-25T00:00:00Z', version: 1, title: null };
@@ -398,6 +398,45 @@ describe('useConversation — mở hội thoại nhanh (Spec 140 D16)', () => {
     expect(stub.callsTo('/conversations/conv-1/requests')).toHaveLength(3);
     // Run đã kết thúc của bản đọc trước không GET lại ở lần đọc lại.
     expect(stub.callsTo('/runs/run-1')).toHaveLength(2);
+  });
+
+  it('mở thẳng: các GET khác lúc vào app chờ tới khi lượt đọc đầu đã vẽ, không chỉ tới khi dữ liệu về', async () => {
+    let historyWhenReleased = -1;
+    let shown: () => number = () => -1;
+    const stub = stubFetch((url) => {
+      if (url.includes('/requests')) return jsonResponse({ items: [REQUEST], next_cursor: null });
+      if (url.includes('/messages')) return jsonResponse({ items: [MESSAGE], next_cursor: null });
+      if (url.includes('/me/preferences')) {
+        historyWhenReleased = shown();
+        return jsonResponse({ approval_mode: 'ask' });
+      }
+      return undefined;
+    });
+    const snapshot = prefetchConversation('conv-1', 'user-sample-manager');
+    holdUntilShown(snapshot);
+    const preferences = getUserPreferences({ devUser: 'user-sample-manager' });
+    await snapshot;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // Dữ liệu đã về nhưng chưa vẽ: vẫn giữ.
+    expect(stub.callsTo('/me/preferences')).toHaveLength(0);
+    const hook = renderHook(() => useConversation('user-sample-manager', vi.fn(), { revision: 0, fallback: false }));
+    shown = () => hook.result.current.history.length;
+    act(() => hook.result.current.openConversation(CONVERSATION));
+    await preferences;
+    expect(stub.callsTo('/me/preferences')).toHaveLength(1);
+    expect(historyWhenReleased).toBe(1);
+  });
+
+  it('bản đọc trước hỏng: thả các GET khác ngay', async () => {
+    const stub = stubFetch((url) => {
+      if (url.includes('/requests')) return errorResponse(503, 'unavailable', 'tạm hỏng');
+      if (url.includes('/me/preferences')) return jsonResponse({ approval_mode: 'ask' });
+      return jsonResponse({ items: [], next_cursor: null });
+    });
+    const snapshot = prefetchConversation('conv-1', 'user-sample-manager');
+    holdUntilShown(snapshot);
+    await getUserPreferences({ devUser: 'user-sample-manager' });
+    expect(stub.callsTo('/me/preferences')).toHaveLength(1);
   });
 
   it('bản đọc trước của hội thoại khác, hay mutation sau khi mở: đọc mới', async () => {
