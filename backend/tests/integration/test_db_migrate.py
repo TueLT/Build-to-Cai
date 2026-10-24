@@ -3,6 +3,7 @@ schema tới head và vai trò app được cấp nhóm `cai_app_rw`; `--await-h
 tới khi migrate xong."""
 
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -76,7 +77,9 @@ def test_unreachable_database_exits_1_without_secrets(scratch):
     run = _run_migrate(dead, app_url, wait=0)
     out, err = run.communicate(timeout=60)
     assert run.returncode == 1
-    assert "OperationalError" in err
+    # Linux từ chối ngay (OperationalError); Windows chờ rồi báo ConnectionTimeout, lớp con của OperationalError.
+    name = re.search(r"lỗi PostgreSQL (\w+) ", err)
+    assert name and issubclass(getattr(psycopg.errors, name[1], type(None)), psycopg.OperationalError), err
     password = make_url(admin_url).password
     assert not password or password not in out + err
 
