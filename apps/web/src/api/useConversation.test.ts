@@ -1,4 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
+import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { describeApiError } from './client';
 import { clearConversationPrefetch, prefetchConversation, useConversation } from './useConversation';
@@ -411,6 +412,27 @@ describe('useConversation — mở hội thoại nhanh (Spec 140 D16)', () => {
     await waitFor(() => expect(hook.result.current.history).toHaveLength(1));
     expect(stub.callsTo('/conversations/conv-1/requests')).toHaveLength(1);
     expect(stub.callsTo('/conversations/conv-other/requests')).toHaveLength(1);
+  });
+
+  it('event SSE cùng lượt render với lúc mở: vẫn dùng bản đọc trước, rồi đọc lại một lần', async () => {
+    const gated = stubGated('finished', '/messages');
+    const open = gated.arm();
+    const hook = renderHook(() => {
+      const [revision, setRevision] = useState(0);
+      return { chat: useConversation('user-sample-manager', vi.fn(), { revision, fallback: false }), setRevision };
+    });
+    prefetchConversation('conv-1', 'user-sample-manager');
+    await waitFor(() => expect(gated.calls('/messages')).toBe(1));
+    act(() => {
+      hook.result.current.chat.openConversation(CONVERSATION);
+      hook.result.current.setRevision(1);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(gated.calls('/requests')).toBe(1);
+    open();
+    await waitFor(() => expect(hook.result.current.chat.history).toHaveLength(1));
+    await waitFor(() => expect(gated.calls('/requests')).toBe(2));
+    await waitFor(() => expect(hook.result.current.chat.polling).toBe(false));
   });
 
   it('event SSE tới trong lúc lần đọc đầu chạy: không hủy lần đọc đó, đọc lại ngay sau khi nó về', async () => {

@@ -31,7 +31,10 @@ const API = 'http://127.0.0.1:8000/api/v1';
 const MANAGER = 'user-sample-manager';
 const WEB_VITALS = readFileSync(resolve(repoRoot, 'node_modules', 'web-vitals', 'dist', 'web-vitals.iife.js'), 'utf8');
 
-type Sample = { lcp: number | null; inp: number | null; cls: number | null };
+/** Vì sao LCP muộn (in khi một trang vượt ngưỡng): phần tử LCP, GET API bắt đầu trước LCP (bắt đầu–xong, ms từ lúc mở trang),
+ *  tổng khung hình dài (long animation frame) trước LCP. */
+type Trace = { element: string | null; domInteractive: number; longFramesMs: number; api: string[] };
+type Sample = { lcp: number | null; inp: number | null; cls: number | null; trace?: Trace };
 /** sessionStorage + localStorage của một phiên đã đăng nhập (phiên người mẫu nằm ở sessionStorage, Playwright không lưu). */
 type Storage = { session: Record<string, string>; local: Record<string, string> };
 
@@ -116,8 +119,42 @@ async function measuredPage(browser: Browser, rate: number, storage?: Storage) {
     const opts = { reportAllChanges: true };
     webVitals.onLCP((m) => { window.__vitals.lcp = m.value; }, opts);
     webVitals.onCLS((m) => { window.__vitals.cls = m.value; }, opts);
-    webVitals.onINP((m) => { window.__vitals.inp = m.value; }, { ...opts, durationThreshold: 16 });`);
+    webVitals.onINP((m) => { window.__vitals.inp = m.value; }, { ...opts, durationThreshold: 16 });
+    window.__lcpElement = null;
+    window.__frames = [];
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        const element = entry.element;
+        const scope = element && element.closest('[data-testid]');
+        window.__lcpElement = element ? element.tagName.toLowerCase() + (scope ? ' in ' + scope.getAttribute('data-testid') : '')
+          + ' "' + (element.textContent || '').trim().slice(0, 40) + '"' : null;
+      }
+    }).observe({ type: 'largest-contentful-paint', buffered: true });
+    try {
+      new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) window.__frames.push([entry.startTime, entry.duration]);
+      }).observe({ type: 'long-animation-frame', buffered: true });
+    } catch {}`);
   return { context, page };
+}
+
+/** Số đo của lần mở trang, kèm `Trace` của LCP. */
+async function sample(page: Page): Promise<Sample> {
+  return page.evaluate(() => {
+    const saved = window as unknown as { __vitals: Sample; __lcpElement: string | null; __frames: [number, number][] };
+    const at = saved.__vitals.lcp ?? 0;
+    const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+    const api = (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
+      .filter((entry) => entry.name.includes('/api/') && entry.startTime < at)
+      .map((entry) => {
+        const url = new URL(entry.name);
+        const path = `${url.pathname.replace('/api/v1', '')}${url.search}`.replace(/[a-z]+_[0-9a-f]{8,}/g, ':id');
+        return `${Math.round(entry.startTime)}–${Math.round(entry.responseEnd)} ${path}`;
+      });
+    const longFramesMs = saved.__frames.filter(([start]) => start < at).reduce((sum, [, duration]) => sum + duration, 0);
+    return { ...saved.__vitals, trace: { element: saved.__lcpElement, domInteractive: Math.round(navigation?.domInteractive ?? 0),
+      longFramesMs: Math.round(longFramesMs), api } };
+  });
 }
 
 /** Chờ vùng nội dung vẽ xong (không còn khung chờ của chunk hay dữ liệu), rồi một nhịp cho dịch chuyển muộn. */
@@ -150,6 +187,12 @@ function summarize(samples: Sample[]) {
   };
 }
 
+/** `Trace` của lần mở có LCP đúng bằng p75. */
+function traceAtP75(samples: Sample[]): Trace | undefined {
+  const sorted = [...samples].sort((a, b) => (a.lcp ?? Number.POSITIVE_INFINITY) - (b.lcp ?? Number.POSITIVE_INFINITY));
+  return sorted[Math.max(0, Math.ceil(sorted.length * 0.75) - 1)]?.trace;
+}
+
 async function seededConversation(request: APIRequestContext): Promise<string> {
   const headers = { 'X-Dev-User': MANAGER, 'Idempotency-Key': crypto.randomUUID() };
   const created = await request.post(`${API}/conversations`, { headers, data: { target_agent_id: 'sample-orchestrator' } });
@@ -172,8 +215,10 @@ test('Core Web Vitals "good" ở p75 trên các trang của hành trình, CPU ch
   async ({ browser, request }) => {
   const cpu = await cpuSlowdown(browser);
   const results: Record<string, ReturnType<typeof summarize> & { runs: number }> = {};
+  const traces: Record<string, Trace | undefined> = {};
   const record = (name: string, samples: Sample[]) => {
     results[name] = { ...summarize(samples), runs: samples.length };
+    traces[name] = traceAtP75(samples);
   };
 
   // Màn đăng nhập: chưa có phiên.
@@ -186,7 +231,7 @@ test('Core Web Vitals "good" ở p75 trên các trang của hành trình, CPU ch
     await page.getByRole('button', { name: 'Chọn người dùng mẫu' }).click();
     await page.keyboard.press('Escape');
     await page.waitForTimeout(500);
-    login.push(await page.evaluate(() => (window as unknown as { __vitals: Sample }).__vitals));
+    login.push(await sample(page));
     await context.close();
   }
   record('/login', login);
@@ -209,7 +254,7 @@ test('Core Web Vitals "good" ở p75 trên các trang của hành trình, CPU ch
       await page.goto(path);
       await settle(page);
       await interactWithPalette(page);
-      samples.push(await page.evaluate(() => (window as unknown as { __vitals: Sample }).__vitals));
+      samples.push(await sample(page));
       await context.close();
     }
     record(path.startsWith('/conversations/') ? '/conversations/:id' : path, samples);
@@ -219,6 +264,10 @@ test('Core Web Vitals "good" ở p75 trên các trang của hành trình, CPU ch
     + `lần mỗi trang): ${JSON.stringify(results)}`);
   test.info().annotations.push({ type: 'web-vitals', description: JSON.stringify({ cpu, results }) });
   for (const [page, metrics] of Object.entries(results)) {
+    if (metrics.lcp > GOOD.lcp) {
+      console.log(`E5 LCP ${page} p75 ${metrics.lcp} ms, lần mở ở p75: ${JSON.stringify(traces[page])}`);
+      test.info().annotations.push({ type: 'lcp-trace', description: JSON.stringify({ page, trace: traces[page] }) });
+    }
     expect.soft(metrics.lcp, `${page} LCP p75`).toBeLessThanOrEqual(GOOD.lcp);
     // INP của màn đăng nhập chỉ ghi số, không chặn: tương tác đo được là bộ chọn người mẫu, chỉ có khi bật dev identity
     // (local/test/demo); production chỉ có nút Google (chuyển trang). Spec 140 §10.

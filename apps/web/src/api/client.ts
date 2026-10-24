@@ -235,6 +235,22 @@ export interface CallOptions {
   /** Principal id của người đang dùng; chỉ thành header X-Dev-User khi đăng nhập bằng người mẫu (`identityHeaders`). */
   devUser: string;
   signal?: AbortSignal;
+  /** GET cần để vẽ hội thoại (nội dung, danh sách hội thoại, danh bạ): không chờ `holdOtherReads`. */
+  first?: boolean;
+}
+
+/* Mở thẳng một hội thoại (F5, deep link): nội dung hội thoại đọc trước, các GET khác lúc vào app (thanh bên, thông báo,
+   quyền…) chờ lượt đọc đó xong, tối đa HOLD_MAX_MS. Trình duyệt chỉ mở 6 kết nối HTTP/1.1 tới một máy chủ (SSE giữ một)
+   và máy chủ xử lý gần như lần lượt, nên mười mấy GET lúc vào app đẩy nội dung hội thoại ra sau ~0,5 s (Spec 140 D16). */
+const HOLD_MAX_MS = 2_500;
+let held: Promise<void> | null = null;
+
+export function holdOtherReads(until: Promise<unknown>): void {
+  const gate: Promise<void> = Promise.race([
+    until.then(() => undefined, () => undefined),
+    new Promise<void>((resolve) => { setTimeout(resolve, HOLD_MAX_MS); }),
+  ]).then(() => { if (held === gate) held = null; });
+  held = gate;
 }
 
 interface RequestOptions extends CallOptions {
@@ -281,6 +297,7 @@ async function request<T>(path: string, options: RequestOptions): Promise<T> {
     headers[IDEMPOTENCY_KEY_HEADER] = newIdempotencyKey();
   }
 
+  if (held && method === 'GET' && !options.first) await held;
   let response: Response;
   try {
     response = await fetch(buildUrl(path, options.query), {

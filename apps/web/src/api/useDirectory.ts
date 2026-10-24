@@ -60,12 +60,12 @@ export const useDirectory = () => useContext(DirectoryContext);
 
 async function loadAgentOptions(devUser: string, signal: AbortSignal): Promise<AgentOption[]> {
   try {
-    const page = await listAllAgents({ devUser, signal });
+    const page = await listAllAgents({ devUser, signal, first: true });
     return page.items.map(({ agent_id, name, description, mascot_color, can_execute, administers_template, starters, skills }) => ({
       agent_id, name, description, mascot_color, can_execute, administers_template, starters, skills }));
   } catch (cause) {
     if (!(cause instanceof ApiError) || cause.kind !== 'forbidden') throw cause;
-    const page = await listMembers({ devUser, signal, kind: 'agent' });
+    const page = await listMembers({ devUser, signal, kind: 'agent', first: true });
     return page.items.map((member) => ({
       agent_id: member.member_id, name: member.display_name, description: member.position,
     }));
@@ -107,7 +107,9 @@ export function defaultTargetAgent(
 }
 
 export function useDirectoryResource(devUser: string): Directory {
-  const members = useApiResource((signal) => listMembers({ devUser, signal }), [devUser], undefined, `directory:members:${devUser}`);
+  // Danh bạ (tên, màu mascot) cần để vẽ hội thoại: không chờ `holdOtherReads`.
+  const members = useApiResource((signal) => listMembers({ devUser, signal, first: true }), [devUser], undefined,
+    `directory:members:${devUser}`);
   const agents = useApiResource((signal) => loadAgentOptions(devUser, signal), [devUser], undefined, `directory:agents:${devUser}`);
   const memberMap = useMemo(
     () => new Map((members.data?.items ?? []).map((member) => [member.member_id, member])),

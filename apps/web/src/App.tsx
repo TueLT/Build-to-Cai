@@ -52,7 +52,7 @@ import { CalendarChainNotice } from './components/auth/CalendarChainNotice';
 import { clearApiResourceCache, readShared, useApiResource } from './api/useApiResource';
 import { useTaskList } from './api/useTaskList';
 import { prefetchConversation, useConversation } from './api/useConversation';
-import { listConversations } from './api/client';
+import { holdOtherReads, listConversations } from './api/client';
 import { Sidebar } from './components/workspace/Sidebar';
 import { ShellChrome } from './components/workspace/ShellChrome';
 import { ScrollEdges } from './components/common/ScrollEdges';
@@ -343,9 +343,10 @@ function useOrgSelection(principal: string | null, onFallback?: () => void) {
           fallback.current?.();
         }
         setCurrentOrg(org && org !== root ? org : null);
-        // Mở thẳng một hội thoại (F5, deep link): đọc nội dung ngay khi biết org, trước các lần đọc lúc vào app (Spec 140 D16).
+        // Mở thẳng một hội thoại (F5, deep link): đọc nội dung ngay khi biết org, các lần đọc khác lúc vào app chờ nó
+        // (Spec 140 D16).
         const opened = conversationSlug(window.location.pathname);
-        if (opened && opened !== 'new' && !(saved && org !== saved)) prefetchConversation(opened, principal);
+        if (opened && opened !== 'new' && !(saved && org !== saved)) holdOtherReads(prefetchConversation(opened, principal));
         setState({ principal, ready: true, org, orgs: items.map((item) => ({ ...item, current: item.org_id === org })) });
       })
       .catch(() => {
@@ -557,7 +558,7 @@ function WorkspaceApp({
   );
 
   const conversationsResource = useApiResource(
-    signal => listConversations({ devUser, signal }), [devUser, liveRevision], undefined, `conversations:${devUser}`
+    signal => listConversations({ devUser, signal, first: true }), [devUser, liveRevision], undefined, `conversations:${devUser}`
   );
   // Spec 055: phòng mà người dùng là thành viên (theo role của Template hiện hành).
   const roomsResource = useApiResource(
@@ -680,12 +681,12 @@ function WorkspaceApp({
     try {
       // Cùng request với danh sách ở thanh bên khi cả hai đọc lúc vào app (F5, deep link): một lần đọc nặng thay vì hai,
       // và không đọc lại danh sách sau khi mở (Spec 140 D16, LCP của hội thoại).
-      const page = await readShared(`conversations:${devUser}`, (signal) => listConversations({ devUser, signal }));
+      const page = await readShared(`conversations:${devUser}`, (signal) => listConversations({ devUser, signal, first: true }));
       if (conversationIdParamRef.current !== id) return; // URL đã sang hội thoại khác trong lúc tải
       let item = page.items.find(item => item.conversation_id === id);
       if (!item) {
         // Spec 055: hội thoại phòng không nằm trong danh sách hội thoại riêng.
-        const room = (await listRooms({ devUser })).items.find((entry) => entry.conversation_id === id);
+        const room = (await listRooms({ devUser, first: true })).items.find((entry) => entry.conversation_id === id);
         if (conversationIdParamRef.current !== id) return;
         if (room) item = roomConversation(room, id);
       }

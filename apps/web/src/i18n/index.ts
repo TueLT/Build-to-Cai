@@ -41,6 +41,34 @@ i18n
     },
   });
 
+/* `t(key)` không tham số cho cùng một chuỗi tới khi đổi ngôn ngữ hay nạp thêm bản dịch, nhưng mỗi lần gọi i18next vẫn dựng
+   lại options và dò bản dịch: mở một hội thoại gọi hàng nghìn lần, ~170 ms luồng chính ở CPU chậm 4× (Spec 140 D16, E5).
+   Ghi nhớ theo ngôn ngữ, namespace, keyPrefix và key; lời gọi có tham số (nội suy, số nhiều, defaultValue…) đi thẳng
+   i18next. */
+const plainTranslations = new Map<string, unknown>();
+const forgetTranslations = () => plainTranslations.clear();
+type LooseT = (...args: unknown[]) => unknown;
+type LooseGetFixedT = (lng: unknown, ns?: unknown, keyPrefix?: unknown, ...rest: unknown[]) => LooseT;
+const getFixedT = i18n.getFixedT.bind(i18n) as unknown as LooseGetFixedT;
+const memoGetFixedT: LooseGetFixedT = (lng, ns, keyPrefix, ...rest) => {
+  const t = getFixedT(lng, ns, keyPrefix, ...rest);
+  if (typeof lng !== 'string' || (keyPrefix !== undefined && typeof keyPrefix !== 'string')) return t;
+  const scope = `${lng}\u0001${String(ns ?? '')}\u0001${keyPrefix ?? ''}\u0001`;
+  const memo: LooseT = (key, ...args) => {
+    if (args.length || typeof key !== 'string') return t(key, ...args);
+    const cacheKey = scope + key;
+    if (plainTranslations.has(cacheKey)) return plainTranslations.get(cacheKey);
+    const value = t(key);
+    plainTranslations.set(cacheKey, value);
+    return value;
+  };
+  return Object.assign(memo, t);
+};
+i18n.getFixedT = memoGetFixedT as unknown as typeof i18n.getFixedT;
+i18n.on('languageChanged', forgetTranslations);
+i18n.store.on('added', forgetTranslations);
+i18n.store.on('removed', forgetTranslations);
+
 // `<html lang>` theo ngôn ngữ đang dùng (cả lúc mở trang với ngôn ngữ đã lưu), để trình đọc màn hình đọc đúng giọng.
 const applyDocumentLanguage = (lng: string) => {
   if (typeof document !== 'undefined') document.documentElement.lang = lng.startsWith('en') ? 'en' : 'vi';

@@ -106,13 +106,16 @@ let prefetched: { key: string; revision: number; at: number; snapshot: Promise<C
 
 const prefetchKey = (conversationId: string, devUser: string) => `${devUser}:${currentOrgId() ?? ''}:${conversationId}`;
 
-export function prefetchConversation(conversationId: string, devUser: string, revision = 0): void {
+export function prefetchConversation(conversationId: string, devUser: string, revision = 0): Promise<unknown> {
   const key = prefetchKey(conversationId, devUser);
-  if (prefetched?.key === key && prefetched.revision === revision && Date.now() - prefetched.at < PREFETCH_MAX_AGE_MS) return;
-  const snapshot = readConversation(conversationId, { devUser }, new Map(), true);
+  if (prefetched?.key === key && prefetched.revision === revision && Date.now() - prefetched.at < PREFETCH_MAX_AGE_MS) {
+    return prefetched.snapshot;
+  }
+  const snapshot = readConversation(conversationId, { devUser, first: true }, new Map(), true);
   // Bản đọc trước hỏng: lượt poll đầu tự đọc lại và tự báo lỗi.
   snapshot.catch(() => {});
   prefetched = { key, revision, at: Date.now(), snapshot };
+  return snapshot;
 }
 
 /** Test: mỗi test bắt đầu không có bản đọc trước của test trước. */
@@ -190,7 +193,9 @@ export function useConversation(
     setConversation(next);
     freshOpen.current = Boolean(next);
     openPoll.current = pollGeneration.current;
-    firstReadRunning.current = false;
+    // Từ lúc mở (không chờ effect poll): event SSE tới cùng lượt render với lúc mở cũng chỉ hẹn đọc lại, không bỏ bản đọc
+    // trước.
+    firstReadRunning.current = Boolean(next);
     rereadAfterFirst.current = false;
     setTargetAgentId(next?.target_agent_id ?? '');
     setPendingWait(null);
@@ -225,7 +230,8 @@ export function useConversation(
       && early.key === prefetchKey(conversationId, devUser) && Date.now() - early.at < PREFETCH_MAX_AGE_MS ? early : null;
     async function poll() {
       try {
-        const options = { devUser, signal: controller.signal };
+        // Lần đọc đầu sau khi mở không chờ các GET lúc vào app (`holdOtherReads`).
+        const options = { devUser, signal: controller.signal, first: freshOpen.current };
         const read = () => readConversation(conversationId, options, settledRuns.current, freshOpen.current);
         const { page, views, messages, threadPage, speculative } = fromPrefetch
           ? await withAbort(fromPrefetch.snapshot, controller.signal).catch((cause: unknown) => {
