@@ -434,6 +434,20 @@ Quyết định (D21, theo phê duyệt thường trực):
       không đọc trước theo org: 2,58 / 2,42 s. Bộ tốc độ trên cloud: mọi trang qua, hội thoại 2,08 s. Giá phải trả: mở
       thẳng hội thoại còn việc đang chạy hay chờ duyệt đọc thêm một lượt sau LCP; link tới hội thoại không tồn tại có thêm
       hai 404 ở console (đọc trước trước khi biết hội thoại có trong danh sách).
+  - Lượt laptop 5 (24/10, `12424eb`): mọi bộ sạch (Vitest 1096/1096, E2E chỉ còn lỗi có sẵn trên main), riêng LCP hội
+    thoại 2628 ms (ngưỡng 2500). Waterfall trên cloud: lượt chờ thứ hai (run và history) xếp hàng ~0,5 s sau mười mấy GET
+    lúc vào app, vì trình duyệt chỉ mở 6 kết nối HTTP/1.1 tới một máy chủ (SSE giữ một) và backend xử lý gần như lần lượt.
+    - Mở thẳng hội thoại: các GET khác lúc vào app (quyền, ghim, ẩn agent, tuỳ chọn, task, thông báo, phòng, đọc lại sau
+      `ready`) chờ lượt đọc nội dung đầu tiên xong, tối đa 2,5 s (`holdOtherReads`). Không chờ: nội dung hội thoại, danh
+      sách hội thoại và danh bạ (tên agent, màu mascot), vì trang hội thoại cần chúng để vẽ; mutation không bao giờ chờ.
+    - Sửa một race: event SSE tới cùng lượt render với lúc mở hội thoại thì bản đọc trước bị bỏ và đọc lại từ đầu (các lần
+      2,8–3,1 s). Nay từ lúc mở, event chỉ hẹn đọc lại sau lần đọc đầu.
+    - `t(key)` không tham số được ghi nhớ theo ngôn ngữ, namespace, keyPrefix, key (xoá khi đổi ngôn ngữ hay nạp bản dịch);
+      lời gọi có tham số đi thẳng i18next.
+    - A/B trên cloud (CPU 4×, xen kẽ, 8 lần mỗi bản): LCP p75 2,04 s → 1,73 s; lượt sau 1,94 s → 1,68 s (giữ GET) và
+      1,62 s (thêm ghi nhớ `t`). `/workspace` không đổi trong nhiễu (2,24 / 2,36 / 2,37 s).
+    - Bộ tốc độ in thêm, khi một trang vượt ngưỡng LCP: phần tử LCP, các GET API trước LCP (bắt đầu–xong) và tổng khung
+      hình dài trước LCP của lần mở ở p75, để lượt laptop trượt tự cho biết chờ ở đâu.
 - `apps/web/src/i18n/strings.test.ts`: key en/vi trùng nhau (lá), chuỗi en không có dấu tiếng Việt (trừ danh sách cho
   phép: tên riêng, ví dụ), không có `t('…', '…')` fallback, JSX không có chữ tiếng Việt viết cứng.
 
