@@ -166,6 +166,8 @@ interface SidebarProps {
   agents: AgentOption[];
   /** Danh bạ đã tải và viewer chưa chạy được agent nào (`hasNoAgentAccess`): mục agent nói rõ thay vì để trống. */
   noAgentAccess?: boolean;
+  /** Danh bạ agent đang tải lần đầu: chưa biết hội thoại thuộc nhóm agent nào. */
+  agentsLoading?: boolean;
   activeConversationId?: string | null;
   conversations: ConversationView[];
   conversationsLoading: boolean;
@@ -217,6 +219,7 @@ const SidebarView: React.FC<SidebarProps> = ({
   inboxCount,
   agents,
   noAgentAccess = false,
+  agentsLoading = false,
   activeConversationId,
   onSelectConversation, conversations, conversationsLoading, conversationsError, onReloadConversations, onNewConversation,
   onDeleteConversation, onRenameConversation, onOpenSearch, onSendFeedback, isMobileOpen, onCloseMobile, onToggleSidebar, showAdmin = false, showSettings = false, showTickets = false, navPending = false, resizeHandle,
@@ -367,7 +370,9 @@ const SidebarView: React.FC<SidebarProps> = ({
   const activeOwner = activeConversationId
     ? conversations.find((c) => c.conversation_id === activeConversationId) : undefined;
   React.useEffect(() => {
-    if (!activeConversationId || !activeOwner || revealedRef.current === activeConversationId) return;
+    // Danh bạ chưa về thì mọi hội thoại tạm nằm ở "Hội thoại khác": chờ danh bạ, không mở nhầm nhóm đó (mở thẳng hội thoại
+    // không còn chờ đọc lại danh sách hội thoại, nên có thể xong trước danh bạ).
+    if (agentsLoading || !activeConversationId || !activeOwner || revealedRef.current === activeConversationId) return;
     revealedRef.current = activeConversationId;
     const ownerId = agentIds.has(activeOwner.target_agent_id) ? activeOwner.target_agent_id : '__other__';
     if (pinned.isPinned(ownerId)) setOpenPinnedId(ownerId);
@@ -378,7 +383,7 @@ const SidebarView: React.FC<SidebarProps> = ({
     window.requestAnimationFrame(() => {
       document.querySelector('.sidebar .conversation.active')?.scrollIntoView?.({ block: 'nearest' });
     });
-  }, [activeConversationId, activeOwner, agentIds, pinned]);
+  }, [agentsLoading, activeConversationId, activeOwner, agentIds, pinned]);
   // Mới nhất lên đầu; hội thoại chưa có tiêu đề (Spec 020) hiện số theo thời điểm tạo (cũ nhất = 1).
   const conversationsOf = (row: AgentRow) => (row.isAgent
     ? conversations.filter((c) => c.target_agent_id === row.id) : otherConversations)

@@ -996,6 +996,7 @@ function WorkspaceApp({
                   inboxCount={inboxCount}
                   agents={directory.agents}
                   noAgentAccess={hasNoAgentAccess(directory)}
+                  agentsLoading={directory.agentsLoading && directory.agents.length === 0}
                   activeConversationId={conversation?.conversation_id ?? null}
                   conversations={conversationItems}
                   conversationsLoading={conversationsResource.loading}

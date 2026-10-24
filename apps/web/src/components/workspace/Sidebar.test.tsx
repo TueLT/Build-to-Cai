@@ -196,6 +196,25 @@ describe('vào thẳng một hội thoại (deep link)', () => {
     expect(screen.getByRole('button', { name: /Điều phối rà soát kho/, expanded: true })).toHaveTextContent('2 cuộc trò chuyện');
     expect(screen.getByRole('button', { name: 'Tồn kho kho-a tuần này?' })).toHaveAttribute('aria-current', 'page');
   });
+
+  it('hội thoại về trước danh bạ agent: chờ danh bạ rồi mới mở nhóm, không mở nhầm "Hội thoại khác" (Spec 140 D16)', () => {
+    const titled = conversation('conv-2', '2026-09-28T02:00:00Z', 'Tồn kho kho-a tuần này?');
+    const sidebar = (agentsLoading: boolean) => (
+      <MemoryRouter>
+        <Sidebar
+          currentPage="workspace" onSelectPage={vi.fn()} currentPersona={DEV_PERSONAS[USER]}
+          onLogout={vi.fn()} pendingTaskCount={0} agents={agentsLoading ? [] : [AGENT]} agentsLoading={agentsLoading}
+          conversations={[titled]} conversationsLoading={false} conversationsError={null} onReloadConversations={vi.fn()}
+          onNewConversation={vi.fn()} onSelectConversation={vi.fn()} activeConversationId="conv-2"
+          isMobileOpen={false} onCloseMobile={vi.fn()} onToggleSidebar={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+    const { rerender } = render(sidebar(true));
+    rerender(sidebar(false));
+    expect(screen.getByRole('button', { name: /Điều phối rà soát kho/, expanded: true })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Tồn kho kho-a tuần này?' })).toHaveAttribute('aria-current', 'page');
+  });
 });
 
 describe('xóa hội thoại riêng trong sidebar', () => {
