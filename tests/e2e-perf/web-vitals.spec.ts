@@ -7,8 +7,8 @@ import { signIn } from '../e2e/support/ux';
 /**
  * Tốc độ (Spec 140 D16, check E5) trên bản build production (playwright.perf.config.ts):
  * - ngân sách JS: bundle đầu (entry + modulepreload của index.html) ≤ 300 KB gzip, mỗi chunk tải muộn ≤ 120 KB gzip;
- * - Core Web Vitals "good" ở p75 (web.dev): LCP ≤ 2,5 s, INP ≤ 200 ms, CLS ≤ 0,1, đo bằng `web-vitals` với CPU chậm 4×
- *   và cache tắt, mỗi trang của hành trình mở `CAI_PERF_RUNS` lần (mặc định 5).
+ * - Core Web Vitals "good" ở p75 (web.dev): LCP ≤ 2,5 s, INP ≤ 200 ms, CLS ≤ 0,1, đo bằng `web-vitals` với CPU chậm theo
+ *   máy (xem `cpuSlowdown`) và cache tắt, mỗi trang của hành trình mở `CAI_PERF_RUNS` lần (mặc định 5).
  */
 const repoRoot = resolve(__dirname, '..', '..');
 const DIST = resolve(repoRoot, 'apps', 'web', 'dist');
@@ -17,7 +17,13 @@ const INITIAL_BUDGET = 300 * KB;
 const CHUNK_BUDGET = 120 * KB;
 const GOOD = { lcp: 2500, inp: 200, cls: 0.1 };
 const RUNS = Number(process.env.CAI_PERF_RUNS ?? 5);
-const CPU_SLOWDOWN = 4;
+/**
+ * CPU chậm theo máy chạy test, như hướng dẫn hiệu chỉnh của Lighthouse (docs/throttling.md): hệ số = BenchmarkIndex của
+ * máy / BenchmarkIndex của thiết bị đích (điện thoại tầm trung). Desktop mạnh (BenchmarkIndex 1500–2000, vd. container
+ * cloud ~1900) ra ~4×, đúng mặc định 4× của Lighthouse; laptop yếu hơn ra hệ số nhỏ hơn, để máy nào cũng giả lập cùng một
+ * điện thoại thay vì một điện thoại chậm hơn trên máy chậm hơn. `CAI_PERF_CPU_SLOWDOWN` ghi đè (vd. 4 để so với số cũ).
+ */
+const TARGET_BENCHMARK_INDEX = 475;
 const API = 'http://127.0.0.1:8000/api/v1';
 const MANAGER = 'user-sample-manager';
 const WEB_VITALS = readFileSync(resolve(repoRoot, 'node_modules', 'web-vitals', 'dist', 'web-vitals.iife.js'), 'utf8');
@@ -44,8 +50,51 @@ test('ngân sách JS: bundle đầu ≤ 300 KB gzip, mỗi chunk tải muộn �
   expect(lazy.filter(({ bytes }) => bytes > CHUNK_BUDGET), 'chunk tải muộn vượt 120 KB gzip').toEqual([]);
 });
 
-/** Trang mới: CPU chậm 4×, cache tắt, `web-vitals` ghi mọi thay đổi vào `window.__vitals`. */
-async function measuredPage(browser: Browser, storage?: Storage) {
+/** BenchmarkIndex của Lighthouse (`computeBenchmarkIndex`, core/lib/page-functions.js, Apache-2.0): trung bình của một vòng
+ *  tạo chuỗi (có GC) và một vòng chép mảng (không GC), mỗi vòng 500 ms, số lần mỗi giây chia 10. */
+function benchmarkIndex(): number {
+  function benchmarkIndexGC() {
+    const start = Date.now();
+    let iterations = 0;
+    while (Date.now() - start < 500) {
+      let s = '';
+      for (let j = 0; j < 10000; j++) s += 'a';
+      if (s.length === 1) throw new Error('will never happen, but prevents compiler optimizations');
+      iterations++;
+    }
+    return Math.round(iterations / 10 / ((Date.now() - start) / 1000));
+  }
+  function benchmarkIndexNoGC() {
+    const arrA: number[] = [];
+    const arrB: number[] = [];
+    for (let i = 0; i < 100000; i++) arrA[i] = arrB[i] = i;
+    const start = Date.now();
+    let iterations = 0;
+    while (iterations % 10 !== 0 || Date.now() - start < 500) {
+      const src = iterations % 2 === 0 ? arrA : arrB;
+      const tgt = iterations % 2 === 0 ? arrB : arrA;
+      for (let j = 0; j < src.length; j++) tgt[j] = src[j];
+      iterations++;
+    }
+    return Math.round(iterations / 10 / ((Date.now() - start) / 1000));
+  }
+  return (benchmarkIndexGC() + benchmarkIndexNoGC()) / 2;
+}
+
+/** Hệ số CPU chậm của lần chạy: trung vị BenchmarkIndex của ba lần đo trên trình duyệt không bị làm chậm. */
+async function cpuSlowdown(browser: Browser): Promise<{ rate: number; benchmarkIndex: number | null }> {
+  const forced = Number(process.env.CAI_PERF_CPU_SLOWDOWN);
+  if (forced > 0) return { rate: forced, benchmarkIndex: null };
+  const page = await browser.newPage();
+  const values: number[] = [];
+  for (let run = 0; run < 3; run += 1) values.push(await page.evaluate(benchmarkIndex));
+  await page.close();
+  const index = values.sort((a, b) => a - b)[1];
+  return { rate: Math.min(10, Math.max(1, Math.round((index / TARGET_BENCHMARK_INDEX) * 10) / 10)), benchmarkIndex: index };
+}
+
+/** Trang mới: CPU chậm `rate` lần, cache tắt, `web-vitals` ghi mọi thay đổi vào `window.__vitals`. */
+async function measuredPage(browser: Browser, rate: number, storage?: Storage) {
   const context = await browser.newContext();
   const page = await context.newPage();
   if (storage) {
@@ -55,7 +104,7 @@ async function measuredPage(browser: Browser, storage?: Storage) {
     }, storage);
   }
   const cdp = await context.newCDPSession(page);
-  await cdp.send('Emulation.setCPUThrottlingRate', { rate: CPU_SLOWDOWN });
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate });
   await cdp.send('Network.enable');
   await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
   await page.addInitScript(`${WEB_VITALS}
@@ -115,7 +164,9 @@ async function seededConversation(request: APIRequestContext): Promise<string> {
   return conversationId;
 }
 
-test('Core Web Vitals "good" ở p75 trên các trang của hành trình, CPU chậm 4× @goal:E5', async ({ browser, request }) => {
+test('Core Web Vitals "good" ở p75 trên các trang của hành trình, CPU chậm như điện thoại tầm trung @goal:E5',
+  async ({ browser, request }) => {
+  const cpu = await cpuSlowdown(browser);
   const results: Record<string, ReturnType<typeof summarize> & { runs: number }> = {};
   const record = (name: string, samples: Sample[]) => {
     results[name] = { ...summarize(samples), runs: samples.length };
@@ -124,7 +175,7 @@ test('Core Web Vitals "good" ở p75 trên các trang của hành trình, CPU ch
   // Màn đăng nhập: chưa có phiên.
   const login: Sample[] = [];
   for (let run = 0; run < RUNS; run += 1) {
-    const { context, page } = await measuredPage(browser);
+    const { context, page } = await measuredPage(browser, cpu.rate);
     await page.goto('/login');
     await expect(page.getByRole('button', { name: 'Chọn người dùng mẫu' })).toBeVisible({ timeout: 30_000 });
     await page.waitForTimeout(1500);
@@ -150,7 +201,7 @@ test('Core Web Vitals "good" ở p75 trên các trang của hành trình, CPU ch
   for (const path of ['/workspace', '/tasks', '/inbox', `/conversations/${conversationId}`, '/settings']) {
     const samples: Sample[] = [];
     for (let run = 0; run < RUNS; run += 1) {
-      const { context, page } = await measuredPage(browser, storage);
+      const { context, page } = await measuredPage(browser, cpu.rate, storage);
       await page.goto(path);
       await settle(page);
       await interactWithPalette(page);
@@ -160,8 +211,9 @@ test('Core Web Vitals "good" ở p75 trên các trang của hành trình, CPU ch
     record(path.startsWith('/conversations/') ? '/conversations/:id' : path, samples);
   }
 
-  console.log(`E5 web vitals (p75, CPU ${CPU_SLOWDOWN}×, ${RUNS} lần mỗi trang): ${JSON.stringify(results)}`);
-  test.info().annotations.push({ type: 'web-vitals', description: JSON.stringify(results) });
+  console.log(`E5 web vitals (p75, CPU ${cpu.rate}× theo BenchmarkIndex ${cpu.benchmarkIndex ?? 'không đo (ghi đè)'}, ${RUNS} `
+    + `lần mỗi trang): ${JSON.stringify(results)}`);
+  test.info().annotations.push({ type: 'web-vitals', description: JSON.stringify({ cpu, results }) });
   for (const [page, metrics] of Object.entries(results)) {
     expect.soft(metrics.lcp, `${page} LCP p75`).toBeLessThanOrEqual(GOOD.lcp);
     // INP của màn đăng nhập chỉ ghi số, không chặn: tương tác đo được là bộ chọn người mẫu, chỉ có khi bật dev identity

@@ -281,8 +281,10 @@ và worker dùng chung một `CAI_LOCAL_ENVELOPE_KEY` ngẫu nhiên. Chromium c�
 `npm run test:e2e:perf` (Spec 140 D16, check E5, `playwright.perf.config.ts`, test trong `tests/e2e-perf/`): cùng backend,
 nhưng web là bản build production (`npm run build --workspace @cai/web` rồi `vite preview` ở cổng `CAI_E2E_PREVIEW_PORT`,
 mặc định **4173**, proxy `/api` như dev server). Kiểm ngân sách JS (ban đầu ≤ 300 KB gzip, mỗi chunk tải muộn ≤ 120 KB)
-và Core Web Vitals p75 (LCP ≤ 2,5 s, INP ≤ 200 ms, CLS ≤ 0,1) với CPU chậm 4×; `CAI_PERF_RUNS` đổi số lần mở mỗi trang
-(mặc định 5). Bộ này chạy vài phút; số đo in ra log và nằm trong annotation của report.
+và Core Web Vitals p75 (LCP ≤ 2,5 s, INP ≤ 200 ms, CLS ≤ 0,1) với CPU chậm như điện thoại tầm trung: hệ số tính theo
+máy chạy test (BenchmarkIndex của Lighthouse / 475, khoảng 4× trên desktop mạnh, nhỏ hơn trên máy yếu hơn; Spec 140 §10),
+`CAI_PERF_CPU_SLOWDOWN` ghi đè; `CAI_PERF_RUNS` đổi số lần mở mỗi trang (mặc định 5). Bộ này chạy vài phút; số đo và
+hệ số đã dùng in ra log và nằm trong annotation của report. Chạy riêng, không song song với test khác.
 
 Yêu cầu: PostgreSQL compose local đang chạy (`npm run db:up`), cổng 8000/5173/8765/8766/8768 (thêm 8767 khi chạy `test:e2e:failover`; hoặc cổng đã đổi) trống (dừng cả `mcp:fixture`/`mcp:google` nếu đang chạy) (dừng các terminal `dev:api`/`dev:worker`/`dev:web` trước), Chromium của Playwright (`npx playwright install chromium`). Không cần `.env` hay `OPENAI_API_KEY`.
 

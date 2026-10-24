@@ -64,7 +64,7 @@ hộp việc cần duyệt, trợ giúp và góp ý, và các check tự động
 | D13 | Trợ giúp: mục "Trợ giúp" và "Gửi góp ý" trong menu tài khoản ở chân sidebar (sửa 21/10, thay cho nút riêng: chân sidebar giữ gọn, như menu tài khoản của ChatGPT). Trang `/help`: bài hướng dẫn trong app, trung tâm trợ giúp ngoài (`CAI_HELP_CENTER_URL`), phím tắt, góp ý, trang trạng thái (`CAI_STATUS_PAGE_URL`, ẩn khi chưa cấu hình), thông tin phiên bản chép được. URL là cấu hình runtime đọc qua `/auth/config` (sửa 21/10, thay cho `VITE_*`: bản web AWS dựng một lần cho mọi môi trường). Điều khoản và quyền riêng tư thêm khi trang `/legal/*` của bước 3 có | Trang trạng thái là dịch vụ ngoài (owner chọn, ghi ở owner-actions) |
 | D14 | Đọc chính tả trong ô nhập bằng Web Speech API của trình duyệt (vi-VN / en-US theo ngôn ngữ giao diện), nút micro chỉ hiện khi trình duyệt hỗ trợ; âm thanh do trình duyệt xử lý, cAI không lưu | Grok Bot: "Type, dictate, or start a voice chat"; không cần backend; nói rõ trong tooltip là trình duyệt xử lý giọng nói |
 | D15 | Accessibility: axe-core trong Playwright trên trang hành trình, 0 lỗi serious/critical là cổng merge; sửa lỗi hiện có (2.5.3 Label in Name, tương phản) | E4, WCAG 2.1 AA |
-| D16 | Tốc độ: đo LCP, CLS, INP bằng `web-vitals` trên build production (vite preview) với CPU chậm 4× trong Playwright; ngân sách JS ban đầu ≤ 300 KB gzip, mỗi chunk tải muộn ≤ 120 KB gzip, test fail khi vượt | E5; ngưỡng "good" của web.dev (LCP ≤ 2,5 s, INP ≤ 200 ms, CLS ≤ 0,1) |
+| D16 | Tốc độ: đo LCP, CLS, INP bằng `web-vitals` trên build production (vite preview) với CPU chậm như điện thoại tầm trung trong Playwright (hệ số theo máy chạy test, sửa 24/10: trước là 4× cố định); ngân sách JS ban đầu ≤ 300 KB gzip, mỗi chunk tải muộn ≤ 120 KB gzip, test fail khi vượt | E5; ngưỡng "good" của web.dev (LCP ≤ 2,5 s, INP ≤ 200 ms, CLS ≤ 0,1); hiệu chỉnh CPU theo Lighthouse `docs/throttling.md` |
 | D17 | i18n: test fail khi thiếu key ở vi hoặc en, khi chuỗi en còn chữ tiếng Việt, khi `t(key, 'mặc định')` có fallback tiếng Việt, và khi JSX có chữ tiếng Việt viết cứng | Bắt lỗi trước người dùng; review chữ tiếng Việt theo `docs/ux/i18n-glossary.md` |
 | D18 | Đổi tên hội thoại (PATCH title, migration 0077 `conversations.title`; để trống = tên tự động) tại chỗ ở thanh bên, và tìm hội thoại theo tên lẫn nội dung tin nhắn qua bảng lệnh | Audit G15; Claude/ChatGPT đều có |
 | D19 | Bản đồ north-star (H1, 21/10) giao thêm cho bước 8: ON-2, ON-3 (lần đầu vào Trang chính có thẻ "Gặp đội của bạn": các agent của space, mỗi agent một nút bắt đầu; ẩn được; không tour tooltip), AG-4 (ẩn agent khỏi sidebar theo người, lưu server), AC-3 (trạng thái ở sidebar: cần bạn, chưa đọc, đang chạy), CV-2 (dán ảnh/tệp vào ô nhập = đính kèm), CV-12 (mọi tệp agent tạo có thẻ xem trước và tải về), MO-2 (web cài được: manifest + service worker tối thiểu, nút "Cài cAI" trong Trợ giúp), NV-3 (trên điện thoại mở bảng lệnh bằng nút tìm ở thanh trên, lọc theo loại), ST-3 (múi giờ của người dùng trong Tùy chọn, lưu server, dùng cho ngày giờ trong app và routine), ER-2 (chép thông tin phiên bản trong Trợ giúp), ER-3 (link trang trạng thái khi đã cấu hình) | `/mnt/project-files/research/north-star/north-star-map.md` §1, §4; mỗi dòng "this round" cần một browser test gắn tag `@ns:<ID>` |
@@ -348,7 +348,7 @@ Quyết định (D21, theo phê duyệt thường trực):
   chạy trong `npm run goal:check`): Playwright tự `vite build` rồi `vite preview` (proxy /api tới API E2E như dev server).
   - Ngân sách JS: JS ban đầu (entry và các `modulepreload` trong `dist/index.html`) ≤ 300 KB gzip, mỗi chunk khác
     ≤ 120 KB gzip; test in số đo và fail khi vượt.
-  - Core Web Vitals bằng `web-vitals` (bản IIFE nạp trước trang), CPU chậm 4× (CDP), cache tắt, mỗi trang mở 5 lần
+  - Core Web Vitals bằng `web-vitals` (bản IIFE nạp trước trang), CPU chậm như điện thoại tầm trung (CDP), cache tắt, mỗi trang mở 5 lần
     (`CAI_PERF_RUNS`), lấy p75: Đăng nhập, Trang chính, Công việc, Cần xử lý, hội thoại có câu trả lời, Cài đặt. INP
     đo trên tương tác thật: mở bảng lệnh (Ctrl+K), gõ, đóng. Ngưỡng: LCP ≤ 2500 ms, INP ≤ 200 ms, CLS ≤ 0,1. Màn đăng
     nhập chặn theo LCP và CLS; INP ở đó chỉ ghi số (tương tác đo được là bộ chọn người mẫu, chỉ có khi bật dev identity;
@@ -370,6 +370,31 @@ Quyết định (D21, theo phê duyệt thường trực):
     nên không đọc lại danh sách task/thông báo/hội thoại (trước đó 5 request tranh với dòng hoạt động của lượt cuối).
   - Số đo 22/10 trên máy cloud 4 CPU rảnh (p75): LCP 0,95 s (đăng nhập) đến 2,2 s (hội thoại); INP 120–144 ms; CLS ≤ 0,06.
     Khi máy đang chạy việc nặng khác, hội thoại lên ~3,2 s: chạy bộ tốc độ riêng, không song song với test khác.
+  - Hệ số CPU theo máy (sửa 24/10). 4× cố định là mặc định của Lighthouse cho desktop mạnh; trên máy yếu hơn nó giả lập
+    một điện thoại chậm hơn điện thoại tầm trung (laptop của owner chạy riêng bộ này: hội thoại LCP 3,1 s, INP 208–240 ms,
+    trong khi cloud qua). Theo hướng dẫn hiệu chỉnh của Lighthouse (`docs/throttling.md`, bảng BenchmarkIndex), test đo
+    BenchmarkIndex của máy (hàm `computeBenchmarkIndex` của Lighthouse, trung vị 3 lần) và đặt hệ số = BenchmarkIndex /
+    475, trong khoảng 1–10: máy cloud (~1950) ra ~4,1×, máy yếu hơn ra hệ số nhỏ hơn, để máy nào cũng giả lập cùng một
+    điện thoại. `CAI_PERF_CPU_SLOWDOWN` ghi đè. Ngưỡng giữ nguyên.
+  - Sửa thật cùng đợt (24/10, đo A/B trên cloud ở ~4,1×):
+    - Mở thẳng một hội thoại dùng chung request danh sách hội thoại với thanh bên (`readShared`) và không đọc lại danh
+      sách sau khi mở: bớt một lần đọc nặng và một lần vẽ lại trước lượt poll đầu của hội thoại.
+    - `useApiResource`: đọc lại mà dữ liệu không đổi không vẽ lại lần nào (trước đó hai lần vẽ cả khung app mỗi lần SSE
+      bump revision). Đã thử vẽ lần đọc đầu dưới dạng transition: hội thoại LCP trung vị 2,45 → 2,15 s nhưng nội dung Trang
+      chính hiện muộn ~0,2 s và LCP của Trang chính 1,0 → 1,85 s, nên không giữ.
+    - Trạng thái mở của bảng lệnh, phím tắt, góp ý nằm trong `WorkspaceDialogs` thay vì khung app: Ctrl+K và Esc chỉ vẽ
+      lại hộp thoại (xử lý phím Ctrl+K 100–180 → 75–140 ms).
+    - Điểm nóng trong CPU profile lúc mở hội thoại: `zonedParts` (múi giờ riêng, §8c) gọi `formatToParts` cho cùng các mốc
+      thời gian mỗi lần vẽ, nay nhớ theo múi giờ + phút; `useScrollEdges` ghi lại thuộc tính và `style.right` mỗi khung
+      hình dù không đổi (làm bẩn layout), nay chỉ ghi khi đổi; `Notification.permission` đọc mỗi lần vẽ qua
+      `useSyncExternalStore`, nay giữ giá trị và đọc lại khi xin quyền xong, quay lại tab hoặc có màn mới nghe. Cùng
+      với ba sửa trên: LCP hội thoại trung vị 2,38 → 2,24 s (A/B trên cloud, 10 lần mỗi bên).
+    - Còn mở: lúc vào app hơn chục request về rải rác và mỗi cái vẽ lại cả khung app (thanh bên, màn đang mở): ~1,3–1,6 s
+      việc của luồng chính trước LCP của hội thoại ở ~4×, nên hội thoại còn sát ngưỡng: LCP p75 2,4–2,9 s trên cloud
+      (máy cloud dùng chung, tải dao động; cùng một bản có lượt 2,38 s, có lượt 2,87 s).
+      Trang chính tốn ~55% luồng chính lúc đứng yên ở ~4× vì hạt dữ liệu chạy trên sơ đồ agent (SVG `animateMotion`, vẽ
+      lại mỗi khung hình) và vòng `requestAnimationFrame` 60 Hz của mascot (sprite chỉ 6–10 fps; ~12% ở mọi trang có thanh
+      bên). Đây là hai việc tiếp theo nếu laptop còn trượt.
 - `apps/web/src/i18n/strings.test.ts`: key en/vi trùng nhau (lá), chuỗi en không có dấu tiếng Việt (trừ danh sách cho
   phép: tên riêng, ví dụ), không có `t('…', '…')` fallback, JSX không có chữ tiếng Việt viết cứng.
 
