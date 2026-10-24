@@ -49,7 +49,7 @@ import { loadOrg, saveOrg } from './auth/orgSelection';
 import { LoginView } from './components/auth/LoginView';
 import { SignupView } from './components/auth/SignupView';
 import { CalendarChainNotice } from './components/auth/CalendarChainNotice';
-import { clearApiResourceCache, useApiResource } from './api/useApiResource';
+import { clearApiResourceCache, readShared, useApiResource } from './api/useApiResource';
 import { useTaskList } from './api/useTaskList';
 import { useConversation } from './api/useConversation';
 import { listConversations } from './api/client';
@@ -67,8 +67,7 @@ import type { TicketDraft } from './components/workspace/TicketsView';
 import { AdminAssistantContext, type AdminAssistant } from './components/workspace/adminAssistant';
 import { AccountContext, type Account } from './components/settings/accountContext';
 import { BrowserNotifier } from './components/workspace/BrowserNotifier';
-import { CommandPalette } from './components/workspace/CommandPalette';
-import { ShortcutsDialog } from './components/workspace/ShortcutsDialog';
+import { WorkspaceDialogs, type WorkspaceDialogsHandle } from './components/workspace/WorkspaceDialogs';
 import { usePaletteItems } from './components/workspace/paletteItems';
 import { useSettingsSections } from './components/settings/sections';
 import { useGlobalHotkeys, type GoTarget } from './lib/hotkeys';
@@ -81,7 +80,6 @@ import {
   ActivityView, Inspector, IntelligentWorkspaceView, LibraryCatalogDetail, LibraryTemplateDetail, LibraryView, MembersView,
   NewTaskModal, navPageFromPath, PageFallback, prefetchCommonPages, SettingsView, TasksView, TicketsView,
 } from './lazyPages';
-import { FeedbackDialog } from './components/workspace/FeedbackDialog';
 import { PanelResizeHandle, usePanelWidth } from './components/common/PanelResizeHandle';
 import { TEMPLATE_CHANGE_REQUESTS_UI } from './lib/features';
 
@@ -671,7 +669,9 @@ function WorkspaceApp({
   const openConversationById = useCallback(async (id: string) => {
     setNotificationActionError(null);
     try {
-      const page = await listConversations({ devUser });
+      // Cùng request với danh sách ở thanh bên khi cả hai đọc lúc vào app (F5, deep link): một lần đọc nặng thay vì hai,
+      // và không đọc lại danh sách sau khi mở (Spec 140 D16, LCP của hội thoại).
+      const page = await readShared(`conversations:${devUser}`, (signal) => listConversations({ devUser, signal }));
       if (conversationIdParamRef.current !== id) return; // URL đã sang hội thoại khác trong lúc tải
       let item = page.items.find(item => item.conversation_id === id);
       if (!item) {
@@ -681,9 +681,9 @@ function WorkspaceApp({
         if (room) item = roomConversation(room, id);
       }
       if (!item) throw new ApiError(404, { message: t('conversation.notFound') });
-      chat.openConversation(item); conversationsResource.reload();
+      chat.openConversation(item);
     } catch (cause) { setNotificationActionError(asApiError(cause)); }
-  }, [devUser, chat.openConversation, conversationsResource.reload, t]);
+  }, [devUser, chat.openConversation, t]);
 
   // URL là nguồn sự thật cho hội thoại đang mở: khớp :conversationId với F5/deep link, và đẩy id
   // thật lên URL sau khi sendMessage tạo conversation mới từ "/conversations/new".
@@ -850,18 +850,12 @@ function WorkspaceApp({
   }, [devUser, conversationsResource.reload]);
 
   // --- Bảng lệnh và phím tắt (Spec 140 §3; north-star NV-1..NV-3, CV-16) ---
-  const [paletteOpen, setPaletteOpen] = useState(false);
-  const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const openPalette = useCallback(() => { setShortcutsOpen(false); setIsMobileSidebarOpen(false); setPaletteOpen(true); }, []);
-  const closePalette = useCallback(() => setPaletteOpen(false), []);
-  const showShortcuts = useCallback(() => { setPaletteOpen(false); setShortcutsOpen(true); }, []);
+  // Trạng thái mở của bảng lệnh, phím tắt, góp ý nằm trong WorkspaceDialogs: mở/đóng không vẽ lại cả khung app (INP).
+  const dialogs = useRef<WorkspaceDialogsHandle>(null);
+  const openPalette = useCallback(() => { setIsMobileSidebarOpen(false); dialogs.current?.open('palette'); }, []);
+  const showShortcuts = useCallback(() => dialogs.current?.open('shortcuts'), []);
   // Spec 140 §7: góp ý mở từ menu tài khoản, bảng lệnh và trang Trợ giúp.
-  const [feedbackOpen, setFeedbackOpen] = useState(false);
-  const openFeedback = useCallback(() => {
-    setPaletteOpen(false);
-    setIsMobileSidebarOpen(false);
-    setFeedbackOpen(true);
-  }, []);
+  const openFeedback = useCallback(() => { setIsMobileSidebarOpen(false); dialogs.current?.open('feedback'); }, []);
   const currentOrgName = orgs.find((org) => org.current)?.name ?? orgs[0]?.name ?? '';
   const supportUser = `${currentPersona.full} (${devUser})`;
   const settingsSections = useSettingsSections(devUser).visible;
@@ -903,7 +897,7 @@ function WorkspaceApp({
     [goToConversation]);
   const GO_PATHS: Record<GoTarget, string> = { h: WORKSPACE_PATH, i: '/inbox', t: '/tasks', m: '/members', s: '/settings' };
   useGlobalHotkeys({
-    onPalette: () => (paletteOpen ? closePalette() : openPalette()),
+    onPalette: () => { setIsMobileSidebarOpen(false); dialogs.current?.toggle('palette'); },
     onShortcuts: showShortcuts,
     onFocusComposer: () => {
       // Ô nhập đang hiện của trang (hội thoại, Trang chính); trang không có ô nhập thì mở tìm kiếm.
@@ -987,10 +981,8 @@ function WorkspaceApp({
                 <CalendarChainNotice devUser={devUser} googleEmail={googleEmail} />
                 {/* Spec 140 §5: thông báo hệ thống khi người dùng không ở trên tab (kênh trình duyệt bật và đã cho phép). */}
                 <BrowserNotifier devUser={devUser} onOpen={handleOpenNotificationTarget} />
-                <CommandPalette open={paletteOpen} onClose={closePalette} devUser={devUser} items={palette.items}
-                  suggested={palette.suggested} onOpenMessage={openMessageHit} onOpenFile={openFileHit} />
-                <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
-                <FeedbackDialog open={feedbackOpen} onClose={() => setFeedbackOpen(false)} devUser={devUser} />
+                <WorkspaceDialogs ref={dialogs} devUser={devUser} palette={palette} onOpenMessage={openMessageHit}
+                  onOpenFile={openFileHit} />
                 {stream.status === 'denied' && <div role="alert" className="fixed bottom-12 left-4 z-50 p-2 rounded border bg-[var(--background)] text-xs">{t('common.streamDenied')} <button type="button" className="underline" onClick={stream.retry}>{t('common.retry')}</button></div>}
                 <Sidebar
                   onToggleSidebar={toggleSidebar}

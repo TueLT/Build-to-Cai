@@ -51,11 +51,18 @@ export interface ZonedParts { year: number; month: number; day: number; hour: nu
 
 // Một formatter cho mỗi múi giờ: danh sách tin dài gọi hàng trăm lần mỗi lần vẽ.
 const partsFormatters = new Map<string, Intl.DateTimeFormat>();
+// Kết quả theo múi giờ + phút: cùng các mốc thời gian (thanh bên, dòng tin) được tính lại mỗi lần vẽ, mà `formatToParts`
+// chậm; lúc vào app hơn chục lần vẽ liền nhau (Spec 140 D16).
+const partsByMinute = new Map<string, ZonedParts>();
+const PARTS_CACHE_LIMIT = 5000;
 
 /** Năm, tháng (1–12), ngày, giờ (0–23), phút của một thời điểm theo múi giờ hiển thị (thay cho `getHours()`…, vốn theo
  * múi giờ của máy). */
 export function zonedParts(date: Date): ZonedParts {
   const key = chosenTimeZone ?? '';
+  const cacheKey = `${key}|${Math.floor(date.getTime() / 60_000)}`;
+  const cached = partsByMinute.get(cacheKey);
+  if (cached) return cached;
   let format = partsFormatters.get(key);
   if (!format) {
     format = new Intl.DateTimeFormat('en-GB', dateOptions({ year: 'numeric', month: 'numeric', day: 'numeric',
@@ -66,7 +73,10 @@ export function zonedParts(date: Date): ZonedParts {
   for (const part of format.formatToParts(date)) {
     if (part.type !== 'literal') values[part.type] = Number(part.value);
   }
-  return { year: values.year, month: values.month, day: values.day, hour: values.hour % 24, minute: values.minute };
+  const parts = { year: values.year, month: values.month, day: values.day, hour: values.hour % 24, minute: values.minute };
+  if (partsByMinute.size >= PARTS_CACHE_LIMIT) partsByMinute.clear();
+  partsByMinute.set(cacheKey, parts);
+  return parts;
 }
 
 const pad2 = (value: number) => String(value).padStart(2, '0');

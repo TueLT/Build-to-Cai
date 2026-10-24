@@ -9,10 +9,16 @@ export function scrollEdgeState(element: Pick<HTMLElement, 'scrollTop' | 'client
   };
 }
 
+// Chỉ ghi khi đổi: mỗi lần ghi làm bẩn style/layout, khung hình sau phải tính lại cả trang (lúc vào app ResizeObserver gọi
+// liên tục khi nội dung về; Spec 140 D16).
 function setOn(edge: HTMLElement | null, on: boolean) {
-  if (!edge) return;
+  if (!edge || edge.hasAttribute('data-on') === on) return;
   if (on) edge.setAttribute('data-on', '');
   else edge.removeAttribute('data-on');
+}
+
+function setRight(edge: HTMLElement | null, value: string) {
+  if (edge && edge.style.right !== value) edge.style.right = value;
 }
 
 /**
@@ -35,8 +41,8 @@ export function useScrollEdges(
       setOn(bottomRef.current, bottom);
       // Dải phủ tới mép phải thì đè lên thanh cuộn; chừa đúng bề rộng thanh cuộn (0 khi thanh cuộn nổi/ẩn).
       const gutter = `${Math.max(0, element.offsetWidth - element.clientWidth)}px`;
-      if (topRef.current) topRef.current.style.right = gutter;
-      if (bottomRef.current) bottomRef.current.style.right = gutter;
+      setRight(topRef.current, gutter);
+      setRight(bottomRef.current, gutter);
     };
     const schedule = () => { if (!frame) frame = requestAnimationFrame(update); };
 
