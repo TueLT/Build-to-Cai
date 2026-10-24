@@ -1721,9 +1721,14 @@ def build_agent_graph(
         if tools is None:
             return tool_unavailable(state, request.tool_id, "agent không được bind tool connector")
         verified = state.get("tool_manifest_verified", [])
+        # Spec 111 §6: URL của tool đọc trang phải đến từ requester hoặc nguồn link tin được của run (không do model ghép).
+        url_refusal = getattr(tools, "url_refusal", None)
+        refused = url_refusal(request, run_id=state["run_id"], agent_id=state["agent_id"], results=lambda: [
+            *state.get("tool_results", []), *state.get("knowledge_results", [])]) if url_refusal else None
         try:
-            result = tools.call_tool(request, run_id=state["run_id"], agent_id=state["agent_id"],
-                                     scope_ref=state["scope_ref"], verify_manifest=request.tool_id not in verified)
+            result = refused or tools.call_tool(request, run_id=state["run_id"], agent_id=state["agent_id"],
+                                                scope_ref=state["scope_ref"],
+                                                verify_manifest=request.tool_id not in verified)
         except ToolDrift as drift:
             return _failed("tool_drift", str(drift))
         if result.status == "denied":

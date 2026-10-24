@@ -121,7 +121,9 @@ class ToolCallError(_Model):
                   # Spec 068 §8.1: `artifact_render artifact_key` không có thẻ Template đó (hoặc requester không thấy theo roles).
                   "artifact_not_found",
                   # Spec 130 §9.4: server báo lệnh ghi đã gửi mà không rõ kết quả (effect thành `unconfirmed`).
-                  "outcome_unknown"]
+                  "outcome_unknown",
+                  # Spec 111 §6: URL của đối số `url_args` chưa có trong tin requester/dữ liệu đã đọc (không gọi server).
+                  "url_not_seen"]
     message: str
 
 

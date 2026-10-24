@@ -223,6 +223,8 @@ writeFileSync(directoryPath, [
   '    name: Tìm và đọc web',
   '    description: Tìm và đọc web trên server fake (E2E, trang tổng hợp, không gọi mạng).',
   `    url: ${webMcpOrigin}/mcp`,
+  // Spec 111 §6: như danh mục thật, web_fetch chỉ mở URL đã thấy.
+  '    url_args: [url]',
   '    risk_tier: R',
   '    auth_ref: env:CAI_WEB_MCP_SHARED_TOKEN',
   '    max_output_chars: 20000',
