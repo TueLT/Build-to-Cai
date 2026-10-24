@@ -7,12 +7,12 @@
   `MAX_ATTEMPTS` lần → `failed` (`export_failed`) + thông báo `org.export_failed`.
 - `build_archive` dựng zip dưới `tenant_scope(org gốc)` (RLS chặn thêm một lớp ngoài điều kiện `WHERE`): `manifest.json`,
   `README.txt`, `tables/<bảng>.jsonl` (mọi bảng có cột org, trừ `SKIPPED_TABLES`, bỏ `SKIPPED_COLUMNS` và cột vector),
-  `files/<org>/<sha256>` (mọi blob của từng org, trừ archive của các bản xuất). Archive vào kho blob của org gốc bằng
+  `files/<org>/<sha256>` (mọi blob của từng org, trừ archive của các bản xuất và `SKIPPED_FILES`). Archive vào kho blob của org gốc bằng
   `BlobStore.put_file`; `ready` kèm hạn tải `CAI_ORG_EXPORT_RETENTION_DAYS` ngày + thông báo `org.export_ready`.
 - `expire_exports`: bản hết hạn → `expired`, xóa blob archive.
 
-Không có secret trong archive: khóa provider đã mã hóa, hash token phiên, hash khóa webhook, mã liên kết một lần đều bị
-bỏ (test tìm chuỗi secret đã gieo). Thêm bảng có cột org mới thì test phân loại kiểm cột có tên giống secret phải được
+Không có secret trong archive: khóa provider đã mã hóa, hash token phiên, hash khóa webhook, mã liên kết một lần, token
+và mật khẩu đã lưu của máy tính agent, hồ sơ trình duyệt đều bị bỏ (test tìm chuỗi secret đã gieo). Thêm bảng có cột org mới thì test phân loại kiểm cột có tên giống secret phải được
 khai ở đây.
 """
 
@@ -37,7 +37,9 @@ from persistence.audit import append_audit
 from persistence.blobs import BlobNotFound, BlobStore
 from persistence.notifications import next_notification_sequence
 from persistence.outbox import append_event
-from persistence.schema import PgVector, metadata, notifications, org_exports, orgs
+from persistence.schema import (
+    PgVector, computer_profiles, metadata, notifications, org_exports, orgs,
+)
 from persistence.tenancy import system_scope, tenant_scope
 from persistence.user_preferences import user_locale
 from runtime_config import org_export_retention_days
@@ -76,6 +78,17 @@ SKIPPED_COLUMNS: dict[str, dict[str, str]] = {
     },
     "user_sessions": {"token_hash": "Hash của token phiên đăng nhập."},
     "routines": {"webhook_token_hash": "Hash SHA-256 của khóa webhook routine (Spec 165)."},
+    # Máy tính của agent (Spec 170–172).
+    "computer_sessions": {
+        "token_sealed": "Token nối tới máy tính của agent, đã mã hóa (secret).",
+        "endpoint": "Địa chỉ nội bộ của máy tính agent (hạ tầng).",
+    },
+    "computer_saved_logins": {"sealed": "Mật khẩu đã lưu cho site, mã hóa phong bì (secret)."},
+    "computer_profiles": {"digest": "Hồ sơ trình duyệt (cookie, đăng nhập) đã mã hóa; file không xuất (SKIPPED_FILES)."},
+}
+# Blob không xuất (theo bảng trỏ tới nó): secret hoặc vô dụng ngoài platform.
+SKIPPED_FILES: dict[str, str] = {
+    "computer_profiles": "Hồ sơ trình duyệt của agent (cookie, đăng nhập đã giữ), mã hóa bằng khóa của platform.",
 }
 
 
@@ -279,6 +292,9 @@ def build_archive(engine: Engine, store: BlobStore, claimed: ClaimedExport, path
         tenant = [row["org_id"] for row in orgs_view]
         old_archives = set(conn.execute(select(org_exports.c.archive_digest).where(
             org_exports.c.org_id == root, org_exports.c.archive_digest.is_not(None))).scalars())
+        skipped_files = {(row.org_id, row.digest) for row in conn.execute(
+            select(computer_profiles.c.org_id, computer_profiles.c.digest).where(
+                computer_profiles.c.org_id.in_(tenant), computer_profiles.c.digest.is_not(None)))}
     tables: dict[str, int] = {}
     files = 0
     file_bytes = 0
@@ -294,7 +310,7 @@ def build_archive(engine: Engine, store: BlobStore, claimed: ClaimedExport, path
             renew_lease(engine, claimed)
         for org_id in tenant:
             for digest in sorted(store.iter_digests(org_id)):
-                if org_id == root and digest in old_archives:
+                if (org_id == root and digest in old_archives) or (org_id, digest) in skipped_files:
                     continue
                 try:
                     source = store.open(org_id, digest)
@@ -311,7 +327,7 @@ def build_archive(engine: Engine, store: BlobStore, claimed: ClaimedExport, path
             "format": EXPORT_FORMAT, "version": EXPORT_FORMAT_VERSION, "export_id": claimed.export_id,
             "root_org_id": root, "orgs": orgs_view, "started_at": started.isoformat(),
             "finished_at": datetime.now(UTC).isoformat(), "tables": tables, "files": files, "file_bytes": file_bytes,
-            "skipped_tables": SKIPPED_TABLES,
+            "skipped_tables": SKIPPED_TABLES, "skipped_files": SKIPPED_FILES,
             "skipped_columns": {**SKIPPED_COLUMNS, **{
                 item.table.name: {column.name: "Vector embedding, tính lại được từ văn bản."
                                   for column in item.table.columns if isinstance(column.type, PgVector)}

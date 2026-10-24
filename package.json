@@ -55,6 +55,7 @@
     "db:down": "docker compose -f infra/environments/local/compose.yaml down",
     "db:migrate": "uv run --env-file ../.env --directory backend alembic upgrade head && uv run --env-file ../.env --directory backend python -m persistence.checkpoint setup && uv run --env-file ../.env --directory backend python -m persistence.app_role ensure",
     "sandbox:build": "docker build -t cai-sandbox-python:latest -f infra/sandbox/Dockerfile infra/sandbox",
+    "computer:build": "docker build -t cai-desktop:latest -f infra/computer/Dockerfile.desktop .",
     "storage:migrate-blobs": "uv run --env-file ../.env --directory backend python -m scripts.migrate_blobs",
     "storage:blob-tools": "uv run --env-file ../.env --directory backend python -m scripts.blob_tools",
     "test:db": "uv run --directory backend pytest tests/integration -n auto --dist loadfile",

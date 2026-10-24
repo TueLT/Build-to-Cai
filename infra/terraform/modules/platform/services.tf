@@ -44,7 +44,23 @@ locals {
     CAI_MODEL_MAX_OUTPUT_TOKENS     = "25000"
     CAI_APPROVAL_TTL_HOURS          = "24"
     CAI_OUTBOX_DISPATCH_BATCH       = "100"
-  }, local.code_sandbox_environment, var.app_environment)
+  }, local.computer_environment, local.code_sandbox_environment, var.app_environment)
+
+  # Spec 170 §3, §11: máy tính của agent khi bật. Desktop (và trình duyệt, mặc định) là task Fargate `desktop` chạy theo
+  # yêu cầu trong subnet riêng; api/worker gọi RunTask rồi nối tới sessiond qua IP private.
+  computer_environment = var.agent_computer.enabled ? merge({
+    CAI_COMPUTER_DESKTOP_BACKEND    = "ecs"
+    CAI_COMPUTER_BROWSER_BACKEND    = var.agent_computer.browser_backend
+    CAI_ECS_REGION                  = local.region
+    CAI_ECS_CLUSTER                 = module.cluster.cluster_name
+    CAI_ECS_DESKTOP_TASK_DEFINITION = module.desktop[0].task_definition_family
+    CAI_ECS_SUBNETS                 = join(",", aws_subnet.desktop[*].id)
+    CAI_ECS_SECURITY_GROUPS         = module.desktop[0].security_group_id
+    }, var.agent_computer.browser_backend == "agentcore" ? {
+    CAI_AGENTCORE_REGION      = local.region
+    CAI_AGENTCORE_BROWSER_ID  = var.agent_computer.agentcore_browser_id
+    CAI_COMPUTER_EGRESS_PROXY = var.agent_computer.egress_proxy
+  } : {}) : {}
 
   python_health = ["CMD", "python", "-c"]
 

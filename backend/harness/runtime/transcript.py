@@ -78,6 +78,14 @@ NOT_EXECUTED = {"status": "not_executed",
                 "reason": "Lời gọi không chạy: platform dừng lô (chờ quyền hoặc duyệt bị từ chối, tạm dừng có chỉ dẫn "
                           "mới, lượt cuối) hoặc response trước không hợp lệ. Xem message tiếp theo; cần thì gọi lại."}
 
+# Spec 170 §7: ảnh của kết quả tool máy tính (tham chiếu `cimg:<action_id>`). Chỉ vài ảnh gần nhất được gửi lại model;
+# lược theo đợt (quá `IMAGE_MAX` thì lược tới còn `IMAGE_KEEP`) để prefix của prompt cache chỉ đổi mỗi vài ảnh.
+IMAGE_KEEP = 3
+IMAGE_MAX = 5
+IMAGE_MIME = "image/jpeg"
+PRUNED_IMAGE = "[ảnh chụp cũ đã lược]"
+MISSING_IMAGE = "[ảnh chụp không còn trong trace]"
+
 _CAPTURE: ContextVar[list[dict[str, Any]] | None] = ContextVar("cai_transcript", default=None)
 
 
@@ -108,6 +116,61 @@ def _digest(value: Any) -> str:
 
 def _user(payload: Mapping[str, Any], extra: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     return {"role": "user", "content": [{"type": "input_text", "text": _dumps(payload)}, *(extra or [])]}
+
+
+def _image_part(ref: str) -> dict[str, Any]:
+    return {"type": "input_image", "detail": "auto", "file_id": ref, "mime_type": IMAGE_MIME}
+
+
+def _result_images(value: Mapping[str, Any]) -> list[str]:
+    refs = value.get("images") if isinstance(value, Mapping) else None
+    return [str(ref) for ref in refs] if isinstance(refs, list) else []
+
+
+def _function_output(value: Any, lines: list[str], *, pruned: bool = False) -> Any:
+    """`output` của `function_call_output`: chuỗi JSON như cũ; kết quả có ảnh (Spec 170 §7) → danh sách part (chữ +
+    `input_image` tham chiếu), ảnh đã lược → chữ thay ảnh."""
+    refs = _result_images(value)
+    if not refs:
+        return _dumps(_with_sources(value, lines))
+    body = {key: item for key, item in value.items() if key != "images"}
+    if pruned:
+        return _dumps(_with_sources({**body, "images": [PRUNED_IMAGE] * len(refs)}, lines))
+    return [{"type": "input_text", "text": _dumps(_with_sources(body, lines))}, *(_image_part(ref) for ref in refs)]
+
+
+def _result_message(key: str, value: Any, lines: list[str], *, pruned: bool = False) -> dict[str, Any]:
+    """Message `user` của một kết quả (không phải lời gọi native); ảnh đi sau phần chữ như ảnh đính kèm."""
+    refs = _result_images(value)
+    if not refs:
+        return _user(_with_sources({key: [value]}, lines))
+    body = {name: item for name, item in value.items() if name != "images"}
+    if pruned:
+        return _user(_with_sources({key: [{**body, "images": [PRUNED_IMAGE] * len(refs)}]}, lines))
+    return _user(_with_sources({key: [body]}, lines), [_image_part(ref) for ref in refs])
+
+
+def _prune_images(entries: list[dict[str, Any]],
+                  results: Mapping[str, tuple[str, Any, list[str]]]) -> None:
+    """Lược ảnh của kết quả cũ theo đợt (Spec 170 §7): quá `IMAGE_MAX` ảnh còn gửi thì lược từ cũ tới mới tới khi còn
+    `IMAGE_KEEP`. Item bị lược viết lại tại chỗ một lần và giữ cờ `pruned` (lượt sau không gửi lại ảnh đó)."""
+    live = [entry for entry in entries if entry.get("img") and not entry.get("pruned")]
+    total = sum(int(entry["img"]) for entry in live)
+    if total <= IMAGE_MAX:
+        return
+    for entry in live:
+        if total <= IMAGE_KEEP:
+            break
+        entry["pruned"] = True
+        total -= int(entry["img"])
+        ref = entry.get("r")
+        if ref not in results:
+            continue
+        key, value, _ = results[ref]
+        lines = list(entry.get("src") or [])
+        item = entry["i"]
+        entry["i"] = ({**item, "output": _function_output(value, lines, pruned=True)}
+                      if item.get("type") == "function_call_output" else _result_message(key, value, lines, pruned=True))
 
 
 def _images(attachments: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
@@ -296,15 +359,19 @@ def begin_turn(context: ModelContext, *, protocol: str, model: str, step: str) -
     for call in transcript["pending"]:
         ref = paired.get(call["call_id"])
         lines: list[str] = []
+        images = 0
         if ref in results and ref not in sent:
             lines = fresh_lines(results[ref][2])
-            output, owner = _dumps(_with_sources(results[ref][1], lines)), ref
+            output, owner = _function_output(results[ref][1], lines), ref
+            images = len(_result_images(results[ref][1]))
             sent.add(ref)
         else:
             output, owner = _dumps(HANDLED if call.get("handled") else NOT_EXECUTED), None
         entry = {"i": {"type": "function_call_output", "call_id": call["call_id"], "output": output}, "r": owner}
         if lines:
             entry["src"] = lines
+        if images:
+            entry["img"] = images
         entries.append(entry)
     transcript["pending"] = []
 
@@ -321,14 +388,19 @@ def begin_turn(context: ModelContext, *, protocol: str, model: str, step: str) -
         key, value, _ = results[ref]
         lines = list(entry.get("src") or [])
         item = entry["i"]
+        pruned = bool(entry.get("pruned"))
         if item.get("type") == "function_call_output":
-            text = _dumps(_with_sources(value, lines))
+            text = _function_output(value, lines, pruned=pruned)
             if item["output"] != text:
                 entry["i"] = {**item, "output": text}
         else:
-            fresh = _user(_with_sources({key: [value]}, lines))
+            fresh = _result_message(key, value, lines, pruned=pruned)
             if fresh != item:
                 entry["i"] = fresh
+        if not pruned:
+            entry.pop("img", None)
+            if _result_images(value):
+                entry["img"] = len(_result_images(value))
 
     # 4. Kết quả mới chưa gửi: mỗi kết quả một item.
     for ref, (key, value, used) in results.items():
@@ -336,11 +408,14 @@ def begin_turn(context: ModelContext, *, protocol: str, model: str, step: str) -
             continue
         sent.add(ref)
         lines = fresh_lines(used)
-        entry = {"i": _user(_with_sources({key: [value]}, lines)), "r": ref}
+        entry = {"i": _result_message(key, value, lines), "r": ref}
         if lines:
             entry["src"] = lines
+        if _result_images(value):
+            entry["img"] = len(_result_images(value))
         entries.append(entry)
     transcript["sent"] = sorted(sent)
+    _prune_images(entries, results)
 
     # 5. Kết quả con mới (keyed theo assignment_id, không đổi sau khi nhận).
     children = context.model_dump(mode="json", include={"child_results"}).get("child_results", {})
@@ -444,10 +519,25 @@ def has_references(transcript: Mapping[str, Any]) -> bool:
 BREAKPOINT = {"mode": "explicit"}
 
 
-def input_items(transcript: Mapping[str, Any], image: Callable[[str, str], str] | None = None, *,
+def _resolve_parts(parts: list[Any], image: Callable[[str, str], str | None] | None) -> list[Any]:
+    out = []
+    for part in parts:
+        if not isinstance(part, Mapping) or part.get("type") != "input_image":
+            out.append(part)
+            continue
+        if image is None:
+            continue
+        url = image(part["file_id"], part["mime_type"])
+        out.append({"type": "input_image", "detail": part.get("detail", "auto"), "image_url": url} if url
+                   else {"type": "input_text", "text": MISSING_IMAGE})
+    return out
+
+
+def input_items(transcript: Mapping[str, Any], image: Callable[[str, str], str | None] | None = None, *,
                 breakpoints: bool = True) -> list[dict[str, Any]]:
-    """Input gửi provider: item của transcript theo thứ tự; ảnh tham chiếu đổi thành data URL qua `image(file_id,
-    mime)` (None = bỏ ảnh). `breakpoints`: entry có `bp` mang `prompt_cache_breakpoint` ở phần text cuối (Spec 046 §7;
+    """Input gửi provider: item của transcript theo thứ tự; ảnh tham chiếu (trong `content` của message và `output` của
+    `function_call_output`, Spec 170 §7) đổi thành data URL qua `image(file_id, mime)` (None = bỏ ảnh; trả None = ảnh
+    không còn → ghi chú chữ). `breakpoints`: entry có `bp` mang `prompt_cache_breakpoint` ở phần text cuối (Spec 046 §7;
     False khi model từ chối tham số này)."""
     items = []
     for entry in transcript["entries"]:
@@ -456,14 +546,10 @@ def input_items(transcript: Mapping[str, Any], image: Callable[[str, str], str] 
             item = _with_breakpoint(item)
         content = item.get("content")
         if isinstance(content, list) and any(part.get("type") == "input_image" for part in content):
-            parts = []
-            for part in content:
-                if part.get("type") != "input_image":
-                    parts.append(part)
-                elif image is not None:
-                    parts.append({"type": "input_image", "detail": part.get("detail", "auto"),
-                                  "image_url": image(part["file_id"], part["mime_type"])})
-            item = {**item, "content": parts}
+            item = {**item, "content": _resolve_parts(content, image)}
+        output = item.get("output") if item.get("type") == "function_call_output" else None
+        if isinstance(output, list):
+            item = {**item, "output": _resolve_parts(output, image)}
         items.append(item)
     return items
 

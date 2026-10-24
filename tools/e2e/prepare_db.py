@@ -28,7 +28,9 @@ from template import cli  # noqa: E402
 FIXTURES = REPO_ROOT / "backend" / "tests" / "fixtures"
 PEOPLE_FILE = FIXTURES / "people" / "people.yaml"
 # `_sample_debate` (Spec 019): Template test riêng cho tranh luận có điều phối; không đổi hai mẫu kia.
-SAMPLES = (("_sample", "org-sample"), ("_sample_b", "org-sample-b"), ("_sample_debate", "org-sample-debate"))
+# `_sample_computer` (Spec 170–172, J8): agent có trình duyệt riêng trên site fixture loopback.
+SAMPLES = (("_sample", "org-sample"), ("_sample_b", "org-sample-b"), ("_sample_debate", "org-sample-debate"),
+           ("_sample_computer", "org-sample-computer"))
 
 
 def main() -> int:

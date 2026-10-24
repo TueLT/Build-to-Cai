@@ -25,10 +25,13 @@
 //    `CAI_E2E_FAKE_OPENAI=down`: 503), Anthropic trả lời, nên mọi lượt chạy trên model dự phòng. Không gọi provider thật.
 //    API nhận base URL của provider giả để kiểm khóa riêng của org (Spec 121) và cùng khóa chủ mã hóa local ngẫu nhiên
 //    với worker; worker đọc lại khóa của org ở mỗi lượt (CAI_PROVIDER_KEY_CACHE_SECONDS=0).
-// 4. Eval (Spec 123, `npm run eval`): `CAI_E2E_MODEL_SCRIPT` thay thư mục kịch bản model scripted, `CAI_E2E_STATE_DIR` thay
+// 4. Máy tính của agent (Spec 170–172, J8): site fixture tổng hợp (tools/e2e/computer_site.py) trên loopback cổng 8779;
+//    kịch bản model `tests/e2e/model-scripts/computer.json` mở đúng địa chỉ này nên cổng cố định. Trình duyệt của agent
+//    chạy backend local (Chromium của Playwright); loopback và cổng của site chỉ mở cho E2E (CAI_ENV=test).
+// 5. Eval (Spec 123, `npm run eval`): `CAI_E2E_MODEL_SCRIPT` thay thư mục kịch bản model scripted, `CAI_E2E_STATE_DIR` thay
 //    thư mục log/trạng thái (.local/e2e) để chạy song song với E2E. `CAI_E2E_LIVE_MODELS=1` (chỉ `npm run eval -- --live`):
 //    worker gọi model thật bằng OPENAI_API_KEY/ANTHROPIC_API_KEY của tiến trình gọi (thiếu khóa nào thì provider đó tắt).
-// 5. Một tiến trình con dừng thì dừng cả hai; Playwright kết thúc cây tiến trình này sau khi test xong.
+// 6. Một tiến trình con dừng thì dừng cả hai; Playwright kết thúc cây tiến trình này sau khi test xong.
 //    Log API/worker ghi vào .local/e2e/backend.log (ngoài git); tiến trình con dừng bất thường thì in
 //    phần cuối log ra stderr.
 //
@@ -56,6 +59,7 @@ const webMcpOrigin = `http://127.0.0.1:${webMcpPort}`;
 const tiktokPort = process.env.CAI_E2E_TIKTOK_PORT ?? '8771';
 const tiktokOrigin = `http://127.0.0.1:${tiktokPort}`;
 const webPort = process.env.CAI_E2E_WEB_PORT ?? '5173';
+const computerSitePort = '8779';
 const signinPort = process.env.CAI_E2E_SIGNIN_PORT ?? '8768';
 
 function envExample() {
@@ -120,8 +124,12 @@ const env = {
   CAI_TIKTOK_MCP_FAKE: '1',
   CAI_TIKTOK_MCP_SHARED_TOKEN: `e2e-${randomBytes(16).toString('hex')}`,
   CAI_TIKTOK_MCP_RETURN_URL: `http://127.0.0.1:${webPort}/connections`,
-  // Spec 121: khóa chủ mã hóa phong bì cho khóa API riêng của org (local, mỗi lần chạy một khóa mới).
+  // Spec 121, Spec 170 §4: khóa chủ mã hóa phong bì (khóa API riêng của org, hồ sơ trình duyệt, mật khẩu đã lưu của
+  // máy tính agent); local, mỗi lần chạy một khóa mới.
   CAI_LOCAL_ENVELOPE_KEY: randomBytes(32).toString('base64'),
+  // Spec 170 §6: trình duyệt của agent vào được site fixture trên loopback (chỉ CAI_ENV=local/test).
+  CAI_COMPUTER_ALLOW_LOOPBACK: '1',
+  CAI_COMPUTER_ALLOWED_PORTS: `80,443,${computerSitePort}`,
   // Spec 112 §4: khóa ký phiên cookie, mỗi lần chạy một khóa mới; test phiên Google (ST-5) chèn phiên bằng
   // tools/e2e/seed_session.py đọc khóa này ở .local/e2e/session-secret (không có đăng nhập Google thật trong E2E).
   CAI_SESSION_SECRET: sessionSecret,
@@ -320,6 +328,7 @@ async function waitForPort(port, timeoutMs = 30_000, label = 'fixture MCP server
 start('mcp', ['python', '../tools/mcp_fixture/servicedesk_server.py', '--port', mcpPort]);
 start('google', ['python', '../tools/mcp_google/server.py', '--port', googlePort, '--fake']);
 start('signin', ['python', '../tools/e2e/fake_google_signin.py', '--port', signinPort]);
+start('site', ['python', '../tools/e2e/computer_site.py', '--port', computerSitePort]);
 start('meta', ['python', '../tools/mcp_meta/server.py', '--port', metaPort, '--fake']);
 start('web', ['python', '../tools/mcp_web/server.py', '--port', webMcpPort, '--fake']);
 start('tiktok', ['python', '../tools/mcp_tiktok/server.py', '--port', tiktokPort, '--fake']);
@@ -333,6 +342,7 @@ try {
   await waitForPort(mcpPort);
   await waitForPort(googlePort, 30_000, 'MCP server Google (fake)');
   await waitForPort(signinPort, 30_000, 'Google giả của đăng nhập');
+  await waitForPort(computerSitePort, 30_000, 'site fixture máy tính agent');
   await waitForPort(metaPort, 30_000, 'MCP server Meta (fake)');
   await waitForPort(webMcpPort, 30_000, 'MCP server web (fake)');
   await waitForPort(tiktokPort, 30_000, 'MCP server TikTok (fake)');

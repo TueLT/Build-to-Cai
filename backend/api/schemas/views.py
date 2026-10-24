@@ -1053,6 +1053,39 @@ class RunActivityView(ContractModel):
     items: list[RunActivityItemView]
 
 
+class ComputerHighlightView(ContractModel):
+    """Khung của phần tử sẽ bị tác động, theo toạ độ của ảnh chụp (viewport của phiên)."""
+
+    x: int
+    y: int
+    width: int
+    height: int
+
+
+class ComputerStepView(ContractModel):
+    """Thẻ máy tính của bước đang chờ người (Spec 171 §3, Spec 172 §3): ảnh chụp của dòng trace `action_id`
+    (`GET /computer/actions/{action_id}/screenshot`), khung phần tử, trang và lý do. `kind`: `action` = hành động hệ quả
+    chờ duyệt; `sign_in` = agent nhờ đăng nhập (thẻ đăng nhập riêng); `handoff` = agent nhờ làm giúp một bước. `reason`
+    (chỉ `action`): mã ổn định (`submit_button`, `submit_detected`, `ask_list`, `provider_safety_check`…)."""
+
+    kind: Literal["action", "sign_in", "handoff"]
+    action_id: OpaqueId
+    session_id: OpaqueId
+    tool: Literal["browser", "computer"]
+    member: str
+    url: str = ""
+    title: str = ""
+    domain: str = ""
+    origin: str = ""
+    target_name: str = ""
+    highlight: ComputerHighlightView | None = None
+    reason: str | None = None
+    reason_detail: str = ""
+    handoff_kind: str | None = None
+    description: str = ""
+    viewport: list[int] = []
+
+
 class StepApprovalView(ContractModel):
     """Bước của run đang xin duyệt (`kind = step`, Phase H); lấy từ canonical payload đã bind digest.
 
@@ -1067,6 +1100,8 @@ class StepApprovalView(ContractModel):
     agent_ref: OpaqueId
     action: dict[str, Any] | None = None
     corpus_refs: list[str] = []
+    # Bước của máy tính agent (Spec 172 §3): ảnh, phần tử, trang; None với bước khác.
+    computer: ComputerStepView | None = None
 
 
 class ToolWriteChangeView(ContractModel):

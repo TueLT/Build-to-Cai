@@ -118,8 +118,8 @@ class Interaction(_Model):
 
 
 class AgentBudget(_Model):
-    """Budget một run riêng của agent (Spec 036): `max_model_steps` / `max_tokens` (token vào + ra). Chỉ hạ trần:
-    giá trị hiệu lực = min(env, thiết lập org, giá trị này). Validator kiểm không vượt trần env để lỗi rõ ràng."""
+    """Budget một run riêng của agent (Spec 036, Spec 170 §13): `max_model_steps` / `max_tokens` (token vào + ra). Thay trần
+    chung của một run cho agent này (nâng hoặc hạ); validator kiểm không vượt trần platform (`CAI_AGENT_MAX_*_CEILING`)."""
 
     max_model_steps: int | None = Field(default=None, ge=1)
     max_tokens: int | None = Field(default=None, ge=1)
@@ -190,7 +190,8 @@ class AgentMember(_Model):
     disabled: bool = False
     # Spec 019: agent là moderator của tranh luận có điều phối; không khai = hoạt động như Spec 015.
     interaction: Interaction | None = None
-    # Spec 036: budget một run riêng của agent (chỉ hạ trần env/org); không khai = dùng trần chung.
+    # Spec 036, Spec 170 §13: budget một run riêng của agent (nâng hoặc hạ tới trần platform); không khai = trần mặc
+    # định của agent (trần chung; agent có tool máy tính dùng trần máy tính).
     budget: AgentBudget | None = None
     # Spec 039: phạm vi tài nguyên theo connector (`connector_id` của danh mục → đọc/ghi). Tool khai một lần trong
     # tools.yaml; quyền theo tài nguyên gắn với agent, platform tính phạm vi hiệu lực mỗi lần gọi.
@@ -397,7 +398,8 @@ _FIXED_SOURCE_TOOLS = frozenset({"knowledge_search", "knowledge_read", "sandbox_
                                  "plan_update", "routine_list", "routine_create", "routine_update", "routine_delete",
                                  "notify", "ticket_create", "ticket_list", "ticket_read", "ticket_comment",
                                  "ticket_update_status", "template_read", "trace_read", "template_update", "admin_overview",
-                                 "run_list", "approval_list", "connector_status", "audit_search"})
+                                 "run_list", "approval_list", "connector_status", "audit_search", "browser",
+                                 "computer"})
 # Built-in không có connector/params: nguồn, sandbox, file, kế hoạch và yêu cầu sửa Template là của platform.
 _PLATFORM_TOOLS = {
     "knowledge_search": "lấy nguồn từ corpora.yaml", "knowledge_read": "lấy nguồn từ corpora.yaml",
@@ -418,6 +420,8 @@ _PLATFORM_TOOLS = {
     "admin_overview": "là số liệu quản trị của platform", "run_list": "là danh sách run của platform",
     "approval_list": "là danh sách phê duyệt của platform", "connector_status": "là trạng thái kết nối của platform",
     "audit_search": "là audit của platform",
+    # Spec 170: máy tính của agent (phiên, chính sách mạng của org).
+    "browser": "là trình duyệt của platform", "computer": "là máy tính desktop của platform",
 }
 # Spec 063: tên built-in cũ → tên mới, chỉ để báo lỗi rõ khi nạp Template/cấu hình cũ (gợi ý, không phải alias).
 RENAMED_BUILTIN_TOOLS = {

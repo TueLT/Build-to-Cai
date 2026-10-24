@@ -15,6 +15,7 @@ from api.admin import router as admin_router
 from api.auth import router as auth_router
 from api.bundles import config_router as bundle_config_router
 from api.bundles import spaces_router as bundle_spaces_router
+from api.computer import router as computer_router
 from api.library import router as library_router
 from api.connectors import router as connectors_router
 from api.corpora import router as corpora_router
@@ -80,6 +81,7 @@ def build_app() -> FastAPI:
     app.include_router(data_rights_router)
     app.include_router(library_router)
     app.include_router(connectors_router)
+    app.include_router(computer_router)
     app.include_router(corpora_router)
     # Spec 165 §3: webhook công khai của routine (xác thực bằng khóa riêng của routine, không phiên đăng nhập).
     app.include_router(hooks_router)

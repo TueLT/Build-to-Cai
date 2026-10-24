@@ -82,7 +82,11 @@ from harness.runtime.planning import (
     MAX_PLAN_NOTICES, PLAN_MAX_REVISIONS, PlanPolicy, build_plan_proposal, link_delegations, load_plan, plan_auto_applies,
     plan_context, plan_diff, plan_id_for, plan_question, plan_wait, planning_option, validate_plan, with_removed,
 )
+from computer.members import HALT_TEXT as COMPUTER_HALT_TEXT
 from harness.runtime.types import (
+    BROWSER_TOOL_ID,
+    COMPUTER_TOOL_ID,
+    COMPUTER_TOOL_IDS,
     MODEL_OUTPUT_INVALID,
     OUTCOME_ADAPTER,
     PAUSE_REQUESTED,
@@ -912,6 +916,11 @@ class AgentState(TypedDict, total=False):
     step_seq: int
     step_feedback: str | None
     rejected_actions: list[str]
+    # Spec 172 §3: thẻ máy tính vừa được duyệt (`payload.computer`) cho đúng lời gọi `last_outcome` chạy lại; xóa sau lời
+    # gọi đó (lời gọi khác không dùng được duyệt này).
+    computer_approval: dict[str, Any] | None
+    # Spec 170 §5: lời gọi máy tính trước trong cùng lô đã lỗi — lời gọi máy tính còn lại không chạy (chỉ trong lô).
+    computer_halt: bool | None
     # Corpus cần duyệt (Template `requires_approval`) đã được duyệt / bị từ chối truy xuất trong run.
     approved_corpora: list[str]
     rejected_corpora: list[str]
@@ -1138,6 +1147,8 @@ def build_agent_graph(
     template_change: TemplateChangePort | None = None,
     routines: Any = None,
     notify: Any = None,
+    computer: Any = None,
+    computer_tools: Collection[str] | None = None,
     ticket_tools: Any = None,
     ticket_tool_ids: Collection[str] | None = None,
     sandbox_exec: SandboxExecPort | None = None,
@@ -1307,6 +1318,8 @@ def build_agent_graph(
     files_bound = FILES_TOOL_IDS if files_tools is None else frozenset(files_tools)
     ticket_bound = (frozenset() if ticket_tools is None else PLATFORM_QUERY_TOOL_IDS if ticket_tool_ids is None
                     else frozenset(ticket_tool_ids))
+    computer_bound = (frozenset() if computer is None else COMPUTER_TOOL_IDS if computer_tools is None
+                      else frozenset(computer_tools))
 
     def builtin_tools() -> list[str]:
         def grouped(tool: str, port: Any, bound: frozenset[str]) -> Any:
@@ -1323,6 +1336,8 @@ def build_agent_graph(
             (MEMORY_TOOL_ID, memory), (MEETING_TOOL_ID, meeting), (TEMPLATE_CHANGE_TOOL_ID, template_change),
             (SANDBOX_TOOL_ID, sandbox_exec), (LOAD_SKILL_TOOL_ID, skills), (ROUTINE_LIST_TOOL_ID, routines),
             (NOTIFY_TOOL_ID, notify),
+            (BROWSER_TOOL_ID, grouped(BROWSER_TOOL_ID, computer, computer_bound)),
+            (COMPUTER_TOOL_ID, grouped(COMPUTER_TOOL_ID, computer, computer_bound)),
             *((tool, ticket_tools if tool in ticket_bound else None) for tool in sorted(PLATFORM_QUERY_TOOL_IDS)))
                 if port is not None]
 
@@ -1780,16 +1795,28 @@ def build_agent_graph(
         merged = {**state, **update}
         total = dict(update)
         index = 0
+        halted = _computer_failed(state, update)
         while merged.get("pending_tool_calls") and not _batch_stops(update):
             following, *rest = merged["pending_tool_calls"]
             moved = {"last_outcome": following["call"], "native_call_ref": following["call_ref"],
-                     "pending_tool_calls": rest or None}
+                     "pending_tool_calls": rest or None, "computer_halt": halted or None}
             index += 1
             update = call_tool({**merged, **moved}, index)  # type: ignore[typeddict-item]
+            halted = halted or _computer_failed(merged, update)
             merged = {**merged, **moved, **update}
             total.update(moved)
             total.update(update)
+        if "computer_halt" in total:
+            total["computer_halt"] = None
         return total
+
+    def _computer_failed(state: AgentState, update: dict[str, Any]) -> bool:
+        """Spec 170 §5: lời gọi máy tính vừa lỗi → các lời gọi máy tính sau trong cùng lô không chạy."""
+        outcome = state.get("last_outcome") or {}
+        if outcome.get("tool") not in COMPUTER_TOOL_IDS:
+            return False
+        results = update.get("tool_results") or []
+        return len(results) > len(state.get("tool_results", [])) and results[-1].get("status") == "error"
 
     def _batch_stops(update: dict[str, Any]) -> bool:
         return bool(update.get("status") == "failed" or update.get("access_pending") or update.get("step_pending")
@@ -1916,7 +1943,7 @@ def build_agent_graph(
         message = platform_message("tool.internal_error", tool=tool, error=type(exc).__name__)
         if connector or tool in {*FILES_TOOL_IDS, MEMORY_TOOL_ID, MEETING_TOOL_ID, TEMPLATE_CHANGE_TOOL_ID,
                                  SANDBOX_TOOL_ID, LOAD_SKILL_TOOL_ID, ROUTINE_LIST_TOOL_ID, NOTIFY_TOOL_ID,
-                                 *PLATFORM_QUERY_TOOL_IDS}:
+                                 *PLATFORM_QUERY_TOOL_IDS, *COMPUTER_TOOL_IDS}:
             field = "tool_results"
             result: Any = ToolCallResult(tool_id=tool, call_id=uuid.uuid4().hex, status="error",
                                          error=ToolCallError(code="internal_error", message=message),
@@ -2014,6 +2041,30 @@ def build_agent_graph(
                 result = notify.send(request.notify_query, run_id=state["run_id"], agent_id=state["agent_id"],
                                      scope_ref=state["scope_ref"], call_id=uuid.uuid4().hex)
                 field = "tool_results"
+            elif request.tool in COMPUTER_TOOL_IDS:
+                # Spec 170–172: máy tính riêng của agent theo requester. Hành động hệ quả / đăng nhập / giao bước dừng
+                # chờ người (luật của platform, không qua bộ duyệt tự động); duyệt xong lời gọi chạy lại kèm thẻ đã
+                # duyệt, đúng một lần.
+                if computer is None or request.tool not in computer_bound:
+                    return tool_unavailable(state, request.tool, f"agent không được bind {request.tool}")
+                if state.get("computer_halt"):
+                    halted = ToolCallResult(
+                        tool_id=request.tool, call_id=state.get("native_call_ref") or uuid.uuid4().hex, status="error",
+                        error=ToolCallError(code="tool_error", message=COMPUTER_HALT_TEXT[request.tool]))
+                    return {"access_pending": False,
+                            "tool_results": [*state.get("tool_results", []), halted.model_dump(mode="json")]}
+                approval = state.get("computer_approval")
+                outcome = computer.run(request, run_id=state["run_id"], agent_id=state["agent_id"],
+                                       scope_ref=state["scope_ref"],
+                                       call_id=state.get("native_call_ref") or uuid.uuid4().hex, approval=approval)
+                if not isinstance(outcome, ToolCallResult):
+                    gate = build_step_proposal(state, origin="approval_rule", action=request.model_dump(mode="json"),
+                                               description=outcome.description, reason=outcome.reason,
+                                               computer=outcome.approval)
+                    return {**gate, "access_pending": False, "computer_approval": None}
+                result = outcome
+                field = "tool_results"
+                side_tokens = {"computer_approval": None} if approval is not None else {}
             elif request.tool in PLATFORM_QUERY_TOOL_IDS:
                 # Spec 065: ticket / template_read / trace_read dưới danh tính requester (service kiểm quyền, có audit).
                 if ticket_tools is None or request.tool not in ticket_bound:
@@ -2550,13 +2601,20 @@ def build_agent_graph(
         }
         if payload["action"].get("outcome_kind") == "delegate":
             update["investigate_confirmed"] = True
+        if payload.get("computer"):
+            update["computer_approval"] = payload["computer"]
         return update
 
     def note_step_decision(state: AgentState) -> dict[str, Any]:
         """Duyệt bước chỉ mô tả bằng lời, hoặc từ chối/yêu cầu sửa: lượt model kế tiếp nhận quyết định."""
         proposal, decision = _decided_step(state)
         rejected = _rejected_update(state) if decision["choice"] != "approve" else {}
-        return {**rejected, "step_feedback": decision_feedback(proposal, decision)}
+        approval = (proposal.get("payload") or {}).get("computer")
+        if approval and computer is not None and decision["choice"] != "approve":
+            # Spec 172 §3: từ chối / yêu cầu sửa / Bỏ qua (giao bước) → hành động không chạy, dòng trace thành `denied`.
+            computer.decline(approval, run_id=state["run_id"], scope_ref=state["scope_ref"],
+                             reason=decision["choice"])
+        return {**rejected, "step_feedback": decision_feedback(proposal, decision), "computer_approval": None}
 
     # --- Kế hoạch (Spec 042, plan & execute) ---
 

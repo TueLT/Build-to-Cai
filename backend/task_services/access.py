@@ -1,5 +1,6 @@
 """Mục nào của app người gọi dùng được (Spec 140 §11, PR 8b): một lần gọi `GET /me/access` thay cho các lần gọi thử trả
-403 mỗi khi mở app (Quản trị, Tickets, Model, Khóa API, phần quản trị Kết nối, Dữ liệu) — console không còn lỗi, bớt 5–8 request.
+403 mỗi khi mở app (Quản trị, Tickets, Model, Khóa API, phần quản trị Kết nối, Dữ liệu, Mạng máy tính) — console không
+còn lỗi, bớt 5–8 request.
 
 - Mỗi cờ gọi đúng đường kiểm quyền của route nó đại diện (probe `can_*` của chính service đó), nên cờ không lệch khỏi route;
   mọi decision vẫn được audit như khi gọi route.
@@ -7,6 +8,7 @@
   cùng quyền `admin.view` với dashboard nên dùng cờ `admin`.
 """
 from task_services.admin import AdminServices
+from task_services.computer import ComputerServices
 from task_services.connectors import ConnectorServices
 from task_services.data_rights import DataRightsServices
 from task_services.model_settings import ModelSettingsServices
@@ -28,4 +30,5 @@ class AccessServices:
             "provider_keys": ProviderKeyServices(self.services).can_list(caller),
             "connectors_admin": ConnectorServices(self.services).can_list(caller),
             "data_export": DataRightsServices(self.services).can_export(caller),
+            "computer_policy": ComputerServices(self.services).can_manage_policy(caller),
         }

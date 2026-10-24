@@ -20,7 +20,7 @@ import threading
 import time
 from collections.abc import Callable, Mapping
 from contextlib import nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -42,12 +42,13 @@ from runtime_config import (
     DEFAULT_CONTEXT_CHILD_EVIDENCE_CHARS, DEFAULT_CONTEXT_CLEAR_TRIGGER_CHARS, DEFAULT_CONTEXT_KEEP_TOOL_RESULTS,
     reasoning_summary_max_chars, reasoning_summary_mode, model_protocol, DEFAULT_MODEL_PROTOCOL,
     upload_table_preview_rows, RetrievalSettings, retrieval_settings, ProviderRetrySettings, provider_retry_settings,
-    history_compaction_enabled,
+    history_compaction_enabled, AgentLimitCeilings, agent_limit_ceilings_from_env,
 )
 
 from agents.effective import agent_model_binding, effective_registry
 from agents.catalog import effective_tools
 from agents.registry import AgentRegistry, UnknownModelRef, fallback_chain
+from agents.run_limits import agent_run_limits, widened_tree
 from agents.snapshot import GRAPH_VERSION, RuntimeSnapshot, SnapshotAgentRegistry
 from persistence.run_configs import (
     GraphVersionRetired, MissingRunConfiguration, PgPinnedRunStore, PgTreeBudget, load_snapshot,
@@ -85,11 +86,15 @@ from harness.runtime.sandbox.docker_backend import DockerExecBackend
 from harness.runtime.sandbox.exec_runtime import SandboxExecRuntime
 from harness.runtime.sandbox.openai_backend import OpenAICodeInterpreterBackend
 from harness.runtime.conversation_files import ConversationFilesContextModel, ConversationFilesTool
+from harness.runtime.computer_tool import ComputerToolPort
+from computer.executor import ComputerExecutor
+from computer.service import IMAGE_REF_PREFIX, ComputerSessions
+from computer.settings import computer_settings
 from harness.runtime.skills import SkillLoader
 from persistence.blobs import default_blob_store
 from harness.runtime.sandbox.exec_runtime import SandboxExecRuntime, SkillSandbox
 from harness.runtime.types import (
-    NOTIFY_TOOL_ID, PLATFORM_QUERY_TOOL_IDS, ROUTINE_LIST_TOOL_ID, ROUTINE_WRITE_TOOL_IDS, TEMPLATE_UPDATE_TOOL_ID,
+    COMPUTER_TOOL_IDS, NOTIFY_TOOL_ID, PLATFORM_QUERY_TOOL_IDS, ROUTINE_LIST_TOOL_ID, ROUTINE_WRITE_TOOL_IDS, TEMPLATE_UPDATE_TOOL_ID,
 )
 from task_services.agent_routines import NotifyToolPort, RoutineToolPort, routine_effect_caller
 from task_services.ticket_tools import TicketToolPort, template_update_effect_caller
@@ -314,6 +319,8 @@ class RunnerSettings:
     tree_max_seconds: int = DEFAULT_RUN_TREE_MAX_SECONDS
     tree_reserve_steps: int = DEFAULT_RUN_TREE_RESERVE_STEPS
     tree_reserve_tokens: int = DEFAULT_RUN_TREE_RESERVE_TOKENS
+    # Spec 170 §13: trần platform cho `budget` của agent và trần mặc định của agent có tool máy tính.
+    agent_limits: AgentLimitCeilings = field(default_factory=AgentLimitCeilings)
     # Spec 041: trọng số token vào đã cache trong ngân sách; context gọn (kết quả tool giữ nguyên, trích evidence con).
     cached_input_weight: float = DEFAULT_BUDGET_CACHED_INPUT_WEIGHT
     context_keep_tool_results: int = DEFAULT_CONTEXT_KEEP_TOOL_RESULTS
@@ -376,6 +383,7 @@ class RunnerSettings:
             tree_max_seconds=tree_max_seconds,
             tree_reserve_steps=reserve_steps,
             tree_reserve_tokens=reserve_tokens,
+            agent_limits=agent_limit_ceilings_from_env(),
             cached_input_weight=cached_input_weight(),
             context_keep_tool_results=keep_results,
             context_child_evidence_chars=child_chars,
@@ -567,7 +575,10 @@ def history_summarizer(settings: "RunnerSettings", provider_client: Any, transie
     `max_retries=0` của model port (retry trong lượt theo Spec 051). Model scripted (không client) hoặc catalog thiếu mục →
     (None, None): tóm tắt lỗi → history đầy đủ tới trần thật của model. Trả kèm trần input của model tóm tắt (chia lần
     gọi)."""
-    from harness.coordination.history_summarizer import HISTORY_SUMMARIZER_MODEL_REF, OpenAIHistorySummarizer
+    from harness.coordination.history_summarizer import (
+        HISTORY_SUMMARIZER_MODEL_REF,
+        OpenAIHistorySummarizer,
+    )
     if provider_client is None:
         return None, None
     try:
@@ -817,6 +828,13 @@ def file_reader(guard, attachments: PgRunAttachments) -> FileReader:
     return FileReader(attachments, permits=permits, max_chars=McpSettings.from_env().max_output_chars)
 
 
+def computer_tool_port(engine, guard, files: ConversationFilesTool) -> ComputerToolPort:
+    """Built-in `browser`/`computer` (Spec 170–172): phiên theo (org, agent, requester, loại), backend theo
+    `CAI_COMPUTER_*_BACKEND`; cấu hình sai thì worker không khởi động (fail fast)."""
+    sessions = ComputerSessions(engine, settings=computer_settings())
+    return ComputerToolPort(engine, guard, ComputerExecutor(sessions), files=files)
+
+
 def conversation_files_port(engine, services, guard, store: PgSandboxStore,
                             config: SandboxSettings) -> ConversationFilesTool:
     """Built-in `files_list`/`files_read`/`files_save` (Spec 031 §1, tách theo Spec 063; Project Lead 08/10/2026 Q9,
@@ -902,20 +920,17 @@ def run_activity(engine, settings: RunnerSettings, *, tree_budget: int | None = 
 
 def tree_limits(settings: RunnerSettings, snapshot: RuntimeSnapshot) -> TreeLimits:
     """Ngân sách cây của run (Spec 036): giá trị org đã pin trong snapshot, thiếu thì env của worker; phần dự trữ cho run
-    gốc lấy từ env (không pin)."""
-    return TreeLimits(steps=snapshot.tree_max_model_steps or settings.tree_max_model_steps,
-                      tokens=snapshot.tree_max_tokens or settings.tree_max_tokens,
-                      seconds=snapshot.tree_max_seconds or settings.tree_max_seconds,
-                      reserve_steps=settings.tree_reserve_steps, reserve_tokens=settings.tree_reserve_tokens,
-                      cached_input_weight=settings.cached_input_weight)
-
-
-def agent_run_limits(config, steps: int, tokens: int) -> tuple[int, int]:
-    """Trần một run của agent (Spec 036): min(env/org đã pin, `budget` Template của agent)."""
-    budget = getattr(config, "budget", None)
-    if budget is None:
-        return steps, tokens
-    return (min(steps, budget.max_model_steps or steps), min(tokens, budget.max_tokens or tokens))
+    gốc lấy từ env (không pin). Template có agent chạy dài hơn trần chung (agent máy tính, `budget` nâng trần) thì cây nới
+    theo agent rộng nhất (Spec 170 §13)."""
+    steps, tokens, seconds = widened_tree(
+        snapshot.agents, steps=snapshot.tree_max_model_steps or settings.tree_max_model_steps,
+        tokens=snapshot.tree_max_tokens or settings.tree_max_tokens,
+        seconds=snapshot.tree_max_seconds or settings.tree_max_seconds,
+        run_steps=snapshot.max_model_steps or settings.max_model_steps, run_tokens=snapshot.max_tokens or settings.max_tokens,
+        reserve_steps=settings.tree_reserve_steps, reserve_tokens=settings.tree_reserve_tokens,
+        ceilings=settings.agent_limits)
+    return TreeLimits(steps=steps, tokens=tokens, seconds=seconds, reserve_steps=settings.tree_reserve_steps,
+                      reserve_tokens=settings.tree_reserve_tokens, cached_input_weight=settings.cached_input_weight)
 
 
 def provider_router(settings: RunnerSettings, provider_client: Any, tracer: AnyTracer = NOOP_TRACER,
@@ -1020,6 +1035,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
     # Spec 031 §2: backend docker — `sandbox_run` chạy như tool call thường; backend hosted thì None.
     sandbox_exec_port = sandbox_exec_runtime(guard, sandbox_config, run_files, trace=tracer.record_step)
     conversation_files_tool = conversation_files_port(engine, services, guard, run_files, sandbox_config)
+    # Spec 170–172: máy tính của agent (trình duyệt/desktop theo requester); phiên mở khi agent bind tool gọi lần đầu.
+    computer_port = computer_tool_port(engine, guard, conversation_files_tool)
     effect_catalog = PgEffectCatalog(engine, tool_permits=tool_effect_permits(engine, guard))
     approvals = PgApprovalStore(engine)
     previewer = tool_effect_previewer(engine, guard)
@@ -1095,10 +1112,13 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
             raise MissingRunConfiguration("snapshot không pin Template version; cần tạo request mới")
         registry = SnapshotAgentRegistry(snapshot)
         # Ngân sách (lượt model, token, thời gian) và tóm tắt suy nghĩ: giá trị org đã pin (Spec 033, 036), thiếu thì env
-        # của worker; Template có thể hạ trần một run theo agent (`budget`).
+        # của worker; trần một run theo agent: `budget` của Template, agent máy tính dùng trần máy tính (Spec 170 §13).
         steps = snapshot.max_model_steps or settings.max_model_steps
         run_tokens = snapshot.max_tokens or settings.max_tokens
-        recursion_limit = recursion_limit_for(steps)
+        # Recursion limit theo agent chạy dài nhất của snapshot, để budget lượt của agent máy tính chặn trước LangGraph.
+        recursion_limit = recursion_limit_for(max(
+            (agent_run_limits(agent, steps, run_tokens, settings.agent_limits)[0] for agent in snapshot.agents),
+            default=steps))
         limits = tree_limits(settings, snapshot)
         tree_budget = PgTreeBudget(engine, limits)
         if limits == default_limits:
@@ -1120,7 +1140,9 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
                 **({"sandbox": sandbox} if sandbox is not None else {}),
                 **({"sandbox_exec": True} if sandbox_exec_port is not None else {}),
                 **({"reasoning_summary": reasoning_mode} if reasoning_mode != "off" else {}),
-                attachment_content=attachments.content, **({"protocol": protocol} if protocol != "decision" else {}))
+                attachment_content=lambda file_id: computer_port.image(file_id) if file_id.startswith(
+                    IMAGE_REF_PREFIX) else attachments.content(file_id),
+                **({"protocol": protocol} if protocol != "decision" else {}))
         # Ranh giới của bước dựng context: audit của mọi kiểm quyền trong lượt ghi một transaction rồi mới gọi port.
         model = ContextBuildBoundary(model)
         # Spec 050: handle nguồn của hội thoại gán theo lô ngay trước port (context đã đủ, đã qua kiểm quyền).
@@ -1202,7 +1224,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
             knowledge_tools = KNOWLEDGE_TOOL_IDS.intersection(bound)
             files_tools = FILES_TOOL_IDS.intersection(bound)
             knowledge = traced(sources.knowledge_port(config.agent_id)) if knowledge_tools else None
-            agent_steps, agent_tokens = agent_run_limits(config, steps, run_tokens)
+            agent_steps, agent_tokens = agent_run_limits(config, steps, run_tokens, settings.agent_limits)
             return tracer.wrap_graph(build_agent_graph(
                 model=model, checkpointer=checkpointer, effect=effect, effect_catalog=effect_catalog,
                 evidence_rules=evidence_rules, context_loader=context_loader, max_model_steps=agent_steps,
@@ -1221,6 +1243,9 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
                 # Spec 063 §3 (C4, C5): routine của requester và thông báo chuông cho requester.
                 routines=traced(routine_tools, tool_id=ROUTINE_LIST_TOOL_ID) if ROUTINE_LIST_TOOL_ID in bound else None,
                 notify=notify_port if NOTIFY_TOOL_ID in bound else None,
+                computer=traced(computer_port, tool_id=lambda request: request.tool)
+                if COMPUTER_TOOL_IDS.intersection(bound) else None,
+                computer_tools=COMPUTER_TOOL_IDS.intersection(bound),
                 ticket_tools=traced(ticket_tools, tool_id=lambda request: request.tool)
                 if PLATFORM_QUERY_TOOL_IDS.intersection(bound) else None,
                 ticket_tool_ids=PLATFORM_QUERY_TOOL_IDS.intersection(bound),
@@ -1415,6 +1440,8 @@ def main() -> None:
     elif settings.model_provider == "openai" and sandbox_cfg is not None and sandbox_cfg.enabled:
         cleaner = sandbox_cleaner(engine, sandbox_cfg, OpenAI(api_key=_required("OPENAI_API_KEY")))
     blob_gc = BlobGarbageCollector(engine)
+    # Spec 170 §2: phiên máy tính rảnh/quá tuổi/kẹt kết thúc (lưu hồ sơ), lease của run đã dừng nhả, trace cũ được dọn.
+    computer_sessions = ComputerSessions(engine, settings=computer_settings())
     blob_store = default_blob_store()
     # Spec 113 §2: hạn tải bản xuất sai thì dừng worker ngay.
     org_export_retention_days()
@@ -1466,6 +1493,9 @@ def main() -> None:
                     removed = run_stage("sandbox cleanup", cleaner.run_once, 0)
                     if removed:
                         logger.info("dọn sandbox: đã xóa %s container/file trên provider", removed)
+                ended = run_stage("computer sweep", computer_sessions.sweep, 0)
+                if ended:
+                    logger.info("máy tính của agent: đã kết thúc %s phiên rảnh/quá tuổi", ended)
                 # Spec 064: blob mồ côi (không dòng nào trỏ tới, cũ hơn thời gian chờ) — cùng nhịp với dọn sandbox.
                 removed = run_stage("blob gc", blob_gc.run_once, 0)
                 if removed:

@@ -4,7 +4,7 @@ Responses (`shapes.ProviderResponse`).
 
 Quy đổi input: `instructions` → message `system` đầu; message `developer` (chỉ dẫn bước) → text `<system-reminder>` trong
 lượt user (chat template của nhiều model mở chỉ nhận system ở đầu); `function_call` → `tool_calls` của assistant,
-`function_call_output` → message `tool`; reasoning và `item_reference` bị bỏ. Message user liền nhau được gộp (template
+`function_call_output` → message `tool` (ảnh chụp của tool máy tính → message user ngay sau); reasoning và `item_reference` bị bỏ. Message user liền nhau được gộp (template
 đòi luân phiên user/assistant). Tham số server không nhận (400/422 nêu tên tham số: `stream_options`, `strict`,
 `tool_choice`, `parallel_tool_calls`, `reasoning_effort`, `response_format`, ảnh) được tắt theo model rồi gửi lại.
 """
@@ -73,11 +73,22 @@ def _join(left: Any, right: Any) -> Any:
 
 def to_messages(instructions: str | None, items: list[Mapping[str, Any]], *, images: bool = True) -> list[dict[str, Any]]:
     messages: list[dict[str, Any]] = [{"role": "system", "content": instructions}] if instructions else []
+    # Spec 170 §7: message `tool` chỉ mang chữ (server tương thích chỉ nhận chuỗi); ảnh chụp của kết quả tool máy tính
+    # đi trong một message user ngay sau dãy message `tool` của lô.
+    shots: list[dict[str, Any]] = []
+
+    def flush() -> None:
+        if shots:
+            messages.append({"role": "user", "content": _content(list(shots), images)})
+            shots.clear()
+
     for item in items:
         kind = item.get("type")
         role = item.get("role")
         if kind in ("item_reference", "reasoning", "anthropic_block"):
             continue
+        if kind != "function_call_output":
+            flush()
         if kind == "function_call":
             call = {"id": str(item.get("call_id") or ""), "type": "function",
                     "function": {"name": str(item.get("name") or ""), "arguments": str(item.get("arguments") or "{}")}}
@@ -88,7 +99,14 @@ def to_messages(instructions: str | None, items: list[Mapping[str, Any]], *, ima
             continue
         if kind == "function_call_output":
             output = item.get("output")
-            messages.append({"role": "tool", "tool_call_id": str(item.get("call_id") or ""),
+            call_id = str(item.get("call_id") or "")
+            if isinstance(output, list):
+                text = "\n\n".join(str(part.get("text") or "") for part in output if part.get("type") == "input_text")
+                pictures = [part for part in output if part.get("type") == "input_image"]
+                if pictures:
+                    shots.extend([{"type": "input_text", "text": f"Ảnh của kết quả {call_id}:"}, *pictures])
+                output = text or "{}"
+            messages.append({"role": "tool", "tool_call_id": call_id,
                              "content": output if isinstance(output, str) else json.dumps(output, ensure_ascii=False)})
             continue
         if role in ("developer", "system"):
@@ -109,6 +127,7 @@ def to_messages(instructions: str | None, items: list[Mapping[str, Any]], *, ima
             messages[-1]["content"] = _join(messages[-1]["content"], content)
         else:
             messages.append({"role": role, "content": content})
+    flush()
     return messages
 
 

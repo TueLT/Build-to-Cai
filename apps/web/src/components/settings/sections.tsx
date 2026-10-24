@@ -1,5 +1,5 @@
 import { lazy, type ReactNode } from 'react';
-import { Bell, ChartColumn, Cpu, Database, KeyRound, ListChecks, MessageSquare, MonitorSmartphone, Plug, SlidersHorizontal, UserRound, type IconNode } from 'lucide';
+import { Bell, ChartColumn, Cpu, Database, Globe, KeyRound, ListChecks, MessageSquare, Monitor, MonitorSmartphone, Plug, SlidersHorizontal, UserRound, type IconNode } from 'lucide';
 import { useAccessFlag } from '../../api/useAccess';
 import { useAccount } from './accountContext';
 
@@ -9,6 +9,9 @@ const settingsView = () => import('../workspace/SettingsView');
 const ProfileSettings = lazy(() => import('./ProfileSettings').then((m) => ({ default: m.ProfileSettings })));
 const PreferencesSettings = lazy(() => import('./PreferencesSettings').then((m) => ({ default: m.PreferencesSettings })));
 const NotificationSettings = lazy(() => import('./NotificationSettings').then((m) => ({ default: m.NotificationSettings })));
+const ComputerSettings = lazy(() => import('./ComputerSettings').then((m) => ({ default: m.ComputerSettings })));
+const ComputerPolicySettings = lazy(() => import('./ComputerPolicySettings')
+  .then((m) => ({ default: m.ComputerPolicySettings })));
 const ConnectionsView = lazy(() => import('../workspace/ConnectionsView').then((m) => ({ default: m.ConnectionsView })));
 const ApprovalModeSettings = lazy(() => settingsView().then((m) => ({ default: m.ApprovalModeSettings })));
 const ChatAppearanceSettings = lazy(() => settingsView().then((m) => ({ default: m.ChatAppearanceSettings })));
@@ -43,6 +46,7 @@ function useProviderKeysAccess(devUser: string) { return useAccessFlag(devUser, 
 /** Chi phí và hạn mức: cùng quyền `admin.view` với dashboard Quản trị. */
 function useUsageAccess(devUser: string) { return useAccessFlag(devUser, 'admin'); }
 function useDataSettingsAccess(devUser: string) { return useAccessFlag(devUser, 'data_export'); }
+function useComputerPolicyAccess(devUser: string) { return useAccessFlag(devUser, 'computer_policy'); }
 
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   { id: 'profile', path: 'profile', group: 'personal', icon: UserRound, render: () => <ProfileSettings /> },
@@ -51,6 +55,9 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   // Kết nối luôn hiện (Spec 032: phần "Tài khoản của bạn" cho mọi member; phần quản trị tự ẩn khi GET /connectors 403).
   { id: 'connectors', path: 'connectors', group: 'personal', icon: Plug,
     render: ({ devUser }) => <ConnectionsView devUser={devUser} /> },
+  // Spec 171 §4: máy tính của agent của chính người dùng — máy đang chạy, mật khẩu đã lưu, đặt lại.
+  { id: 'computer', path: 'computer', group: 'personal', icon: Monitor,
+    render: ({ devUser }) => <ComputerSettings devUser={devUser} /> },
   { id: 'approval', path: 'approval', group: 'personal', icon: ListChecks, render: () => <ApprovalModeSettings /> },
   { id: 'appearance', path: 'appearance', group: 'personal', icon: MessageSquare, render: () => <ChatAppearanceSettings /> },
   // Spec 112 §4: phiên đăng nhập chỉ có với đăng nhập Google (người mẫu không có dòng phiên).
@@ -62,6 +69,9 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   // Spec 121: khóa API riêng của tổ chức, chỉ khi GET /settings/provider-keys trả 200 (`connector.manage` ở org gốc).
   { id: 'providers', path: 'providers', group: 'org', icon: KeyRound,
     render: ({ devUser }) => <ProviderKeySettings devUser={devUser} />, useVisible: useProviderKeysAccess },
+  // Spec 172 §4: chính sách mạng và quản lý máy tính của agent trong org, chỉ khi GET /computer/policy không trả 403 (admin).
+  { id: 'computerPolicy', path: 'computer-network', group: 'org', icon: Globe,
+    render: ({ devUser }) => <ComputerPolicySettings devUser={devUser} />, useVisible: useComputerPolicyAccess },
   // Spec 122: chi phí model và hạn mức tháng, chỉ khi GET /settings/usage trả 200 (`admin.view`).
   { id: 'usage', path: 'usage', group: 'org', icon: ChartColumn,
     render: ({ devUser }) => <UsageSettings devUser={devUser} />, useVisible: useUsageAccess },

@@ -20,6 +20,7 @@ ROUTES = {
     "provider_keys": "/api/v1/settings/provider-keys",
     "connectors_admin": "/api/v1/connectors",
     "data_export": "/api/v1/org/exports",
+    "computer_policy": "/api/v1/computer/policy",
 }
 
 
@@ -49,7 +50,7 @@ def test_admin_va_member_khong_role(sample):
     # Member không role: không mục quản trị nào, và không lỗi (cờ false thay vì 403).
     assert client.get(URL, headers=headers(NO_ROLE)).json() == {
         "admin": False, "tickets": False, "model_settings": False, "provider_keys": False, "connectors_admin": False,
-        "data_export": False,
+        "data_export": False, "computer_policy": False,
     }
 
 
