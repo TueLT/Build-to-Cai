@@ -171,6 +171,15 @@ describe('RoomParts — xem riêng trước (Q10.4)', () => {
     expect(screen.getByTestId('withheld-answer')).toHaveTextContent('đã trả lời riêng cho Trưởng vận hành kho');
     expect(screen.queryByTestId('private-answer')).toBeNull();
   });
+
+  it('Spec 140 §8e: chữ của dòng ẩn lấy từ catalog của web theo lý do (theo ngôn ngữ người xem), không từ server', () => {
+    const hidden = message({ message_id: 'msg:run-1:final', kind: 'result', visibility: 'private', withheld: true,
+      withheld_reason: 'private', requester_ref: MANAGER, text: 'SERVER TEXT' });
+    roomView({ history: [USER_MESSAGE, hidden], requests: [REQUEST] }, REVIEWER);
+    const block = screen.getByTestId('withheld-answer');
+    expect(block).toHaveTextContent(/đã trả lời riêng cho .+\.$/);
+    expect(block).not.toHaveTextContent('SERVER TEXT');
+  });
 });
 
 describe('ConversationView — tin bị ẩn vì thiếu quyền nguồn, chờ quyền', () => {
@@ -181,6 +190,7 @@ describe('ConversationView — tin bị ẩn vì thiếu quyền nguồn, chờ 
     roomView({ history: [USER_MESSAGE, hidden], requests: [REQUEST], onRequestAccessTicket }, REVIEWER);
     const block = screen.getByTestId('withheld-answer');
     expect(block).toHaveAttribute('data-reason', 'access');
+    expect(block).toHaveTextContent('Nhờ quản trị viên của tổ chức cấp quyền đọc nguồn đó để xem.');
     fireEvent.click(within(block).getByRole('button', { name: 'Gửi ticket xin quyền' }));
     expect(onRequestAccessTicket).toHaveBeenCalledWith(expect.objectContaining({ type: 'access' }));
   });

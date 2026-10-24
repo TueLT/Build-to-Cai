@@ -30,7 +30,9 @@ class SourceRef(_Model):
     # "sandbox": một lần chạy code trong sandbox của model (Spec 024 §4), phân tích thăm dò trên file của run.
     # "file": file người dùng tải lên hội thoại (Spec 026), `file:<file_id>`; dữ liệu người dùng cung cấp.
     # "memory": một revision của kho memory của agent (F16), `memory:<path>@<revision>`; agent tự ghi.
-    provider: Literal["sharepoint", "google", "fixture", "mcp", "sandbox", "file", "memory"]
+    # "computer": trang/màn hình máy tính của agent lúc một hành động (Spec 170), `browser:|computer:<action_id>`;
+    # nội dung web là dữ liệu không tin cậy.
+    provider: Literal["sharepoint", "google", "fixture", "mcp", "sandbox", "file", "memory", "computer"]
     locator: str | dict[str, str]
     source_version: str
     content_hash: str
@@ -121,7 +123,9 @@ class ToolCallError(_Model):
                   # Spec 068 §8.1: `artifact_render artifact_key` không có thẻ Template đó (hoặc requester không thấy theo roles).
                   "artifact_not_found",
                   # Spec 130 §9.4: server báo lệnh ghi đã gửi mà không rõ kết quả (effect thành `unconfirmed`).
-                  "outcome_unknown"]
+                  "outcome_unknown",
+                  # Spec 111 §6: URL của đối số `url_args` chưa có trong tin requester/dữ liệu đã đọc (không gọi server).
+                  "url_not_seen"]
     message: str
 
 
@@ -159,6 +163,11 @@ class ToolCallResult(_Model):
     # Spec 052 B2: kết quả tái dùng trong cùng request (không gọi lại server) — `call_id` của lời gọi gốc (cùng source_id,
     # content_hash); None = lời gọi thật.
     reused_from_call: str | None = None
+    # Spec 170 §7: ảnh của kết quả (tool `browser`/`computer`) dạng tham chiếu `cimg:<action_id>` (ảnh trong kho blob của
+    # org); port model đọc byte lúc gửi. Rỗng thì không có trong JSON (kết quả tool khác giữ nguyên byte cho prompt cache).
+    images: list[str] = Field(default_factory=list, exclude_if=lambda value: not value)
+    # Spec 170 §5: tab và thay đổi (`tab_opened`, `download_*`) của trình duyệt sau lời gọi `browser`; None với tool khác.
+    browser_state: dict[str, Any] | None = Field(default=None, exclude_if=lambda value: value is None)
     # Spec 137: tài khoản connector cần kết nối (chỉ ở kết quả lỗi của tool MCP); None ở mọi kết quả khác.
     connection_needed: ConnectionNeeded | None = None
 
@@ -306,6 +315,9 @@ class StepApprovalPayload(_Model):
     agent_id: str
     action: dict[str, Any] | None = None
     corpus_refs: list[str] = []
+    # Spec 171–172: thẻ của máy tính (hành động cần duyệt, đăng nhập, giao bước): kind, action_id (ảnh trang), URL,
+    # domain, phần tử đích, khung đỏ, dấu vân tay để chạy đúng hành động đã duyệt. None với bước khác (JSON không đổi).
+    computer: dict[str, Any] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 # --- Kế hoạch (Spec 042, plan & execute) ---
@@ -753,6 +765,18 @@ class SandboxQuery(_Model):
                       description="Code Python (stdout/stderr quay về; file ghi vào /work thành file của run)")
 
 
+class ComputerQuery(_Model):
+    """Một hành động của tool `browser` / `computer` (Spec 170 §5–§6): `member` như toolset của Anthropic, `args` theo
+    member (executor kiểm). Function `browser_<member>` / `computer_<member>` (hoặc tool computer gốc của provider) đều
+    thành query này."""
+
+    member: str = Field(pattern=r"^[a-z][a-z_]{1,40}$")
+    args: dict[str, Any] = {}
+    # Spec 172 §2: kiểm an toàn của provider (OpenAI `pending_safety_checks`) do port model gắn từ response — model
+    # không đặt được (function chỉ mang `args`); không rỗng thì hành động luôn chờ người duyệt.
+    provider_checks: list[dict[str, str | None]] = Field(default=[], max_length=10)
+
+
 # Spec 068 §7: số liệu của thẻ lấy thẳng từ kết quả tool (không phải số model gõ lại vào HTML) để "Làm mới" gọi lại tool.
 ARTIFACT_DATA_KEY = r"^[a-z][a-z0-9_]{0,31}$"
 ARTIFACT_MAX_SOURCES = 8
@@ -928,6 +952,10 @@ ROUTINE_LIST_TOOL_ID = "routine_list"
 ROUTINE_WRITE_TOOL_IDS = frozenset({"routine_create", "routine_update", "routine_delete"})
 # Spec 063 §3 (C5): thông báo chuông cho requester / người tạo routine.
 NOTIFY_TOOL_ID = "notify"
+# Spec 170: máy tính của agent — `browser` (trình duyệt cloud) và `computer` (desktop ảo); member theo toolset.
+BROWSER_TOOL_ID = "browser"
+COMPUTER_TOOL_ID = "computer"
+COMPUTER_TOOL_IDS = frozenset({BROWSER_TOOL_ID, COMPUTER_TOOL_ID})
 # Spec 065: ticket (A01 và trợ lý quản trị) + đọc Template / trace cho trợ lý quản trị; đọc/ghi qua `tool_request` với
 # `platform_query` (đối số theo `PLATFORM_QUERY_MODELS`). `template_update` là effect của platform (luôn người duyệt).
 TICKET_TOOL_IDS = frozenset({"ticket_create", "ticket_list", "ticket_read", "ticket_comment", "ticket_update_status"})
@@ -1049,7 +1077,7 @@ class ToolRequestOutcome(_Model):
                   "skill_load",
                   "routine_list", "notify", "ticket_create", "ticket_list", "ticket_read", "ticket_comment",
                   "ticket_update_status", "template_read", "trace_read", "admin_overview", "run_list",
-                  "approval_list", "connector_status", "audit_search"]
+                  "approval_list", "connector_status", "audit_search", "browser", "computer"]
     metric_query: MetricQuery | None = None
     # `knowledge_search` (query trên corpus indexed) và `knowledge_read` (section_refs của corpus outline).
     knowledge_query: KnowledgeQuery | None = None
@@ -1071,6 +1099,8 @@ class ToolRequestOutcome(_Model):
     notify_query: NotifyQuery | None = None
     # Spec 065: đối số của tool ticket / template_read / trace_read (validate theo `PLATFORM_QUERY_MODELS[tool]`).
     platform_query: dict[str, Any] | None = None
+    # Spec 170: `browser` / `computer` — một hành động trên máy tính của agent.
+    computer_query: ComputerQuery | None = None
 
     @model_validator(mode="after")
     def _query_matches_tool(self) -> "ToolRequestOutcome":
@@ -1081,7 +1111,8 @@ class ToolRequestOutcome(_Model):
                  "files_read": "conversation_files_query", "files_save": "conversation_files_query",
                  "artifact_render": "conversation_files_query",
                  "skill_load": "skill_query", "routine_list": "routine_query", "notify": "notify_query",
-                 **{tool: "platform_query" for tool in PLATFORM_QUERY_TOOL_IDS}}
+                 **{tool: "platform_query" for tool in PLATFORM_QUERY_TOOL_IDS},
+                 **{tool: "computer_query" for tool in COMPUTER_TOOL_IDS}}
         filled = {name for name in set(names.values()) if getattr(self, name) is not None}
         if filled != {names[self.tool]}:
             raise ValueError(f"{self.tool} cần đúng {names[self.tool]}")
@@ -1102,7 +1133,7 @@ class ToolRequestOutcome(_Model):
 ToolIdRef = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
 BUILTIN_TOOL_IDS = frozenset({METRICS_TOOL_ID, *KNOWLEDGE_TOOL_IDS, MEMORY_TOOL_ID, MEETING_TOOL_ID,
                               TEMPLATE_CHANGE_TOOL_ID, "sandbox_run", *FILES_TOOL_IDS, "skill_load",
-                              ROUTINE_LIST_TOOL_ID, NOTIFY_TOOL_ID, *PLATFORM_QUERY_TOOL_IDS})
+                              ROUTINE_LIST_TOOL_ID, NOTIFY_TOOL_ID, *PLATFORM_QUERY_TOOL_IDS, *COMPUTER_TOOL_IDS})
 # Spec 062 (D24): built-in của platform cho skill (progressive disclosure) — mọi agent có skill bind đều có, không khai
 # trong `tools.yaml` của Template (skill bind cho agent đã là binding); thân skill lấy từ snapshot đã pin của run.
 LOAD_SKILL_TOOL_ID = "skill_load"
@@ -1840,6 +1871,9 @@ class ModelContext(_Model):
     # Tên hiển thị của agent khai trong `delegates` mà requester chưa có `agent.execute` (persona test 18/10): chỉ để model
     # nói rõ là thiếu quyền và đề nghị ticket, không gửi như context và không cấp quyền.
     unavailable_delegates: list[str] = []
+    # Spec 140 §8c (ST-3): múi giờ IANA requester đã chọn trong Tùy chọn (None = chưa chọn, dùng múi giờ của org); đối số
+    # timezone của tool (lịch chạy, giờ hẹn) theo múi giờ này. Context Builder (MemberContextModel) thêm trước model call.
+    requester_timezone: str | None = None
     # Spec 019: agent moderator chưa mở tranh luận trong run → được trả `open_debate`; tranh luận đã mở
     # → trạng thái các vòng, đánh giá, tổng hợp và phân xử (dữ liệu, không phải chỉ dẫn).
     debate_option: DebateOption | None = None

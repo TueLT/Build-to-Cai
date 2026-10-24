@@ -3,6 +3,7 @@ import {
   asApiError, getArtifactData, refreshArtifact, type ApiError, type ArtifactDataError, type ArtifactDataView,
 } from '../../../api/client';
 import type { CardData } from './HtmlCard';
+import { clockTime, zonedParts } from '../../../lib/locale';
 
 /**
  * Số liệu làm mới được của thẻ trên workspace (Spec 068 §7). Thẻ có nguồn (`refreshable`) lấy snapshot của người xem
@@ -44,13 +45,14 @@ export function toCardData(view: ArtifactDataView): CardData | null {
   return { values, dataAsOf: view.data_as_of ?? null, errors: view.errors ?? [] };
 }
 
-/** Câu "Số liệu lúc HH:MM ngày DD/MM" theo giờ của máy; mốc không đọc được → null. */
+/** Câu "Số liệu lúc HH:MM ngày DD/MM" theo múi giờ hiển thị (Spec 140 §8c); mốc không đọc được → null. */
 export function dataStamp(asOf: string | null): { time: string; date: string } | null {
   if (!asOf) return null;
   const moment = new Date(asOf);
   if (Number.isNaN(moment.getTime())) return null;
   const pad = (value: number) => String(value).padStart(2, '0');
-  return { time: `${pad(moment.getHours())}:${pad(moment.getMinutes())}`, date: `${pad(moment.getDate())}/${pad(moment.getMonth() + 1)}` };
+  const { day, month } = zonedParts(moment);
+  return { time: clockTime(moment), date: `${pad(day)}/${pad(month)}` };
 }
 
 const EMPTY: ArtifactDataState = { card: null, asOf: null, errors: [], refreshing: false, lockedUntil: null };

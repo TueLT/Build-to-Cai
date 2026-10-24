@@ -1,0 +1,34 @@
+{
+  "source": "Shape from https://developers.openai.com/api/docs/guides/tools-computer-use (read 2026-10-21). Synthetic data, not a recording.",
+  "response": {
+    "id": "resp_fixture_1",
+    "model": "gpt-fixture",
+    "status": "completed",
+    "output": [
+      {"type": "reasoning", "id": "rs_fixture_1", "summary": []},
+      {
+        "type": "computer_call",
+        "id": "cu_fixture_1",
+        "call_id": "call_fixture_1",
+        "status": "completed",
+        "actions": [
+          {"type": "click", "button": "left", "x": 405, "y": 157},
+          {"type": "type", "text": "Báo cáo tuần"},
+          {"type": "keypress", "keys": ["CTRL", "S"]}
+        ],
+        "pending_safety_checks": [
+          {"id": "cu_sc_1", "code": "irrelevant_domain", "message": "The current domain is not related to the task."}
+        ]
+      }
+    ]
+  },
+  "final": {
+    "id": "resp_fixture_2",
+    "model": "gpt-fixture",
+    "status": "completed",
+    "output": [
+      {"type": "function_call", "call_id": "call_fixture_2", "name": "final_answer",
+       "arguments": "{\"summary\": \"Đã lưu báo cáo tuần.\", \"report\": null}"}
+    ]
+  }
+}

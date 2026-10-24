@@ -23,6 +23,7 @@ READ_ROUTES = [
     # File tải lên hội thoại (Spec 026).
     ("get", "/api/v1/conversations/{conversation_id}/files"),
     ("get", "/api/v1/files/{file_id}/content"),
+    ("get", "/api/v1/files/{file_id}/preview"),
     ("get", "/api/v1/approvals/{proposal_id}"),
     ("get", "/api/v1/approvals/{proposal_id}/effect"),
     ("get", "/api/v1/notifications"),
@@ -127,6 +128,8 @@ READ_ROUTES = [
     # Spec 140 §6 (AG-4): agent ẩn khỏi thanh bên của chính mình.
     ("get", "/api/v1/hidden-agents"),
     ("put", "/api/v1/hidden-agents"),
+    # Spec 140 PR 8b: mục dùng được của chính người dùng.
+    ("get", "/api/v1/me/access"),
     # Spec 054 §1: chế độ duyệt của chính người dùng.
     ("get", "/api/v1/me/preferences"),
     ("put", "/api/v1/me/preferences"),
@@ -167,6 +170,25 @@ READ_ROUTES = [
     # 429), không cần Idempotency-Key.
     ("get", "/api/v1/me/artifacts/{ref}/data"),
     ("post", "/api/v1/me/artifacts/{ref}/refresh"),
+    # Máy tính của agent (Spec 171 §6, Spec 172 §4): thao tác theo trạng thái (tiếp quản khi đã tiếp quản, kết thúc/đặt lại
+    # máy đã dừng không đổi gì), vé live view và đăng nhập riêng không lặp lại được (giá trị chỉ trong body), chính sách
+    # mạng ghi đè theo expected_version — không cần Idempotency-Key.
+    ("get", "/api/v1/computer/sessions"),
+    ("get", "/api/v1/computer/sessions/{session_id}"),
+    ("post", "/api/v1/computer/sessions/{session_id}/control"),
+    ("post", "/api/v1/computer/sessions/{session_id}/end"),
+    ("get", "/api/v1/computer/sessions/{session_id}/actions"),
+    ("get", "/api/v1/computer/actions/{action_id}/screenshot"),
+    ("post", "/api/v1/computer/sessions/{session_id}/live-ticket"),
+    ("post", "/api/v1/computer/sessions/{session_id}/sign-in/fields"),
+    ("post", "/api/v1/computer/sessions/{session_id}/sign-in"),
+    ("post", "/api/v1/computer/sessions/{session_id}/sign-in/saved"),
+    ("get", "/api/v1/computer/saved-logins"),
+    ("delete", "/api/v1/computer/saved-logins/{login_id}"),
+    ("post", "/api/v1/computer/agents/{agent_id}/reset"),
+    ("get", "/api/v1/computer/policy"),
+    ("put", "/api/v1/computer/policy"),
+    ("post", "/api/v1/computer/admin/reset"),
 ]
 
 # (method, path template, request path, json body)

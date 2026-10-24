@@ -1,0 +1,5 @@
+tools:
+  # Trình duyệt của platform (Spec 170): built-in, không connector. Backend theo deployment (CAI_COMPUTER_BROWSER_BACKEND);
+  # agent nào có trình duyệt do `tools` của agent quyết định.
+  - tool_id: browser
+    description: Trình duyệt riêng của agent để làm việc trên các trang không có API

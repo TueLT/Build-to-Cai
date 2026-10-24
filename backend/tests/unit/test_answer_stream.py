@@ -136,11 +136,13 @@ def test_openai_port_streams_final_summary_with_same_schema_and_validates_result
     assert responses.parse_calls == [] and responses.stream_calls[0]["text_format"].__name__ == "_Decision"
 
 
-def test_openai_port_without_sink_uses_parse_and_non_final_emits_nothing(registry):  # noqa: F811
+def test_openai_port_without_sink_still_streams_and_non_final_emits_nothing(registry):  # noqa: F811
+    # Spec 125 §2: mọi lượt OpenAI đi qua stream (timeout là khoảng lặng giữa hai event, không phải cả lời gọi).
     parsed = decision(outcome_kind="human_request", wait_reason="input", summary="Kho nào?")
     responses = FakeStreamingResponses(parsed, parsed.model_dump_json())
     assert openai_port(registry, responses).decide(CONTEXT).outcome_kind == "human_request"
-    assert len(responses.parse_calls) == 1 and responses.stream_calls == []
+    assert responses.parse_calls == [] and len(responses.stream_calls) == 1
+    assert responses.stream_calls[0]["timeout"] == 30
 
     sink = RecordingSink("run-1")
     with answer_sink(sink):

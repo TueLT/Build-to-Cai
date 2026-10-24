@@ -39,30 +39,27 @@ import {
 } from './api/client';
 import { roomConversation } from './components/workspace/RoomParts';
 import { DEV_PERSONAS, sessionPersona } from './api/identities';
-import { DirectoryContext, defaultTargetAgent, readLastTargetAgent, useDirectoryResource } from './api/useDirectory';
+import { DirectoryContext, defaultTargetAgent, hasNoAgentAccess, readLastTargetAgent, useDirectoryResource } from './api/useDirectory';
 import { PinnedAgentsContext, usePinnedAgentsState } from './api/usePinnedAgents';
 import { HiddenAgentsContext, useHiddenAgentsState } from './api/useHiddenAgents';
 import { useMarkConversationRead } from './api/useMarkConversationRead';
 import { ApprovalModeContext, useApprovalModeState } from './api/useApprovalMode';
 import { clearSession, loadSession, saveSession } from './auth/session';
-import { loadOrg, saveOrg } from './auth/orgSelection';
+import { pickOrg, saveOrg } from './auth/orgSelection';
 import { LoginView } from './components/auth/LoginView';
 import { SignupView } from './components/auth/SignupView';
 import { CalendarChainNotice } from './components/auth/CalendarChainNotice';
-import { clearApiResourceCache, useApiResource } from './api/useApiResource';
+import { clearApiResourceCache, readShared, useApiResource } from './api/useApiResource';
 import { useTaskList } from './api/useTaskList';
-import { useConversation } from './api/useConversation';
+import { holdUntilShown, prefetchConversation, useConversation } from './api/useConversation';
 import { listConversations } from './api/client';
+import { conversationSlug, takeBootAuth, takeBootMemberships } from './api/boot';
 import { Sidebar } from './components/workspace/Sidebar';
 import { ShellChrome } from './components/workspace/ShellChrome';
 import { ScrollEdges } from './components/common/ScrollEdges';
-import { IntelligentWorkspaceView } from './components/workspace/intelligent/IntelligentWorkspaceView';
 import { attentionCount } from './components/workspace/intelligent/PlatformWidgets';
-import { InboxView } from './components/workspace/InboxView';
-import { ConversationView } from './components/workspace/ConversationView';
 import { threadIdFromPath, threadPath } from './components/workspace/AgentThreads';
-import { TasksView, type TaskScope } from './components/workspace/TasksView';
-import { ActivityView } from './components/workspace/ActivityView';
+import type { TaskScope } from './components/workspace/TasksView';
 import { ticketNumber, useAdminAccessState, useTicketAccessState } from './components/workspace/accessProbes';
 import { ErrorBoundary, NoAccessPage, NotFoundPage, OfflineBanner } from './components/common/PageStates';
 import { EntityChipsProvider } from './components/workspace/EntityChips';
@@ -71,23 +68,20 @@ import type { TicketDraft } from './components/workspace/TicketsView';
 import { AdminAssistantContext, type AdminAssistant } from './components/workspace/adminAssistant';
 import { AccountContext, type Account } from './components/settings/accountContext';
 import { BrowserNotifier } from './components/workspace/BrowserNotifier';
-import { CommandPalette } from './components/workspace/CommandPalette';
-import { ShortcutsDialog } from './components/workspace/ShortcutsDialog';
+import { WorkspaceDialogs, type WorkspaceDialogsHandle } from './components/workspace/WorkspaceDialogs';
 import { usePaletteItems } from './components/workspace/paletteItems';
 import { useSettingsSections } from './components/settings/sections';
 import { useGlobalHotkeys, type GoTarget } from './lib/hotkeys';
 import { focusMessageWhenReady } from './lib/messageFocus';
 import { setThemePreference, useResolvedTheme } from './lib/theme';
+import { setUserTimeZone } from './lib/locale';
 import { changeLanguage } from './i18n';
 import {
-  AdminOverviewPage, AdminTemplatePage, AdminView, AgentThreadView, HelpView, LibraryCatalogDetail, LibraryTemplateDetail,
-  LibraryView, MembersView, PageFallback, SettingsView, TicketsView,
+  AdminOverviewPage, AdminTemplatePage, AdminView, AgentThreadView, ApprovalPanel, ConversationView, HelpView, InboxView,
+  ActivityView, Inspector, IntelligentWorkspaceView, LibraryCatalogDetail, LibraryTemplateDetail, LibraryView, MembersView,
+  NewTaskModal, navPageFromPath, PageFallback, prefetchCommonPages, SettingsView, TasksView, TicketsView,
 } from './lazyPages';
-import { FeedbackDialog } from './components/workspace/FeedbackDialog';
-import { Inspector } from './components/workspace/Inspector';
 import { PanelResizeHandle, usePanelWidth } from './components/common/PanelResizeHandle';
-import { NewTaskModal } from './components/workspace/NewTaskModal';
-import { ApprovalPanel } from './components/workspace/ApprovalPanel';
 import { TEMPLATE_CHANGE_REQUESTS_UI } from './lib/features';
 
 
@@ -124,24 +118,6 @@ function pathForPage(page: NavPage): string {
   if (page === 'workspace') return WORKSPACE_PATH;
   if (page === 'conversation') return '/conversations/new';
   return `/${page}`;
-}
-
-function navPageFromPath(pathname: string): NavPage {
-  if (pathname.startsWith('/conversations')) return 'conversation';
-  if (pathname.startsWith('/tasks')) return 'tasks';
-  if (pathname.startsWith('/activity')) return 'activity';
-  // Trang Agent đã gộp vào Thành viên; `/agents` cũ chuyển hướng sang `/members`.
-  if (pathname.startsWith('/members') || pathname.startsWith('/agents')) return 'members';
-  if (pathname.startsWith('/overview')) return 'overview';
-  if (pathname.startsWith('/admin')) return 'admin';
-  if (pathname.startsWith('/template')) return 'template';
-  if (pathname.startsWith('/library')) return 'library';
-  // Trang Kết nối nằm trong Cài đặt; `/connections` (URL quay về của OAuth connector) chuyển sang `/settings/connectors`.
-  if (pathname.startsWith('/settings') || pathname.startsWith('/connections')) return 'settings';
-  if (pathname.startsWith('/tickets')) return 'tickets';
-  if (pathname.startsWith('/help')) return 'help';
-  if (pathname.startsWith('/inbox')) return 'inbox';
-  return 'workspace';
 }
 
 /** Trang Quản trị; thông báo "có yêu cầu sửa Template" mở thẳng tab duyệt qua `state.adminTab`. "Sửa trong Template"
@@ -244,8 +220,10 @@ function AppRoutes() {
 
   useEffect(() => {
     const controller = new AbortController();
-    getAuthMe(controller.signal)
+    // Lúc tải trang `api/boot.ts` đã hỏi (không chờ lượt vẽ đầu).
+    (takeBootAuth() ?? getAuthMe(controller.signal))
       .then((me) => {
+        if (controller.signal.aborted) return;
         if (me.auth_method === 'google' && me.principal_id) {
           setSessionAuth('google');
           setGoogle(me);
@@ -350,17 +328,20 @@ function useOrgSelection(principal: string | null, onFallback?: () => void) {
     }
     setState({ principal, ready: false, orgs: [], org: null });
     const controller = new AbortController();
-    getMemberships(principal, controller.signal)
+    (takeBootMemberships(principal) ?? getMemberships(principal, controller.signal))
       .then((page) => {
+        if (controller.signal.aborted) return;
         const items = page.items;
-        const saved = loadOrg(principal);
-        const root = items[0]?.org_id ?? null;
-        const org = saved && items.some((item) => item.org_id === saved) ? saved : root;
+        const { org, root, saved } = pickOrg(principal, items);
         if (saved && org !== saved) {
           saveOrg(principal, null);
           fallback.current?.();
         }
         setCurrentOrg(org && org !== root ? org : null);
+        // Mở thẳng một hội thoại (F5, deep link): đọc nội dung ngay khi biết org, các lần đọc khác lúc vào app chờ nó
+        // (Spec 140 D16).
+        const opened = conversationSlug(window.location.pathname);
+        if (opened && opened !== 'new' && !(saved && org !== saved)) holdUntilShown(prefetchConversation(opened, principal));
         setState({ principal, ready: true, org, orgs: items.map((item) => ({ ...item, current: item.org_id === org })) });
       })
       .catch(() => {
@@ -416,10 +397,7 @@ function WorkspaceApp({
   // Route mới đã commit (trước khi trình duyệt vẽ): view transition chụp ảnh "sau" ngay lúc này.
   useLayoutEffect(() => { notifyRouteCommitted(); }, [location.key]);
   const currentPage = navPageFromPath(location.pathname);
-  // Slug sau "/conversations/": id thật hoặc "new"; không dùng useParams vì Routes nằm cùng cấp.
-  const conversationIdParam = location.pathname.startsWith('/conversations/')
-    ? decodeURIComponent(location.pathname.slice('/conversations/'.length).split('/')[0] ?? '')
-    : null;
+  const conversationIdParam = conversationSlug(location.pathname);
   // Spec 037: `/conversations/<id>/threads/<thread>` mở trao đổi giữa agent (chỉ xem) của hội thoại đó.
   const activeThreadId = threadIdFromPath(location.pathname);
   // URL hiện hành cho callback async: kết quả tải về sau khi URL đã đổi thì bỏ, không mở lại hội thoại cũ.
@@ -442,6 +420,9 @@ function WorkspaceApp({
     toggleSidebarCollapsed();
   }, []);
   const [isNewTaskModalOpen, setIsNewTaskModalOpen] = useState(false);
+  // Hộp giao việc là chunk riêng: dựng từ lần mở đầu tiên, sau đó giữ để hiệu ứng đóng (usePresence) vẫn chạy.
+  const [newTaskModalUsed, setNewTaskModalUsed] = useState(false);
+  useEffect(() => { if (isNewTaskModalOpen) setNewTaskModalUsed(true); }, [isNewTaskModalOpen]);
   const [activeProposalId, setActiveProposalId] = useState<string | null>(null);
   // Inspector cần mount trước rồi mới thêm class "open" ở khung hình sau (để CSS transition
   // chạy từ trạng thái đóng), và giữ mount thêm INSPECTOR_SLIDE_MS sau khi đóng để animation
@@ -501,6 +482,9 @@ function WorkspaceApp({
   useEffect(() => {
     if (accountLocale && !i18n.language.startsWith(accountLocale)) void changeLanguage(accountLocale);
   }, [accountLocale, i18n]);
+  // Spec 140 §8c (ST-3): múi giờ đã chọn ở tài khoản cho mọi ngày giờ của app. Đặt ngay khi vẽ (gán lặp lại vô hại) để
+  // các màn con vẽ cùng lần đã theo múi giờ mới.
+  setUserTimeZone(approvalMode.timezone);
   // Menu "/" trong chat: skill đang bind của agent đích (skill_options của cấu hình), chỉ gọi khi gõ "/".
   const loadAgentSkills = useCallback(
     (agentId: string, signal: AbortSignal) => getAgentConfiguration(agentId, { devUser, signal }).then((config) => {
@@ -512,6 +496,8 @@ function WorkspaceApp({
   );
 
   const stream = useWorkspaceStream(devUser);
+  // Spec 140 D16: các màn hay dùng là chunk riêng; tải trước lúc trình duyệt rảnh sau lần vẽ đầu.
+  useEffect(() => prefetchCommonPages(), []);
   // Tab trình duyệt ẩn: event SSE không làm đọc lại task/thông báo/hội thoại; hiện lại thì đọc bù một lần.
   const liveRevision = useVisibleRevision(stream.revision);
   // Mục "Quản trị" chỉ hiện khi API cho phép (Spec 013 §5): thử GET /admin/overview, 403 thì ẩn.
@@ -567,7 +553,7 @@ function WorkspaceApp({
   );
 
   const conversationsResource = useApiResource(
-    signal => listConversations({ devUser, signal }), [devUser, liveRevision], undefined, `conversations:${devUser}`
+    signal => listConversations({ devUser, signal, first: true }), [devUser, liveRevision], undefined, `conversations:${devUser}`
   );
   // Spec 055: phòng mà người dùng là thành viên (theo role của Template hiện hành).
   const roomsResource = useApiResource(
@@ -584,6 +570,9 @@ function WorkspaceApp({
   const { conversation, targetAgentId, setTargetAgentId, history, outbox, requests, runs,
     sending, error: conversationError, polling, pollExhausted, startPolling, sendMessage } = chat;
   const currentRoom = conversation ? rooms.find((item) => item.conversation_id === conversation.conversation_id) : undefined;
+  // URL là một hội thoại có sẵn mà hội thoại đó chưa mở xong (F5, deep link, mở từ thông báo).
+  const openingConversation = !!conversationIdParam && conversationIdParam !== 'new'
+    && conversation?.conversation_id !== conversationIdParam;
 
   // Đổi trang thì tự đóng Inspector và drawer sidebar mobile.
   const changePage = useCallback((page: NavPage) => {
@@ -685,20 +674,24 @@ function WorkspaceApp({
   // Chỉ tải + mở hội thoại theo id; điều hướng URL do goToConversation/effect đồng bộ bên dưới lo.
   const openConversationById = useCallback(async (id: string) => {
     setNotificationActionError(null);
+    // Nội dung hội thoại đọc song song với danh sách (Spec 140 D16): lượt poll đầu sau khi mở dùng bản này.
+    chat.prefetchConversation(id);
     try {
-      const page = await listConversations({ devUser });
+      // Cùng request với danh sách ở thanh bên khi cả hai đọc lúc vào app (F5, deep link): một lần đọc nặng thay vì hai,
+      // và không đọc lại danh sách sau khi mở (Spec 140 D16, LCP của hội thoại).
+      const page = await readShared(`conversations:${devUser}`, (signal) => listConversations({ devUser, signal, first: true }));
       if (conversationIdParamRef.current !== id) return; // URL đã sang hội thoại khác trong lúc tải
       let item = page.items.find(item => item.conversation_id === id);
       if (!item) {
         // Spec 055: hội thoại phòng không nằm trong danh sách hội thoại riêng.
-        const room = (await listRooms({ devUser })).items.find((entry) => entry.conversation_id === id);
+        const room = (await listRooms({ devUser, first: true })).items.find((entry) => entry.conversation_id === id);
         if (conversationIdParamRef.current !== id) return;
         if (room) item = roomConversation(room, id);
       }
       if (!item) throw new ApiError(404, { message: t('conversation.notFound') });
-      chat.openConversation(item); conversationsResource.reload();
+      chat.openConversation(item);
     } catch (cause) { setNotificationActionError(asApiError(cause)); }
-  }, [devUser, chat.openConversation, conversationsResource.reload, t]);
+  }, [devUser, chat.openConversation, chat.prefetchConversation, t]);
 
   // URL là nguồn sự thật cho hội thoại đang mở: khớp :conversationId với F5/deep link, và đẩy id
   // thật lên URL sau khi sendMessage tạo conversation mới từ "/conversations/new".
@@ -820,7 +813,13 @@ function WorkspaceApp({
   }, [taskDetailResource.reload, tasksResource.reload, reloadNotifications]);
 
   // Prop ổn định cho Sidebar/ShellChrome (React.memo): arrow inline tạo hàm mới mỗi render làm memo vô tác dụng.
-  const conversationItems = conversationsResource.data?.items ?? NO_CONVERSATIONS;
+  // Spec 140 §1: hội thoại mở sẵn cho routine chưa chạy lần nào (routine từ Template bắt đầu tắt) chưa phải hội thoại của
+  // người xem: thanh bên, Trang chính, bảng lệnh không hiện, thẻ "Bắt đầu" không tính; "Mở" ở Hoạt động vẫn mở (đọc theo id).
+  const conversationData = conversationsResource.data;
+  const conversationItems = useMemo(() => {
+    const items = conversationData?.items ?? NO_CONVERSATIONS;
+    return items.some((item) => item.awaiting_routine) ? items.filter((item) => !item.awaiting_routine) : items;
+  }, [conversationData]);
   // Spec 140 §6 (AC-3): đang xem hội thoại thì báo đã đọc tới tin cuối; danh sách còn ghi "chưa đọc" thì tải lại.
   const conversationItemsRef = useRef(conversationItems);
   conversationItemsRef.current = conversationItems;
@@ -860,18 +859,12 @@ function WorkspaceApp({
   }, [devUser, conversationsResource.reload]);
 
   // --- Bảng lệnh và phím tắt (Spec 140 §3; north-star NV-1..NV-3, CV-16) ---
-  const [paletteOpen, setPaletteOpen] = useState(false);
-  const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const openPalette = useCallback(() => { setShortcutsOpen(false); setIsMobileSidebarOpen(false); setPaletteOpen(true); }, []);
-  const closePalette = useCallback(() => setPaletteOpen(false), []);
-  const showShortcuts = useCallback(() => { setPaletteOpen(false); setShortcutsOpen(true); }, []);
+  // Trạng thái mở của bảng lệnh, phím tắt, góp ý nằm trong WorkspaceDialogs: mở/đóng không vẽ lại cả khung app (INP).
+  const dialogs = useRef<WorkspaceDialogsHandle>(null);
+  const openPalette = useCallback(() => { setIsMobileSidebarOpen(false); dialogs.current?.open('palette'); }, []);
+  const showShortcuts = useCallback(() => dialogs.current?.open('shortcuts'), []);
   // Spec 140 §7: góp ý mở từ menu tài khoản, bảng lệnh và trang Trợ giúp.
-  const [feedbackOpen, setFeedbackOpen] = useState(false);
-  const openFeedback = useCallback(() => {
-    setPaletteOpen(false);
-    setIsMobileSidebarOpen(false);
-    setFeedbackOpen(true);
-  }, []);
+  const openFeedback = useCallback(() => { setIsMobileSidebarOpen(false); dialogs.current?.open('feedback'); }, []);
   const currentOrgName = orgs.find((org) => org.current)?.name ?? orgs[0]?.name ?? '';
   const supportUser = `${currentPersona.full} (${devUser})`;
   const settingsSections = useSettingsSections(devUser).visible;
@@ -913,7 +906,7 @@ function WorkspaceApp({
     [goToConversation]);
   const GO_PATHS: Record<GoTarget, string> = { h: WORKSPACE_PATH, i: '/inbox', t: '/tasks', m: '/members', s: '/settings' };
   useGlobalHotkeys({
-    onPalette: () => (paletteOpen ? closePalette() : openPalette()),
+    onPalette: () => { setIsMobileSidebarOpen(false); dialogs.current?.toggle('palette'); },
     onShortcuts: showShortcuts,
     onFocusComposer: () => {
       // Ô nhập đang hiện của trang (hội thoại, Trang chính); trang không có ô nhập thì mở tìm kiếm.
@@ -997,10 +990,8 @@ function WorkspaceApp({
                 <CalendarChainNotice devUser={devUser} googleEmail={googleEmail} />
                 {/* Spec 140 §5: thông báo hệ thống khi người dùng không ở trên tab (kênh trình duyệt bật và đã cho phép). */}
                 <BrowserNotifier devUser={devUser} onOpen={handleOpenNotificationTarget} />
-                <CommandPalette open={paletteOpen} onClose={closePalette} devUser={devUser} items={palette.items}
-                  suggested={palette.suggested} onOpenMessage={openMessageHit} onOpenFile={openFileHit} />
-                <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
-                <FeedbackDialog open={feedbackOpen} onClose={() => setFeedbackOpen(false)} devUser={devUser} />
+                <WorkspaceDialogs ref={dialogs} devUser={devUser} palette={palette} onOpenMessage={openMessageHit}
+                  onOpenFile={openFileHit} />
                 {stream.status === 'denied' && <div role="alert" className="fixed bottom-12 left-4 z-50 p-2 rounded border bg-[var(--background)] text-xs">{t('common.streamDenied')} <button type="button" className="underline" onClick={stream.retry}>{t('common.retry')}</button></div>}
                 <Sidebar
                   onToggleSidebar={toggleSidebar}
@@ -1013,6 +1004,8 @@ function WorkspaceApp({
                   pendingTaskCount={pendingTaskCount}
                   inboxCount={inboxCount}
                   agents={directory.agents}
+                  noAgentAccess={hasNoAgentAccess(directory)}
+                  agentsLoading={directory.agentsLoading && directory.agents.length === 0}
                   activeConversationId={conversation?.conversation_id ?? null}
                   conversations={conversationItems}
                   conversationsLoading={conversationsResource.loading}
@@ -1097,7 +1090,7 @@ function WorkspaceApp({
                                     onReloadNotifications={reloadUnreadNotifications}
                                     onOpenNotificationTarget={handleOpenNotificationTarget}
                                     onMarkNotificationRead={(id) => void handleMarkNotificationRead(id)}
-                                    conversations={conversationsResource.data?.items ?? []}
+                                    conversations={conversationItems}
                                     conversationsLoading={conversationsResource.loading}
                                     onOpenConversation={goToConversation}
                                     onSelectTask={handleSelectTask}
@@ -1121,7 +1114,9 @@ function WorkspaceApp({
                                 path="/conversations/:conversationId"
                                 element={
                                   <ConversationView
-                                    key={conversation?.conversation_id ?? "new"}
+                                    // Mở thẳng một hội thoại (F5, deep link): key theo id trên URL ngay lúc chờ, view dựng một lần rồi
+                                    // hiện nội dung khi hội thoại về, không dựng view "hội thoại mới" rồi dựng lại (Spec 140 D16).
+                                    key={conversation?.conversation_id ?? (openingConversation ? conversationIdParam : 'new')}
                                     replyPending={Boolean(chat.pendingWait)}
                                     conversation={conversation}
                                     targetAgentId={targetAgentId}
@@ -1168,8 +1163,7 @@ function WorkspaceApp({
                                     onStartAgentConversation={(agentId) => void startAgentConversation(agentId)}
                                     onConfigureAgent={configureAgent}
                                     onOpenConversationById={goToConversation}
-                                    opening={!!conversationIdParam && conversationIdParam !== 'new'
-                                      && conversation?.conversation_id !== conversationIdParam}
+                                    opening={openingConversation}
                                     onOpenAccessSettings={canViewAdmin
                                       ? () => navigate(pathForPage('admin'), { state: { adminTab: 'roles' } }) : undefined}
                                     onRequestAccessTicket={canUseTickets
@@ -1293,6 +1287,7 @@ function WorkspaceApp({
                         {isInspectorDocked && (
                           <PanelResizeHandle side="right" panel={inspectorWidth} label={t('common.resizeInspector')} />
                         )}
+                        <React.Suspense fallback={null}>
                         <Inspector
                           devUser={devUser}
                           onOpenConversation={goToConversation}
@@ -1313,11 +1308,14 @@ function WorkspaceApp({
                           onSelectRegistryAgent={handleSelectRegistryAgent}
                           widgetLibrary={showWidgetLibrary}
                         />
+                        </React.Suspense>
                       </div>
                     )}
                   </div>
                 </div>
 
+                {(isNewTaskModalOpen || newTaskModalUsed) && (
+                <React.Suspense fallback={null}>
                 <NewTaskModal
                   isOpen={isNewTaskModalOpen}
                   agents={directory.agents}
@@ -1332,8 +1330,11 @@ function WorkspaceApp({
                     handleAssignWork(text);
                   }}
                 />
+                </React.Suspense>
+                )}
 
                 {activeProposalId && (
+                  <React.Suspense fallback={null}>
                   <ApprovalPanel
                     key={activeProposalId}
                     proposalId={activeProposalId}
@@ -1345,6 +1346,7 @@ function WorkspaceApp({
                       reloadNotifications();
                     }}
                   />
+                  </React.Suspense>
                 )}
               </div>
               </OpenAgentProfileProvider>

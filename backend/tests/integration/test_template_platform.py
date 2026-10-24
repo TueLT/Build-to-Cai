@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select, update
+from sqlalchemy import func, insert, select, update
 
 from agents.effective import effective_registry
 from api.main import create_app
@@ -23,10 +23,11 @@ from harness.runtime.types import (
 )
 from persistence.checkpoint import postgres_checkpointer
 from persistence.schema import (
-    member_profiles, notifications, principals, role_memberships, routines, run_config_snapshots,
-    template_current, template_versions, turn_requests,
+    member_profiles, messages, notifications, principals, role_memberships, routines, run_config_snapshots,
+    template_current, template_versions, turn_requests, user_preferences,
 )
 from task_services.platform import PlatformServices
+from tests.db_support import set_approval_mode
 from tests.template_fixtures import load_template_dir
 from template.model import Template
 from template.people import bind_people, load_people_file
@@ -113,6 +114,30 @@ def test_seed_syncs_agent_principals_and_routines(engine):
     # Trigger trở lại: routine giữ nguyên, nhưng đồng bộ không tự bật lại (RT-6).
     assert not restored["enabled"] and restored["creator_id"] == MANAGER
     assert restored["conversation_id"] == routine["conversation_id"]
+
+
+def test_template_routine_conversation_is_awaiting_until_first_run(sample, engine):
+    """Spec 140 §1: routine từ Template mở sẵn hội thoại cho người giám sát; tới lần chạy đầu (tin đầu tiên vào hội
+    thoại), danh sách đánh dấu `awaiting_routine` để web không tính là hội thoại người đó đã giao việc."""
+    client, _services, headers = sample
+    own = client.post("/api/v1/conversations", headers=headers(), json={"target_agent_id": ORCH})
+    assert own.status_code == 201, own.text
+
+    def listed():
+        response = client.get("/api/v1/conversations", headers=headers())
+        assert response.status_code == 200, response.text
+        return {item["conversation_id"]: item["awaiting_routine"] for item in response.json()["items"]}
+
+    routine = client.get(f"/api/v1/routines/{ROUTINE}", headers=headers()).json()
+    # DB dùng chung trong một worker: chỉ xét hai hội thoại của test này.
+    flags = listed()
+    assert (flags[routine["conversation_id"]], flags[own.json()["conversation_id"]]) == (True, False)
+    # Lần chạy đầu ghi tin của routine vào hội thoại (RoutineServices._enqueue); không xếp request để test sau không thấy.
+    with engine.begin() as conn:
+        conn.execute(insert(messages).values(message_id=f"msg_{uuid.uuid4().hex}", org_id=ORG,
+                                             conversation_id=routine["conversation_id"], sequence=1, author_ref=MANAGER,
+                                             text="Rà soát tồn kho"))
+    assert listed()[routine["conversation_id"]] is False
 
 
 def test_policy_and_registry_come_only_from_template(engine):
@@ -204,7 +229,7 @@ def test_config_editor_creates_template_version_for_supervisor_only(sample, engi
     assert client.get(f"/api/v1/agents/{ANALYST}/configuration", headers=headers(DIRECTOR)).status_code == 403
     view = client.get(f"/api/v1/agents/{ANALYST}/configuration", headers=headers()).json()
     assert view["tool_catalog"] == ["metrics_query", "memory", "template_request_change", "plan_update",
-                                  "routine_list", "routine_create", "routine_update", "routine_delete"]
+                                  "routine_list", "routine_create", "routine_update", "routine_delete", "files_save"]
     assert view["skill_catalog"] == ["stock-review"]
     assert (view["role"], view["tool_ids"]) == ("Specialist số liệu tồn kho", ["metrics_query"])
 
@@ -347,7 +372,8 @@ class TemplateFlowModel:
                 requested_followup="Kiểm tra thực tế", source_refs=source_ids, fields={"due_date": "2026-09-30"})))
 
 
-def test_template_org_end_to_end_with_pinned_version_and_member_context(sample, engine, database_url, tmp_path, monkeypatch):
+def test_template_org_end_to_end_with_pinned_version_and_member_context(sample, engine, database_url, tmp_path, monkeypatch,
+                                                                       request):
     client, services, headers = sample
     monkeypatch.setenv("OPENAI_API_KEY", "test-only-not-sent")
     TemplateFlowModel.contexts, TemplateFlowModel.instructions = [], []
@@ -356,6 +382,13 @@ def test_template_org_end_to_end_with_pinned_version_and_member_context(sample, 
     pinned = current_version(engine)
     original = TemplateStore(engine).current(ORG).template
     original_instructions = next(a.instructions for a in original.agents if a.member_id == ORCH)
+
+    # Spec 140 §8c: múi giờ requester đã chọn tới agent trong message của yêu cầu.
+    set_approval_mode(engine, ORG, MANAGER, "auto")
+    with engine.begin() as conn:
+        conn.execute(update(user_preferences).where(user_preferences.c.org_id == ORG,
+                                                    user_preferences.c.principal_id == MANAGER).values(timezone="Asia/Tokyo"))
+    request.addfinalizer(lambda: set_approval_mode(engine, ORG, MANAGER, None))
 
     # Không có role → không mở được conversation với agent.
     assert client.post("/api/v1/conversations", json={"target_agent_id": ORCH}, headers=headers(NO_ROLE)).status_code == 403
@@ -384,6 +417,7 @@ def test_template_org_end_to_end_with_pinned_version_and_member_context(sample, 
         members = {m.principal_id: m for m in plan.members}
         assert set(members) == {MANAGER, ANALYST, READER}
         assert members[MANAGER].relations == ["requester", "approver"] and members[MANAGER].role_ids == ["ops-manager"]
+        assert plan.requester_timezone == "Asia/Tokyo"
         assert members[ANALYST].relations == ["delegate"] and members[ANALYST].kind == "agent"
         dumped = json.dumps(plan.model_dump(mode="json")["members"], ensure_ascii=False)
         assert "instructions" not in dumped and "model_ref" not in dumped

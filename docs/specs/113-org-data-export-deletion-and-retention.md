@@ -125,7 +125,9 @@ Job (worker, thread riêng như tóm tắt hội thoại để không chặn vò
 - Không xuất (danh sách trong code, `persistence/org_export.py`):
   - Secret: `org_provider_keys.ciphertext`, `wrapped_key`, `kms_key_id`, `key_fingerprint` (giữ nhà cung cấp, 4 ký tự
     cuối, trạng thái); `user_sessions.token_hash`; `routines.webhook_token_hash` (Spec 165, giữ `webhook_token_hint` 4 ký tự
-    cuối); bảng `identity_link_codes`.
+    cuối); bảng `identity_link_codes`; máy tính của agent (Spec 170–172): `computer_sessions.token_sealed`,
+    `computer_sessions.endpoint` (địa chỉ nội bộ), `computer_saved_logins.sealed` (mật khẩu đã lưu), hồ sơ trình duyệt
+    (`computer_profiles.digest` và blob của nó; manifest ghi ở `skipped_files`).
   - Dữ liệu vận hành nội bộ, không phải dữ liệu của khách: `idempotency_keys`, `outbox_events`, `email_outbox`,
     `tool_call_memos`, `org_exports`, `org_deletions`.
   - Vector embedding (`knowledge_chunks.embedding`): tính lại được từ văn bản (văn bản có trong bản xuất).

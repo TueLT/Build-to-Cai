@@ -31,6 +31,7 @@ import { useDirectory } from '../../api/useDirectory';
 import { MessageSources } from './MessageSources';
 import { CalendarErrorNotice, MeetingEffectCard, calendarAction, calendarErrorCode } from './MeetingEffectCard';
 import { TemplateUpdateCard } from './TemplateUpdateCard';
+import { ComputerStepCard, computerChoiceKey, computerChoices } from './computer/ComputerStepCard';
 import {
   effectStatusLabel,
   HANDOFF_STATUS_TONE,
@@ -154,7 +155,8 @@ function StepDetails({ step }: { step: StepApprovalView }) {
 
 /**
  * Effect gọi tool ghi (Spec 022): connector, tool, mức rủi ro và **đúng đối số** sẽ gửi (payload.fields của
- * canonical payload đã bind digest). Không có URL hay credential; máy chủ chỉ là origin đã pin.
+ * canonical payload đã bind digest). Không có URL, địa chỉ máy chủ connector hay credential: người duyệt không cần, và địa
+ * chỉ nội bộ không lộ ra ngoài trang quản trị.
  */
 function ToolEffectDetails({ tool, args }: { tool: ToolEffect; args: Record<string, unknown> }) {
   const { t } = useTranslation();
@@ -174,8 +176,6 @@ function ToolEffectDetails({ tool, args }: { tool: ToolEffect; args: Record<stri
         <dd className="mono">{tool.tool_id}</dd>
         <dt className="text-[var(--muted-foreground)]">{t('approval.toolEffect.remoteTool')}</dt>
         <dd className="mono">{tool.remote_tool}</dd>
-        <dt className="text-[var(--muted-foreground)]">{t('approval.toolEffect.server')}</dt>
-        <dd className="mono break-all">{tool.server_origin}</dd>
       </dl>
       {tool.preview && <ToolWritePreview preview={tool.preview} />}
       <div>
@@ -493,12 +493,19 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
     };
   }, [handoffPolling, handoffAttempt, proposalId, devUser, view]);
 
+  // Vừa gửi quyết định: trạng thái phiếu lấy từ biên nhận (phiếu đã đổi trạng thái), không đợi đọc lại.
+  const status = receipt?.status ?? view?.status;
   // Chỉ yêu cầu còn chờ mới "quá hạn"; yêu cầu đã có quyết định không hiện cảnh báo hạn màu đỏ.
-  const expired = view ? view.status === 'pending' && new Date(view.expires_at).getTime() < Date.now() : false;
+  const expired = view ? status === 'pending' && new Date(view.expires_at).getTime() < Date.now() : false;
   const decided = receipt !== null;
   const canDecide = Boolean(view) && !decided && view?.status === 'pending' && !expired;
 
   const kind: ApprovalKind = view?.kind ?? 'effect';
+  // Bước máy tính (Spec 171 §3/§5, Spec 172 §3): thẻ riêng và nhãn lựa chọn theo loại bước (duyệt/xong, từ chối/bỏ qua).
+  const computerStep = kind === 'step' ? view?.step?.computer ?? null : null;
+  const choices = computerStep ? computerChoices(computerStep) : CHOICES;
+  const choiceText = (value: string, part: 'label' | 'hint') =>
+    t(computerStep ? computerChoiceKey(computerStep, value, part) : `approval.choice.${value}.${part}`);
   const payload = (view?.canonical_payload ?? {}) as unknown as EffectPayload;
   const observations = payload.observations ?? [];
   const hypotheses = payload.hypotheses ?? [];
@@ -540,7 +547,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
                 <span className="flex items-center gap-1.5">
                   <span className="badge purple" data-testid="approval-kind">{t(`approval.kind.${kind}`)}</span>
-                  <span className="badge" data-testid="approval-status">{proposalStatusLabel(view.status)}</span>
+                  <span className="badge" data-testid="approval-status">{proposalStatusLabel(status ?? view.status)}</span>
                 </span>
                 <span className={expired ? 'font-medium text-[var(--red)]' : 'text-[var(--muted-foreground)]'}>
                   {t('approval.panel.expires', { time: formatDateTime(view.expires_at) })}
@@ -561,7 +568,9 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
         {view && (
           <div className="grid min-h-0 flex-1 overflow-y-auto text-xs md:grid-cols-[minmax(0,1fr)_320px] md:overflow-hidden">
             <div aria-label={t('approval.panel.content')} className="min-w-0 space-y-4 p-5 md:overflow-y-auto">
-              {kind === 'step' && view.step ? (
+              {computerStep && view.step ? (
+                <ComputerStepCard step={computerStep} agentRef={view.step.agent_ref} devUser={devUser} pending={canDecide} />
+              ) : kind === 'step' && view.step ? (
                 <StepDetails step={view.step} />
               ) : kind === 'plan' && view.plan ? (
                 <PlanDetails plan={view.plan} />
@@ -687,7 +696,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
               {canDecide && (
                 <fieldset className="space-y-2">
                   <legend className={sideHeading}>{t('approval.panel.decision')}</legend>
-                  {CHOICES.map((value) => (
+                  {choices.map((value) => (
                     <label
                       key={value}
                       className={`block rounded-lg border p-2.5 cursor-pointer transition-colors ${
@@ -704,10 +713,10 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                           checked={choice === value}
                           onChange={() => setChoice(value)}
                         />
-                        {t(`approval.choice.${value}.label`)}
+                        {choiceText(value, 'label')}
                       </span>
                       <span className="mt-1 block text-xs text-[var(--muted-foreground)]">
-                        {t(`approval.choice.${value}.hint`)}
+                        {choiceText(value, 'hint')}
                       </span>
                     </label>
                   ))}
@@ -748,7 +757,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                   <p className="font-medium">
                     <Trans
                       i18nKey="approval.panel.received"
-                      values={{ choice: t(`approval.choice.${receipt.choice}.label`), revision: receipt.proposal_revision }}
+                      values={{ choice: choiceText(receipt.choice, 'label'), revision: receipt.proposal_revision }}
                       components={{ b: <span className="font-semibold" /> }}
                     />
                   </p>
@@ -836,7 +845,9 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                 disabled={submitting || !choice}
                 className="btn decide text-xs"
               >
-                {submitting ? t('approval.panel.submitting') : t(choice ? `approval.panel.submitChoice.${choice}` : 'approval.panel.submitPick')}
+                {submitting ? t('approval.panel.submitting')
+                  : !choice ? t('approval.panel.submitPick')
+                  : t(computerStep ? computerChoiceKey(computerStep, choice, 'submit') : `approval.panel.submitChoice.${choice}`)}
               </button>
             )}
           </footer>

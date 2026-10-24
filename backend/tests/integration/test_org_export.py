@@ -28,8 +28,8 @@ from persistence.org_export import (
     org_column_of, renew_lease, run_export, run_next_export,
 )
 from persistence.schema import (
-    PgVector, audit_events, feedback, identity_link_codes, metadata, notifications, org_exports, org_provider_keys, orgs,
-    user_sessions,
+    PgVector, audit_events, computer_profiles, computer_saved_logins, computer_sessions, feedback, identity_link_codes,
+    metadata, notifications, org_exports, org_provider_keys, orgs, user_sessions,
 )
 from test_spaces import ADMIN, OUTSIDER, TEACHER_A, TEACHER_B, h, root, two_spaces  # noqa: F401
 
@@ -78,6 +78,18 @@ def seed_tenant_data(engine, org: str, spaces: list[dict], store) -> dict:
         conn.execute(insert(user_sessions).values(
             session_id=f"ses_{uuid.uuid4().hex}", token_hash=f"tok-{SECRET}", org_id=session_org,
             principal_id=TEACHER_A, auth_method="google", expires_at=datetime.now(UTC) + timedelta(days=1)))
+        # Máy tính của agent: token phiên, địa chỉ nội bộ, mật khẩu đã lưu (mã hóa), hồ sơ trình duyệt (blob).
+        conn.execute(insert(computer_sessions).values(
+            session_id=f"cs_{uuid.uuid4().hex}", org_id=org, agent_id="agent-x", principal_id=ADMIN, kind="browser",
+            backend="local", status="ended", endpoint=f"http://10.0.0.9:{SECRET}", token_sealed={"ct": SECRET},
+            viewport_width=1280, viewport_height=800, expires_at=datetime.now(UTC)))
+        conn.execute(insert(computer_saved_logins).values(
+            login_id=f"cl_{uuid.uuid4().hex}", org_id=org, agent_id="agent-x", principal_id=ADMIN,
+            origin="https://shop.example", username_hint="a…@shop.example", sealed={"ct": SECRET}))
+    profile = store.put(org, f"browser profile {SECRET}".encode())
+    with engine.begin() as conn:
+        conn.execute(insert(computer_profiles).values(org_id=org, agent_id="agent-x", principal_id=ADMIN, kind="browser",
+                                                      backend="local", digest=profile, size_bytes=10))
     blobs = {org: store.put(org, f"file of root {marks['root']}".encode()),
              other: store.put(other, f"file of other {marks['other']}".encode())}
     for space in spaces:
@@ -140,6 +152,8 @@ def test_root_admin_exports_whole_tenant_without_secrets_or_other_tenants(two_sp
     assert SECRET.encode() not in everything
     assert base64.b64encode(SECRET.encode()) not in everything
     assert not any(name == f"tables/{table}.jsonl" for table in SKIPPED_TABLES for name in files)
+    assert manifest["skipped_files"]["computer_profiles"]
+    assert len(files["tables/computer_saved_logins.jsonl"].splitlines()) >= 1
     keys = [json.loads(line) for line in files["tables/org_provider_keys.jsonl"].splitlines()]
     assert [(k["provider"], k["key_last4"], "ciphertext" in k) for k in keys] == [("openai", "ab12", False)]
     sessions = [json.loads(line) for line in files["tables/user_sessions.jsonl"].splitlines()]
@@ -186,6 +200,7 @@ def test_dead_worker_is_replaced_and_attempts_run_out_with_a_notification(root, 
         raise AssertionError("không nhận được bản xuất của test")
 
     def expire_lease():
+        # Theo đồng hồ của DB (claim so với now() của DB): đồng hồ máy chạy test có thể lệch với Postgres trong Docker.
         with engine.begin() as conn:
             conn.execute(update(org_exports).where(org_exports.c.export_id == export_id).values(
                 lease_until=PAST))
@@ -246,7 +261,7 @@ def test_expired_archive_is_deleted_and_download_is_gone(root, engine):
 REVIEWED_COLUMNS = {
     ("corpus_snapshots", "content_hash"), ("knowledge_chunks", "content_hash"), ("sandbox_executions", "content_hash"),
     ("sandbox_executions", "code"), ("org_provider_keys", "key_last4"), ("turn_requests", "fencing_token"),
-    ("routines", "webhook_token_hint"),
+    ("routines", "webhook_token_hint"), ("computer_actions", "evidence_hash"),
 }
 _SECRET_LIKE = re.compile(r"token|secret|hash|cipher|wrapped|password|nonce|kms|fingerprint|credential|^code$")
 _COUNTERS = re.compile(r"(^|_)tokens$|_tokens$|^max_tokens$")

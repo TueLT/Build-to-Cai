@@ -83,6 +83,51 @@
         "title": "AcceptedRequest",
         "type": "object"
       },
+      "AccessView": {
+        "additionalProperties": false,
+        "description": "Mục người gọi dùng được, cho giao diện ẩn/hiện (Spec 140 PR 8b); route vẫn tự kiểm quyền. Mỗi cờ = route tương ứng\nkhông trả 403: `admin` (`/admin/overview`; cũng là `/admin/roles`, `/settings/usage`), `tickets` (`/tickets`: tạo hoặc\nxử lý), `model_settings` (`/settings/model`), `provider_keys` (`/settings/provider-keys`), `connectors_admin`\n(`/connectors`), `data_export` (`/org/exports`), `computer_policy` (`/computer/policy`).",
+        "properties": {
+          "admin": {
+            "title": "Admin",
+            "type": "boolean"
+          },
+          "computer_policy": {
+            "title": "Computer Policy",
+            "type": "boolean"
+          },
+          "connectors_admin": {
+            "title": "Connectors Admin",
+            "type": "boolean"
+          },
+          "data_export": {
+            "title": "Data Export",
+            "type": "boolean"
+          },
+          "model_settings": {
+            "title": "Model Settings",
+            "type": "boolean"
+          },
+          "provider_keys": {
+            "title": "Provider Keys",
+            "type": "boolean"
+          },
+          "tickets": {
+            "title": "Tickets",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "admin",
+          "tickets",
+          "model_settings",
+          "provider_keys",
+          "connectors_admin",
+          "data_export",
+          "computer_policy"
+        ],
+        "title": "AccessView",
+        "type": "object"
+      },
       "AccountLinkCommand": {
         "additionalProperties": false,
         "description": "Body tùy chọn của account-link (Spec 130 §2): `account_id` = kết nối lại đúng tài khoản đó; bỏ trống = thêm\ntài khoản mới.",
@@ -2061,6 +2106,39 @@
         "title": "AdminRequestView",
         "type": "object"
       },
+      "AdminResetCommand": {
+        "additionalProperties": false,
+        "description": "Admin đặt lại máy của một agent: một người (`principal_id`) hoặc mọi người dùng agent đó trong org.",
+        "properties": {
+          "agent_id": {
+            "minLength": 1,
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "logins": {
+            "default": true,
+            "title": "Logins",
+            "type": "boolean"
+          },
+          "principal_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Principal Id"
+          }
+        },
+        "required": [
+          "agent_id"
+        ],
+        "title": "AdminResetCommand",
+        "type": "object"
+      },
       "AdminRunMetricsView": {
         "additionalProperties": false,
         "description": "Số liệu theo thời gian cho tab Trace (kiểu Monitoring của LangSmith). Chỉ số đếm và thời lượng, không nội dung.",
@@ -2944,8 +3022,16 @@
       },
       "AgentBudgetCeilings": {
         "additionalProperties": false,
-        "description": "Trần chung hiệu lực của một run (env ∩ thiết lập org): giới hạn trên của thanh trượt trong editor.",
+        "description": "Giới hạn của thanh trượt budget trong editor: `max_*` = trần platform (`CAI_AGENT_MAX_*_CEILING`), `default_*` = trần\nmột run của agent này khi không đặt riêng (trần chung env ∩ thiết lập org; agent có tool máy tính dùng trần máy tính).",
         "properties": {
+          "default_max_model_steps": {
+            "title": "Default Max Model Steps",
+            "type": "integer"
+          },
+          "default_max_tokens": {
+            "title": "Default Max Tokens",
+            "type": "integer"
+          },
           "max_model_steps": {
             "title": "Max Model Steps",
             "type": "integer"
@@ -2957,14 +3043,16 @@
         },
         "required": [
           "max_model_steps",
-          "max_tokens"
+          "max_tokens",
+          "default_max_model_steps",
+          "default_max_tokens"
         ],
         "title": "AgentBudgetCeilings",
         "type": "object"
       },
       "AgentBudgetValue": {
         "additionalProperties": false,
-        "description": "Trần riêng của agent cho một run (Spec 036): `max_model_steps` = số lượt gọi model, `max_tokens` = token vào + ra.\nKhông khai một trường = dùng trần chung. Chỉ hạ trần: hiệu lực = min(env, thiết lập org, giá trị này).",
+        "description": "Trần riêng của agent cho một run (Spec 036, Spec 170 §13): `max_model_steps` = số lượt gọi model, `max_tokens` =\ntoken vào + ra. Không khai một trường = trần mặc định của agent (`budget_ceilings.default_*`). Nâng hoặc hạ trần, tối đa\ntrần platform (`budget_ceilings.max_*`).",
         "properties": {
           "max_model_steps": {
             "anyOf": [
@@ -5164,6 +5252,26 @@
         "title": "AutoReviewView",
         "type": "object"
       },
+      "BlockedHostView": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "minimum": 0.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "host": {
+            "title": "Host",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "count"
+        ],
+        "title": "BlockedHostView",
+        "type": "object"
+      },
       "BundleAgentSummary": {
         "additionalProperties": false,
         "properties": {
@@ -5831,6 +5939,513 @@
           "options"
         ],
         "title": "ChoiceQuestionView",
+        "type": "object"
+      },
+      "ComputerActionView": {
+        "additionalProperties": false,
+        "description": "Một dòng trace (Spec 172 §7): hành động của agent, thao tác của người (tiếp quản, đăng nhập) hoặc của nền tảng.\n`reason` là mã ổn định (`submit_detected`, `deny_list`, `private_network`…) để FE dịch.",
+        "properties": {
+          "action_id": {
+            "minLength": 1,
+            "title": "Action Id",
+            "type": "string"
+          },
+          "actor": {
+            "enum": [
+              "agent",
+              "user",
+              "platform"
+            ],
+            "title": "Actor",
+            "type": "string"
+          },
+          "agent_id": {
+            "minLength": 1,
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "args": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Args",
+            "type": "object"
+          },
+          "classification": {
+            "enum": [
+              "read",
+              "navigate",
+              "interact",
+              "consequential",
+              "handoff",
+              "blocked",
+              "control"
+            ],
+            "title": "Classification",
+            "type": "string"
+          },
+          "decision": {
+            "enum": [
+              "allowed",
+              "pending",
+              "approved",
+              "denied",
+              "refused",
+              "failed",
+              "blocked"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "has_screenshot": {
+            "title": "Has Screenshot",
+            "type": "boolean"
+          },
+          "member": {
+            "title": "Member",
+            "type": "string"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "seq": {
+            "minimum": 0.0,
+            "title": "Seq",
+            "type": "integer"
+          },
+          "session_id": {
+            "minLength": 1,
+            "title": "Session Id",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "action_id",
+          "session_id",
+          "agent_id",
+          "member",
+          "classification",
+          "decision",
+          "has_screenshot",
+          "actor",
+          "started_at",
+          "seq"
+        ],
+        "title": "ComputerActionView",
+        "type": "object"
+      },
+      "ComputerActionsView": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ComputerActionView"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ComputerActionsView",
+        "type": "object"
+      },
+      "ComputerHighlightView": {
+        "additionalProperties": false,
+        "description": "Khung của phần tử sẽ bị tác động, theo toạ độ của ảnh chụp (viewport của phiên).",
+        "properties": {
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          },
+          "x": {
+            "title": "X",
+            "type": "integer"
+          },
+          "y": {
+            "title": "Y",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "title": "ComputerHighlightView",
+        "type": "object"
+      },
+      "ComputerSessionView": {
+        "additionalProperties": false,
+        "description": "Một phiên máy tính (một agent × một người × một loại). `waiting_for_user`: agent đang chờ người (đăng nhập,\ngiao bước); `blocked`: host trang đã chặn trong phiên (chính sách mạng, mạng nội bộ).",
+        "properties": {
+          "agent_id": {
+            "minLength": 1,
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "backend": {
+            "title": "Backend",
+            "type": "string"
+          },
+          "blocked": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/BlockedHostView"
+            },
+            "title": "Blocked",
+            "type": "array"
+          },
+          "control_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Control Since"
+          },
+          "controller": {
+            "enum": [
+              "agent",
+              "user"
+            ],
+            "title": "Controller",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "end_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Reason"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "browser",
+              "desktop"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "last_active_at": {
+            "format": "date-time",
+            "title": "Last Active At",
+            "type": "string"
+          },
+          "principal_id": {
+            "minLength": 1,
+            "title": "Principal Id",
+            "type": "string"
+          },
+          "session_id": {
+            "minLength": 1,
+            "title": "Session Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "starting",
+              "ready",
+              "ending",
+              "ended",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "viewport": {
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Viewport",
+            "type": "array"
+          },
+          "waiting_for_user": {
+            "title": "Waiting For User",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "session_id",
+          "agent_id",
+          "principal_id",
+          "kind",
+          "backend",
+          "status",
+          "controller",
+          "viewport",
+          "created_at",
+          "last_active_at",
+          "expires_at",
+          "waiting_for_user"
+        ],
+        "title": "ComputerSessionView",
+        "type": "object"
+      },
+      "ComputerSessionsView": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ComputerSessionView"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ComputerSessionsView",
+        "type": "object"
+      },
+      "ComputerStepView": {
+        "additionalProperties": false,
+        "description": "Thẻ máy tính của bước đang chờ người (Spec 171 §3, Spec 172 §3): ảnh chụp của dòng trace `action_id`\n(`GET /computer/actions/{action_id}/screenshot`), khung phần tử, trang và lý do. `kind`: `action` = hành động hệ quả\nchờ duyệt; `sign_in` = agent nhờ đăng nhập (thẻ đăng nhập riêng); `handoff` = agent nhờ làm giúp một bước. `reason`\n(chỉ `action`): mã ổn định (`submit_button`, `submit_detected`, `ask_list`, `provider_safety_check`…).",
+        "properties": {
+          "action_id": {
+            "minLength": 1,
+            "title": "Action Id",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "domain": {
+            "default": "",
+            "title": "Domain",
+            "type": "string"
+          },
+          "handoff_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handoff Kind"
+          },
+          "highlight": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComputerHighlightView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "enum": [
+              "action",
+              "sign_in",
+              "handoff"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "member": {
+            "title": "Member",
+            "type": "string"
+          },
+          "origin": {
+            "default": "",
+            "title": "Origin",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "reason_detail": {
+            "default": "",
+            "title": "Reason Detail",
+            "type": "string"
+          },
+          "session_id": {
+            "minLength": 1,
+            "title": "Session Id",
+            "type": "string"
+          },
+          "target_name": {
+            "default": "",
+            "title": "Target Name",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "title": "Title",
+            "type": "string"
+          },
+          "tool": {
+            "enum": [
+              "browser",
+              "computer"
+            ],
+            "title": "Tool",
+            "type": "string"
+          },
+          "url": {
+            "default": "",
+            "title": "Url",
+            "type": "string"
+          },
+          "viewport": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Viewport",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "action_id",
+          "session_id",
+          "tool",
+          "member"
+        ],
+        "title": "ComputerStepView",
         "type": "object"
       },
       "ConfigRoleOption": {
@@ -7120,6 +7735,25 @@
         "title": "ConnectorView",
         "type": "object"
       },
+      "ControlCommand": {
+        "additionalProperties": false,
+        "description": "`take`: người tiếp quản (agent dừng ở bước kế); `return`: trả quyền cho agent.",
+        "properties": {
+          "action": {
+            "enum": [
+              "take",
+              "return"
+            ],
+            "title": "Action",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "ControlCommand",
+        "type": "object"
+      },
       "ConversationFilePage": {
         "additionalProperties": false,
         "description": "File chưa xóa của hội thoại, mới nhất trước.",
@@ -7456,6 +8090,11 @@
       "ConversationView": {
         "additionalProperties": false,
         "properties": {
+          "awaiting_routine": {
+            "default": false,
+            "title": "Awaiting Routine",
+            "type": "boolean"
+          },
           "conversation_id": {
             "minLength": 1,
             "title": "Conversation Id",
@@ -9201,6 +9840,9 @@
             "minimum": 0.0,
             "title": "Proposal Revision",
             "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ProposalStatus"
           }
         },
         "required": [
@@ -9208,7 +9850,8 @@
           "proposal_id",
           "proposal_revision",
           "choice",
-          "processing_status"
+          "processing_status",
+          "status"
         ],
         "title": "DecisionReceipt",
         "type": "object"
@@ -9239,6 +9882,20 @@
           "digest"
         ],
         "title": "DeleteAgentReceipt",
+        "type": "object"
+      },
+      "DeletedReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "deleted": {
+            "title": "Deleted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "deleted"
+        ],
+        "title": "DeletedReceipt",
         "type": "object"
       },
       "DevPersonaOrgView": {
@@ -9632,6 +10289,30 @@
         "title": "EnableConnectorCommand",
         "type": "object"
       },
+      "EndSessionReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "ended": {
+            "title": "Ended",
+            "type": "boolean"
+          },
+          "session": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComputerSessionView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "ended"
+        ],
+        "title": "EndSessionReceipt",
+        "type": "object"
+      },
       "ErrorBody": {
         "additionalProperties": false,
         "description": "Error shape chung; danh sách `code` cuối chưa chốt nên để chuỗi mở.",
@@ -9684,6 +10365,178 @@
           "created_at"
         ],
         "title": "FeedbackReceipt",
+        "type": "object"
+      },
+      "FilePreviewTable": {
+        "additionalProperties": false,
+        "description": "Bảng xem trước: tiêu đề cột và các dòng đầu (tối đa 20) của sheet đầu, lưu sẵn lúc tạo file.",
+        "properties": {
+          "column_count": {
+            "minimum": 0.0,
+            "title": "Column Count",
+            "type": "integer"
+          },
+          "columns": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "row_count": {
+            "minimum": 0.0,
+            "title": "Row Count",
+            "type": "integer"
+          },
+          "rows": {
+            "default": [],
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "sheets": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/FileSheetView"
+            },
+            "title": "Sheets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "row_count",
+          "column_count"
+        ],
+        "title": "FilePreviewTable",
+        "type": "object"
+      },
+      "FilePreviewText": {
+        "additionalProperties": false,
+        "description": "Chữ xem trước: tối đa 20.000 ký tự đầu; `chars` là độ dài cả file; `format` để web chọn cách hiện.",
+        "properties": {
+          "chars": {
+            "minimum": 0.0,
+            "title": "Chars",
+            "type": "integer"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "format": {
+            "enum": [
+              "markdown",
+              "json",
+              "plain"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "pages": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "content",
+          "chars",
+          "format"
+        ],
+        "title": "FilePreviewText",
+        "type": "object"
+      },
+      "FilePreviewView": {
+        "additionalProperties": false,
+        "description": "Xem trước file của hội thoại (Spec 140 §8b, CV-12), cùng quyền với `GET /files/{file_id}/content`. `preview`:\n`table` / `text` có dữ liệu ở đây; `image`, `html` web hiện từ nội dung file; `none`: chỉ tải về.",
+        "properties": {
+          "file_id": {
+            "minLength": 1,
+            "title": "File Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "table",
+              "text",
+              "image",
+              "file"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "mime_type": {
+            "title": "Mime Type",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "preview": {
+            "enum": [
+              "table",
+              "text",
+              "image",
+              "html",
+              "none"
+            ],
+            "title": "Preview",
+            "type": "string"
+          },
+          "size_bytes": {
+            "minimum": 0.0,
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "table": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FilePreviewTable"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FilePreviewText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "file_id",
+          "name",
+          "mime_type",
+          "kind",
+          "size_bytes",
+          "preview"
+        ],
+        "title": "FilePreviewView",
         "type": "object"
       },
       "FileSearchHit": {
@@ -10503,6 +11356,31 @@
           "templates"
         ],
         "title": "LibraryView",
+        "type": "object"
+      },
+      "LiveTicketView": {
+        "additionalProperties": false,
+        "description": "Vé một lần dùng trong `expires_in` giây cho websocket `path?ticket=` (Spec 171 §2).",
+        "properties": {
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "ticket": {
+            "title": "Ticket",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket",
+          "expires_in",
+          "path"
+        ],
+        "title": "LiveTicketView",
         "type": "object"
       },
       "LocalizedText": {
@@ -12279,6 +13157,121 @@
           "items"
         ],
         "title": "MyConnectorsView",
+        "type": "object"
+      },
+      "NetworkPolicyCommand": {
+        "additionalProperties": false,
+        "description": "Ghi đè cả chính sách. Mẫu: `example.com` (gồm subdomain) hoặc `*.example.com`. `expected_version` lệch → 409.",
+        "properties": {
+          "allow": {
+            "default": [],
+            "items": {
+              "maxLength": 253,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Allow",
+            "type": "array"
+          },
+          "ask": {
+            "default": [],
+            "items": {
+              "maxLength": 253,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Ask",
+            "type": "array"
+          },
+          "deny": {
+            "default": [],
+            "items": {
+              "maxLength": 253,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Deny",
+            "type": "array"
+          },
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "mode": {
+            "enum": [
+              "allow_all",
+              "allowlist"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "expected_version"
+        ],
+        "title": "NetworkPolicyCommand",
+        "type": "object"
+      },
+      "NetworkPolicyView": {
+        "additionalProperties": false,
+        "description": "Chính sách mạng của org (Spec 172 §4). `deployment_deny`: danh sách chặn của deployment, luôn áp, không sửa\nđược ở đây; mạng nội bộ luôn bị chặn.",
+        "properties": {
+          "allow": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Allow",
+            "type": "array"
+          },
+          "ask": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ask",
+            "type": "array"
+          },
+          "deny": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Deny",
+            "type": "array"
+          },
+          "deployment_deny": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Deployment Deny",
+            "type": "array"
+          },
+          "mode": {
+            "enum": [
+              "allow_all",
+              "allowlist"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mode",
+          "allow",
+          "deny",
+          "ask",
+          "version",
+          "deployment_deny"
+        ],
+        "title": "NetworkPolicyView",
         "type": "object"
       },
       "NotificationCategoriesView": {
@@ -14406,6 +15399,46 @@
         "title": "RequestView",
         "type": "object"
       },
+      "ResetCommand": {
+        "additionalProperties": false,
+        "description": "Đặt lại máy của agent: kết thúc phiên, xoá hồ sơ (cookie, đăng nhập của trang); `logins` xoá cả mật khẩu đã lưu.",
+        "properties": {
+          "logins": {
+            "default": true,
+            "title": "Logins",
+            "type": "boolean"
+          }
+        },
+        "title": "ResetCommand",
+        "type": "object"
+      },
+      "ResetReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "logins": {
+            "minimum": 0.0,
+            "title": "Logins",
+            "type": "integer"
+          },
+          "profiles": {
+            "minimum": 0.0,
+            "title": "Profiles",
+            "type": "integer"
+          },
+          "sessions": {
+            "minimum": 0.0,
+            "title": "Sessions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sessions",
+          "profiles",
+          "logins"
+        ],
+        "title": "ResetReceipt",
+        "type": "object"
+      },
       "ResumeRequestCommand": {
         "additionalProperties": false,
         "description": "Tiếp tục request đã tạm dừng (Spec 045). `text`: chỉ dẫn mới cho agent (thành tin nhắn trong hội thoại); bỏ trống =\nchạy tiếp như cũ.",
@@ -16297,6 +17330,93 @@
         "title": "SaveTemplateConfigCommand",
         "type": "object"
       },
+      "SavedLoginView": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_id": {
+            "minLength": 1,
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "login_id": {
+            "pattern": "^cl_[a-f0-9]{32}$",
+            "title": "Login Id",
+            "type": "string"
+          },
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          },
+          "username_hint": {
+            "title": "Username Hint",
+            "type": "string"
+          }
+        },
+        "required": [
+          "login_id",
+          "agent_id",
+          "origin",
+          "username_hint",
+          "created_at"
+        ],
+        "title": "SavedLoginView",
+        "type": "object"
+      },
+      "SavedLoginsView": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SavedLoginView"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "SavedLoginsView",
+        "type": "object"
+      },
+      "SavedSignInCommand": {
+        "additionalProperties": false,
+        "description": "Dùng mật khẩu đã lưu — người phải chọn nó trên thẻ (không bao giờ tự điền).",
+        "properties": {
+          "login_id": {
+            "pattern": "^cl_[a-f0-9]{32}$",
+            "title": "Login Id",
+            "type": "string"
+          },
+          "submit": {
+            "default": true,
+            "title": "Submit",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "login_id"
+        ],
+        "title": "SavedSignInCommand",
+        "type": "object"
+      },
       "SearchConversationRef": {
         "additionalProperties": false,
         "description": "Hội thoại chứa kết quả tìm (Spec 140 D4): web mở `/conversations/{conversation_id}`; `title` = tên đặt, tên tự động\nhoặc tên phòng (None khi hội thoại riêng chưa có tên).",
@@ -16566,6 +17686,144 @@
           "item_id"
         ],
         "title": "SharePointLocator",
+        "type": "object"
+      },
+      "SignInCommand": {
+        "additionalProperties": false,
+        "description": "Giá trị cho từng ô (`field_id` của danh sách ô). `origin` là origin lúc đọc ô: trang đã sang origin khác → 409\n`page_changed`, không gõ gì. `save`: mã hoá tài khoản + mật khẩu để lần sau dùng lại (cần cả hai).",
+        "properties": {
+          "origin": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Origin",
+            "type": "string"
+          },
+          "save": {
+            "default": false,
+            "title": "Save",
+            "type": "boolean"
+          },
+          "submit": {
+            "default": true,
+            "title": "Submit",
+            "type": "boolean"
+          },
+          "values": {
+            "maxProperties": 8,
+            "minProperties": 1,
+            "patternProperties": {
+              "^f_[0-9]{1,12}$": {
+                "maxLength": 512,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "origin",
+          "values"
+        ],
+        "title": "SignInCommand",
+        "type": "object"
+      },
+      "SignInFieldView": {
+        "additionalProperties": false,
+        "properties": {
+          "field_id": {
+            "pattern": "^f_[0-9]{1,12}$",
+            "title": "Field Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "username",
+              "password",
+              "code",
+              "other"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field_id",
+          "label",
+          "kind"
+        ],
+        "title": "SignInFieldView",
+        "type": "object"
+      },
+      "SignInFieldsView": {
+        "additionalProperties": false,
+        "description": "Ô đăng nhập trên trang đang mở (nhãn + loại, không giá trị) và mật khẩu đã lưu cho đúng origin đó.",
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/SignInFieldView"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          },
+          "saved_logins": {
+            "items": {
+              "$ref": "#/components/schemas/SavedLoginView"
+            },
+            "title": "Saved Logins",
+            "type": "array"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "origin",
+          "fields",
+          "saved_logins"
+        ],
+        "title": "SignInFieldsView",
+        "type": "object"
+      },
+      "SignInReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "filled": {
+            "minimum": 0.0,
+            "title": "Filled",
+            "type": "integer"
+          },
+          "saved_login": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SavedLoginView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "submitted": {
+            "title": "Submitted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "filled",
+          "submitted"
+        ],
+        "title": "SignInReceipt",
         "type": "object"
       },
       "SignupOrgCreated": {
@@ -17042,6 +18300,7 @@
           "mcp",
           "sandbox",
           "file",
+          "computer",
           "agent"
         ],
         "title": "SourceProvider",
@@ -17762,6 +19021,16 @@
             "minLength": 1,
             "title": "Agent Ref",
             "type": "string"
+          },
+          "computer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComputerStepView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "corpus_refs": {
             "default": [],
@@ -20239,7 +21508,7 @@
       },
       "ToolEffectView": {
         "additionalProperties": false,
-        "description": "Tool ghi mà effect `kind: tool` sẽ gọi sau khi duyệt (Spec 022): theo Template version run đã pin.\n\nKhông có URL hay credential; `server_origin` là origin đã pin trong manifest. Đối số tool là\n`canonical_payload.fields` (đã validate theo `input_schema`).",
+        "description": "Tool ghi mà effect `kind: tool` sẽ gọi sau khi duyệt (Spec 022): theo Template version run đã pin.\n\nKhông có URL, địa chỉ máy chủ connector hay credential: người duyệt là người dùng nghiệp vụ, không cần địa chỉ máy chủ,\nvà địa chỉ nội bộ (vd. `http://10.0.x.x`) chỉ hiện ở trang quản trị (tab Kết nối). Đối số tool là\n`canonical_payload.fields` (đã validate theo `input_schema`).",
         "properties": {
           "connector": {
             "const": "mcp",
@@ -20294,10 +21563,6 @@
             "title": "Risk Tier",
             "type": "string"
           },
-          "server_origin": {
-            "title": "Server Origin",
-            "type": "string"
-          },
           "tool_id": {
             "minLength": 1,
             "title": "Tool Id",
@@ -20309,7 +21574,6 @@
           "connector",
           "remote_tool",
           "risk_tier",
-          "server_origin",
           "input_schema"
         ],
         "title": "ToolEffectView",
@@ -21295,7 +22559,7 @@
       },
       "UpdateUserPreferencesCommand": {
         "additionalProperties": false,
-        "description": "PUT: đặt preference của chính mình; lệch `expected_version` → 409. Mỗi trường tùy chọn, không gửi = giữ.\n`approval_mode` áp cho request kế tiếp; `calendar_freebusy_shared` (Spec 057 Q14): cho đồng nghiệp xem lúc rảnh/bận;\n`locale`, `notification_preferences` (Spec 140 §5): gửi bản đầy đủ của nhóm/kênh muốn đổi (khóa thiếu = mặc định).",
+        "description": "PUT: đặt preference của chính mình; lệch `expected_version` → 409. Mỗi trường tùy chọn, không gửi = giữ.\n`approval_mode` áp cho request kế tiếp; `calendar_freebusy_shared` (Spec 057 Q14): cho đồng nghiệp xem lúc rảnh/bận;\n`locale`, `notification_preferences` (Spec 140 §5): gửi bản đầy đủ của nhóm/kênh muốn đổi (khóa thiếu = mặc định).\n`timezone` (Spec 140 §8c): tên IANA; chuỗi rỗng = bỏ múi giờ riêng (theo trình duyệt / org).",
         "properties": {
           "approval_mode": {
             "anyOf": [
@@ -21352,6 +22616,18 @@
                 "type": "null"
               }
             ]
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
           }
         },
         "required": [
@@ -21874,6 +23150,17 @@
             "default": false,
             "title": "Org Auto Mode Disabled",
             "type": "boolean"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
           },
           "updated_at": {
             "anyOf": [
@@ -31229,6 +32516,1815 @@
         ]
       }
     },
+    "/api/v1/computer/actions/{action_id}/screenshot": {
+      "get": {
+        "description": "Ảnh chụp sau bước (ảnh đã che ô mật khẩu ở trình duyệt); không cache ở proxy.",
+        "operationId": "get_computer_action_screenshot",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "action_id",
+            "required": true,
+            "schema": {
+              "pattern": "^ca_[a-f0-9]{32}$",
+              "title": "Action Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "image/jpeg": {}
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Computer Action Screenshot",
+        "tags": [
+          "computer"
+        ]
+      }
+    },
+    "/api/v1/computer/admin/reset": {
+      "post": {
+        "description": "Admin đặt lại máy của một agent (AD-10): một người hoặc mọi người dùng agent đó.",
+        "operationId": "admin_reset_agent_computer",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminResetCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResetReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Admin Reset Agent Computer",
+        "tags": [
+          "computer"
+        ]
+      }
+    },
+    "/api/v1/computer/agents/{agent_id}/reset": {
+      "post": {
+        "description": "Đặt lại máy của agent cho chính mình (PC-8): kết thúc phiên, xoá hồ sơ, tuỳ chọn xoá mật khẩu đã lưu.",
+        "operationId": "reset_my_agent_computer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "minLength": 1,
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "title": "Agent Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResetReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Reset My Agent Computer",
+        "tags": [
+          "computer"
+        ]
+      }
+    },
+    "/api/v1/computer/policy": {
+      "get": {
+        "description": "Chính sách mạng của org (AD-7, admin).",
+        "operationId": "get_computer_network_policy",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkPolicyView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Computer Network Policy",
+        "tags": [
+          "computer"
+        ]
+      },
+      "put": {
+        "description": "Ghi chính sách mạng (áp ngay cho phiên đang sống); `expected_version` lệch → 409 `version_conflict`.",
+        "operationId": "put_computer_network_policy",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NetworkPolicyCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkPolicyView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Put Computer Network Policy",
+        "tags": [
+          "computer"
+        ]
+      }
+    },
+    "/api/v1/computer/saved-logins": {
+      "get": {
+        "operationId": "list_computer_saved_logins",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedLoginsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "List Computer Saved Logins",
+        "tags": [
+          "computer"
+        ]
+      }
+    },
+    "/api/v1/computer/saved-logins/{login_id}": {
+      "delete": {
+        "operationId": "delete_computer_saved_login",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "login_id",
+            "required": true,
+            "schema": {
+              "pattern": "^cl_[a-f0-9]{32}$",
+              "title": "Login Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletedReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Delete Computer Saved Login",
+        "tags": [
+          "computer"
+        ]
+      }
+    },
+    "/api/v1/computer/sessions": {
+      "get": {
+        "description": "Phiên đang sống: của chính mình (`mine`) hoặc của cả org (`org`, admin).",
+        "operationId": "list_computer_sessions",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "default": "mine",
+              "enum": [
+                "mine",
+                "org"
+              ],
+              "title": "Scope",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputerSessionsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "List Computer Sessions",
+        "tags": [
+          "computer"
+        ]
+      }
+    },
+    "/api/v1/computer/sessions/{session_id}": {
+      "get": {
+        "operationId": "get_computer_session",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "pattern": "^cs_[a-f0-9]{32}$",
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputerSessionView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Computer Session",
+        "tags": [
+          "computer"
+        ]
+      }
+    },
+    "/api/v1/computer/sessions/{session_id}/actions": {
+      "get": {
+        "description": "Trace của phiên theo thứ tự (Spec 172 §7); `after_seq` để đọc tiếp.",
+        "operationId": "list_computer_actions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "pattern": "^cs_[a-f0-9]{32}$",
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after_seq",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After Seq"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputerActionsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "List Computer Actions",
+        "tags": [
+          "computer"
+        ]
+      }
+    },
+    "/api/v1/computer/sessions/{session_id}/control": {
+      "post": {
+        "description": "Tiếp quản / trả quyền (PC-2). Khi người điều khiển, agent dừng trước hành động kế và chờ.",
+        "operationId": "control_computer_session",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "pattern": "^cs_[a-f0-9]{32}$",
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ControlCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputerSessionView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Control Computer Session",
+        "tags": [
+          "computer"
+        ]
+      }
+    },
+    "/api/v1/computer/sessions/{session_id}/end": {
+      "post": {
+        "description": "Kết thúc phiên (lưu hồ sơ rồi dừng máy); chủ phiên hoặc admin org.",
+        "operationId": "end_computer_session",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "pattern": "^cs_[a-f0-9]{32}$",
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EndSessionReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "End Computer Session",
+        "tags": [
+          "computer"
+        ]
+      }
+    },
+    "/api/v1/computer/sessions/{session_id}/live-ticket": {
+      "post": {
+        "description": "Vé một phút cho websocket live view của phiên của chính mình.",
+        "operationId": "create_computer_live_ticket",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "pattern": "^cs_[a-f0-9]{32}$",
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveTicketView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Create Computer Live Ticket",
+        "tags": [
+          "computer"
+        ]
+      }
+    },
+    "/api/v1/computer/sessions/{session_id}/sign-in": {
+      "post": {
+        "description": "Gõ giá trị người nhập vào từng ô, ngoài model: không log, không trace, không ảnh; `save` mã hoá để dùng lại.",
+        "operationId": "submit_computer_sign_in",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "pattern": "^cs_[a-f0-9]{32}$",
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Submit Computer Sign In",
+        "tags": [
+          "computer"
+        ]
+      }
+    },
+    "/api/v1/computer/sessions/{session_id}/sign-in/fields": {
+      "post": {
+        "description": "Ô đăng nhập trên trang đang mở khi agent đang xin đăng nhập (PC-4, CV-11): nhãn + loại, không giá trị.",
+        "operationId": "read_computer_sign_in_fields",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "pattern": "^cs_[a-f0-9]{32}$",
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInFieldsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Read Computer Sign In Fields",
+        "tags": [
+          "computer"
+        ]
+      }
+    },
+    "/api/v1/computer/sessions/{session_id}/sign-in/saved": {
+      "post": {
+        "description": "Điền mật khẩu đã lưu mà người vừa chọn (cùng agent, cùng origin với trang).",
+        "operationId": "use_computer_saved_login",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "pattern": "^cs_[a-f0-9]{32}$",
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavedSignInCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Use Computer Saved Login",
+        "tags": [
+          "computer"
+        ]
+      }
+    },
     "/api/v1/connectors": {
       "get": {
         "description": "Danh mục connector của deployment kèm trạng thái cho org: đã bật chưa, tool nào, truy cập được không.\n\nFE dùng 200/403 để hiện/ẩn mục \"Kết nối\".",
@@ -36009,6 +39105,126 @@
         ]
       }
     },
+    "/api/v1/files/{file_id}/preview": {
+      "get": {
+        "description": "Xem trước file (Spec 140 §8b, CV-12): bảng (cột + dòng đầu), chữ/tài liệu (ký tự đầu); ảnh/HTML web tự hiện.\nQuyền như tải về; file đã xóa → 410 `file_deleted`.",
+        "operationId": "preview_file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "File Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilePreviewView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Gone"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Preview File",
+        "tags": [
+          "files"
+        ]
+      }
+    },
     "/api/v1/hidden-agents": {
       "get": {
         "description": "Agent chính viewer đã ẩn khỏi thanh bên (owner rule S2 `preference.read`), theo thứ tự ẩn.",
@@ -36298,6 +39514,96 @@
         "summary": "Fire Routine Webhook",
         "tags": [
           "hooks"
+        ]
+      }
+    },
+    "/api/v1/me/access": {
+      "get": {
+        "description": "Mục nào của app viewer dùng được (Spec 140 PR 8b), thay các lần gọi thử 403 khi mở app. Mỗi cờ chạy đúng kiểm quyền\n(có audit) của route tương ứng; cờ chỉ để ẩn/hiện, route vẫn tự kiểm quyền.",
+        "operationId": "get_my_access",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Get My Access",
+        "tags": [
+          "preferences"
         ]
       }
     },
@@ -37302,7 +40608,7 @@
         ]
       },
       "put": {
-        "description": "Đặt preference của chính mình (`preference.write`): chế độ duyệt, lúc rảnh/bận, ngôn ngữ, thông báo (Spec 140 §5);\nlệch `expected_version` → 409; audit `preference.updated`. Chế độ duyệt áp cho request kế tiếp.",
+        "description": "Đặt preference của chính mình (`preference.write`): chế độ duyệt, lúc rảnh/bận, ngôn ngữ, thông báo (Spec 140 §5),\nmúi giờ (Spec 140 §8c);\nlệch `expected_version` → 409; audit `preference.updated`. Chế độ duyệt áp cho request kế tiếp.",
         "operationId": "update_user_preferences",
         "parameters": [
           {

@@ -75,6 +75,12 @@ SYSTEM_SCOPES: dict[str, tuple[str, ...]] = {
         "org deletion: thử lại thu hồi token connector của tổ chức đã xóa",
     ),
     "persistence/sandbox.py": ("sandbox cleanup: container/file hết hạn của mọi org",),
+    # Máy tính của agent (Spec 170 §2): leader kết thúc phiên rảnh/quá tuổi/kẹt (mỗi phiên trong tenant của nó) và xoá
+    # trace quá hạn giữ; chỉ cột trạng thái/thời gian, không đọc nội dung.
+    "computer/service.py": (
+        "computer: phiên rảnh, quá tuổi hoặc kẹt của mọi org",
+        "computer: trace quá hạn giữ của mọi org",
+    ),
     # Số đo của deployment cho CloudWatch (Spec 103 §4): chỉ đếm, không trả dòng của org nào.
     "observability/worker_vitals.py": ("worker vitals: đếm hàng đợi của mọi org",),
     "persistence/tool_memos.py": ("dọn memo tool của run đã xong ở mọi org",),

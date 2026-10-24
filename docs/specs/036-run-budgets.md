@@ -49,8 +49,11 @@ Trước spec này, ngân sách run chỉ là bộ đếm lượt model: `CAI_RU
 | Thời gian chạy cả cây (giây) | `CAI_RUN_TREE_MAX_SECONDS` (900) | `tree_max_seconds` | — |
 | Dự trữ cho run gốc | `CAI_RUN_TREE_RESERVE_STEPS` (2), `CAI_RUN_TREE_RESERVE_TOKENS` (50000) | — | — |
 
-- **Giá trị hiệu lực = min(env, org, Template)**. Env là trần; org và Template chỉ hạ, không nâng. Budget cây hiệu lực
-  không nhỏ hơn budget một run hiệu lực (lượt và token, như Spec 015 §2): budget một run bị hạ theo cây.
+- **Giá trị hiệu lực = min(env, org)**; org chỉ hạ, không nâng. Budget cây hiệu lực không nhỏ hơn budget một run hiệu lực
+  (lượt và token, như Spec 015 §2): budget một run bị hạ theo cây. Từ [Spec 170 §13](170-agent-computer-sessions-and-tools.md),
+  `budget` của agent trong Template thay trần một run của agent đó (nâng hoặc hạ) tới trần platform
+  `CAI_AGENT_MAX_MODEL_STEPS_CEILING` / `CAI_AGENT_MAX_TOKENS_CEILING`; agent có tool `browser`/`computer` không khai
+  `budget` dùng trần máy tính; cây nới theo agent rộng nhất của Template đã pin.
 - Validate (ADR 007, `runtime_config.py`): số nguyên dương; cây ≥ một run; dự trữ là số nguyên không âm và nhỏ hơn trần
   cây tương ứng. Sai thì API và worker không khởi động.
 - Giá trị mặc định token/thời gian là **điểm xuất phát bảo thủ khi chưa có số liệu** (khoảng 3 lần một run nặng ở môi
@@ -219,9 +222,9 @@ budget:
   max_tokens: 150000      # tùy chọn (token vào + ra của một run của agent này)
 ```
 
-- Chỉ cấu hình, không logic. Cần ít nhất một field; mỗi field ≥ 1 và không vượt trần env của một run
-  (`CAI_RUN_MAX_MODEL_STEPS`, `CAI_RUN_MAX_TOKENS`) khi validate/seed — lỗi chỉ đúng `agents/<id>.yaml: budget.<field>`
-  (tiền lệ `CAI_DEBATE_MAX_ROUNDS`, Q36.6). Lúc chạy vẫn lấy min với env/org hiện hành.
+- Chỉ cấu hình, không logic. Cần ít nhất một field; mỗi field ≥ 1 và không vượt trần platform
+  (`CAI_AGENT_MAX_MODEL_STEPS_CEILING`, `CAI_AGENT_MAX_TOKENS_CEILING`; Spec 170 §13) khi validate/seed — lỗi chỉ đúng
+  `agents/<id>.yaml: budget.<field>` (tiền lệ `CAI_DEBATE_MAX_ROUNDS`, Q36.6). Lúc chạy lấy min với trần platform hiện hành.
 - `AgentConfig.budget` pin trong snapshot của run; không khai thì không ghi (Template và snapshot cũ giữ nguyên digest).
 
 ## 8. Pin cấu hình và tương thích

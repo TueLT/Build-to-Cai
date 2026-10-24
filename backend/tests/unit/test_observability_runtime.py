@@ -59,6 +59,17 @@ def test_redactor_masks_env_secrets_and_known_patterns():
     assert "tokens 16000" in out and "postgresql://cai_app:[REDACTED]@db.internal:5432/cai" in out
 
 
+def test_redactor_masks_one_time_codes_and_signatures_in_urls():
+    redact = Redactor({})
+    line = ('10.0.0.1:5 - "GET /api/v1/auth/google/callback?state=s7x9q2&code=4%2F0AeanS0b-xyz&scope=email HTTP/1.1" 302 '
+            "https://b.s3.amazonaws.com/x.zip?X-Amz-Credential=AKIA%2F20261022&X-Amz-Signature=deadbeef01 "
+            "/invite?token=abcd1234efgh&next=/home /search?q=coffee&page=2")
+    out = redact(line)
+    for leaked in ("s7x9q2", "4%2F0AeanS0b-xyz", "deadbeef01", "abcd1234efgh", "AKIA%2F20261022"):
+        assert leaked not in out
+    assert "scope=email" in out and "next=/home" in out and "q=coffee&page=2" in out
+
+
 def test_json_formatter_fields_trace_ids_and_exceptions(monkeypatch):
     monkeypatch.setenv("CAI_DEPLOYMENT_NAME", "staging")
     formatter = JsonFormatter("worker", Redactor({"CAI_SESSION_SECRET": "very-secret-value"}))

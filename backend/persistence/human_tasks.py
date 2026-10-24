@@ -26,6 +26,7 @@ from persistence.lease_fence import check_in
 from persistence.notifications import next_notification_sequence
 from persistence.outbox import append_event
 from persistence.schema import assignments, idempotency_keys, notifications, runs, tasks
+from persistence.user_preferences import user_locale
 
 TERMINAL_TASK_STATUSES = frozenset({"completed", "failed", "cancelled"})
 ENDED_RUN_STATUSES = frozenset({"failed", "cancelled"})
@@ -65,9 +66,11 @@ def close_for_ended_parent(conn: Connection, run: Any) -> list[str]:
         assignments.c.org_id == run.org_id, assignments.c.parent_run_id == run.run_id,
         assignments.c.assignee_kind == "user", assignments.c.result.is_(None),
     ).order_by(assignments.c.assignment_id).with_for_update()).all()
-    summary = platform_message("human_task.parent_ended", status=run.status)
     closed = []
     for row in rows:
+        # Câu nói với người nhận: theo ngôn ngữ tài khoản của người nhận (Spec 140 §8e).
+        summary = platform_message("human_task.parent_ended", locale=user_locale(conn, row.org_id, row.target_agent_id),
+                                   status=run.status)
         human = HumanTaskResult(task_id=row.task_id, assignee_ref=row.target_agent_id, outcome="cannot_do",
                                 summary=summary, reason="parent_run_ended")
         task = conn.execute(select(tasks).where(tasks.c.org_id == row.org_id, tasks.c.task_id == row.task_id)

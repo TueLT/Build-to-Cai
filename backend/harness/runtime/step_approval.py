@@ -5,8 +5,9 @@ Hai nguồn yêu cầu duyệt, cùng một proposal `step.approval`:
 - **agent_request**: agent trả outcome `step_approval` cho bước nó thấy rủi ro (lớp thêm, agent không
   bỏ được điểm duyệt bắt buộc). Xin duyệt gọi tool (chỉ đọc) không thành phiếu: graph trả lại model sửa
   (AB-04, `build_agent_graph.action_problem`);
-- **approval_rule**: luật duyệt của Template (corpus `requires_approval`), harness tự dừng trước
-  bước dù model không xin (lớp sàn).
+- **approval_rule**: luật duyệt của Template (corpus `requires_approval`) hoặc của platform (hành động hệ quả, đăng
+  nhập, giao bước của máy tính agent — Spec 171–172, `payload.computer`), harness tự dừng trước bước dù model không xin
+  (lớp sàn).
 
 Hàm thuần trên state dict của graph; không đọc DB, không có side effect. Người duyệt là requester
 (`PgProposalRecorder`). Duyệt không cấp quyền: hành động được duyệt vẫn qua kiểm quyền như thường.
@@ -35,6 +36,7 @@ def build_step_proposal(
     origin: Origin,
     action: dict[str, Any] | None,
     corpus_refs: Iterable[str] = (),
+    computer: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """State update tạo proposal duyệt bước mới.
 
@@ -52,7 +54,7 @@ def build_step_proposal(
     payload = StepApprovalPayload(
         title=platform_message("step.approval_title", agent=state["agent_id"]),
         summary=description, reason=reason, origin=origin, agent_id=state["agent_id"],
-        action=action, corpus_refs=sorted(set(corpus_refs)),
+        action=action, corpus_refs=sorted(set(corpus_refs)), computer=computer,
     )
     proposal = Proposal(
         proposal_id=proposal_id, run_id=state["run_id"], revision=revision, action=STEP_APPROVAL_ACTION,
@@ -99,6 +101,8 @@ def action_key(outcome: dict[str, Any]) -> str | None:
                      "knowledge_query": knowledge or None}
         if outcome.get("conversation_files_query"):  # Spec 063: tool file, khóa theo file/op
             body["conversation_files_query"] = outcome["conversation_files_query"]
+        if outcome.get("computer_query"):  # Spec 172: hành động máy tính, khóa theo member + đối số
+            body["computer_query"] = outcome["computer_query"]
     elif kind == "tool_call":
         body = {"tool_id": outcome.get("tool_id"), "args": outcome.get("args") or {}}
     elif kind == "delegate":

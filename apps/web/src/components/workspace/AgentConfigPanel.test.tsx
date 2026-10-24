@@ -99,17 +99,21 @@ describe('AgentConfigPanel', () => {
     expect(save.body).toMatchObject({ reasoning_effort: 'high', expected_version: 0 });
   });
 
-  it('trần số lượt gọi model kéo bằng thanh trượt, tối đa bằng trần chung; bỏ tích mới đặt được', async () => {
-    const stub = stubConfig({ ...CONFIG, budget: null, budget_ceilings: { max_model_steps: 16, max_tokens: 400000 } });
+  it('trần số lượt gọi model kéo bằng thanh trượt tới trần platform; mặc định của agent hiện khi chưa đặt riêng', async () => {
+    const stub = stubConfig({ ...CONFIG, budget: null, budget_ceilings: {
+      max_model_steps: 120, max_tokens: 3000000, default_max_model_steps: 16, default_max_tokens: 400000 } });
     renderPanel();
     const steps = await screen.findByRole('slider', { name: 'Số lượt gọi model tối đa' }, { timeout: 3000 });
     expect(steps).toBeDisabled();
-    expect(steps).toHaveAttribute('max', '16');
-    expect(steps).toHaveAttribute('aria-valuetext', 'Trần chung: 16 lượt');
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Dùng trần chung (16 lượt)' }));
+    expect(steps).toHaveAttribute('max', '120');
+    expect(steps).toHaveAttribute('aria-valuetext', 'Mặc định: 16 lượt');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Dùng mức mặc định (16 lượt)' }));
+    // Spec 170 §13: nâng được trên mức mặc định (agent dùng máy tính cần nhiều lượt), không vượt trần platform.
+    fireEvent.change(steps, { target: { value: '60' } });
+    expect(steps).toHaveAttribute('aria-valuetext', '60 lượt');
     fireEvent.change(steps, { target: { value: '8' } });
     expect(steps).toHaveAttribute('aria-valuetext', '8 lượt');
-    // Token: trần 400.000 → bước 10.000.
+    // Token: trần 3.000.000 → bước 10.000.
     expect(screen.getByRole('slider', { name: 'Token tối đa (vào + ra)' })).toHaveAttribute('step', '10000');
     fireEvent.click(screen.getByRole('button', { name: 'Lưu và áp dụng' }));
     expect(await toasts().findByText(/Đã áp dụng v1/)).toBeInTheDocument();

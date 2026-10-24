@@ -67,6 +67,14 @@ function sharedLoad<T>(key: string, signal: AbortSignal, loader: (signal: AbortS
   return shared.promise as Promise<T>;
 }
 
+/**
+ * Đọc ngoài hook nhưng dùng chung request của `useApiResource` cùng `cacheKey` khi cả hai bắt đầu trong cùng một lượt:
+ * mở thẳng một hội thoại lúc vào app cần danh sách hội thoại mà thanh bên cũng đang đọc (Spec 140 D16).
+ */
+export function readShared<T>(cacheKey: string, loader: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  return sharedLoad(cacheKey, new AbortController().signal, loader);
+}
+
 interface Snapshot<T> {
   key: string | undefined;
   data: T | null;
@@ -91,12 +99,18 @@ export function useApiResource<T>(
 
   const loaderRef = useRef(loader);
   loaderRef.current = loader;
+  const snapshotRef = useRef(snapshot);
+  snapshotRef.current = snapshot;
 
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
     let cancelTimer = () => {};
-    setFetching(true);
+    // Đã có dữ liệu để hiện (có `cacheKey`) thì `loading` không phụ thuộc request đang chạy: không bật `fetching`, nên đọc
+    // lại mà dữ liệu không đổi (SSE bump revision) không vẽ lại lần nào; trước đó mỗi lần là hai lần vẽ lại cả khung app
+    // (Spec 140 D16).
+    const shown = snapshotRef.current.key === cacheKey ? snapshotRef.current : cachedSnapshot<T>(cacheKey);
+    if (cacheKey === undefined || shown.data === null) setFetching(true);
     // Đã đúng key và không có lỗi thì giữ nguyên object (không render lại chỉ để xóa một lỗi vốn không có).
     setSnapshot((current) => (current.key === cacheKey
       ? (current.error === null ? current : { ...current, error: null })

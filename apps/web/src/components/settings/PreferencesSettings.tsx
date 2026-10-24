@@ -1,5 +1,7 @@
+import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { THEME_PREFERENCES, setThemePreference, useThemePreference } from '../../lib/theme';
+import { browserTimeZone, clockTime, timeZoneOffsetLabel } from '../../lib/locale';
 import { changeLanguage } from '../../i18n';
 import { useApprovalMode } from '../../api/useApprovalMode';
 import { sectionClass, sectionHeadingClass } from '../workspace/AgentFormParts';
@@ -11,13 +13,14 @@ function optionClass(selected: boolean) {
 }
 
 /**
- * Mục "Tùy chọn" (Spec 140 §4, D7): ngôn ngữ và giao diện sáng/tối, hai thứ người mới tìm ở tài khoản chứ không ở "Giao
- * diện chat". Cả hai áp dụng ngay, không toast.
+ * Mục "Tùy chọn" (Spec 140 §4, D7): ngôn ngữ, múi giờ (§8c) và giao diện sáng/tối, những thứ người mới tìm ở tài khoản
+ * chứ không ở "Giao diện chat". Áp dụng ngay, không toast.
  */
 export function PreferencesSettings() {
   return (
     <div className="max-w-2xl space-y-8">
       <LanguageSettings />
+      <TimeZoneSettings />
       <ThemeSettings />
     </div>
   );
@@ -47,6 +50,51 @@ function LanguageSettings() {
           </label>
         ))}
       </div>
+    </section>
+  );
+}
+
+/** Múi giờ IANA trình duyệt biết; trình duyệt cũ không có `supportedValuesOf` thì vài múi giờ hay dùng. */
+function knownTimeZones(): string[] {
+  const intl = Intl as typeof Intl & { supportedValuesOf?: (key: 'timeZone') => string[] };
+  try {
+    const zones = intl.supportedValuesOf?.('timeZone');
+    if (zones?.length) return zones;
+  } catch { /* trình duyệt cũ */ }
+  return ['Asia/Ho_Chi_Minh', 'Asia/Bangkok', 'Asia/Singapore', 'Asia/Tokyo', 'Australia/Sydney', 'Europe/London',
+    'Europe/Paris', 'America/New_York', 'America/Los_Angeles', 'UTC'];
+}
+
+/** Múi giờ của tài khoản (Spec 140 §8c, ST-3): lưu ở server (`timezone`), "Theo trình duyệt" = bỏ múi giờ riêng. Ngày giờ
+ * trong app, giờ mặc định của lịch chạy mới và giờ agent hẹn theo múi giờ này. */
+function TimeZoneSettings() {
+  const { t } = useTranslation();
+  const prefs = useApprovalMode();
+  const browser = browserTimeZone() ?? 'UTC';
+  const zones = useMemo(() => {
+    const list = knownTimeZones();
+    const all = prefs.timezone && !list.includes(prefs.timezone) ? [prefs.timezone, ...list] : list;
+    const now = new Date();
+    return all.map((zone) => ({ zone, label: `${zone.replace(/_/g, ' ')} (${timeZoneOffsetLabel(zone, now)})` }));
+  }, [prefs.timezone]);
+  const current = prefs.timezone ?? '';
+  const effective = prefs.timezone ?? browser;
+  return (
+    <section className={sectionClass} aria-label={t('settings.timeZone.title')}>
+      <h3 className={sectionHeadingClass}>{t('settings.timeZone.title')}</h3>
+      <p className="text-xs text-[var(--muted-foreground)]">{t('settings.timeZone.intro')}</p>
+      <label className="block space-y-1 text-sm">
+        <span className="font-medium">{t('settings.timeZone.label')}</span>
+        <select className="control w-full" value={current} disabled={!prefs.loaded}
+          onChange={(event) => { if (event.target.value !== current) void prefs.setTimezone(event.target.value); }}>
+          <option value="">{t('settings.timeZone.browser', { zone: `${browser.replace(/_/g, ' ')}, ${timeZoneOffsetLabel(browser)}` })}</option>
+          {zones.map(({ zone, label }) => <option key={zone} value={zone}>{label}</option>)}
+        </select>
+      </label>
+      <p className="text-xs text-[var(--muted-foreground)]" data-testid="time-zone-now">
+        {t('settings.timeZone.now', { time: clockTime(new Date()), offset: timeZoneOffsetLabel(effective) })}
+      </p>
+      {prefs.error && <p role="alert" className="text-xs text-[var(--red)]">{t('settings.timeZone.failed')}</p>}
     </section>
   );
 }

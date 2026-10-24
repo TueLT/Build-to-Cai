@@ -24,12 +24,6 @@ const STATUS_TONE: Record<OrgExportStatus, string> = {
   queued: '', running: 'amber', ready: 'green', failed: 'red', expired: '',
 };
 
-export function useDataSettingsAccess(devUser: string): boolean | null {
-  const probe = useApiResource((signal) => getOrgDeletion({ devUser, signal }).then(() => true), [devUser]);
-  if (probe.data === true) return true;
-  return probe.loading ? null : false;
-}
-
 const inProgress = (item: OrgExportView) => item.status === 'queued' || item.status === 'running';
 
 /**

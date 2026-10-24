@@ -421,7 +421,7 @@ function TemplateCard({ devUser }: AdminViewProps) {
       <h2 className="border-b border-[var(--border)] bg-[var(--sidebar)] px-4 py-2.5 text-sm font-semibold">{t('admin.overview.templateCard')}</h2>
       <dl className="space-y-2.5 p-4 text-xs">
         {row(t('admin.overview.templateName'), current ? <span className="badge mono">{current.template_id} · v{current.version}</span> : '—')}
-        {row(t('admin.overview.templateSavedBy'), current ? `${current.created_by} · ${dateTimeOrDash(current.created_at)}` : '—')}
+        {row(t('admin.overview.templateSavedBy'), current ? <><RefName refId={current.created_by} /> · {dateTimeOrDash(current.created_at)}</> : '—')}
         {row(t('admin.overview.templateAgents'), <b className="mono">{agents.length}</b>)}
         {TEMPLATE_CHANGE_REQUESTS_UI && row(t('admin.overview.templatePending'), pending.error ? '—' : <b className="mono">{pending.data?.items?.length ?? 0}</b>)}
       </dl>

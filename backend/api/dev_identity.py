@@ -27,6 +27,7 @@ from typing import Annotated
 
 from fastapi import Header, Request
 from sqlalchemy import Connection
+from starlette.requests import HTTPConnection
 
 from api.errors import ApiError, rate_limited, unauthorized
 from api.request_guard import UNSAFE_METHODS, WriteLimiter
@@ -101,6 +102,11 @@ def _bind_member_org(principal_id: str, *, default_org: str | None = None) -> No
         return chosen or default_org or working_orgs(memberships)[0].org_id
 
     bind_request_resolver(resolve)
+
+
+def cookie_principal(connection: HTTPConnection) -> str | None:
+    """Principal của cookie phiên hợp lệ cho kết nối không qua dependency thường (websocket live view, Spec 171 §2)."""
+    return _session_principal(connection)  # type: ignore[arg-type]
 
 
 def verified_user_id(
