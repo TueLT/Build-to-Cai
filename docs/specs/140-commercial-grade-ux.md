@@ -448,6 +448,25 @@ Quyết định (D21, theo phê duyệt thường trực):
       1,62 s (thêm ghi nhớ `t`). `/workspace` không đổi trong nhiễu (2,24 / 2,36 / 2,37 s).
     - Bộ tốc độ in thêm, khi một trang vượt ngưỡng LCP: phần tử LCP, các GET API trước LCP (bắt đầu–xong) và tổng khung
       hình dài trước LCP của lần mở ở p75, để lượt laptop trượt tự cho biết chờ ở đâu.
+  - Lượt laptop 6 (24/10, `1aef550`): chỉ LCP hội thoại trượt, 2888 ms. Khung hình dài trước LCP cộng lại 2348 ms: trang
+    chờ main thread, không chờ mạng (dữ liệu về ~1,6 s). Cloud ở CPU 7× cho số gần laptop (LCP ~2,7 s, khung dài ~2,3 s).
+    - Mở thẳng: `ConversationView` dựng một lần. Trước đây lúc hội thoại chưa về view dựng với key "new" (cả ô soạn, khung
+      phải) rồi dựng lại khi hội thoại về; nay key theo id trên URL ngay lúc chờ. Vạch "Tin mới" chụp chỗ đã đọc lúc hội
+      thoại có mặt.
+    - Lúc tải trang (`api/boot.ts`): `/auth/me`, `/auth/memberships` và, khi mở thẳng, lượt đọc nội dung hội thoại (org nhớ
+      trong phiên, header org theo từng request) chạy ngay khi bundle chạy, không chờ lượt vẽ đầu rồi effect của `App`; `App`
+      dùng lại mỗi kết quả một lần.
+    - Các GET khác lúc vào app chờ tới khi lượt đọc đầu đã vẽ ra màn (`holdUntilShown`), không chỉ tới khi dữ liệu về: máy
+      chậm thì kết quả của chúng về giữa lúc vẽ nội dung, mỗi cái một lần vẽ lại cả app. Vẫn tối đa 2,5 s; đọc lỗi thì thả
+      ngay.
+    - Bớt việc khi vẽ: icon (`MorphIcon`) vẽ tĩnh đúng `<svg>` của thư viện tới khi đổi hình (lúc đó mới gắn icon của thư
+      viện, vẫn morph từ hình cũ); `zonedParts` dùng getter của `Date` khi chưa chọn múi giờ hay chọn trùng múi giờ trình
+      duyệt; ô soạn trống không đo `scrollHeight`; mép cuộn đo ở khung hình đầu thay vì lúc gắn; `previewText` ghi nhớ.
+    - A/B trên cloud (CPU 7×, xen kẽ, 10–14 lần mỗi bản): mỗi phần bớt 100–300 ms ở phần lớn các lượt, nhưng giữa các lượt
+      số lệch ±200 ms theo tải máy (lượt cuối bốn bản gần như bằng nhau), nên laptop quyết định. Cloud CPU 4×: LCP hội thoại
+      p75 1776 ms.
+    - Bộ tốc độ in thêm từng khung hình dài trước LCP: bắt đầu+dài, phần vẽ, ba script dài nhất (ai gọi → file, ms;
+      `MessagePort.onmessage` là một lượt render của React).
 - `apps/web/src/i18n/strings.test.ts`: key en/vi trùng nhau (lá), chuỗi en không có dấu tiếng Việt (trừ danh sách cho
   phép: tên riêng, ví dụ), không có `t('…', '…')` fallback, JSX không có chữ tiếng Việt viết cứng.
 
