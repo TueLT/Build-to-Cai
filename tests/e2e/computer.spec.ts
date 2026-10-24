@@ -376,6 +376,21 @@ test('quản trị: chính sách mạng chặn site của agent, xem và đặt 
   await owner.dispose();
 });
 
+test('người không phải admin: không có mục Mạng máy tính agent, Cài đặt không gọi thử chính sách mạng', async ({ page }) => {
+  // Mục hiện theo cờ `computer_policy` của GET /me/access (Spec 140 PR 8b): không request nào tới /computer/policy, nên
+  // console không có 403 khi mở app hay Cài đặt.
+  const probes: string[] = [];
+  page.on('request', (item) => { if (item.url().includes('/computer/policy')) probes.push(item.url()); });
+  await signIn(page, OWNER);
+  await page.goto('/settings/computer');
+  await expect(page.getByRole('region', { name: 'Máy tính đang chạy' })).toBeVisible();
+  await expect(page.getByText('Máy tính của agent', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('Mạng máy tính agent', { exact: true })).toHaveCount(0);
+  await page.goto('/settings/computer-network');
+  await expect(page).not.toHaveURL(/computer-network/);
+  expect(probes).toEqual([]);
+});
+
 test('cấu hình agent: agent có máy tính mặc định 80 lượt, nâng được tới trần platform', async ({ page }, testInfo) => {
   // Spec 170 §13: agent có tool `browser` dùng trần máy tính (80 lượt, 2.000.000 token) khi Template không khai `budget`;
   // thanh trượt tới trần platform (120 lượt). Không lưu: chỉ kiểm hiển thị và nâng trên form.
