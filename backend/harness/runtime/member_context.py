@@ -12,6 +12,8 @@ Chỉ đưa vào context:
   kiểm lại rule, chuỗi requester và quyền lúc ghi assignment.
 - Spec 057 §4: agent bind `calendar_find_free_slots` thấy thêm người trong org mời họp được (người có email Google đã liên kết,
   relation `invitee`) để chọn `attendee_ids`; chỉ trường danh bạ, không email/lịch. Tool kiểm lại lúc gọi.
+- Spec 140 §8c (ST-3): múi giờ requester đã chọn trong Tùy chọn (`requester_timezone`, message của yêu cầu), cho đối số
+  timezone của tool lịch chạy/giờ hẹn; chưa chọn thì không gửi (model dùng múi giờ của org).
 
 Giới hạn requester ∩ agent: trường danh bạ (tên, vị trí, trách nhiệm, role, tuyến báo cáo, khả
 dụng) mọi member của org đọc được nên cả requester lẫn agent đều thấy. Instructions/model/tools
@@ -24,6 +26,7 @@ from sqlalchemy import Engine, select
 from agents.catalog import effective_tools
 from harness.runtime.effects import EffectCatalogPort
 from persistence.google_identities import invitees
+from persistence.user_preferences import user_timezone
 from harness.runtime.types import EffectOption, MemberCard, ModelContext
 from persistence.schema import runs
 from template.effects import resolve_candidates, template_version
@@ -59,6 +62,7 @@ class MemberContextModel:
                     if invitee != run.initiator_id:
                         relations.setdefault(invitee, []).append("invitee")
             entries = load_directory_entries(conn, pin.org_id, pin.version, set(relations))
+            requester_timezone = user_timezone(conn, pin.org_id, run.initiator_id)
             task_cards = self._task_candidates(conn, pin, context.agent_id)
             view = self._effect_catalog.view(context.run_id, context.agent_id) if self._effect_catalog else None
             effects: list[EffectOption] = []
@@ -85,7 +89,8 @@ class MemberContextModel:
             if (entry := entries.get(principal_id)) is not None
         ]
         members += [card for principal_id, card in task_cards.items() if principal_id not in relations]
-        return context.model_copy(update={"members": members, "effects": effects})
+        return context.model_copy(update={"members": members, "effects": effects,
+                                          "requester_timezone": requester_timezone})
 
     @staticmethod
     def _task_candidates(conn, pin, agent_id: str) -> dict[str, MemberCard]:

@@ -11,6 +11,7 @@ import { isPageHidden, useVisibleRevision } from '../lib/pageVisibility';
 import { asApiError, ApiError, getRunActivity, POLL_INTERVAL_MS, type RunActivityView } from './client';
 import { keepIfSame } from './sameData';
 import { useStreamUpdates, type ReasoningDelta } from './useWorkspaceStream';
+import { withAbort } from './withAbort';
 
 export interface ReasoningDraft {
   streamId: string;
@@ -59,15 +60,6 @@ function readRunActivity(rootRunId: string, devUser: string): Promise<RunActivit
   const request = getRunActivity(rootRunId, { devUser }).finally(() => { inflight.delete(key); });
   inflight.set(key, request);
   return request;
-}
-
-function withAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(new DOMException('Aborted', 'AbortError'));
-    if (signal.aborted) { onAbort(); return; }
-    signal.addEventListener('abort', onAbort, { once: true });
-    promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
-  });
 }
 
 /** `enabled = false`: không đọc gì (khối hoạt động thu gọn của cây không chạy — Spec 054 chỉ đọc khi cần dòng sống).

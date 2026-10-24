@@ -24,7 +24,7 @@ test('admin bật Google → gắn tool cho agent → chat → kết quả có c
   // Người không có connector.manage chỉ thấy tài khoản của chính mình ở Cài đặt › Kết nối, không thấy danh mục connector.
   await loginAs(page, REQUESTER);
   await openConnections(page);
-  await expect(page.getByRole('heading', { name: 'Tài khoản của bạn' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Tài khoản của bạn', exact: true })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Khám phá' })).toHaveCount(0);
 
   // 1. org-admin bật connector Google: xem trước tool rồi xác nhận.

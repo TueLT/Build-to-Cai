@@ -218,7 +218,7 @@ def render(report: dict[str, Any], *, org_id: str, since: date) -> str:
         lines += ["", f"tokens = token tính ngân sách: vào chưa cache + vào đã cache × {weight:g} "
                       "(CAI_BUDGET_CACHED_INPUT_WEIGHT) + ra; cache = tỷ lệ token vào đọc từ prompt cache."]
     lines += ["", "Trần gợi ý = max(⌈1,5 × p95⌉, max của run thành công đầy đủ). Run hết ngân sách là số liệu bị cắt.",
-              "Gợi ý env (operator tự đặt; trang Cài đặt chỉ hạ được, Template `budget` hạ theo agent):"]
+              "Gợi ý env (operator tự đặt; trang Cài đặt chỉ hạ được, Template `budget` đặt theo agent):"]
     for name, value in report["suggested_env"].items():
         lines.append(f"  {name}={value}" if value else f"  {name}=(chưa đủ số liệu)")
     return "\n".join(lines)

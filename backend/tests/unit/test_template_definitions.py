@@ -163,6 +163,46 @@ def test_export_writes_definition_that_reloads_identically(tmp_path):
     assert template_content(reloaded) == template_content(rendered)
 
 
+def test_default_scopes_render_per_org_export_back_and_keep_old_digests(tmp_path):
+    """Spec 047: `default_scopes` trong template.yaml nhận slot như phạm vi của agent; không khai thì nội dung không đổi."""
+    assert "default_scopes" not in load_definition_dir(SAMPLE).content
+    directory = with_slots(tmp_path / "src", ["slot:kho"], kho={"type": "drive_folder"},
+                           bao_cao={"type": "drive_folder", "required": False})
+    edit(directory / "template.yaml", lambda d: d.update(default_scopes={
+        "google-workspace": {"read": ["slot:kho", "env:KHO_CHUNG"], "write": ["slot:bao_cao"]}}))
+    definition = load_definition_dir(directory)
+    assert definition.content["default_scopes"] == {
+        "google-workspace": {"read": ["slot:kho", "env:KHO_CHUNG"], "write": ["slot:bao_cao"]}}
+
+    rendered = definition.render("org-sample", {"kho": "folderA", "bao_cao": "folderB"})
+    default = rendered.default_scopes["google-workspace"]
+    assert (default.read, default.write) == (("folderA", "env:KHO_CHUNG"), ("folderB",))
+    # Slot tùy chọn chưa điền: bỏ khỏi danh sách (ghi rỗng = không được ghi).
+    assert definition.render("org-sample", {"kho": "folderA"}).default_scopes["google-workspace"].write == ()
+    assert definition_from_rendered(template_content(rendered), slots=definition.slots,
+                                    slot_values={"kho": "folderA", "bao_cao": "folderB"}) == definition.content
+
+    export_definition_dir(definition, tmp_path / "out")
+    meta = yaml.safe_load((tmp_path / "out" / "template.yaml").read_text(encoding="utf-8"))
+    assert meta["default_scopes"] == {"google-workspace": {"read": ["slot:kho", "env:KHO_CHUNG"],
+                                                           "write": ["slot:bao_cao"]}}
+    assert load_definition_dir(tmp_path / "out").digest == definition.digest
+
+
+@pytest.mark.parametrize(("scopes", "message"), [
+    ({"google-workspace": {"read": ["slot:chua_khai"]}},
+     "template.yaml: default_scopes.google-workspace.read[0]: slot 'chua_khai' chưa khai trong template.yaml (slots)"),
+    ({"google-workspace": {"read": ["slot:ghi_chu"]}},
+     "template.yaml: default_scopes.google-workspace.read[0]: slot 'ghi_chu' kiểu text, chỗ này nhận drive_file, "
+     "drive_folder"),
+    ({"Google": {"read": ["x"]}}, "template.yaml: default_scopes.Google"),
+])
+def test_default_scope_refs_are_checked(tmp_path, scopes, message):
+    directory = with_slots(tmp_path, ["slot:kho"], kho={"type": "drive_folder"}, ghi_chu={"type": "text"})
+    edit(directory / "template.yaml", lambda d: d.update(default_scopes=scopes))
+    assert message in errors(directory)
+
+
 def test_repo_templates_are_definitions():
     for directory in [REPO / "templates" / "green_sm_fleet", *sorted(FIXTURE_TEMPLATES.iterdir())]:
         meta = yaml.safe_load((directory / "template.yaml").read_text(encoding="utf-8"))

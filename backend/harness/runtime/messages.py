@@ -3,10 +3,22 @@
 Kết quả run chỉ mang key (`effect: applied | not_applied`, `reason`); văn bản lấy ở đây để core
 không hardcode câu chữ của một kịch bản. Template có thể override theo key ở phase sau
 (`overrides`); key lạ là lỗi lập trình nên raise KeyError.
+
+Ngôn ngữ (Spec 140 §8e, E2): chữ người đọc theo ngôn ngữ tài khoản của người đọc. `reading_in(locale)` đặt ngôn ngữ cho
+một khối việc (lượt worker của một requester); `platform_message(..., locale=...)` chọn riêng cho một người nhận (thông
+báo). Key có bản tiếng Anh ở `PLATFORM_MESSAGES_EN`; key chỉ model đọc giữ tiếng Việt cho mọi người.
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
+
+from harness.runtime.messages_en import PLATFORM_MESSAGES_EN
+
+LOCALES = ("vi", "en")
+DEFAULT_LOCALE = "vi"
+_reader_locale: ContextVar[str] = ContextVar("cai_reader_locale", default=DEFAULT_LOCALE)
 
 PLATFORM_MESSAGES: dict[str, str] = {
     "effect.applied": "Đã chuyển việc và gửi thông báo cho người nhận.",
@@ -68,6 +80,7 @@ PLATFORM_MESSAGES: dict[str, str] = {
     "human_task.cancelled": "Requester đã hủy việc này; người nhận không cần gửi kết quả.",
     "human_task.parent_ended": "Run giao việc này đã dừng ({status}); người nhận không cần gửi kết quả.",
     "human_task.not_approved": "Người duyệt không đồng ý giao việc này; task không được tạo.",
+    "human_task.reason": "Lý do: {reason}",
     "human_task.approval_title": "Giao việc cho {assignee}",
     # Spec 085: lượt platform mở khi người nhận gửi kết quả cho task do effect tạo. Câu mở lượt không chép lời người nhận;
     # khối ngữ cảnh mang kết quả dưới dạng dữ liệu.
@@ -159,6 +172,30 @@ PLATFORM_MESSAGES: dict[str, str] = {
     # Spec 063 §3 (C4, C5).
     "progress.tool.routine_list": "xem lịch chạy định kỳ",
     "progress.tool.notify": "gửi thông báo cho requester",
+    # Spec 170: máy tính của agent — detail là việc của member (mở trang, bấm, gõ…), không có chữ người dùng gõ.
+    "progress.tool.browser": "dùng trình duyệt: {detail}",
+    "progress.tool.computer": "dùng máy tính: {detail}",
+    "progress.computer.navigate": "mở {host}",
+    "progress.computer.read": "đọc trang",
+    "progress.computer.look": "xem màn hình",
+    "progress.computer.click": "bấm",
+    "progress.computer.type": "nhập chữ",
+    "progress.computer.key": "nhấn phím",
+    "progress.computer.scroll": "cuộn",
+    "progress.computer.wait": "chờ trang tải",
+    "progress.computer.tabs": "đổi tab",
+    "progress.computer.upload": "tải file lên",
+    "progress.computer.sign_in": "nhờ bạn đăng nhập",
+    "progress.computer.handoff": "nhờ bạn làm một bước",
+    "progress.computer.files": "chép file",
+    "progress.computer.other": "thao tác",
+    # Spec 171–172: thẻ của máy tính trong hội thoại (người duyệt thấy; FE dựng thẻ có ảnh từ `payload.computer`).
+    "step.computer_action": "{description} trên {domain}",
+    "step.computer_action_bare": "{description}",
+    "step.computer_sign_in": "Đăng nhập vào {site} trong trình duyệt của agent",
+    "step.computer_handoff": "Làm giúp một bước trong máy tính của agent: {reason}",
+    "step.computer_reason.sign_in": "Agent không thấy và không gõ mật khẩu; bạn tự đăng nhập rồi bấm Xong.",
+    "step.computer_reason.handoff": "Agent không được tự làm bước này ({kind}); bạn làm rồi bấm Xong, hoặc Bỏ qua.",
     # Spec 065: ticket và trợ lý quản trị.
     "progress.tool.ticket_create": "tạo ticket {detail}",
     "progress.tool.ticket_list": "xem danh sách ticket",
@@ -225,6 +262,12 @@ PLATFORM_MESSAGES: dict[str, str] = {
         "chỉ điền field của outcome_kind đã chọn, các field khác để null."
     ),
     "model.action_invalid_retry": "Bước bạn chọn chưa được thực hiện: {error} Trả lại đúng một outcome hợp lệ.",
+    # Spec 125 §3: output chạm trần token output của lượt (CAI_MODEL_MAX_OUTPUT_TOKENS hoặc trần org).
+    "model.output_truncated": (
+        "output bị cắt vì chạm giới hạn {limit} token output của một lượt (tính cả phần suy nghĩ), lời gọi dở dang không "
+        "được thực hiện. Viết ngắn lại: chia việc thành nhiều lượt nhỏ, nội dung dài (tài liệu, code, bảng) lưu thành file "
+        "bằng tool lưu file nếu agent có tool đó, hoặc tóm tắt thay vì chép nguyên văn"
+    ),
     # Loop budget (B4, Spec 009 §6).
     "run.loop_budget_exceeded": "Run vượt giới hạn {limit} lượt gọi model/tool; đã dừng để tránh lặp vô hạn.",
     # Budget cả cây run (Spec 015 §2, CAI_RUN_TREE_MAX_MODEL_STEPS).
@@ -500,11 +543,38 @@ PLATFORM_MESSAGES: dict[str, str] = {
     # Spec 113 §2: thông báo cho người yêu cầu bản xuất dữ liệu của tổ chức.
     "org.export_ready": "Bản xuất dữ liệu của tổ chức đã sẵn sàng. Tải về ở Cài đặt › Dữ liệu trong {days} ngày.",
     "org.export_failed": "Không tạo được bản xuất dữ liệu của tổ chức. Hãy thử lại; nếu lỗi lặp lại, hãy liên hệ hỗ trợ.",
+    # Spec 113 §3.2: thông báo cho mọi thành viên của tenant khi tổ chức được lên lịch xóa hoặc hủy lịch.
+    "org.deletion_scheduled": "Tổ chức sẽ bị xóa vĩnh viễn vào {date}, cùng mọi space, hội thoại và file. Hãy lấy dữ liệu"
+                              " bạn cần trước ngày đó. Quản trị viên có thể hủy lịch ở Cài đặt › Dữ liệu.",
+    "org.deletion_cancelled": "Lịch xóa tổ chức đã được hủy. Tổ chức và dữ liệu được giữ nguyên.",
 }
 
 
-def platform_message(key: str, overrides: Mapping[str, str] | None = None, **params: str) -> str:
-    template = (overrides or {}).get(key) or PLATFORM_MESSAGES[key]
+def normalize_locale(locale: str | None) -> str:
+    return locale if locale in LOCALES else DEFAULT_LOCALE
+
+
+@contextmanager
+def reading_in(locale: str | None) -> Iterator[None]:
+    """Khối việc mà chữ platform viết cho một người đọc có ngôn ngữ `locale` (None/lạ = tiếng Việt)."""
+    token = _reader_locale.set(normalize_locale(locale))
+    try:
+        yield
+    finally:
+        _reader_locale.reset(token)
+
+
+def reader_locale() -> str:
+    return _reader_locale.get()
+
+
+def platform_message(key: str, overrides: Mapping[str, str] | None = None, *, locale: str | None = None,
+                     **params: str) -> str:
+    # Override của Template thắng (viết theo ngôn ngữ của Template); không có bản tiếng Anh thì dùng tiếng Việt.
+    template = (overrides or {}).get(key)
+    if not template:
+        english = normalize_locale(locale) == "en" if locale else _reader_locale.get() == "en"
+        template = (PLATFORM_MESSAGES_EN.get(key) if english else None) or PLATFORM_MESSAGES[key]
     return template.format(**params) if params else template
 
 

@@ -96,8 +96,8 @@ export interface paths {
     /**
      * Create Invite
      * @description Lời mời mới (một lần, 7 ngày); có email thì gửi email. 409 `google_email_taken` khi email đã thuộc một người;
-     * 409 `invite_limit_reached` khi đã đủ lời mời đang chờ; 503 `invite_email_unconfigured` khi chưa cấu hình
-     * `CAI_APP_BASE_URL` ở production (lời mời bằng link vẫn tạo được). Audit `invite.created`.
+     * 409 `invite_limit_reached` khi đã đủ lời mời đang chờ. Link trong email dựng từ `app_base_url()` (Spec 168). Audit
+     * `invite.created`.
      */
     post: operations["create_invite"];
   };
@@ -591,6 +591,107 @@ export interface paths {
      */
     post: operations["create_signup_org"];
   };
+  "/api/v1/computer/actions/{action_id}/screenshot": {
+    /**
+     * Get Computer Action Screenshot
+     * @description Ảnh chụp sau bước (ảnh đã che ô mật khẩu ở trình duyệt); không cache ở proxy.
+     */
+    get: operations["get_computer_action_screenshot"];
+  };
+  "/api/v1/computer/admin/reset": {
+    /**
+     * Admin Reset Agent Computer
+     * @description Admin đặt lại máy của một agent (AD-10): một người hoặc mọi người dùng agent đó.
+     */
+    post: operations["admin_reset_agent_computer"];
+  };
+  "/api/v1/computer/agents/{agent_id}/reset": {
+    /**
+     * Reset My Agent Computer
+     * @description Đặt lại máy của agent cho chính mình (PC-8): kết thúc phiên, xoá hồ sơ, tuỳ chọn xoá mật khẩu đã lưu.
+     */
+    post: operations["reset_my_agent_computer"];
+  };
+  "/api/v1/computer/policy": {
+    /**
+     * Get Computer Network Policy
+     * @description Chính sách mạng của org (AD-7, admin).
+     */
+    get: operations["get_computer_network_policy"];
+    /**
+     * Put Computer Network Policy
+     * @description Ghi chính sách mạng (áp ngay cho phiên đang sống); `expected_version` lệch → 409 `version_conflict`.
+     */
+    put: operations["put_computer_network_policy"];
+  };
+  "/api/v1/computer/saved-logins": {
+    /** List Computer Saved Logins */
+    get: operations["list_computer_saved_logins"];
+  };
+  "/api/v1/computer/saved-logins/{login_id}": {
+    /** Delete Computer Saved Login */
+    delete: operations["delete_computer_saved_login"];
+  };
+  "/api/v1/computer/sessions": {
+    /**
+     * List Computer Sessions
+     * @description Phiên đang sống: của chính mình (`mine`) hoặc của cả org (`org`, admin).
+     */
+    get: operations["list_computer_sessions"];
+  };
+  "/api/v1/computer/sessions/{session_id}": {
+    /** Get Computer Session */
+    get: operations["get_computer_session"];
+  };
+  "/api/v1/computer/sessions/{session_id}/actions": {
+    /**
+     * List Computer Actions
+     * @description Trace của phiên theo thứ tự (Spec 172 §7); `after_seq` để đọc tiếp.
+     */
+    get: operations["list_computer_actions"];
+  };
+  "/api/v1/computer/sessions/{session_id}/control": {
+    /**
+     * Control Computer Session
+     * @description Tiếp quản / trả quyền (PC-2). Khi người điều khiển, agent dừng trước hành động kế và chờ.
+     */
+    post: operations["control_computer_session"];
+  };
+  "/api/v1/computer/sessions/{session_id}/end": {
+    /**
+     * End Computer Session
+     * @description Kết thúc phiên (lưu hồ sơ rồi dừng máy); chủ phiên hoặc admin org.
+     */
+    post: operations["end_computer_session"];
+  };
+  "/api/v1/computer/sessions/{session_id}/live-ticket": {
+    /**
+     * Create Computer Live Ticket
+     * @description Vé một phút cho websocket live view của phiên của chính mình.
+     */
+    post: operations["create_computer_live_ticket"];
+  };
+  "/api/v1/computer/sessions/{session_id}/sign-in": {
+    /**
+     * Submit Computer Sign In
+     * @description Gõ giá trị người nhập vào từng ô, ngoài model: không log, không trace, không ảnh; `save` mã hoá để dùng lại.
+     */
+    post: operations["submit_computer_sign_in"];
+  };
+  "/api/v1/computer/sessions/{session_id}/sign-in/fields": {
+    /**
+     * Read Computer Sign In Fields
+     * @description Ô đăng nhập trên trang đang mở khi agent đang xin đăng nhập (PC-4, CV-11): nhãn + loại, không giá trị.
+     */
+    post: operations["read_computer_sign_in_fields"];
+  };
+  "/api/v1/computer/sessions/{session_id}/sign-in/saved": {
+    /**
+     * Use Computer Saved Login
+     * @description Điền mật khẩu đã lưu mà người vừa chọn (cùng agent, cùng origin với trang).
+     */
+    post: operations["use_computer_saved_login"];
+  };
   "/api/v1/connectors": {
     /**
      * List Connectors
@@ -606,6 +707,25 @@ export interface paths {
      * @description Mục connector cá nhân (`user_oauth`) + trạng thái tài khoản Google của chính caller (Spec 032).
      */
     get: operations["list_my_connectors"];
+  };
+  "/api/v1/connectors/my/consents": {
+    /**
+     * List My Consents
+     * @description Agent được dùng tài khoản riêng của tôi (`always`); với `conversation_id` thêm đồng ý "một lần" trong hội thoại đó.
+     */
+    get: operations["list_my_consents"];
+    /**
+     * Revoke All My Consents
+     * @description Thu hồi mọi đồng ý của tôi trong tổ chức này: mọi agent hỏi lại.
+     */
+    delete: operations["revoke_all_my_consents"];
+  };
+  "/api/v1/connectors/my/consents/{consent_id}": {
+    /**
+     * Revoke My Consent
+     * @description Thu hồi một đồng ý của tôi; agent đó hỏi lại lần sau.
+     */
+    delete: operations["revoke_my_consent"];
   };
   "/api/v1/connectors/my/{connector_id}/account": {
     /**
@@ -657,6 +777,13 @@ export interface paths {
      * @description Tài sản của một tài khoản cá nhân của chính mình (file và thư mục Drive đã chọn cho cAI).
      */
     get: operations["list_my_assets"];
+  };
+  "/api/v1/connectors/my/{connector_id}/consents": {
+    /**
+     * Grant My Consent
+     * @description Cho agent (hoặc mọi agent) dùng tài khoản riêng của tôi ở connector `user_oauth` này (thẻ "Cho phép" hoặc Cài đặt).
+     */
+    post: operations["grant_my_consent"];
   };
   "/api/v1/connectors/{connector_id}/account-link": {
     /**
@@ -874,6 +1001,14 @@ export interface paths {
      */
     get: operations["download_file"];
   };
+  "/api/v1/files/{file_id}/preview": {
+    /**
+     * Preview File
+     * @description Xem trước file (Spec 140 §8b, CV-12): bảng (cột + dòng đầu), chữ/tài liệu (ký tự đầu); ảnh/HTML web tự hiện.
+     * Quyền như tải về; file đã xóa → 410 `file_deleted`.
+     */
+    get: operations["preview_file"];
+  };
   "/api/v1/hidden-agents": {
     /**
      * Get Hidden Agents
@@ -890,6 +1025,14 @@ export interface paths {
   "/api/v1/hooks/routines/{routine_id}": {
     /** Fire Routine Webhook */
     post: operations["fire_routine_webhook_api_v1_hooks_routines__routine_id__post"];
+  };
+  "/api/v1/me/access": {
+    /**
+     * Get My Access
+     * @description Mục nào của app viewer dùng được (Spec 140 PR 8b), thay các lần gọi thử 403 khi mở app. Mỗi cờ chạy đúng kiểm quyền
+     * (có audit) của route tương ứng; cờ chỉ để ẩn/hiện, route vẫn tự kiểm quyền.
+     */
+    get: operations["get_my_access"];
   };
   "/api/v1/me/artifacts": {
     /**
@@ -961,7 +1104,8 @@ export interface paths {
     get: operations["get_user_preferences"];
     /**
      * Update User Preferences
-     * @description Đặt preference của chính mình (`preference.write`): chế độ duyệt, lúc rảnh/bận, ngôn ngữ, thông báo (Spec 140 §5);
+     * @description Đặt preference của chính mình (`preference.write`): chế độ duyệt, lúc rảnh/bận, ngôn ngữ, thông báo (Spec 140 §5),
+     * múi giờ (Spec 140 §8c);
      * lệch `expected_version` → 409; audit `preference.updated`. Chế độ duyệt áp cho request kế tiếp.
      */
     put: operations["update_user_preferences"];
@@ -1039,6 +1183,19 @@ export interface paths {
      */
     post: operations["share_message"];
   };
+  "/api/v1/muted-agents": {
+    /**
+     * Get Muted Agents
+     * @description Agent chính viewer đã tắt thông báo ngoài app (owner rule S2 `preference.read`), theo thứ tự tắt.
+     */
+    get: operations["get_muted_agents"];
+    /**
+     * Update Muted Agents
+     * @description Lưu đè danh sách agent tắt thông báo ngoài app (tối đa 200, không trùng; owner rule S2 `preference.write`): không
+     * push, không email từ các agent này; chuông trong app vẫn có. Lưu đè vốn idempotent.
+     */
+    put: operations["update_muted_agents"];
+  };
   "/api/v1/notifications": {
     /**
      * List Notifications
@@ -1068,6 +1225,26 @@ export interface paths {
      */
     post: operations["mark_notification_read"];
   };
+  "/api/v1/org/deletion": {
+    /**
+     * Get Org Deletion
+     * @description Lịch xóa của tổ chức (`none` | `scheduled`), tên phải gõ để xác nhận và số ngày ân hạn.
+     */
+    get: operations["get_org_deletion"];
+    /**
+     * Schedule Org Deletion
+     * @description Lên lịch xóa vĩnh viễn tổ chức (org gốc và mọi space) sau `CAI_ORG_DELETION_GRACE_DAYS` ngày. Tên không khớp → 422
+     * `confirm_name_mismatch`; đã có lịch → 409 `deletion_scheduled`. Báo mọi thành viên (`org.deletion_scheduled`), audit
+     * `org.deletion_scheduled`.
+     */
+    post: operations["schedule_org_deletion"];
+    /**
+     * Cancel Org Deletion
+     * @description Hủy lịch xóa trong ân hạn. Không có lịch → 409 `no_deletion_scheduled`; job đã bắt đầu xóa → 409
+     * `deletion_in_progress`. Báo mọi thành viên (`org.deletion_cancelled`), audit `org.deletion_cancelled`.
+     */
+    delete: operations["cancel_org_deletion"];
+  };
   "/api/v1/org/exports": {
     /**
      * List Org Exports
@@ -1088,6 +1265,42 @@ export interface paths {
      * `org.export_downloaded`.
      */
     get: operations["download_org_export"];
+  };
+  "/api/v1/presence": {
+    /**
+     * Put Presence
+     * @description Heartbeat của một thiết bị (tab hiện và đang focus: mỗi 60 giây; ẩn/đóng: `active: false`). Dùng để không push
+     * ngay khi người dùng đang ở cAI (Spec 168 §2–§3); không hiện cho ai. Owner rule S2 `preference.write`.
+     */
+    put: operations["put_presence"];
+  };
+  "/api/v1/push/config": {
+    /**
+     * Get Push Config
+     * @description Web push có bật không và khóa công khai VAPID cho `PushManager.subscribe` (owner rule S2 `preference.read`).
+     */
+    get: operations["get_push_config"];
+  };
+  "/api/v1/push/subscriptions": {
+    /**
+     * List Push Subscriptions
+     * @description Thiết bị nhận web push của chính viewer, mới nhất trước; không trả endpoint hay khóa của thiết bị.
+     */
+    get: operations["list_push_subscriptions"];
+    /**
+     * Create Push Subscription
+     * @description Đăng ký thiết bị này nhận web push (trùng endpoint = cập nhật). Endpoint phải https và thuộc dịch vụ push trong
+     * `CAI_PUSH_ALLOWED_HOSTS` (422 `push_endpoint_invalid`); push chưa bật → 409 `push_disabled`. Tối đa 10 thiết bị mỗi
+     * người (thiết bị cũ nhất bị thay). Audit `push.subscribed`.
+     */
+    post: operations["create_push_subscription"];
+  };
+  "/api/v1/push/subscriptions/{subscription_id}": {
+    /**
+     * Delete Push Subscription
+     * @description Hủy đăng ký một thiết bị của chính viewer (không phải của mình hoặc không có → 404). Audit `push.unsubscribed`.
+     */
+    delete: operations["delete_push_subscription"];
   };
   "/api/v1/requests/{request_id}/cancel": {
     /** Cancel Request */
@@ -1442,6 +1655,29 @@ export interface components {
       status: "queued" | "posted";
       /** Task Id */
       task_id?: string | null;
+    };
+    /**
+     * AccessView
+     * @description Mục người gọi dùng được, cho giao diện ẩn/hiện (Spec 140 PR 8b); route vẫn tự kiểm quyền. Mỗi cờ = route tương ứng
+     * không trả 403: `admin` (`/admin/overview`; cũng là `/admin/roles`, `/settings/usage`), `tickets` (`/tickets`: tạo hoặc
+     * xử lý), `model_settings` (`/settings/model`), `provider_keys` (`/settings/provider-keys`), `connectors_admin`
+     * (`/connectors`), `data_export` (`/org/exports`), `computer_policy` (`/computer/policy`).
+     */
+    AccessView: {
+      /** Admin */
+      admin: boolean;
+      /** Computer Policy */
+      computer_policy: boolean;
+      /** Connectors Admin */
+      connectors_admin: boolean;
+      /** Data Export */
+      data_export: boolean;
+      /** Model Settings */
+      model_settings: boolean;
+      /** Provider Keys */
+      provider_keys: boolean;
+      /** Tickets */
+      tickets: boolean;
     };
     /**
      * AccountLinkCommand
@@ -2189,6 +2425,21 @@ export interface components {
       updated_at: string;
     };
     /**
+     * AdminResetCommand
+     * @description Admin đặt lại máy của một agent: một người (`principal_id`) hoặc mọi người dùng agent đó trong org.
+     */
+    AdminResetCommand: {
+      /** Agent Id */
+      agent_id: string;
+      /**
+       * Logins
+       * @default true
+       */
+      logins?: boolean;
+      /** Principal Id */
+      principal_id?: string | null;
+    };
+    /**
      * AdminRunMetricsView
      * @description Số liệu theo thời gian cho tab Trace (kiểu Monitoring của LangSmith). Chỉ số đếm và thời lượng, không nội dung.
      */
@@ -2528,9 +2779,14 @@ export interface components {
     };
     /**
      * AgentBudgetCeilings
-     * @description Trần chung hiệu lực của một run (env ∩ thiết lập org): giới hạn trên của thanh trượt trong editor.
+     * @description Giới hạn của thanh trượt budget trong editor: `max_*` = trần platform (`CAI_AGENT_MAX_*_CEILING`), `default_*` = trần
+     * một run của agent này khi không đặt riêng (trần chung env ∩ thiết lập org; agent có tool máy tính dùng trần máy tính).
      */
     AgentBudgetCeilings: {
+      /** Default Max Model Steps */
+      default_max_model_steps: number;
+      /** Default Max Tokens */
+      default_max_tokens: number;
       /** Max Model Steps */
       max_model_steps: number;
       /** Max Tokens */
@@ -2538,8 +2794,9 @@ export interface components {
     };
     /**
      * AgentBudgetValue
-     * @description Trần riêng của agent cho một run (Spec 036): `max_model_steps` = số lượt gọi model, `max_tokens` = token vào + ra.
-     * Không khai một trường = dùng trần chung. Chỉ hạ trần: hiệu lực = min(env, thiết lập org, giá trị này).
+     * @description Trần riêng của agent cho một run (Spec 036, Spec 170 §13): `max_model_steps` = số lượt gọi model, `max_tokens` =
+     * token vào + ra. Không khai một trường = trần mặc định của agent (`budget_ceilings.default_*`). Nâng hoặc hạ trần, tối đa
+     * trần platform (`budget_ceilings.max_*`).
      */
     AgentBudgetValue: {
       /** Max Model Steps */
@@ -2815,6 +3072,11 @@ export interface components {
        * @default []
        */
       read?: string[];
+      /**
+       * Unrestricted
+       * @default false
+       */
+      unrestricted?: boolean;
       /**
        * Write
        * @default []
@@ -3328,6 +3590,13 @@ export interface components {
        */
       verdict: "approve" | "block" | "none" | "limit";
     };
+    /** BlockedHostView */
+    BlockedHostView: {
+      /** Count */
+      count: number;
+      /** Host */
+      host: string;
+    };
     /** BundleAgentSummary */
     BundleAgentSummary: {
       /** Agent Id */
@@ -3595,6 +3864,222 @@ export interface components {
       /** Question */
       question: string;
     };
+    /**
+     * ComputerActionView
+     * @description Một dòng trace (Spec 172 §7): hành động của agent, thao tác của người (tiếp quản, đăng nhập) hoặc của nền tảng.
+     * `reason` là mã ổn định (`submit_detected`, `deny_list`, `private_network`…) để FE dịch.
+     */
+    ComputerActionView: {
+      /** Action Id */
+      action_id: string;
+      /**
+       * Actor
+       * @enum {string}
+       */
+      actor: "agent" | "user" | "platform";
+      /** Agent Id */
+      agent_id: string;
+      /**
+       * Args
+       * @default {}
+       */
+      args?: {
+        [key: string]: unknown;
+      };
+      /**
+       * Classification
+       * @enum {string}
+       */
+      classification: "read" | "navigate" | "interact" | "consequential" | "handoff" | "blocked" | "control";
+      /**
+       * Decision
+       * @enum {string}
+       */
+      decision: "allowed" | "pending" | "approved" | "denied" | "refused" | "failed" | "blocked";
+      /** Duration Ms */
+      duration_ms?: number | null;
+      /** Has Screenshot */
+      has_screenshot: boolean;
+      /** Member */
+      member: string;
+      /** Outcome */
+      outcome?: string | null;
+      /** Reason */
+      reason?: string | null;
+      /** Run Id */
+      run_id?: string | null;
+      /** Seq */
+      seq: number;
+      /** Session Id */
+      session_id: string;
+      /**
+       * Started At
+       * Format: date-time
+       */
+      started_at: string;
+      /** Title */
+      title?: string | null;
+      /** Url */
+      url?: string | null;
+    };
+    /** ComputerActionsView */
+    ComputerActionsView: {
+      /** Items */
+      items: components["schemas"]["ComputerActionView"][];
+    };
+    /**
+     * ComputerHighlightView
+     * @description Khung của phần tử sẽ bị tác động, theo toạ độ của ảnh chụp (viewport của phiên).
+     */
+    ComputerHighlightView: {
+      /** Height */
+      height: number;
+      /** Width */
+      width: number;
+      /** X */
+      x: number;
+      /** Y */
+      y: number;
+    };
+    /**
+     * ComputerSessionView
+     * @description Một phiên máy tính (một agent × một người × một loại). `waiting_for_user`: agent đang chờ người (đăng nhập,
+     * giao bước); `blocked`: host trang đã chặn trong phiên (chính sách mạng, mạng nội bộ).
+     */
+    ComputerSessionView: {
+      /** Agent Id */
+      agent_id: string;
+      /** Backend */
+      backend: string;
+      /**
+       * Blocked
+       * @default []
+       */
+      blocked?: components["schemas"]["BlockedHostView"][];
+      /** Control Since */
+      control_since?: string | null;
+      /**
+       * Controller
+       * @enum {string}
+       */
+      controller: "agent" | "user";
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** End Reason */
+      end_reason?: string | null;
+      /** Ended At */
+      ended_at?: string | null;
+      /**
+       * Expires At
+       * Format: date-time
+       */
+      expires_at: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "browser" | "desktop";
+      /**
+       * Last Active At
+       * Format: date-time
+       */
+      last_active_at: string;
+      /** Principal Id */
+      principal_id: string;
+      /** Session Id */
+      session_id: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "starting" | "ready" | "ending" | "ended" | "failed";
+      /** Title */
+      title?: string | null;
+      /** Url */
+      url?: string | null;
+      /** Viewport */
+      viewport: number[];
+      /** Waiting For User */
+      waiting_for_user: boolean;
+    };
+    /** ComputerSessionsView */
+    ComputerSessionsView: {
+      /** Items */
+      items: components["schemas"]["ComputerSessionView"][];
+    };
+    /**
+     * ComputerStepView
+     * @description Thẻ máy tính của bước đang chờ người (Spec 171 §3, Spec 172 §3): ảnh chụp của dòng trace `action_id`
+     * (`GET /computer/actions/{action_id}/screenshot`), khung phần tử, trang và lý do. `kind`: `action` = hành động hệ quả
+     * chờ duyệt; `sign_in` = agent nhờ đăng nhập (thẻ đăng nhập riêng); `handoff` = agent nhờ làm giúp một bước. `reason`
+     * (chỉ `action`): mã ổn định (`submit_button`, `submit_detected`, `ask_list`, `provider_safety_check`…).
+     */
+    ComputerStepView: {
+      /** Action Id */
+      action_id: string;
+      /**
+       * Description
+       * @default
+       */
+      description?: string;
+      /**
+       * Domain
+       * @default
+       */
+      domain?: string;
+      /** Handoff Kind */
+      handoff_kind?: string | null;
+      highlight?: components["schemas"]["ComputerHighlightView"] | null;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "action" | "sign_in" | "handoff";
+      /** Member */
+      member: string;
+      /**
+       * Origin
+       * @default
+       */
+      origin?: string;
+      /** Reason */
+      reason?: string | null;
+      /**
+       * Reason Detail
+       * @default
+       */
+      reason_detail?: string;
+      /** Session Id */
+      session_id: string;
+      /**
+       * Target Name
+       * @default
+       */
+      target_name?: string;
+      /**
+       * Title
+       * @default
+       */
+      title?: string;
+      /**
+       * Tool
+       * @enum {string}
+       */
+      tool: "browser" | "computer";
+      /**
+       * Url
+       * @default
+       */
+      url?: string;
+      /**
+       * Viewport
+       * @default []
+       */
+      viewport?: number[];
+    };
     /** ConfigRoleOption */
     ConfigRoleOption: {
       /** Role Id */
@@ -3681,7 +4166,8 @@ export interface components {
      * ConnectionNeededView
      * @description Spec 137: tài khoản connector mà lời gọi tool cần nhưng chưa kết nối / cần kết nối lại / thiếu quyền. Web hiện thẻ
      * "Kết nối" dưới câu trả lời của lượt: `account: user` = người yêu cầu tự kết nối tài khoản của mình; `account: org` =
-     * admin kết nối tài khoản của tổ chức (người khác chỉ thấy câu nhờ admin).
+     * admin kết nối tài khoản của tổ chức (người khác chỉ thấy câu nhờ admin). `reason: consent` (Spec 164): người yêu cầu
+     * chưa cho phép agent `agent_id` dùng tài khoản riêng của họ; thẻ "Cho phép" chỉ hiện cho người yêu cầu.
      */
     ConnectionNeededView: {
       /**
@@ -3689,6 +4175,10 @@ export interface components {
        * @enum {string}
        */
       account: "org" | "user";
+      /** Agent Id */
+      agent_id?: string | null;
+      /** Agent Name */
+      agent_name?: string | null;
       /** Connector Id */
       connector_id: string;
       /** Connector Name */
@@ -3697,7 +4187,7 @@ export interface components {
        * Reason
        * @enum {string}
        */
-      reason: "not_connected" | "reauth_required" | "missing_scopes";
+      reason: "not_connected" | "reauth_required" | "missing_scopes" | "consent";
     };
     /**
      * ConnectorAccountLinkView
@@ -3808,6 +4298,55 @@ export interface components {
       /** Tool Ids */
       tool_ids?: string[];
     };
+    /** ConnectorConsentView */
+    ConnectorConsentView: {
+      /**
+       * Agent Id
+       * @description null = mọi agent
+       */
+      agent_id: string | null;
+      /** Agent Name */
+      agent_name?: string | null;
+      /** Connector Id */
+      connector_id: string;
+      /** Connector Name */
+      connector_name: string;
+      /** Consent Id */
+      consent_id: string;
+      /** Conversation Id */
+      conversation_id?: string | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Expires At */
+      expires_at?: string | null;
+      /**
+       * Scope
+       * @enum {string}
+       */
+      scope: "once" | "always";
+      /**
+       * Used
+       * @description `once` đã gắn vào một lượt (đã dùng)
+       * @default false
+       */
+      used?: boolean;
+    };
+    /** ConnectorConsentsView */
+    ConnectorConsentsView: {
+      /**
+       * Items
+       * @description Đồng ý `always` của tôi
+       */
+      items: components["schemas"]["ConnectorConsentView"][];
+      /**
+       * Once
+       * @description Đồng ý `once` của tôi trong hội thoại `conversation_id` (đã dùng hay chưa, mới nhất trước, tối đa 50; rỗng khi không truyền): thẻ "Cho phép" đã trả lời thì không vẽ lại
+       */
+      once: components["schemas"]["ConnectorConsentView"][];
+    };
     /** ConnectorDirectoryView */
     ConnectorDirectoryView: {
       /** Items */
@@ -3860,7 +4399,7 @@ export interface components {
       /** Read Only Hint */
       read_only_hint?: boolean | null;
       /** Reason */
-      reason?: ("destructive_hint" | "write_tool" | "unsupported_schema" | "tool_id_invalid" | "tool_id_conflict") | null;
+      reason?: ("destructive_hint" | "write_tool" | "unsupported_schema" | "tool_id_invalid" | "tool_id_conflict" | "already_enabled") | null;
       /** Remote Tool */
       remote_tool: string;
       /** Risk Tier */
@@ -3916,15 +4455,26 @@ export interface components {
     /**
      * ConnectorScopeOption
      * @description Lựa chọn phạm vi trong editor (Spec 039): đọc chọn trong các tham chiếu Template đã khai cho connector; ghi chỉ
-     * thu hẹp được trong phạm vi ghi hiện có của agent (editor không sửa effect nên không mở rộng quyền ghi).
+     * thu hẹp được trong phạm vi ghi hiện có của agent hoặc phạm vi ghi mặc định của Template (Spec 047).
      */
     ConnectorScopeOption: {
       /** Connector Id */
       connector_id: string;
+      default?: components["schemas"]["ConnectorScopeView"] | null;
       /** Kind */
       kind?: string | null;
       /** Read Refs */
       read_refs?: string[];
+      /**
+       * Unrestricted
+       * @default false
+       */
+      unrestricted?: boolean;
+      /**
+       * Uses Default
+       * @default false
+       */
+      uses_default?: boolean;
       /** Write Refs */
       write_refs?: string[];
     };
@@ -3935,6 +4485,11 @@ export interface components {
     ConnectorScopeView: {
       /** Read */
       read?: string[];
+      /**
+       * Unrestricted
+       * @default false
+       */
+      unrestricted?: boolean;
       /** Write */
       write?: string[];
     };
@@ -4051,6 +4606,25 @@ export interface components {
        * @default []
        */
       used_elsewhere?: components["schemas"]["ConnectorUsageView"][];
+    };
+    /** ConsentsRevokedView */
+    ConsentsRevokedView: {
+      /**
+       * Revoked
+       * @description Số đồng ý đã thu hồi (0 = chưa có đồng ý nào)
+       */
+      revoked: number;
+    };
+    /**
+     * ControlCommand
+     * @description `take`: người tiếp quản (agent dừng ở bước kế); `return`: trả quyền cho agent.
+     */
+    ControlCommand: {
+      /**
+       * Action
+       * @enum {string}
+       */
+      action: "take" | "return";
     };
     /**
      * ConversationFilePage
@@ -4182,6 +4756,11 @@ export interface components {
     };
     /** ConversationView */
     ConversationView: {
+      /**
+       * Awaiting Routine
+       * @default false
+       */
+      awaiting_routine?: boolean;
       /** Conversation Id */
       conversation_id: string;
       /**
@@ -4816,6 +5395,7 @@ export interface components {
       proposal_id: string;
       /** Proposal Revision */
       proposal_revision: number;
+      status: components["schemas"]["ProposalStatus"];
     };
     /** DeleteAgentReceipt */
     DeleteAgentReceipt: {
@@ -4828,6 +5408,11 @@ export interface components {
       digest: string;
       /** Template Version */
       template_version: number;
+    };
+    /** DeletedReceipt */
+    DeletedReceipt: {
+      /** Deleted */
+      deleted: boolean;
     };
     /**
      * DevPersonaOrgView
@@ -4969,6 +5554,12 @@ export interface components {
       /** Tools */
       tools: string[];
     };
+    /** EndSessionReceipt */
+    EndSessionReceipt: {
+      /** Ended */
+      ended: boolean;
+      session?: components["schemas"]["ComputerSessionView"] | null;
+    };
     /**
      * ErrorBody
      * @description Error shape chung; danh sách `code` cuối chưa chốt nên để chuỗi mở.
@@ -4995,6 +5586,80 @@ export interface components {
       created_at: string;
       /** Feedback Id */
       feedback_id: string;
+    };
+    /**
+     * FilePreviewTable
+     * @description Bảng xem trước: tiêu đề cột và các dòng đầu (tối đa 20) của sheet đầu, lưu sẵn lúc tạo file.
+     */
+    FilePreviewTable: {
+      /** Column Count */
+      column_count: number;
+      /**
+       * Columns
+       * @default []
+       */
+      columns?: string[];
+      /** Row Count */
+      row_count: number;
+      /**
+       * Rows
+       * @default []
+       */
+      rows?: string[][];
+      /**
+       * Sheets
+       * @default []
+       */
+      sheets?: components["schemas"]["FileSheetView"][];
+    };
+    /**
+     * FilePreviewText
+     * @description Chữ xem trước: tối đa 20.000 ký tự đầu; `chars` là độ dài cả file; `format` để web chọn cách hiện.
+     */
+    FilePreviewText: {
+      /** Chars */
+      chars: number;
+      /** Content */
+      content: string;
+      /**
+       * Format
+       * @enum {string}
+       */
+      format: "markdown" | "json" | "plain";
+      /** Pages */
+      pages?: number | null;
+      /**
+       * Truncated
+       * @default false
+       */
+      truncated?: boolean;
+    };
+    /**
+     * FilePreviewView
+     * @description Xem trước file của hội thoại (Spec 140 §8b, CV-12), cùng quyền với `GET /files/{file_id}/content`. `preview`:
+     * `table` / `text` có dữ liệu ở đây; `image`, `html` web hiện từ nội dung file; `none`: chỉ tải về.
+     */
+    FilePreviewView: {
+      /** File Id */
+      file_id: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "table" | "text" | "image" | "file";
+      /** Mime Type */
+      mime_type: string;
+      /** Name */
+      name: string;
+      /**
+       * Preview
+       * @enum {string}
+       */
+      preview: "table" | "text" | "image" | "html" | "none";
+      /** Size Bytes */
+      size_bytes: number;
+      table?: components["schemas"]["FilePreviewTable"] | null;
+      text?: components["schemas"]["FilePreviewText"] | null;
     };
     /** FileSearchHit */
     FileSearchHit: {
@@ -5060,6 +5725,24 @@ export interface components {
        * @default false
        */
       truncated?: boolean;
+    };
+    /** GrantConsentCommand */
+    GrantConsentCommand: {
+      /**
+       * Agent Id
+       * @description null = mọi agent (chỉ với `always`)
+       */
+      agent_id?: string | null;
+      /**
+       * Conversation Id
+       * @description Bắt buộc với `once`: hội thoại của thẻ
+       */
+      conversation_id?: string | null;
+      /**
+       * Scope
+       * @enum {string}
+       */
+      scope: "once" | "always";
     };
     /**
      * GuidanceReceipt
@@ -5381,6 +6064,11 @@ export interface components {
       responsibilities: string;
       /** Skills */
       skills: string[];
+      /**
+       * Starters
+       * @description Việc gợi ý ở hội thoại trống (TP-4)
+       */
+      starters?: string[];
     };
     /** LibraryApp */
     LibraryApp: {
@@ -5497,6 +6185,18 @@ export interface components {
       catalog: components["schemas"]["CatalogCard"][];
       /** Templates */
       templates: components["schemas"]["OrgTemplateCard"][];
+    };
+    /**
+     * LiveTicketView
+     * @description Vé một lần dùng trong `expires_in` giây cho websocket `path?ticket=` (Spec 171 §2).
+     */
+    LiveTicketView: {
+      /** Expires In */
+      expires_in: number;
+      /** Path */
+      path: string;
+      /** Ticket */
+      ticket: string;
     };
     /** LocalizedText */
     LocalizedText: {
@@ -6039,6 +6739,16 @@ export interface components {
       version: number;
     };
     /**
+     * MutedAgentsView
+     * @description Agent chính viewer đã tắt thông báo ngoài app (push, email), theo thứ tự tắt (cũ trước); chuông vẫn có.
+     */
+    MutedAgentsView: {
+      /** Agent Ids */
+      agent_ids: string[];
+      /** Max Muted */
+      max_muted: number;
+    };
+    /**
      * MyAccountLinkView
      * @description Authorization URL để trình duyệt của người gọi đăng nhập tài khoản Google cá nhân (Spec 032).
      */
@@ -6137,6 +6847,56 @@ export interface components {
       subject: string;
       /** Template Version */
       template_version: number;
+    };
+    /**
+     * NetworkPolicyCommand
+     * @description Ghi đè cả chính sách. Mẫu: `example.com` (gồm subdomain) hoặc `*.example.com`. `expected_version` lệch → 409.
+     */
+    NetworkPolicyCommand: {
+      /**
+       * Allow
+       * @default []
+       */
+      allow?: string[];
+      /**
+       * Ask
+       * @default []
+       */
+      ask?: string[];
+      /**
+       * Deny
+       * @default []
+       */
+      deny?: string[];
+      /** Expected Version */
+      expected_version: number;
+      /**
+       * Mode
+       * @enum {string}
+       */
+      mode: "allow_all" | "allowlist";
+    };
+    /**
+     * NetworkPolicyView
+     * @description Chính sách mạng của org (Spec 172 §4). `deployment_deny`: danh sách chặn của deployment, luôn áp, không sửa
+     * được ở đây; mạng nội bộ luôn bị chặn.
+     */
+    NetworkPolicyView: {
+      /** Allow */
+      allow: string[];
+      /** Ask */
+      ask: string[];
+      /** Deny */
+      deny: string[];
+      /** Deployment Deny */
+      deployment_deny: string[];
+      /**
+       * Mode
+       * @enum {string}
+       */
+      mode: "allow_all" | "allowlist";
+      /** Version */
+      version: number;
     };
     /** NotificationCategoriesView */
     NotificationCategoriesView: {
@@ -6278,6 +7038,38 @@ export interface components {
       template_id: string;
       /** Version */
       version?: number | null;
+    };
+    /**
+     * OrgDeletionRequest
+     * @description Lên lịch xóa tổ chức: gõ đúng tên tổ chức (so sau khi bỏ khoảng trắng hai đầu, phân biệt hoa thường).
+     */
+    OrgDeletionRequest: {
+      /** Confirm Org Name */
+      confirm_org_name: string;
+    };
+    /**
+     * OrgDeletionView
+     * @description Lịch xóa của tổ chức. `status` là `scheduled` cả khi job đã bắt đầu xóa (không hủy được nữa). `org_name` là tên
+     * phải gõ để xác nhận; `grace_days` là số ngày ân hạn của lần lên lịch kế tiếp.
+     */
+    OrgDeletionView: {
+      /** Grace Days */
+      grace_days: number;
+      /** Org Name */
+      org_name: string;
+      /** Requested At */
+      requested_at?: string | null;
+      /** Requested By */
+      requested_by?: string | null;
+      /** Requested By Name */
+      requested_by_name?: string | null;
+      /** Scheduled For */
+      scheduled_for?: string | null;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "none" | "scheduled";
     };
     /**
      * OrgExportReceipt
@@ -6742,6 +7534,16 @@ export interface components {
       text: string;
     };
     /**
+     * PresenceCommand
+     * @description PUT /presence: thiết bị này đang có cAI hiện và đang focus (`active`), hoặc vừa ẩn/đóng (`active: false`).
+     */
+    PresenceCommand: {
+      /** Active */
+      active: boolean;
+      /** Device Id */
+      device_id: string;
+    };
+    /**
      * ProposalStatus
      * @description Spec 005: pending → approved/rejected/superseded.
      * @enum {string}
@@ -6787,6 +7589,47 @@ export interface components {
     ProviderKeysView: {
       /** Items */
       items: components["schemas"]["ProviderKeyView"][];
+    };
+    /**
+     * PushConfigView
+     * @description Web push có bật trên hệ thống không, và khóa công khai VAPID để trình duyệt đăng ký (`applicationServerKey`).
+     */
+    PushConfigView: {
+      /** Enabled */
+      enabled: boolean;
+      /** Public Key */
+      public_key: string | null;
+    };
+    /** PushDeviceList */
+    PushDeviceList: {
+      /** Items */
+      items: components["schemas"]["PushDeviceView"][];
+    };
+    /**
+     * PushDeviceView
+     * @description Một thiết bị nhận web push của viewer; endpoint và khóa của thiết bị không bao giờ trả lại.
+     */
+    PushDeviceView: {
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Label */
+      label: string;
+      /** Last Error */
+      last_error: string | null;
+      /** Last Sent At */
+      last_sent_at: string | null;
+      /** Subscription Id */
+      subscription_id: string;
+    };
+    /** PushSubscriptionKeys */
+    PushSubscriptionKeys: {
+      /** Auth */
+      auth: string;
+      /** P256Dh */
+      p256dh: string;
     };
     /** ReadinessResponse */
     ReadinessResponse: {
@@ -6925,6 +7768,26 @@ export interface components {
       task_number?: number | null;
       /** Version */
       version: number;
+    };
+    /**
+     * ResetCommand
+     * @description Đặt lại máy của agent: kết thúc phiên, xoá hồ sơ (cookie, đăng nhập của trang); `logins` xoá cả mật khẩu đã lưu.
+     */
+    ResetCommand: {
+      /**
+       * Logins
+       * @default true
+       */
+      logins?: boolean;
+    };
+    /** ResetReceipt */
+    ResetReceipt: {
+      /** Logins */
+      logins: number;
+      /** Profiles */
+      profiles: number;
+      /** Sessions */
+      sessions: number;
     };
     /**
      * ResumeRequestCommand
@@ -7533,6 +8396,13 @@ export interface components {
       corpora?: {
           [key: string]: unknown;
         }[] | null;
+      /**
+       * Default Scopes
+       * @description Spec 047: phạm vi mặc định theo connector; cần agent.configure trên agent bị ảnh hưởng
+       */
+      default_scopes?: {
+        [key: string]: unknown;
+      } | null;
       /** Description */
       description?: string | null;
       /** Effects */
@@ -7586,6 +8456,42 @@ export interface components {
       triggers?: {
           [key: string]: unknown;
         }[] | null;
+    };
+    /** SavedLoginView */
+    SavedLoginView: {
+      /** Agent Id */
+      agent_id: string;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Last Used At */
+      last_used_at?: string | null;
+      /** Login Id */
+      login_id: string;
+      /** Origin */
+      origin: string;
+      /** Username Hint */
+      username_hint: string;
+    };
+    /** SavedLoginsView */
+    SavedLoginsView: {
+      /** Items */
+      items: components["schemas"]["SavedLoginView"][];
+    };
+    /**
+     * SavedSignInCommand
+     * @description Dùng mật khẩu đã lưu — người phải chọn nó trên thẻ (không bao giờ tự điền).
+     */
+    SavedSignInCommand: {
+      /** Login Id */
+      login_id: string;
+      /**
+       * Submit
+       * @default true
+       */
+      submit?: boolean;
     };
     /**
      * SearchConversationRef
@@ -7712,6 +8618,61 @@ export interface components {
       item_id: string;
       /** Site Id */
       site_id: string;
+    };
+    /**
+     * SignInCommand
+     * @description Giá trị cho từng ô (`field_id` của danh sách ô). `origin` là origin lúc đọc ô: trang đã sang origin khác → 409
+     * `page_changed`, không gõ gì. `save`: mã hoá tài khoản + mật khẩu để lần sau dùng lại (cần cả hai).
+     */
+    SignInCommand: {
+      /** Origin */
+      origin: string;
+      /**
+       * Save
+       * @default false
+       */
+      save?: boolean;
+      /**
+       * Submit
+       * @default true
+       */
+      submit?: boolean;
+      /** Values */
+      values: Record<string, never>;
+    };
+    /** SignInFieldView */
+    SignInFieldView: {
+      /** Field Id */
+      field_id: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "username" | "password" | "code" | "other";
+      /** Label */
+      label: string;
+    };
+    /**
+     * SignInFieldsView
+     * @description Ô đăng nhập trên trang đang mở (nhãn + loại, không giá trị) và mật khẩu đã lưu cho đúng origin đó.
+     */
+    SignInFieldsView: {
+      /** Fields */
+      fields: components["schemas"]["SignInFieldView"][];
+      /** Origin */
+      origin: string;
+      /** Saved Logins */
+      saved_logins: components["schemas"]["SavedLoginView"][];
+      /** Url */
+      url: string;
+    };
+    /** SignInReceipt */
+    SignInReceipt: {
+      /** Filled */
+      filled: number;
+      saved_login?: components["schemas"]["SavedLoginView"] | null;
+      /** Submitted */
+      submitted: boolean;
     };
     /**
      * SignupOrgCreated
@@ -7897,7 +8858,7 @@ export interface components {
      * @description Spec 006 §2 SourceRef.provider. "google" thêm theo ADR 008 (duyệt 21/09).
      * @enum {string}
      */
-    SourceProvider: "sharepoint" | "google" | "fixture" | "mcp" | "sandbox" | "file" | "agent";
+    SourceProvider: "sharepoint" | "google" | "fixture" | "mcp" | "sandbox" | "file" | "computer" | "agent";
     /**
      * SourceRef
      * @description Nguồn làm evidence theo Spec 006 §2; fixture dùng stable fixture ref.
@@ -8179,6 +9140,7 @@ export interface components {
       } | null;
       /** Agent Ref */
       agent_ref: string;
+      computer?: components["schemas"]["ComputerStepView"] | null;
       /**
        * Corpus Refs
        * @default []
@@ -8225,6 +9187,20 @@ export interface components {
       refs?: string[];
       /** Summary */
       summary: string;
+    };
+    /**
+     * SubscribePushCommand
+     * @description POST /push/subscriptions: endpoint và keys từ `PushSubscription.toJSON()` của trình duyệt, kèm nhãn thiết bị.
+     */
+    SubscribePushCommand: {
+      /** Endpoint */
+      endpoint: string;
+      keys: components["schemas"]["PushSubscriptionKeys"];
+      /**
+       * Label
+       * @default
+       */
+      label?: string;
     };
     /** TaskDetailView */
     TaskDetailView: {
@@ -8555,6 +9531,10 @@ export interface components {
       corpora: {
           [key: string]: unknown;
         }[];
+      /** Default Scopes */
+      default_scopes?: {
+        [key: string]: unknown;
+      };
       /** Description */
       description: string;
       /** Effects */
@@ -9153,7 +10133,8 @@ export interface components {
      * ToolEffectView
      * @description Tool ghi mà effect `kind: tool` sẽ gọi sau khi duyệt (Spec 022): theo Template version run đã pin.
      *
-     * Không có URL hay credential; `server_origin` là origin đã pin trong manifest. Đối số tool là
+     * Không có URL, địa chỉ máy chủ connector hay credential: người duyệt là người dùng nghiệp vụ, không cần địa chỉ máy chủ,
+     * và địa chỉ nội bộ (vd. `http://10.0.x.x`) chỉ hiện ở trang quản trị (tab Kết nối). Đối số tool là
      * `canonical_payload.fields` (đã validate theo `input_schema`).
      */
     ToolEffectView: {
@@ -9177,8 +10158,6 @@ export interface components {
        * @enum {string}
        */
       risk_tier: "W" | "X";
-      /** Server Origin */
-      server_origin: string;
       /** Tool Id */
       tool_id: string;
     };
@@ -9382,6 +10361,14 @@ export interface components {
       tree_max_tokens?: number | null;
     };
     /**
+     * UpdateMutedAgentsCommand
+     * @description PUT: lưu đè cả danh sách agent tắt thông báo ngoài app; tối đa 200, không trùng; [] = bật lại hết.
+     */
+    UpdateMutedAgentsCommand: {
+      /** Agent Ids */
+      agent_ids: string[];
+    };
+    /**
      * UpdateRoleCommand
      * @description Sửa role: replace toàn bộ trường khai được. `role_id` không đổi (đường dẫn là định danh).
      */
@@ -9479,6 +10466,7 @@ export interface components {
      * @description PUT: đặt preference của chính mình; lệch `expected_version` → 409. Mỗi trường tùy chọn, không gửi = giữ.
      * `approval_mode` áp cho request kế tiếp; `calendar_freebusy_shared` (Spec 057 Q14): cho đồng nghiệp xem lúc rảnh/bận;
      * `locale`, `notification_preferences` (Spec 140 §5): gửi bản đầy đủ của nhóm/kênh muốn đổi (khóa thiếu = mặc định).
+     * `timezone` (Spec 140 §8c): tên IANA; chuỗi rỗng = bỏ múi giờ riêng (theo trình duyệt / org).
      */
     UpdateUserPreferencesCommand: {
       /** Approval Mode */
@@ -9490,6 +10478,8 @@ export interface components {
       /** Locale */
       locale?: ("vi" | "en") | null;
       notification_preferences?: components["schemas"]["NotificationPreferencesCommand"] | null;
+      /** Timezone */
+      timezone?: string | null;
     };
     /** UsageDayView */
     UsageDayView: {
@@ -9698,6 +10688,8 @@ export interface components {
        * @default false
        */
       org_auto_mode_disabled?: boolean;
+      /** Timezone */
+      timezone?: string | null;
       /** Updated At */
       updated_at?: string | null;
       /** Version */
@@ -10403,8 +11395,8 @@ export interface operations {
   /**
    * Create Invite
    * @description Lời mời mới (một lần, 7 ngày); có email thì gửi email. 409 `google_email_taken` khi email đã thuộc một người;
-   * 409 `invite_limit_reached` khi đã đủ lời mời đang chờ; 503 `invite_email_unconfigured` khi chưa cấu hình
-   * `CAI_APP_BASE_URL` ở production (lời mời bằng link vẫn tạo được). Audit `invite.created`.
+   * 409 `invite_limit_reached` khi đã đủ lời mời đang chờ. Link trong email dựng từ `app_base_url()` (Spec 168). Audit
+   * `invite.created`.
    */
   create_invite: {
     parameters: {
@@ -14438,6 +15430,948 @@ export interface operations {
     };
   };
   /**
+   * Get Computer Action Screenshot
+   * @description Ảnh chụp sau bước (ảnh đã che ô mật khẩu ở trình duyệt); không cache ở proxy.
+   */
+  get_computer_action_screenshot: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        action_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": unknown;
+          "image/jpeg": unknown;
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Admin Reset Agent Computer
+   * @description Admin đặt lại máy của một agent (AD-10): một người hoặc mọi người dùng agent đó.
+   */
+  admin_reset_agent_computer: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AdminResetCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ResetReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Reset My Agent Computer
+   * @description Đặt lại máy của agent cho chính mình (PC-8): kết thúc phiên, xoá hồ sơ, tuỳ chọn xoá mật khẩu đã lưu.
+   */
+  reset_my_agent_computer: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        agent_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ResetCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ResetReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Computer Network Policy
+   * @description Chính sách mạng của org (AD-7, admin).
+   */
+  get_computer_network_policy: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["NetworkPolicyView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Put Computer Network Policy
+   * @description Ghi chính sách mạng (áp ngay cho phiên đang sống); `expected_version` lệch → 409 `version_conflict`.
+   */
+  put_computer_network_policy: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["NetworkPolicyCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["NetworkPolicyView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /** List Computer Saved Logins */
+  list_computer_saved_logins: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["SavedLoginsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /** Delete Computer Saved Login */
+  delete_computer_saved_login: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        login_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["DeletedReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * List Computer Sessions
+   * @description Phiên đang sống: của chính mình (`mine`) hoặc của cả org (`org`, admin).
+   */
+  list_computer_sessions: {
+    parameters: {
+      query?: {
+        scope?: "mine" | "org";
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ComputerSessionsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /** Get Computer Session */
+  get_computer_session: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        session_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ComputerSessionView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * List Computer Actions
+   * @description Trace của phiên theo thứ tự (Spec 172 §7); `after_seq` để đọc tiếp.
+   */
+  list_computer_actions: {
+    parameters: {
+      query?: {
+        after_seq?: number | null;
+        limit?: number;
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        session_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ComputerActionsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Control Computer Session
+   * @description Tiếp quản / trả quyền (PC-2). Khi người điều khiển, agent dừng trước hành động kế và chờ.
+   */
+  control_computer_session: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        session_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ControlCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ComputerSessionView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * End Computer Session
+   * @description Kết thúc phiên (lưu hồ sơ rồi dừng máy); chủ phiên hoặc admin org.
+   */
+  end_computer_session: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        session_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["EndSessionReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Create Computer Live Ticket
+   * @description Vé một phút cho websocket live view của phiên của chính mình.
+   */
+  create_computer_live_ticket: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        session_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["LiveTicketView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Submit Computer Sign In
+   * @description Gõ giá trị người nhập vào từng ô, ngoài model: không log, không trace, không ảnh; `save` mã hoá để dùng lại.
+   */
+  submit_computer_sign_in: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        session_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SignInCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["SignInReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Read Computer Sign In Fields
+   * @description Ô đăng nhập trên trang đang mở khi agent đang xin đăng nhập (PC-4, CV-11): nhãn + loại, không giá trị.
+   */
+  read_computer_sign_in_fields: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        session_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["SignInFieldsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Use Computer Saved Login
+   * @description Điền mật khẩu đã lưu mà người vừa chọn (cùng agent, cùng origin với trang).
+   */
+  use_computer_saved_login: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        session_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SavedSignInCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["SignInReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
    * List Connectors
    * @description Danh mục connector của deployment kèm trạng thái cho org: đã bật chưa, tool nào, truy cập được không.
    *
@@ -14543,6 +16477,157 @@ export interface operations {
       };
       /** @description Service Unavailable */
       503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * List My Consents
+   * @description Agent được dùng tài khoản riêng của tôi (`always`); với `conversation_id` thêm đồng ý "một lần" trong hội thoại đó.
+   */
+  list_my_consents: {
+    parameters: {
+      query?: {
+        conversation_id?: string | null;
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ConnectorConsentsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Revoke All My Consents
+   * @description Thu hồi mọi đồng ý của tôi trong tổ chức này: mọi agent hỏi lại.
+   */
+  revoke_all_my_consents: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ConsentsRevokedView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Revoke My Consent
+   * @description Thu hồi một đồng ý của tôi; agent đó hỏi lại lần sau.
+   */
+  revoke_my_consent: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        consent_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        content: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };
@@ -14963,6 +17048,64 @@ export interface operations {
       };
       /** @description Service Unavailable */
       503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Grant My Consent
+   * @description Cho agent (hoặc mọi agent) dùng tài khoản riêng của tôi ở connector `user_oauth` này (thẻ "Cho phép" hoặc Cài đặt).
+   */
+  grant_my_consent: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        connector_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["GrantConsentCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        content: {
+          "application/json": components["schemas"]["ConnectorConsentView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };
@@ -16793,6 +18936,71 @@ export interface operations {
     };
   };
   /**
+   * Preview File
+   * @description Xem trước file (Spec 140 §8b, CV-12): bảng (cột + dòng đầu), chữ/tài liệu (ký tự đầu); ảnh/HTML web tự hiện.
+   * Quyền như tải về; file đã xóa → 410 `file_deleted`.
+   */
+  preview_file: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        file_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["FilePreviewView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Gone */
+      410: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
    * Get Hidden Agents
    * @description Agent chính viewer đã ẩn khỏi thanh bên (owner rule S2 `preference.read`), theo thứ tự ẩn.
    */
@@ -16951,6 +19159,56 @@ export interface operations {
       /** @description Quá 30 lần mỗi giờ */
       429: {
         content: never;
+      };
+    };
+  };
+  /**
+   * Get My Access
+   * @description Mục nào của app viewer dùng được (Spec 140 PR 8b), thay các lần gọi thử 403 khi mở app. Mỗi cờ chạy đúng kiểm quyền
+   * (có audit) của route tương ứng; cờ chỉ để ẩn/hiện, route vẫn tự kiểm quyền.
+   */
+  get_my_access: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AccessView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
       };
     };
   };
@@ -17495,7 +19753,8 @@ export interface operations {
   };
   /**
    * Update User Preferences
-   * @description Đặt preference của chính mình (`preference.write`): chế độ duyệt, lúc rảnh/bận, ngôn ngữ, thông báo (Spec 140 §5);
+   * @description Đặt preference của chính mình (`preference.write`): chế độ duyệt, lúc rảnh/bận, ngôn ngữ, thông báo (Spec 140 §5),
+   * múi giờ (Spec 140 §8c);
    * lệch `expected_version` → 409; audit `preference.updated`. Chế độ duyệt áp cho request kế tiếp.
    */
   update_user_preferences: {
@@ -18166,6 +20425,123 @@ export interface operations {
     };
   };
   /**
+   * Get Muted Agents
+   * @description Agent chính viewer đã tắt thông báo ngoài app (owner rule S2 `preference.read`), theo thứ tự tắt.
+   */
+  get_muted_agents: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["MutedAgentsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Update Muted Agents
+   * @description Lưu đè danh sách agent tắt thông báo ngoài app (tối đa 200, không trùng; owner rule S2 `preference.write`): không
+   * push, không email từ các agent này; chuông trong app vẫn có. Lưu đè vốn idempotent.
+   */
+  update_muted_agents: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateMutedAgentsCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["MutedAgentsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
    * List Notifications
    * @description Recipient resolve từ identity, không nhận từ query. Thông báo có việc đi kèm mà việc đã đóng được đánh dấu đã đọc
    * trước khi đọc (Spec 096 §1).
@@ -18398,6 +20774,141 @@ export interface operations {
     };
   };
   /**
+   * Get Org Deletion
+   * @description Lịch xóa của tổ chức (`none` | `scheduled`), tên phải gõ để xác nhận và số ngày ân hạn.
+   */
+  get_org_deletion: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["OrgDeletionView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Schedule Org Deletion
+   * @description Lên lịch xóa vĩnh viễn tổ chức (org gốc và mọi space) sau `CAI_ORG_DELETION_GRACE_DAYS` ngày. Tên không khớp → 422
+   * `confirm_name_mismatch`; đã có lịch → 409 `deletion_scheduled`. Báo mọi thành viên (`org.deletion_scheduled`), audit
+   * `org.deletion_scheduled`.
+   */
+  schedule_org_deletion: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["OrgDeletionRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        content: {
+          "application/json": components["schemas"]["OrgDeletionView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Cancel Org Deletion
+   * @description Hủy lịch xóa trong ân hạn. Không có lịch → 409 `no_deletion_scheduled`; job đã bắt đầu xóa → 409
+   * `deletion_in_progress`. Báo mọi thành viên (`org.deletion_cancelled`), audit `org.deletion_cancelled`.
+   */
+  cancel_org_deletion: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        content: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
    * List Org Exports
    * @description 20 bản xuất gần nhất, mới nhất trước, kèm trạng thái, kích thước, hạn tải và đường tải khi `ready`.
    */
@@ -18563,6 +21074,302 @@ export interface operations {
       422: {
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  /**
+   * Put Presence
+   * @description Heartbeat của một thiết bị (tab hiện và đang focus: mỗi 60 giây; ẩn/đóng: `active: false`). Dùng để không push
+   * ngay khi người dùng đang ở cAI (Spec 168 §2–§3); không hiện cho ai. Owner rule S2 `preference.write`.
+   */
+  put_presence: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PresenceCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        content: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Push Config
+   * @description Web push có bật không và khóa công khai VAPID cho `PushManager.subscribe` (owner rule S2 `preference.read`).
+   */
+  get_push_config: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["PushConfigView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * List Push Subscriptions
+   * @description Thiết bị nhận web push của chính viewer, mới nhất trước; không trả endpoint hay khóa của thiết bị.
+   */
+  list_push_subscriptions: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["PushDeviceList"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Create Push Subscription
+   * @description Đăng ký thiết bị này nhận web push (trùng endpoint = cập nhật). Endpoint phải https và thuộc dịch vụ push trong
+   * `CAI_PUSH_ALLOWED_HOSTS` (422 `push_endpoint_invalid`); push chưa bật → 409 `push_disabled`. Tối đa 10 thiết bị mỗi
+   * người (thiết bị cũ nhất bị thay). Audit `push.subscribed`.
+   */
+  create_push_subscription: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SubscribePushCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        content: {
+          "application/json": components["schemas"]["PushDeviceView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Delete Push Subscription
+   * @description Hủy đăng ký một thiết bị của chính viewer (không phải của mình hoặc không có → 404). Audit `push.unsubscribed`.
+   */
+  delete_push_subscription: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        subscription_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        content: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
         };
       };
     };

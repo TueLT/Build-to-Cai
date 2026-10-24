@@ -30,5 +30,6 @@ def test_every_non_403_expectation_documents_its_reason():
         # 201: route chỉ ghi item của chính viewer (góp ý, Spec 140 §7); vẫn cần lý do như 200.
         # 409: route chỉ đụng dữ liệu của chính viewer nhưng trạng thái của viewer không hợp (đăng xuất thiết bị khác khi
         # không đi bằng phiên Google, Spec 112 §3); vẫn cần lý do.
-        assert expectation.status in {200, 201, 403, 404, 409}, key
+        # 204: route chỉ ghi dữ liệu của chính viewer và không trả body (hiện diện thiết bị, Spec 168 §2); vẫn cần lý do.
+        assert expectation.status in {200, 201, 204, 403, 404, 409}, key
         assert (expectation.status == 403) or expectation.reason, f"{key}: thiếu lý do cho {expectation.status}"

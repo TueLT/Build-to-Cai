@@ -146,7 +146,8 @@ def test_approved_google_append_runs_once_with_receipt(flow, engine, google_fake
     tool = view["tool_effect"]
     assert (tool["connector_id"], tool["remote_tool"], tool["risk_tier"]) == (
         "google-workspace", "sheets_append_rows", "W")
-    assert tool["server_origin"] == google_fake_server.origin
+    # Người duyệt không thấy địa chỉ máy chủ connector (chỉ trang quản trị thấy).
+    assert "server_origin" not in tool and google_fake_server.origin not in json.dumps(view)
     assert view["canonical_payload"]["fields"]["values"] == json.dumps(ROW, ensure_ascii=False)
 
     approve(client, headers, DESK_HEAD, run["proposal_id"])

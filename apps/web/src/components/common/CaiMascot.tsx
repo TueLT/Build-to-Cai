@@ -8,7 +8,7 @@ import {
   drawCaiMascotFrame,
   getCaiMascotFrameCanvas,
 } from '../../lib/caiMascotSprite';
-import { subscribeFrames, useInView, usePrefersReducedMotion } from '../../lib/motion';
+import { subscribeSpriteTicks, useInView, usePrefersReducedMotion } from '../../lib/motion';
 
 export interface CaiMascotProps {
   color?: CaiMascotColor;
@@ -53,17 +53,12 @@ export const CaiMascot: React.FC<CaiMascotProps> = ({
     }
     const def = MASCOT_ANIMS[anim];
     let frameIndex = 0;
-    let last = performance.now();
-    let elapsed = 0;
     let ended = false;
     draw(anim, frameIndex);
     if (!inView) return;
-    // Một vòng rAF chung cho mọi mascot; chỉ vẽ lại khi sang frame mới (sprite 6–10 fps, không phải 60 lần/giây).
-    return subscribeFrames((now) => {
-      elapsed += (now - last) / 1000;
-      last = now;
-      if (ended || elapsed < 1 / def.fps) return;
-      elapsed = 0;
+    // Đồng hồ sprite chung (lib/motion): mỗi nhịp là một frame mới (6–10 lần/giây, không phải 60).
+    return subscribeSpriteTicks(def.fps, () => {
+      if (ended) return;
       if (frameIndex < def.frames.length - 1) frameIndex += 1;
       else if (def.loop) frameIndex = 0;
       else { ended = true; onAnimEndRef.current?.(); return; }

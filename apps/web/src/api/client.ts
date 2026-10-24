@@ -89,10 +89,14 @@ let currentOrg: string | null = null;
 export function setCurrentOrg(org: string | null): void {
   currentOrg = org;
 }
-/** Header danh tính cho mọi request (fetch, XHR, SSE): `X-Dev-User` (người mẫu) và `X-CAI-Org` (org đang chọn, nếu có). */
-export function identityHeaders(devUser: string | undefined): Record<string, string> {
+export function currentOrgId(): string | null {
+  return currentOrg;
+}
+/** Header danh tính cho mọi request (fetch, XHR, SSE): `X-Dev-User` (người mẫu) và `X-CAI-Org` (org đang chọn, hay `org`
+ * của riêng request đó, nếu có). */
+export function identityHeaders(devUser: string | undefined, org: string | null = currentOrg): Record<string, string> {
   const headers: Record<string, string> = currentAuthMethod === 'google' || !devUser ? {} : { [DEV_USER_HEADER]: devUser };
-  if (currentOrg) headers[ORG_HEADER] = currentOrg;
+  if (org) headers[ORG_HEADER] = org;
   return headers;
 }
 
@@ -232,12 +236,37 @@ export interface CallOptions {
   /** Principal id của người đang dùng; chỉ thành header X-Dev-User khi đăng nhập bằng người mẫu (`identityHeaders`). */
   devUser: string;
   signal?: AbortSignal;
+  /** GET cần để vẽ hội thoại (nội dung, danh sách hội thoại, danh bạ): không chờ `holdOtherReads`. */
+  first?: boolean;
+  /** Org của riêng request này (`null`: org gốc); không có thì theo org đang chọn (`setCurrentOrg`). Dùng khi đọc trước
+   * lúc tải trang, trước khi `App` chọn org (`api/boot.ts`). */
+  org?: string | null;
+}
+
+/* Mở thẳng một hội thoại (F5, deep link): nội dung hội thoại đọc trước, các GET khác lúc vào app (thanh bên, thông báo,
+   quyền…) chờ lượt đọc đó xong, tối đa HOLD_MAX_MS. Trình duyệt chỉ mở 6 kết nối HTTP/1.1 tới một máy chủ (SSE giữ một)
+   và máy chủ xử lý gần như lần lượt, nên mười mấy GET lúc vào app đẩy nội dung hội thoại ra sau ~0,5 s (Spec 140 D16). */
+const HOLD_MAX_MS = 2_500;
+let held: Promise<void> | null = null;
+let heldUntil: Promise<unknown> | null = null;
+
+export function holdOtherReads(until: Promise<unknown>): void {
+  // Cùng một lượt đọc (đọc trước lúc tải trang rồi `App` gọi lại khi chọn org): giữ hạn chờ đã tính từ lần đầu.
+  if (held && heldUntil === until) return;
+  heldUntil = until;
+  const gate: Promise<void> = Promise.race([
+    until.then(() => undefined, () => undefined),
+    new Promise<void>((resolve) => { setTimeout(resolve, HOLD_MAX_MS); }),
+  ]).then(() => { if (held === gate) held = null; });
+  held = gate;
 }
 
 interface RequestOptions extends CallOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   query?: Record<string, string | number | undefined>;
+  /** Request vẫn đi khi trang đang đóng/ẩn (báo hết hiện diện, Spec 168 §2). */
+  keepalive?: boolean;
 }
 
 function buildUrl(path: string, query?: RequestOptions['query']): string {
@@ -270,7 +299,7 @@ async function request<T>(path: string, options: RequestOptions): Promise<T> {
   const method = options.method ?? 'GET';
   const headers: Record<string, string> = {
     Accept: 'application/json',
-    ...identityHeaders(options.devUser),
+    ...identityHeaders(options.devUser, options.org),
   };
   if (method !== 'GET') {
     headers['Content-Type'] = 'application/json';
@@ -278,6 +307,7 @@ async function request<T>(path: string, options: RequestOptions): Promise<T> {
     headers[IDEMPOTENCY_KEY_HEADER] = newIdempotencyKey();
   }
 
+  if (held && method === 'GET' && !options.first) await held;
   let response: Response;
   try {
     response = await fetch(buildUrl(path, options.query), {
@@ -285,6 +315,7 @@ async function request<T>(path: string, options: RequestOptions): Promise<T> {
       headers,
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
       signal: options.signal,
+      keepalive: options.keepalive,
     });
   } catch (error) {
     // Hủy request là hành vi bình thường của React effect, không phải lỗi API.
@@ -627,6 +658,12 @@ export function listConversationFiles(conversationId: string, options: CallOptio
   return request(`/conversations/${encodeURIComponent(conversationId)}/files`, options);
 }
 
+/** Spec 140 §8b (CV-12): phần xem trước của file (bảng: cột + dòng đầu; chữ/tài liệu: ký tự đầu), quyền như tải về. */
+export type FilePreviewView = Schemas['FilePreviewView'];
+export function getFilePreview(fileId: string, options: CallOptions): Promise<FilePreviewView> {
+  return request(`/files/${encodeURIComponent(fileId)}/preview`, options);
+}
+
 export function deleteConversationFile(fileId: string, options: CallOptions): Promise<ConversationFileView> {
   return request(`/files/${encodeURIComponent(fileId)}`, { ...options, method: 'DELETE' });
 }
@@ -722,17 +759,32 @@ export function deleteRoutineWebhook(id: string, options: CallOptions): Promise<
 
 /** Load từng child bằng route có kiểm quyền; không suy ra dữ liệu từ parent.
  * `settled`: run đã kết thúc đọc được ở lần trước trong cùng phiên xem hội thoại (trạng thái cuối không đổi nữa) — dùng
- * lại, không GET lại; vẫn đi tiếp xuống `child_refs` của nó (child chưa kết thúc vẫn được đọc). */
+ * lại, không GET lại; vẫn đi tiếp xuống `child_refs` của nó (child chưa kết thúc vẫn được đọc).
+ * `hintIds`: run con đoán trước (vd `child_run_id` của trao đổi giữa agent), đọc cùng lượt với run gốc thay vì chờ
+ * `child_refs` của cha (Spec 140 D16). Chỉ giữ run thuộc cây của run gốc; đọc gợi ý lỗi thì đọc lại như child thường. */
 export async function loadRunTree(rootIds: string[], options: CallOptions,
-  settled?: ReadonlyMap<string, RunView>): Promise<RunView[]> {
+  settled?: ReadonlyMap<string, RunView>, hintIds: readonly string[] = []): Promise<RunView[]> {
   const runs = new Map<string, RunView>();
-  let pending = [...new Set(rootIds)];
+  const hinted = new Set(hintIds.filter(id => !rootIds.includes(id)));
+  let pending = [...new Set([...rootIds, ...hinted])];
   while (pending.length) {
-    const batch = await Promise.all(pending.map(id => settled?.get(id) ?? getRun(id, options)));
-    for (const run of batch) runs.set(run.run_id, run);
-    pending = [...new Set(batch.flatMap(run => run.child_refs))].filter(id => !runs.has(id));
+    const batch = await Promise.all(pending.map(id => settled?.get(id) ?? (hinted.has(id)
+      ? getRun(id, options).catch((cause: unknown) => { if (options.signal?.aborted) throw cause; return null; })
+      : getRun(id, options))));
+    hinted.clear();
+    for (const run of batch) if (run) runs.set(run.run_id, run);
+    pending = [...new Set(batch.flatMap(run => run?.child_refs ?? []))].filter(id => !runs.has(id));
   }
-  return [...runs.values()];
+  if (!hintIds.length) return [...runs.values()];
+  const tree = new Set<string>();
+  const stack = [...rootIds];
+  for (let id = stack.pop(); id !== undefined; id = stack.pop()) {
+    const run = runs.get(id);
+    if (!run || tree.has(id)) continue;
+    tree.add(id);
+    stack.push(...run.child_refs);
+  }
+  return [...runs.values()].filter(run => tree.has(run.run_id));
 }
 
 // --- Nội dung bàn giao và evidence theo quyền hiện hành ---
@@ -827,6 +879,31 @@ export type HiddenAgentsView = Schemas['HiddenAgentsView'];
 export const getHiddenAgents = (options: CallOptions) => request<HiddenAgentsView>('/hidden-agents', options);
 export const saveHiddenAgents = (agentIds: string[], options: CallOptions) =>
   request<HiddenAgentsView>('/hidden-agents', { ...options, method: 'PUT', body: { agent_ids: agentIds } });
+
+// Mục dùng được của chính người dùng (Spec 140 PR 8b): một lần đọc thay các lần gọi thử 403 khi mở app.
+export type AccessView = Schemas['AccessView'];
+export const getAccess = (options: CallOptions) => request<AccessView>('/me/access', options);
+
+// --- Thông báo ngoài app (Spec 168): agent tắt thông báo, hiện diện, thiết bị nhận web push ---
+
+export type MutedAgentsView = Schemas['MutedAgentsView'];
+export const getMutedAgents = (options: CallOptions) => request<MutedAgentsView>('/muted-agents', options);
+export const saveMutedAgents = (agentIds: string[], options: CallOptions) =>
+  request<MutedAgentsView>('/muted-agents', { ...options, method: 'PUT', body: { agent_ids: agentIds } });
+
+export const reportPresence = (deviceId: string, active: boolean, options: CallOptions & { keepalive?: boolean }) =>
+  request<void>('/presence', { ...options, method: 'PUT', body: { device_id: deviceId, active } });
+
+export type PushConfigView = Schemas['PushConfigView'];
+export type PushDeviceView = Schemas['PushDeviceView'];
+export type SubscribePushCommand = Schemas['SubscribePushCommand'];
+export const getPushConfig = (options: CallOptions) => request<PushConfigView>('/push/config', options);
+export const listPushDevices = (options: CallOptions) =>
+  request<Schemas['PushDeviceList']>('/push/subscriptions', options);
+export const subscribePushDevice = (body: SubscribePushCommand, options: CallOptions) =>
+  request<PushDeviceView>('/push/subscriptions', { ...options, method: 'POST', body });
+export const unsubscribePushDevice = (subscriptionId: string, options: CallOptions) =>
+  request<void>(`/push/subscriptions/${encodeURIComponent(subscriptionId)}`, { ...options, method: 'DELETE' });
 
 // --- Memory bền của agent (F16): kho /memories theo (org, agent); cần memory.read/memory.write ---
 export type AgentMemoryPage = Schemas['MemoryPage'];
@@ -982,6 +1059,22 @@ export const startMyAccountLink = (id: string, options: CallOptions, accountId?:
 /** Ngắt tài khoản cá nhân của chính mình: server thu hồi token với Google rồi xóa bản ghi. */
 export const deleteMyAccount = (id: string, options: CallOptions) =>
   request<MyAccountUnlinkReceipt>(`/connectors/my/${encodeURIComponent(id)}/account`, { ...options, method: 'DELETE' });
+// Spec 164: đồng ý cho agent dùng tài khoản riêng của chính mình (thẻ "Cho phép", Cài đặt › Kết nối).
+export type ConnectorConsentView = Schemas['ConnectorConsentView'];
+export type ConnectorConsentsView = Schemas['ConnectorConsentsView'];
+export type ConsentScope = ConnectorConsentView['scope'];
+/** `always` của tôi; có `conversationId` thì thêm đồng ý "một lần" của tôi trong hội thoại đó. */
+export const listMyConsents = (options: CallOptions & { conversationId?: string }) =>
+  request<ConnectorConsentsView>('/connectors/my/consents', { ...options, query: { conversation_id: options.conversationId } });
+/** `agentId` null = mọi agent (chỉ `always`); `once` cần `conversationId` của thẻ. */
+export const grantMyConsent = (connectorId: string, body: Schemas['GrantConsentCommand'], options: CallOptions) =>
+  request<ConnectorConsentView>(`/connectors/my/${encodeURIComponent(connectorId)}/consents`,
+    { ...options, method: 'POST', body });
+/** Thu hồi một đồng ý (204), hoặc mọi đồng ý của tôi khi không có `consentId` (trả số đã thu hồi). */
+export const revokeMyConsent = (consentId: string | null, options: CallOptions) =>
+  request<Schemas['ConsentsRevokedView'] | void>(
+    consentId ? `/connectors/my/consents/${encodeURIComponent(consentId)}` : '/connectors/my/consents',
+    { ...options, method: 'DELETE' });
 
 // --- Dashboard quản trị chỉ đọc (Spec 013): cần admin.view trên org; chỉ metadata ---
 
@@ -1260,6 +1353,16 @@ export const requestOrgExport = (options: CallOptions) =>
 export const downloadOrgExport = (exportId: string, options: CallOptions) =>
   downloadBundle(`/org/exports/${encodeURIComponent(exportId)}/download`, undefined, `cai-export-${exportId}.zip`, options);
 
+// Spec 113 §3: lịch xóa tổ chức (cả tenant), ân hạn `grace_days` ngày; cùng cổng `role.manage` ở org gốc.
+export type OrgDeletionView = Schemas['OrgDeletionView'];
+/** Lịch xóa hiện hành; FE dùng 200/403 của route này để hiện/ẩn mục "Dữ liệu". */
+export const getOrgDeletion = (options: CallOptions) => request<OrgDeletionView>('/org/deletion', options);
+/** Lên lịch xóa; tên không khớp → 422 `confirm_name_mismatch`, đã có lịch → 409 `deletion_scheduled`. */
+export const scheduleOrgDeletion = (confirmOrgName: string, options: CallOptions) =>
+  request<OrgDeletionView>('/org/deletion', { ...options, method: 'POST', body: { confirm_org_name: confirmOrgName } });
+/** Hủy lịch trong ân hạn; không có lịch → 409 `no_deletion_scheduled`, đang xóa → 409 `deletion_in_progress`. */
+export const cancelOrgDeletion = (options: CallOptions) => request<void>('/org/deletion', { ...options, method: 'DELETE' });
+
 /** Spec 113 §5: tải audit theo bộ lọc của tab Audit; `truncated` khi chạm trần 100 000 dòng (`X-CAI-Truncated`). */
 export async function downloadAdminAudit(format: 'csv' | 'jsonl', query: AdminQuery,
   options: CallOptions): Promise<{ name: string; truncated: boolean }> {
@@ -1515,3 +1618,96 @@ export async function fetchArtifactContent(ref: string, options: CallOptions): P
   if (!response.ok) throw await errorFromResponse(response);
   return response.text();
 }
+
+// --- Máy tính của agent (Spec 171, Spec 172): phiên, live view, đăng nhập riêng, mật khẩu đã lưu, chính sách mạng ---
+export type ComputerSessionView = Schemas['ComputerSessionView'];
+export type ComputerActionView = Schemas['ComputerActionView'];
+export type ComputerStepView = Schemas['ComputerStepView'];
+export type LiveTicketView = Schemas['LiveTicketView'];
+export type SignInFieldsView = Schemas['SignInFieldsView'];
+export type SignInFieldView = Schemas['SignInFieldView'];
+export type SavedLoginView = Schemas['SavedLoginView'];
+export type SignInReceipt = Schemas['SignInReceipt'];
+export type ResetReceipt = Schemas['ResetReceipt'];
+export type NetworkPolicyView = Schemas['NetworkPolicyView'];
+export type NetworkPolicyCommand = Schemas['NetworkPolicyCommand'];
+/** `values` là map `field_id` (`f_<số>`) → giá trị; openapi-typescript 6.7 không đọc `patternProperties` (sinh ra
+ * `Record<string, never>`), nên khai lại kiểu của riêng field này. Server vẫn kiểm mẫu khoá và độ dài. */
+export type SignInCommand = Omit<Schemas['SignInCommand'], 'values'> & { values: Record<string, string> };
+
+const COMPUTER = '/computer';
+const computerSession = (sessionId: string) => `${COMPUTER}/sessions/${encodeURIComponent(sessionId)}`;
+
+/** Phiên đang sống: của chính mình (`mine`), hoặc của cả org (`org`, admin; 403 với người khác). */
+export const listComputerSessions = (options: CallOptions & { scope?: 'mine' | 'org' }) =>
+  request<Schemas['ComputerSessionsView']>(`${COMPUTER}/sessions`, { ...options, query: { scope: options.scope } });
+
+export const getComputerSession = (sessionId: string, options: CallOptions) =>
+  request<ComputerSessionView>(computerSession(sessionId), options);
+
+/** Tiếp quản (`take`) hoặc trả quyền (`return`); gọi lại khi đã ở trạng thái đó không đổi gì. */
+export const controlComputerSession = (sessionId: string, action: 'take' | 'return', options: CallOptions) =>
+  request<ComputerSessionView>(`${computerSession(sessionId)}/control`, { ...options, method: 'POST', body: { action } });
+
+/** Kết thúc phiên: hồ sơ (cookie, đăng nhập của trang) được giữ cho lần sau. */
+export const endComputerSession = (sessionId: string, options: CallOptions) =>
+  request<Schemas['EndSessionReceipt']>(`${computerSession(sessionId)}/end`, { ...options, method: 'POST', body: {} });
+
+/** Trace của phiên theo `seq` tăng dần; `afterSeq` để đọc tiếp phần mới. */
+export const listComputerActions = (sessionId: string, options: CallOptions & { afterSeq?: number; limit?: number }) =>
+  request<Schemas['ComputerActionsView']>(`${computerSession(sessionId)}/actions`,
+    { ...options, query: { after_seq: options.afterSeq, limit: options.limit } });
+
+/** Ảnh chụp sau một bước của trace (JPEG; ô mật khẩu đã che). */
+export async function fetchComputerScreenshot(actionId: string, options: CallOptions): Promise<Blob> {
+  let response: Response;
+  try {
+    response = await fetch(buildUrl(`${COMPUTER}/actions/${encodeURIComponent(actionId)}/screenshot`), {
+      headers: identityHeaders(options.devUser),
+      signal: options.signal,
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
+    throw new ApiError(0, { code: 'network_error', message: 'Không gọi được API.', retryable: true });
+  }
+  if (!response.ok) throw await errorFromResponse(response);
+  return response.blob();
+}
+
+/** Vé một phút cho websocket live view (`path?ticket=`); websocket không mang header danh tính nên quyền nằm ở vé. */
+export const createComputerLiveTicket = (sessionId: string, options: CallOptions) =>
+  request<LiveTicketView>(`${computerSession(sessionId)}/live-ticket`, { ...options, method: 'POST', body: {} });
+
+/** Ô đăng nhập trên trang đang mở (nhãn + loại, không có giá trị) và mật khẩu đã lưu cho đúng origin. */
+export const readComputerSignInFields = (sessionId: string, options: CallOptions) =>
+  request<SignInFieldsView>(`${computerSession(sessionId)}/sign-in/fields`, { ...options, method: 'POST', body: {} });
+
+/** Gõ giá trị vào từng ô của trang (không qua model). Trang đã sang origin khác → 409 `page_changed`, không gõ gì. */
+export const submitComputerSignIn = (sessionId: string, body: SignInCommand, options: CallOptions) =>
+  request<SignInReceipt>(`${computerSession(sessionId)}/sign-in`, { ...options, method: 'POST', body });
+
+/** Dùng mật khẩu đã lưu mà người vừa chọn (cùng agent, cùng origin với trang). */
+export const signInWithSavedLogin = (sessionId: string, body: Schemas['SavedSignInCommand'], options: CallOptions) =>
+  request<SignInReceipt>(`${computerSession(sessionId)}/sign-in/saved`, { ...options, method: 'POST', body });
+
+export const listComputerSavedLogins = (options: CallOptions) =>
+  request<Schemas['SavedLoginsView']>(`${COMPUTER}/saved-logins`, options);
+
+export const deleteComputerSavedLogin = (loginId: string, options: CallOptions) =>
+  request<Schemas['DeletedReceipt']>(`${COMPUTER}/saved-logins/${encodeURIComponent(loginId)}`,
+    { ...options, method: 'DELETE' });
+
+/** Đặt lại máy tính của một agent cho chính mình: kết thúc phiên, xoá hồ sơ; `logins` xoá cả mật khẩu đã lưu. */
+export const resetComputer = (agentId: string, body: Schemas['ResetCommand'], options: CallOptions) =>
+  request<ResetReceipt>(`${COMPUTER}/agents/${encodeURIComponent(agentId)}/reset`, { ...options, method: 'POST', body });
+
+/** Chính sách mạng của org (admin; 403 với người khác — mục Cài đặt dùng làm probe quyền). */
+export const getComputerPolicy = (options: CallOptions) => request<NetworkPolicyView>(`${COMPUTER}/policy`, options);
+
+/** Ghi đè chính sách; lệch `expected_version` → 409 `version_conflict`, mẫu sai → 422 `invalid_policy`. */
+export const saveComputerPolicy = (body: NetworkPolicyCommand, options: CallOptions) =>
+  request<NetworkPolicyView>(`${COMPUTER}/policy`, { ...options, method: 'PUT', body });
+
+/** Admin đặt lại máy tính của một agent: một người (`principal_id`) hoặc mọi người dùng agent đó trong org. */
+export const adminResetComputer = (body: Schemas['AdminResetCommand'], options: CallOptions) =>
+  request<ResetReceipt>(`${COMPUTER}/admin/reset`, { ...options, method: 'POST', body });

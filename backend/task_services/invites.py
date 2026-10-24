@@ -236,9 +236,6 @@ class InviteServices:
         if body.space_org_id is None and not role_ids:
             raise ApiError(422, "invalid_configuration", "Chọn ít nhất một role, hoặc một space và role trong space.")
         base_url = app_base_url() if email else None
-        if email and base_url is None:
-            raise ApiError(503, "invite_email_unconfigured",
-                           "Chưa cấu hình địa chỉ web (CAI_APP_BASE_URL) nên chưa gửi được email mời; dùng lời mời bằng link.")
         if email and _taken_anywhere(self.engine, email):
             raise email_taken()
         now = utcnow()

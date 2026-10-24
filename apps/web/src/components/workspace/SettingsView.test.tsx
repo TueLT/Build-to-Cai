@@ -194,7 +194,8 @@ describe('SettingsView (Spec 033)', () => {
     const nav = screen.getByRole('navigation', { name: 'Mục cài đặt' });
     // Mục Model hiện sau khi probe quyền trả về (bất đồng bộ); mở thẳng URL lúc đang probe không bị đẩy đi.
     await waitFor(() => expect(within(nav).getAllByRole('link').map((link) => link.textContent))
-      .toEqual(['Hồ sơ', 'Tùy chọn', 'Thông báo', 'Kết nối', 'Chế độ duyệt', 'Giao diện chat', 'Model']));
+      .toEqual(['Hồ sơ', 'Tùy chọn', 'Thông báo', 'Kết nối', 'Máy tính của agent', 'Chế độ duyệt', 'Giao diện chat',
+        'Model']));
     expect(within(within(nav).getByRole('group', { name: 'Tổ chức' })).getAllByRole('link').map((link) => link.textContent))
       .toEqual(['Model']);
     expect(await screen.findByRole('spinbutton', { name: /token đầu ra/ })).toBeInTheDocument();
@@ -216,7 +217,7 @@ describe('SettingsView (Spec 033)', () => {
     await waitFor(() => expect(screen.getByRole('link', { name: 'Hồ sơ' })).toHaveAttribute('aria-current', 'page'));
     const navWithout = screen.getByRole('navigation', { name: 'Mục cài đặt' });
     expect(within(navWithout).getAllByRole('link').map((link) => link.textContent))
-      .toEqual(['Hồ sơ', 'Tùy chọn', 'Thông báo', 'Kết nối', 'Chế độ duyệt', 'Giao diện chat']);
+      .toEqual(['Hồ sơ', 'Tùy chọn', 'Thông báo', 'Kết nối', 'Máy tính của agent', 'Chế độ duyệt', 'Giao diện chat']);
     expect(within(navWithout).queryByRole('group', { name: 'Tổ chức' })).not.toBeInTheDocument();
     expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
   });

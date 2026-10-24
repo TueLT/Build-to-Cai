@@ -386,7 +386,9 @@ def test_openai_port_without_capture_or_mode_sends_no_reasoning(registry):  # no
     from harness.runtime.activity import reasoning_sink
     with reasoning_sink(ReasoningCapture(max_chars=100)):
         port(registry, responses).decide(CONTEXT)  # mode off (không truyền)
-    assert len(responses.parse_calls) == 2 and all("reasoning" not in call for call in responses.parse_calls)
+    # Spec 125 §2: lượt nào cũng stream; không xin tóm tắt thì request không có `reasoning`.
+    assert responses.parse_calls == [] and len(responses.stream_calls) == 2
+    assert all("reasoning" not in call for call in responses.stream_calls)
 
 
 def test_openai_port_skips_reasoning_when_model_rejects_it_and_remembers(registry):  # noqa: F811
@@ -396,10 +398,11 @@ def test_openai_port_skips_reasoning_when_model_rejects_it_and_remembers(registr
     with reasoning_sink(capture := ReasoningCapture(max_chars=100)):
         outcome = model_port.decide(CONTEXT)
     assert outcome.summary == "vẫn chạy" and capture.summary() is None
-    assert "reasoning" in responses.stream_calls[0] and "reasoning" not in responses.parse_calls[0]
+    assert "reasoning" in responses.stream_calls[0] and "reasoning" not in responses.stream_calls[1]
     with reasoning_sink(ReasoningCapture(max_chars=100)):
         model_port.decide(CONTEXT)
-    assert "reasoning" not in responses.parse_calls[1] and len(responses.stream_calls) == 1
+    assert "reasoning" not in responses.stream_calls[2] and len(responses.stream_calls) == 3
+    assert responses.parse_calls == []
 
 
 def test_reasoning_summary_text_reads_reasoning_items_only():

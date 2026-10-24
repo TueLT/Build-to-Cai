@@ -26,7 +26,7 @@ from test_effect_routing import (  # noqa: F401  (fixture `api`)
     DESK_DEPUTY, DESK_HEAD, KB_RESEARCHER, ORG_B, TRIAGE, api, seed_template, worker_for,
 )
 from test_connectors import ADMIN_B, attach_tool, chat, child_of, item, run, version
-from tests.db_support import org_plan_first
+from tests.db_support import org_plan_first, personal_accounts_allowed
 
 GOOGLE = "google-workspace"
 PERSONAL = "google-personal"
@@ -240,7 +240,8 @@ def test_personal_tool_fails_closed_without_linked_requester_account(personal, e
     client, headers, worker = personal
     _enable_personal_search_and_attach(client, headers)
     chat(client, headers, user=DESK_HEAD)
-    processed = run(client, headers, worker)
+    with personal_accounts_allowed(engine, ORG_B, [DESK_HEAD], PERSONAL):  # Spec 164: đã cho phép, chưa kết nối
+        processed = run(client, headers, worker)
     assert processed.status == "succeeded", processed  # run không chết
     child_id = child_of(client, headers, processed.run_id)
     (row,) = [r for r in audits(engine, "tool_call") if r["run_id"] == child_id]
@@ -265,7 +266,8 @@ def test_personal_tool_runs_with_linked_requester_account(personal, engine):
     # DESK_HEAD tự link tài khoản cá nhân của mình (luồng OAuth giả, subject = principal của họ).
     assert connect_my_account(client, headers, DESK_HEAD).status_code == 303
     chat(client, headers, user=DESK_HEAD)
-    processed = run(client, headers, worker)
+    with personal_accounts_allowed(engine, ORG_B, [DESK_HEAD], PERSONAL):  # Spec 164: đã cho phép
+        processed = run(client, headers, worker)
     assert processed.status == "succeeded", processed
     child_id = child_of(client, headers, processed.run_id)
     (row,) = [r for r in audits(engine, "tool_call") if r["run_id"] == child_id]

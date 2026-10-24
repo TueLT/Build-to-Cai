@@ -22,6 +22,7 @@ from persistence.outbox import append_event
 from persistence.queue import TurnQueue
 from persistence.run_tree import TERMINAL_RUN_STATUSES, close_run_tree, run_tree, tree_settled
 from persistence.schema import conversations, idempotency_keys, messages, proposals, runs, turn_requests
+from persistence.user_preferences import user_locale
 
 REQUEST_CANCELLED = "request_cancelled"
 RESUME_OPERATION = "request.resume"
@@ -92,12 +93,14 @@ def cancel_waiting_request(engine: Engine, *, org_id: str, request_id: str, expe
     Request `cancelled` (`failure_code = request_cancelled`), audit `request.cancelled_waiting`, event
     `request.status_changed` và `run.status_changed` qua outbox.
     """
-    message = platform_message("request.cancelled_waiting")
     with engine.begin() as conn:
         request = conn.execute(select(turn_requests).where(
             turn_requests.c.org_id == org_id, turn_requests.c.request_id == request_id).with_for_update()).one_or_none()
         if request is None:
             raise RequestMissing(request_id)
+        # Requester đọc câu này (Spec 140 §8e); người hủy có thể là admin.
+        message = platform_message("request.cancelled_waiting",
+                                   locale=user_locale(conn, org_id, request.requester_id))
         if request.status != "active" or request.version != expected_version:
             raise RequestNotWaiting("request không còn active hoặc version khác")
         if blocking_state(conn, request).status not in {"waiting_human", "waiting_provider"}:

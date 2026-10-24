@@ -30,6 +30,7 @@ from persistence.human_tasks import (
 )
 from persistence.run_configs import MissingRunConfiguration
 from persistence.schema import member_profiles, principals, role_memberships
+from persistence.user_preferences import user_locale
 from task_services.platform import Conflict, Denied, PlatformServices
 from template.effects import pinned_template
 from template.interactions import decide_human_assignment
@@ -133,9 +134,12 @@ class HumanTaskServices:
                                          canonical_payload={"reason": reason or ""})
         self._services.authorize(context, Action.REQUEST_CANCEL, ResourceType.REQUEST, verified_user_id,
                                  payload_digest=digest)
-        summary = platform_message("human_task.cancelled")
+        # Câu nói với người nhận nên theo ngôn ngữ tài khoản của người nhận (Spec 140 §8e).
+        with self._services.engine.connect() as conn:
+            locale = user_locale(conn, context.org_id, task["assignee_ref"])
+        summary = platform_message("human_task.cancelled", locale=locale)
         if reason:
-            summary = f"{summary} Lý do: {reason}"
+            summary = f"{summary} {platform_message('human_task.reason', locale=locale, reason=reason)}"
         result = HumanTaskResult(task_id=task_id, assignee_ref=task["assignee_ref"], outcome="cannot_do",
                                  summary=summary, reason="cancelled_by_requester")
         return self._record(context.org_id, task_id, verified_user_id, CANCEL_OPERATION, idempotency_key,

@@ -136,6 +136,11 @@ def source_label(ref: Mapping[str, Any], *, tool: tuple[str, Mapping[str, Any] |
         return _cut(str(ref.get("source_id", "")).removeprefix("memory:"), LABEL_MAX_CHARS)
     if provider == "file" and name:
         return _cut(" ".join(name.split()), LABEL_MAX_CHARS)
+    if provider == "computer":  # Spec 170: "tiêu đề trang — URL" của trang lúc agent đọc
+        locator = ref.get("locator")
+        url = locator if isinstance(locator, str) else ""
+        title = " ".join(str(ref.get("citation_ref") or "").split())
+        return _cut(" — ".join(part for part in (title, url) if part) or str(ref.get("source_id", "")), LABEL_MAX_CHARS)
     suffix = f" ({provider})"
     return _cut(str(ref.get("citation_ref") or ref.get("source_id", "")), LABEL_MAX_CHARS - len(suffix)) + suffix
 

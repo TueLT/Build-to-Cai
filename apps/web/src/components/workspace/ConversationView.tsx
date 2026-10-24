@@ -62,6 +62,8 @@ import { Skeleton } from '../common/Loading';
 import { ConversationComposer, type ConversationComposerHandle } from './ConversationComposer';
 import { ConversationScrollChrome } from './ConversationScrollChrome';
 import { ConversationRightPane, RoomHeader, type RightPane } from './ConversationPanes';
+import { ComputerPanel } from './computer/ComputerPanel';
+import { ComputerStripLine, useConversationComputers } from './computer/ComputerStripLine';
 import { OpenAgentProfileProvider } from './agentProfileLink';
 import { EntityChipsScope, ProposedChip, ProposedEntityPanel, TaskChip, useProposedEntities, type ProposalRef } from './EntityChips';
 import type { EntityToken } from '../common/entityTokens';
@@ -313,7 +315,10 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 
   // Vạch "Tin mới": đã đọc tới đâu ở lần mở trước (chụp lúc mở), rồi ghi lại tin mới nhất đang thấy.
   const seenKey = conversation ? `${SEEN_KEY}.${currentPersona.id}.${conversation.conversation_id}` : null;
-  const [unreadAfter] = useState(() => readSeen(seenKey));
+  // Chụp khi hội thoại có mặt: mở thẳng (F5, deep link) thì view dựng trước, lúc hội thoại chưa về (App giữ key theo id).
+  const [seen, setSeen] = useState(() => ({ key: seenKey, after: readSeen(seenKey) }));
+  if (seen.key === null && seenKey !== null) setSeen({ key: seenKey, after: readSeen(seenKey) });
+  const unreadAfter = seen.after;
   // Các phép tính trên cả history/requests dưới đây bọc useMemo: không chạy lại theo từng phím gõ ở khung soạn.
   const latestSequence = React.useMemo(() => history.reduce((max, message) => Math.max(max, message.sequence), -1), [history]);
   useEffect(() => {
@@ -542,6 +547,12 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const agentIds = React.useMemo(() => new Set([...agentOptions.map((agent) => agent.agent_id),
     ...Object.values(runs).map((run) => run.agent_ref)]), [agentOptions, runs]);
   const isAgent = useIsAgent(agentIds);
+  // Agent của chính hội thoại này (không phải mọi agent trong danh bạ): agent đích/của phòng và agent đã chạy ở đây.
+  const conversationAgents = React.useMemo(() => [
+    ...(room ? [room.lead_agent_id, ...room.agent_ids] : [targetAgentId]),
+    ...Object.values(runs).map((run) => run.agent_ref),
+  ].filter(Boolean), [room, targetAgentId, runs]);
+  const computers = useConversationComputers(currentPersona.id, conversationAgents, Boolean(conversation));
   const steerTarget = (target: SteerTarget, text: string, sourceMessageId?: string) =>
     onSteerRun?.(target.request, target.run, text, sourceMessageId);
   /* Spec 055 §3–4: dòng lượt agent gốc không có Điều hướng/Dừng (user bỏ 06/10; dừng bằng nút Tạm dừng ở khung soạn);
@@ -633,11 +644,12 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       </div>
     );
   };
-  /* Spec 137 (AP-4): lời gọi tool của lượt (cả agent con) cần tài khoản connector → thẻ "Kết nối" dưới câu trả lời; "Làm
-     tiếp" gửi agent đã trả lời một câu nhờ làm tiếp như gõ ở ô soạn. */
+  /* Spec 137 (AP-4): lời gọi tool của lượt (cả agent con) cần tài khoản connector → thẻ "Kết nối" dưới câu trả lời (Spec
+     164: thẻ "Cho phép" khi người hỏi chưa cho agent dùng tài khoản riêng); "Làm tiếp" gửi agent đã trả lời một câu nhờ
+     làm tiếp như gõ ở ô soạn. */
   const connectCards = (run: RunView, agentId?: string) => (
     <ConnectCards items={activityByRun[run.run_id] ?? NO_ITEMS} devUser={currentPersona.id}
-      requester={requestIndex.byRun.get(run.run_id)?.requester_id}
+      requester={requestIndex.byRun.get(run.run_id)?.requester_id} conversationId={conversation?.conversation_id}
       onContinue={agentId ? (prompt) => assignFromCard(agentId, prompt) : undefined} />
   );
   /* Kế hoạch (Spec 042): tin kế hoạch nằm theo dòng thời gian, tại chỗ tin kế hoạch (thay cho tin lặp các bước). Spec 062
@@ -1704,6 +1716,12 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       ) }];
     }),
   ];
+  // Spec 171 §1: agent của hội thoại đang dùng máy tính → một dòng "Xem" mở live view ở khung bên phải.
+  for (const session of computers) {
+    stripLines.push({ key: `computer-${session.session_id}`, node: (
+      <ComputerStripLine session={session} onOpen={(id) => setRightPane({ kind: 'computer', id })} />
+    ) });
+  }
   const liveStrip = stripLines.length > 0 ? (
     <section aria-label={t('live.region')} data-testid="live-strip" className="live-strip chat-column">
       {(stripAll ? stripLines : stripLines.slice(0, LIVE_STRIP_MAX)).map((line) => <div key={line.key}>{line.node}</div>)}
@@ -1923,6 +1941,15 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           onClose={() => setRightPane(null)} onSelectAgent={openAgentProfile}
           onSelectTask={(task) => onOpenTask?.(task)} onStartConversation={onStartAgentConversation}
           onConfigureAgent={onConfigureAgent} onOpenConversation={onOpenConversationById} />
+      )}
+      renderComputer={(sessionId) => (
+        <ComputerPanel key={sessionId} sessionId={sessionId} devUser={currentPersona.id} onClose={() => setRightPane(null)}
+          pendingOpener={(agentId) => {
+            // Yêu cầu duyệt đang chờ của agent dùng máy (bước hệ trọng, đăng nhập riêng): mở như nút "Xem & duyệt".
+            const waiting = Object.values(runs).find((run) => run.agent_ref === agentId && run.status === 'waiting_human'
+              && run.wait_reason === 'approval' && run.proposal_id);
+            return waiting ? () => openApproval(waiting.proposal_id!) : undefined;
+          }} />
       )}
       renderProposed={(ref) => {
         const entity = proposedByRef.get(ref);

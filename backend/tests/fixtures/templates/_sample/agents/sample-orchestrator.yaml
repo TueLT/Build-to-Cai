@@ -7,8 +7,8 @@ reports_to: null
 model_ref: model-coordinator
 delegates: [stock-analyst, policy-reader]
 # Memory bền (Spec 054): điều phối ghi tiến độ/điều đã học giữa các phần việc vào kho của chính mình. Routine (Spec 165):
-# requester nhờ điều phối đặt lịch chạy hoặc việc tiếp nối trong chat.
-tools: [memory, template_request_change, routine_list, routine_create, routine_update, routine_delete]
+# requester nhờ điều phối đặt lịch chạy hoặc việc tiếp nối trong chat. `files_save` (Spec 140 §8b): lưu file kết quả.
+tools: [memory, template_request_change, routine_list, routine_create, routine_update, routine_delete, files_save]
 corpora: []
 # Chỉ agent khai effect mới được đề xuất và giao việc tới role nhận của effect.
 effects: [assign_task]

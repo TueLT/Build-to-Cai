@@ -20,8 +20,10 @@ const KNOWN_KINDS = ['task.assigned', 'task.cancelled', 'routine.alert', 'routin
   'task.result',
   // Spec 122 §4: admin được báo khi tổ chức dùng 80% và 100% hạn mức chi tiêu tháng.
   'org.usage.warning', 'org.usage.cap_reached',
-  // Spec 113: bản xuất dữ liệu của tổ chức xong hoặc lỗi (mở Cài đặt › Dữ liệu).
-  'org.export_ready', 'org.export_failed'];
+  // Spec 113: bản xuất dữ liệu của tổ chức xong hoặc lỗi; tổ chức được lên lịch xóa hoặc hủy lịch (mở Cài đặt › Dữ liệu).
+  'org.export_ready', 'org.export_failed', 'org.deletion_scheduled', 'org.deletion_cancelled',
+  // Spec 168 §1: agent trả lời xong việc của bạn / đang hỏi bạn (mở hội thoại).
+  'request.finished', 'request.question'];
 
 export function notificationKindKey(kind: string): string {
   return `notifications.kinds.${KNOWN_KINDS.includes(kind) ? kind.replaceAll('.', '_') : 'other'}`;
@@ -42,11 +44,15 @@ const KIND_TONE: Record<string, string> = {
   'routine.failed': 'text-[var(--red)]',
   'agent.message': 'text-[var(--info)]',
   'room.question': 'text-[var(--decide)]',
+  'request.question': 'text-[var(--decide)]',
+  'request.finished': 'text-[var(--green)]',
   'room.mention': 'text-[var(--info)]',
   'ticket.created': 'text-[var(--amber)]',
   'ticket.updated': 'text-[var(--info)]',
   'org.export_ready': 'text-[var(--green)]',
   'org.export_failed': 'text-[var(--red)]',
+  'org.deletion_scheduled': 'text-[var(--red)]',
+  'org.deletion_cancelled': 'text-[var(--green)]',
 };
 
 /** Số trên chuông: quá 99 thì hiện "99+" để badge không phình ra đè nút bên cạnh. */

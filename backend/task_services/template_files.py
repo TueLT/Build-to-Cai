@@ -23,8 +23,8 @@ from template.definition import PROBE_ORG, definition_from_probe, fill_probes, p
 from template.errors import Issue, pydantic_issues
 from template.loader import (
     AGENTS_DIR, SECTION_FILES, SHARED_INSTRUCTIONS_FILE, SKILLS_DIR, TEMPLATE_FILE, TemplateDefinition,
-    _parse, definition_files, dump_yaml, parse_skill_text, parse_yaml_text, retired_planning_issue, template_content,
-    template_from_content,
+    _parse, definition_files, dump_yaml, parse_definition_meta, parse_skill_text, parse_yaml_text, retired_planning_issue,
+    template_content, template_from_content,
 )
 from template.model import SKILL_ENTRY_FILE, AgentMember, DefinitionMeta, Template, is_skill_blob_path
 
@@ -33,8 +33,9 @@ _TOP_FILES = frozenset({TEMPLATE_FILE, SHARED_INSTRUCTIONS_FILE, PEOPLE_FILE, *S
 _SLUG = r"[a-z0-9][a-z0-9-]{0,62}"
 _AGENT_PATH = re.compile(rf"^{AGENTS_DIR}/({_SLUG})\.yaml$")
 _SKILL_PATH = re.compile(rf"^{SKILLS_DIR}/({_SLUG})/(.+)$")
-# `template.yaml`: chỉ tên và mô tả sửa được; template_id, format_version, slots giữ như định nghĩa (Spec 087).
-_META_EDITABLE = frozenset({"name", "description"})
+# `template.yaml`: chỉ tên, mô tả và phạm vi mặc định (Spec 047) sửa được; template_id, format_version, slots giữ như
+# định nghĩa (Spec 087).
+_META_EDITABLE = frozenset({"name", "description", "default_scopes"})
 
 
 class FileEditError(ValueError):
@@ -199,17 +200,19 @@ def rebuild(definition: TemplateDefinition, files: dict[str, str | None], change
             if not isinstance(people, dict):
                 issues.append(Issue(path, "", "phải là mapping có people và supervisors"))
         elif path == TEMPLATE_FILE:
-            meta, meta_issues = _parse(DefinitionMeta, _yaml(files, path), path)
+            meta, meta_issues = parse_definition_meta(_yaml(files, path), path)
             issues.extend(meta_issues)
             if meta is not None:
-                base = DefinitionMeta.model_validate({key: definition.content.get(key) for key in DefinitionMeta.model_fields
-                                                      if key in definition.content})
+                base, _ = parse_definition_meta({key: definition.content.get(key) for key in DefinitionMeta.model_fields
+                                                 if key in definition.content})
                 locked = sorted(key for key in DefinitionMeta.model_fields
                                 if key not in _META_EDITABLE and getattr(meta, key) != getattr(base, key))
                 if locked:
-                    raise FileEditError("template_file_locked", f"{path}: chỉ sửa được name, description (không đổi "
-                                                                f"{', '.join(locked)})")
+                    raise FileEditError("template_file_locked", f"{path}: chỉ sửa được name, description, "
+                                                                f"default_scopes (không đổi {', '.join(locked)})")
                 content["name"], content["description"] = meta.name, meta.description
+                content["default_scopes"] = {connector: scope.model_dump(mode="json")
+                                             for connector, scope in meta.default_scopes.items()}
         elif path == SHARED_INSTRUCTIONS_FILE:
             content["shared_instructions"] = (files.get(path) or "").strip()
         elif path in SECTION_FILES:

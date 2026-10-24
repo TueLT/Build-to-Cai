@@ -23,3 +23,11 @@ export function saveOrg(principalId: string, org: string | null): void {
     // Storage bị chặn: org chỉ sống trong bộ nhớ.
   }
 }
+
+/** Org làm việc khi vào app: org nhớ trong phiên nếu người đó còn là thành viên, không thì org gốc (phần tử đầu). */
+export function pickOrg(principalId: string, items: readonly { org_id: string }[]) {
+  const saved = loadOrg(principalId);
+  const root = items[0]?.org_id ?? null;
+  const org = saved && items.some((item) => item.org_id === saved) ? saved : root;
+  return { org, root, saved };
+}

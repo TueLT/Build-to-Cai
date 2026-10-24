@@ -160,6 +160,21 @@ people:
     reports_to: null
     availability: available
 
+  # --- org-sample-computer (backend/tests/fixtures/templates/_sample_computer, Spec 170–172, J8) ---
+  - principal_id: user-computer-owner
+    display_name: Người giao việc trên web
+    org_id: org-sample-computer
+    role_ids: [web-owner]
+    reports_to: null
+    availability: available
+
+  - principal_id: user-computer-admin
+    display_name: Quản trị máy tính agent
+    org_id: org-sample-computer
+    role_ids: [org-admin]
+    reports_to: null
+    availability: available
+
   # Người của org-green-sm ở `configs/environments/local/people-green-sm.yaml` (Template thật, kịch bản đội xe);
   # file fixture này không chứa định danh kịch bản — xem test_samples_have_no_scenario_words.
 

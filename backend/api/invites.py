@@ -47,8 +47,8 @@ def list_invites(caller: Caller, services: Services) -> InvitePage:
 def create_invite(body: CreateInviteCommand, idempotency_key: IdempotencyKey, caller: Caller,
                   services: Services) -> InviteCreated:
     """Lời mời mới (một lần, 7 ngày); có email thì gửi email. 409 `google_email_taken` khi email đã thuộc một người;
-    409 `invite_limit_reached` khi đã đủ lời mời đang chờ; 503 `invite_email_unconfigured` khi chưa cấu hình
-    `CAI_APP_BASE_URL` ở production (lời mời bằng link vẫn tạo được). Audit `invite.created`."""
+    409 `invite_limit_reached` khi đã đủ lời mời đang chờ. Link trong email dựng từ `app_base_url()` (Spec 168). Audit
+    `invite.created`."""
     return InviteCreated.model_validate(InviteServices(services).create(caller, body, idempotency_key))
 
 

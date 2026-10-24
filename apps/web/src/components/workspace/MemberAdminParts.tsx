@@ -5,6 +5,7 @@ import {
   ApiError, createAdminMember, deleteAdminMember, getAdminRoles, updateAdminMember, type MemberView, type RoleView,
 } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
+import { useAccessFlag } from '../../api/useAccess';
 import { toastApiError, toastSuccess } from '../common/Toaster';
 import { Dropdown, type DropdownOption } from '../common/Dropdown';
 import { Modal } from '../common/Modal';
@@ -25,9 +26,12 @@ export interface MemberAdmin {
   reload: () => void;
 }
 
-/** Dò quyền sửa người bằng `GET /admin/roles` (`can_manage`); 403 hay lỗi khác = chỉ xem. Cũng cho version và role. */
+/** Quyền sửa người: `GET /admin/roles` (`can_manage`), chỉ đọc khi có `admin.view` (`/me/access`, Spec 140 PR 8b), không
+ *  gọi thử để nhận 403; lỗi = chỉ xem. Cũng cho version và role. */
 export function useMemberAdmin(devUser: string): MemberAdmin {
-  const probe = useApiResource((signal) => getAdminRoles({ devUser, signal }), [devUser], undefined, `member-admin:${devUser}`);
+  const admin = useAccessFlag(devUser, 'admin');
+  const probe = useApiResource((signal) => (admin ? getAdminRoles({ devUser, signal }) : Promise.resolve(null)),
+    [devUser, admin], undefined, admin ? `member-admin:${devUser}` : undefined);
   return {
     canManage: probe.data?.can_manage === true, version: probe.data?.template_version ?? 0,
     roles: probe.data?.roles ?? [], reload: probe.reload,

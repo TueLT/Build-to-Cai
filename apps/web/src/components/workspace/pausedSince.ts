@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { dateOptions, zonedParts } from '../../lib/locale';
 
 /**
  * Spec 045 (quyết định 02/10/2026): request tạm dừng không hết hạn nên luôn hiện rõ "Đã tạm dừng từ <thời gian>" ở
@@ -10,12 +11,14 @@ export function formatPausedSince(value: string, language: string, now: Date = n
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   const locale = language === 'en' ? 'en-GB' : 'vi-VN';
-  const time = date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
-  if (date.toDateString() === now.toDateString()) return time;
+  const time = date.toLocaleTimeString(locale, dateOptions({ hour: '2-digit', minute: '2-digit' }));
+  const at = zonedParts(date);
+  const today = zonedParts(now);
+  if (at.year === today.year && at.month === today.month && at.day === today.day) return time;
   // Ngày/tháng dựng tay: Intl của vi-VN cho "30-09" khi bỏ năm.
   const pad = (value: number) => String(value).padStart(2, '0');
-  const day = `${pad(date.getDate())}/${pad(date.getMonth() + 1)}`;
-  return `${time} ${day}${date.getFullYear() !== now.getFullYear() ? `/${date.getFullYear()}` : ''}`;
+  const day = `${pad(at.day)}/${pad(at.month)}`;
+  return `${time} ${day}${at.year !== today.year ? `/${at.year}` : ''}`;
 }
 
 /** Nhãn "Đã tạm dừng từ …" theo ngôn ngữ hiện tại. */

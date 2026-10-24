@@ -345,6 +345,27 @@ class ConversationFilesTool:
         return ToolCallResult(tool_id=FILES_READ_TOOL_ID, call_id=call_id, status="ok", evidence=[evidence],
                               truncated=end < len(text), limitations=notes)
 
+    # --- byte cho máy tính của agent (Spec 172 §6): tải lên / import đọc, tải xuống / export lưu ---
+
+    def file_bytes(self, name: str, *, run_id: str, scope_ref: str, limit: int) -> tuple[str, str, bytes]:
+        """(tên, mime, byte) của một file hội thoại theo tên (hoặc `cf_…`) mà requester ∩ agent ∩ task đọc được (cùng
+        kiểm như `files_read`). Không có / không đọc được / lớn hơn `limit` → `LookupError`."""
+        wanted = name.removeprefix("file:")
+        row = (next((item for item in self._files.files(run_id) if item["file_id"] == wanted), None)
+               if wanted.startswith("cf_") else self._conversation_row_by_name(run_id, name))
+        if row is None or not self._readable(scope_ref, row["file_id"], row["conversation_id"]):
+            raise LookupError(name)
+        if int(row.get("size_bytes") or 0) > limit:
+            raise LookupError(name)
+        return str(row["name"]), str(row.get("mime_type") or "application/octet-stream"), self._files.content(
+            row["file_id"])
+
+    def save_bytes(self, name: str, content: bytes, *, run_id: str, agent_id: str,
+                   sources: Sequence[str]) -> dict[str, Any]:
+        """Lưu byte thành file mới của hội thoại (`origin = agent`, gốc = `sources`); vượt trần → `RunFileRejected`."""
+        return self._files.save(run_id=run_id, agent_id=agent_id, name=name, content=content,
+                                sources=self._sources(run_id, sources))
+
     # --- write / keep: lưu file mới vào hội thoại ---
 
     def _sources(self, run_id: str, sources: Sequence[str], extra: Sequence[str] = ()) -> list[str]:

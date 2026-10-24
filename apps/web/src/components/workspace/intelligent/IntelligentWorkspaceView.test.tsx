@@ -270,7 +270,12 @@ describe('IntelligentWorkspaceView — số liệu làm mới được (Spec 068
     const { stub } = setup({ workspace: REFRESHABLE, extra: dataServer(() => refreshView({ readiness: { so_xe_san_sang: 300 } })) });
     const card = await screen.findByRole('region', { name: 'Đơn trễ tuần này' });
     await waitFor(() => expect(within(card).getByTestId('data-as-of')).toHaveTextContent(stampText(AS_OF)));
-    const frame = card.querySelector('iframe')!;
+    // Khung thẻ mount sau khi Trang chính sẵn sàng (Spec 140 D16): chờ iframe, máy tải nặng có lúc chưa có ngay.
+    const frame = await waitFor(() => {
+      const element = card.querySelector('iframe');
+      expect(element).not.toBeNull();
+      return element!;
+    });
     await waitFor(() => expect(frame.getAttribute('srcdoc')).toContain('"so_xe_san_sang":291'));
     const before = frame.getAttribute('srcdoc')!;
     fireEvent.click(within(card).getByRole('button', { name: 'Làm mới số liệu' }));

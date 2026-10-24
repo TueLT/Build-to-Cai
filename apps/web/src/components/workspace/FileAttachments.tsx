@@ -16,6 +16,7 @@ import { formatDateTime } from '../../lib/locale';
 import { useRefDisplay } from './identityDisplay';
 import { LoadingRegion, SkeletonList } from '../common/Loading';
 import { HtmlPreview, isHtmlPreviewable } from './HtmlPreview';
+import { FilePreviewDialog } from './FilePreview';
 import { ArtifactAttachment, isArtifactAttachment } from './intelligent/ArtifactAttachment';
 import { FileSpreadsheet, FileText, Image as ImageIcon, Trash2, X } from 'lucide';
 
@@ -160,6 +161,7 @@ export function MessageAttachments({
 }) {
   const { t } = useTranslation();
   const [error, setError] = useState<string | null>(null);
+  const [previewing, setPreviewing] = useState<MessageAttachment | null>(null);
   if (!attachments?.length) return null;
   const download = async (item: MessageAttachment) => {
     setError(null);
@@ -169,20 +171,30 @@ export function MessageAttachments({
       setError(isApiError(cause) && cause.code === 'file_deleted' ? t('files.deleted') : t('files.downloadFailed'));
     }
   };
-  const card = (item: MessageAttachment) => (
+  const card = (item: MessageAttachment) => (downloadCard ? (
+    // Spec 140 §8b (CV-12): thẻ file agent tạo — bấm tên để xem trước, "Tải xuống" để tải về.
+    <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-xs text-[var(--foreground)] hover:border-[var(--muted-foreground)]">
+      <button type="button" onClick={() => setPreviewing(item)} aria-label={t('files.previewOpen', { name: item.name })}
+        className="inline-flex min-w-0 items-center gap-1.5 text-left">
+        <MorphIcon icon={kindIcon(item.kind)} size={14} className="text-[var(--muted-foreground)]" />
+        <span className="max-w-[14rem] truncate">{item.name}</span>
+        <span className="text-xs text-[var(--muted-foreground)]">{formatBytes(item.size_bytes)}</span>
+        <span data-testid="preview-card-action" className="link text-xs font-medium">· {t('files.previewAction')}</span>
+      </button>
+      <button type="button" onClick={() => void download(item)} aria-label={t('files.download', { name: item.name })}
+        data-testid="download-card-action" className="link text-xs font-medium">
+        · {t('files.downloadAction')}
+      </button>
+    </span>
+  ) : (
     <button type="button" onClick={() => void download(item)}
       aria-label={t('files.download', { name: item.name })}
       className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-xs text-[var(--foreground)] hover:border-[var(--muted-foreground)]">
       <MorphIcon icon={kindIcon(item.kind)} size={14} className="text-[var(--muted-foreground)]" />
       <span className="max-w-[14rem] truncate">{item.name}</span>
       <span className="text-xs text-[var(--muted-foreground)]">{formatBytes(item.size_bytes)}</span>
-      {downloadCard && (
-        <span data-testid="download-card-action" className="link text-xs font-medium">
-          · {t('files.downloadAction')}
-        </span>
-      )}
     </button>
-  );
+  ));
   // Artifact (tool artifact_render) hiện ở mọi chỗ có file đính kèm; HTML khác chỉ xem trước dưới câu trả lời cuối.
   const preview = (item: MessageAttachment) => isArtifactAttachment(item) || (downloadCard && isHtmlPreviewable(item));
   return (
@@ -202,7 +214,16 @@ export function MessageAttachments({
             ) : preview(item) ? (
               <HtmlPreview attachment={item} devUser={devUser} sizeLabel={formatBytes(item.size_bytes)}
                 onDownload={() => void download(item)} fallback={card(item)} />
-            ) : item.kind === 'image' && !downloadCard ? (
+            ) : item.kind === 'image' && downloadCard ? (
+              // Ảnh agent tạo: thumbnail mở xem trước (lối tắt cho chuột; bàn phím và trình đọc màn hình dùng thẻ bên dưới,
+              // nên thumbnail không vào thứ tự Tab và không lặp tên nút), thẻ bên dưới để xem trước hoặc tải về.
+              <span className="flex flex-col items-start gap-1">
+                <button type="button" tabIndex={-1} aria-hidden="true" onClick={() => setPreviewing(item)}>
+                  <ImageThumbnail attachment={item} devUser={devUser} />
+                </button>
+                {card(item)}
+              </span>
+            ) : item.kind === 'image' ? (
               <button type="button" onClick={() => void download(item)} aria-label={t('files.download', { name: item.name })}>
                 <ImageThumbnail attachment={item} devUser={devUser} />
               </button>
@@ -211,6 +232,10 @@ export function MessageAttachments({
         ))}
       </ul>
       {error && <span role="alert" className="text-xs text-[var(--red)]">{error}</span>}
+      {previewing && (
+        <FilePreviewDialog attachment={previewing} devUser={devUser} onClose={() => setPreviewing(null)}
+          onDownload={() => void download(previewing)} />
+      )}
     </div>
   );
 }

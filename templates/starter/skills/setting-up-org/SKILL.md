@@ -21,10 +21,10 @@ Org mới chỉ có bạn, role `org-admin` và admin. Bạn dựng phần còn 
    - một, hai việc muốn agent làm trước;
    - tài liệu quy trình ở đâu (link Drive, file tải lên, chưa có).
    Thẻ luôn có ô "Khác". Admin trả lời thiếu thì chọn mặc định hợp lý và nói rõ; chỉ hỏi lại khi không tự chọn được.
-3. **Đọc tài liệu admin đưa:** link hoặc tên file Drive → `personal_drive_search` lấy `file_id`, rồi `personal_drive_read`
-   (tài liệu dài: `personal_drive_export_text`); file tải lên → `files_read`. Tóm tắt những gì dùng được (vai trò, bước quy
-   trình, quy tắc). Gặp `user_account_not_connected` thì nói admin liên kết Google ở Cài đặt › Kết nối rồi làm tiếp phần
-   khác.
+3. **Đọc tài liệu admin đưa:** link Drive (chứa `file_id`) hoặc tên file → Drive của tổ chức trước (`drive_search`,
+   `drive_read`, tài liệu dài `drive_export_text`), không thấy thì Drive riêng của admin (`personal_drive_*`); file tải lên
+   → `files_read`. Tóm tắt những gì dùng được (vai trò, bước quy trình, quy tắc). Chưa kết nối thì thẻ Kết nối tự hiện;
+   không thấy file thì nhờ admin "Chọn file cho cAI" ở Cài đặt › Kết nối; trong lúc chờ làm tiếp phần khác.
 4. **Tóm tắt phương án, chờ admin đồng ý:** một bảng ngắn gồm
    - org: tên, mô tả, quy ước chung cho mọi agent (`shared_instructions`) nếu cần;
    - role: `role_id`, tên, báo cáo cho ai;
@@ -49,8 +49,9 @@ Org mới chỉ có bạn, role `org-admin` và admin. Bạn dựng phần còn 
    nào.
 6. **Kết quả:** báo version đã áp, rồi việc admin còn làm tay:
    - người mới đăng nhập bằng Google: liên kết email ở màn Thành viên;
-   - agent cần dữ liệu của org (Drive, Sheets, nguồn khác): kết nối tài khoản Google của org và bật tool ở tab Kết nối, rồi
-     nhờ bạn gắn tool và thư mục cho agent;
+   - agent cần Drive của tổ chức: bạn gắn `drive_*` kèm thư mục của agent (`connector_scopes`), và đề xuất kho tài liệu
+     (`corpora.yaml`) từ thư mục quy trình (skill `administering-template`); Sheets hay nguồn khác: admin thêm tool ở Cài đặt
+     › Kết nối ("Thêm tool") rồi nhờ bạn gắn;
    - muốn tự chỉnh: màn Template, màn Agents.
 
 ## Luật

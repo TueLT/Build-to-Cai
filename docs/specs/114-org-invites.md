@@ -148,9 +148,11 @@ trang quản trị (`ADMIN_ALLOWED_PATHS`). Tab có:
 
 ### 6. Email và địa chỉ web
 
-- Link trong email dùng `CAI_APP_BASE_URL` (Terraform đã đặt). Môi trường local, test, demo mặc định
-  `http://localhost:5173`. Production chưa đặt biến này: lời mời qua email trả 503 `invite_email_unconfigured`, lời mời bằng
-  link vẫn dùng được (web ghép origin của chính nó). Không bao giờ lấy địa chỉ từ header `Host`.
+- Link trong email dùng `app_base_url()` chung với thông báo ngoài app (Spec 168): `CAI_APP_BASE_URL` (Terraform đã đặt),
+  không đặt thì origin của `CAI_GOOGLE_SIGNIN_REDIRECT_URI` (cùng origin với web), không có nữa thì `http://localhost:5173`;
+  ngoài local/test phải là https, sai dạng thì từ chối khởi động. Lời mời bằng link dùng origin của chính web. Không bao giờ
+  lấy địa chỉ từ header `Host`. (Bản đầu của spec này có 503 `invite_email_unconfigured` khi production thiếu biến; bỏ khi
+  merge sau #288 vì địa chỉ luôn có.)
 - Email theo ngôn ngữ của người mời (vi/en), mẫu `invite` có sẵn từ Spec 102; `dedupe_key = invite:<invite_id>`.
 - Gửi lại cùng `Idempotency-Key` trả lại lời mời đã tạo, `accept_path` là null (không lưu token để trả lại).
 
@@ -210,7 +212,8 @@ trang quản trị (`ADMIN_ALLOWED_PATHS`). Tab có:
 - Người đã bị tắt vẫn giữ dòng `google_identities`, nên không mời lại được email đó cho đến khi gỡ email khỏi người cũ ở màn
   Thành viên.
 - Một lời mời chỉ vào một space; không có link nhiều lần dùng; không gửi lại email (mời lại cùng email là đủ).
-- Production cần đặt `CAI_APP_BASE_URL` để gửi được email mời (việc của owner, ghi ở owner-actions bước 3).
+- Link trong email lấy từ `app_base_url()`: không đặt `CAI_APP_BASE_URL` thì dùng origin của
+  `CAI_GOOGLE_SIGNIN_REDIRECT_URI`, nên VPS không cần thêm biến (owner-actions bước 3 không còn việc).
 
 ## Kết quả review
 

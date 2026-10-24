@@ -11,8 +11,8 @@ khai `slots`, resource của chính org viết `org:self`, giá trị riêng c�
 - Thư mục và export đi qua bản dựng thử (`probe_values`, org `PROBE_ORG`): mỗi slot một giá trị giả đúng kiểu, duy nhất,
   nên model và validate hiện có kiểm được định nghĩa, rồi đổi giá trị giả về `slot:NAME`.
 
-Chỗ được dùng `slot:NAME` (`SLOT_POSITIONS`): phạm vi connector của agent, `folder_id`/`file_ids` của nguồn corpus,
-`allowed_folders` của tool binding. Khai trực tiếp `env:NAME` vẫn hợp lệ.
+Chỗ được dùng `slot:NAME` (`SLOT_POSITIONS`): phạm vi connector của agent, phạm vi mặc định (`default_scopes`, Spec
+047), `folder_id`/`file_ids` của nguồn corpus, `allowed_folders` của tool binding. Khai trực tiếp `env:NAME` vẫn hợp lệ.
 """
 
 import copy
@@ -40,6 +40,7 @@ _DRIVE = frozenset({"drive_folder", "drive_file"})
 # (đường dẫn trong nội dung, kiểu slot nhận). `int` = chỉ số danh sách, `str` = khóa bất kỳ, tuple = một trong các khóa.
 SLOT_POSITIONS: tuple[tuple[tuple[Any, ...], frozenset[str]], ...] = (
     (("agents", int, "connector_scopes", str, ("read", "write"), int), _DRIVE),
+    (("default_scopes", str, ("read", "write"), int), _DRIVE),
     (("corpora", int, "source", "params", "folder_id"), frozenset({"drive_folder"})),
     (("corpora", int, "source", "params", "file_ids", int), frozenset({"drive_file"})),
     (("tools", int, "params", "allowed_folders", int), frozenset({"drive_folder"})),
@@ -145,8 +146,8 @@ def definition_issues(content: Mapping[str, Any]) -> list[Issue]:
             kinds = slot_kinds(path)
             slot = slots.get(name)
             if kinds is None:
-                message = ("chỉ dùng slot ở phạm vi connector của agent, folder_id/file_ids của corpus, allowed_folders "
-                           "của tool")
+                message = ("chỉ dùng slot ở phạm vi connector của agent, default_scopes, folder_id/file_ids của "
+                           "corpus, allowed_folders của tool")
             elif slot is None:
                 message = f"slot '{name}' chưa khai trong template.yaml (slots)"
             elif slot.type not in kinds:

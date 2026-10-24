@@ -16,7 +16,7 @@ const DIRECTORY = directoryValue({
 
 const calendarTool = (name: string) => ({
   connector: 'mcp', connector_id: 'google-personal', input_schema: {}, remote_tool: name, risk_tier: 'W',
-  server_origin: 'http://127.0.0.1:8766', tool_id: name, preview: null,
+  tool_id: name, preview: null,
 });
 
 const createView = (fields: Record<string, unknown>, tool = 'personal_calendar_create_event') => ({

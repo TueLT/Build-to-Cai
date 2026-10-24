@@ -13,9 +13,10 @@ lỗi ở `tools[i].params.risk_tier` (trần của deployment, Template không 
 `risk_tier` được điền tier suy ra từ annotation của tool (`default_tier`, tool đọc không thấp hơn tier R/RX của mục danh
 mục); trần ghi kiểm sau khi biết tier (`tools/list` chỉ đọc, không gọi tool).
 
-Phạm vi tài nguyên (Spec 039, `scope_issues`): agent khai `connector_scopes` cho connector mà nó dùng thì mục danh mục
-phải khai `resource_scope`; binding khai `allowed_folders` trỏ mục có `resource_scope` thì header của mục phải là header
-thư mục (`X-Cai-Allowed-Folders`). Kiểm cùng lúc với discover vì cần danh mục của deployment.
+Phạm vi tài nguyên (Spec 039, `scope_issues`): agent khai `connector_scopes` cho connector mà nó dùng, hoặc Template khai
+`default_scopes` (Spec 047) cho connector mà tool của Template dùng, thì mục danh mục phải khai `resource_scope`; binding khai `allowed_folders` trỏ mục có `resource_scope` thì header của mục phải là header
+thư mục (`X-Cai-Allowed-Folders`). Mục `unrestricted` (Spec 163 §2) không cần `resource_scope` nhưng không hợp lệ trên mục
+danh mục `required: true`. Kiểm cùng lúc với discover vì cần danh mục của deployment.
 """
 
 from typing import Any
@@ -31,7 +32,7 @@ from integrations.mcp_client import (
 from template.connectors import McpParams, default_tier
 from template.errors import Issue, field_path
 from template.model import BUILTIN_TOOLS, Template, ToolManifest
-from template.validate import TOOLS_FILE, agent_connectors, agent_file, binding_connector
+from template.validate import TEMPLATE_FILE, TOOLS_FILE, agent_connectors, agent_file, binding_connector
 
 
 def discover_manifest(tool_id: str, params: McpParams, *, environment: str | None = None,
@@ -116,6 +117,7 @@ def scope_issues(template: Template) -> list[Issue]:
     from integrations.mcp_directory import DirectoryError, load_directory
 
     connectors = {connector for agent in template.agents for connector in agent.connector_scopes}
+    connectors |= set(template.default_scopes)
     connectors |= {binding_connector(b) for b in template.tools if b.params.get("allowed_folders")} - {None}
     if not connectors:
         return []
@@ -126,12 +128,28 @@ def scope_issues(template: Template) -> list[Issue]:
     issues: list[Issue] = []
     for agent in template.agents:
         used = agent_connectors(template, agent)
-        for connector in agent.connector_scopes:
+        for connector, scope in agent.connector_scopes.items():
             entry = directory.get(connector)
+            if scope.unrestricted:
+                # Spec 163 §2: không giới hạn thì không cần resource_scope; mục bắt buộc phạm vi thì không miễn được.
+                if entry is not None and entry.resource_scope is not None and entry.resource_scope.required:
+                    issues.append(Issue(agent_file(agent.member_id), f"connector_scopes.{connector}.unrestricted",
+                                        f"connector '{connector}' bắt buộc phạm vi {entry.resource_scope.kind} "
+                                        "(danh mục required: true): khai read/write thay vì unrestricted"))
+                continue
             if connector in used and (entry is None or entry.resource_scope is None):
                 issues.append(Issue(agent_file(agent.member_id), f"connector_scopes.{connector}",
                                     f"connector '{connector}' không khai resource_scope trong danh mục connector của "
                                     "deployment: không giới hạn phạm vi được"))
+    # Spec 047: mặc định áp cho mọi agent dùng connector mà không tự khai (kể cả agent tạo sau), nên kiểm khi Template
+    # có tool của connector, không theo từng agent.
+    used = {binding_connector(binding) for binding in template.tools}
+    for connector in template.default_scopes:
+        entry = directory.get(connector)
+        if connector in used and (entry is None or entry.resource_scope is None):
+            issues.append(Issue(TEMPLATE_FILE, f"default_scopes.{connector}",
+                                f"connector '{connector}' không khai resource_scope trong danh mục connector của "
+                                "deployment: không giới hạn phạm vi được"))
     for index, binding in enumerate(template.tools):
         connector = binding_connector(binding)
         entry = directory.get(connector) if connector else None

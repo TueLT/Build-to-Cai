@@ -357,7 +357,8 @@ describe('MembersView — quản trị thành viên (Spec 061)', () => {
     const agent = await screen.findByRole('article', { name: 'Điều phối mẫu' });
     expect(within(agent).queryByRole('button', { name: /^Gỡ / })).not.toBeInTheDocument();
     fireEvent.click(listItem('Chuyên viên rà soát 2'));
-    fireEvent.click(screen.getByRole('button', { name: 'Gỡ Chuyên viên rà soát 2 khỏi org' }));
+    // Nút sửa/gỡ hiện khi đã biết quyền (`/me/access` rồi `/admin/roles`).
+    fireEvent.click(await screen.findByRole('button', { name: 'Gỡ Chuyên viên rà soát 2 khỏi org' }));
     const dialog = screen.getByRole('dialog', { name: 'Gỡ Chuyên viên rà soát 2 khỏi org?' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Gỡ khỏi org' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('đang giám sát agent');

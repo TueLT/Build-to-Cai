@@ -68,6 +68,7 @@ class LibraryAgent(ContractModel):
     skills: list[str]
     reports_to: str | None = None
     disabled: bool
+    starters: list[str] = Field(default_factory=list, description="Việc gợi ý ở hội thoại trống (TP-4)")
 
 
 class LibraryCorpus(ContractModel):

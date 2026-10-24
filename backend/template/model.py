@@ -118,8 +118,8 @@ class Interaction(_Model):
 
 
 class AgentBudget(_Model):
-    """Budget một run riêng của agent (Spec 036): `max_model_steps` / `max_tokens` (token vào + ra). Chỉ hạ trần:
-    giá trị hiệu lực = min(env, thiết lập org, giá trị này). Validator kiểm không vượt trần env để lỗi rõ ràng."""
+    """Budget một run riêng của agent (Spec 036, Spec 170 §13): `max_model_steps` / `max_tokens` (token vào + ra). Thay trần
+    chung của một run cho agent này (nâng hoặc hạ); validator kiểm không vượt trần platform (`CAI_AGENT_MAX_*_CEILING`)."""
 
     max_model_steps: int | None = Field(default=None, ge=1)
     max_tokens: int | None = Field(default=None, ge=1)
@@ -143,10 +143,14 @@ class ConnectorScope(_Model):
     server do mục danh mục connector khai (`resource_scope`, `integrations.mcp_directory`), không nằm trong core. Agent
     đã khai phạm vi cho connector thì mọi lời gọi tool của connector đó bị giới hạn: tool đọc (R/RX) dùng `read`, tool
     ghi (W/X, qua effect đã duyệt) dùng `write`; danh sách rỗng = không được dùng (fail closed).
+
+    Spec 163 §2: `unrestricted: true` (không đi cùng `read`/`write`) = Template cố ý không giới hạn thư mục cho agent trên
+    connector này; chỉ ghi ra khi `true` để digest của Template cũ không đổi.
     """
 
     read: tuple[ScopeRef, ...] = Field(default=(), max_length=MAX_SCOPE_REFS)
     write: tuple[ScopeRef, ...] = Field(default=(), max_length=MAX_SCOPE_REFS)
+    unrestricted: bool = False
 
     @field_validator("read", "write")
     @classmethod
@@ -154,6 +158,27 @@ class ConnectorScope(_Model):
         if len(set(value)) != len(value):
             raise ValueError("phạm vi không được khai trùng")
         return value
+
+    @model_validator(mode="after")
+    def _unrestricted_alone(self):
+        if self.unrestricted and (self.read or self.write):
+            raise ValueError("unrestricted: true không đi cùng read/write")
+        return self
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler):
+        value = handler(self)
+        if not value.get("unrestricted"):
+            value.pop("unrestricted", None)
+        return value
+
+
+def limited_defaults(value: dict[str, ConnectorScope]) -> dict[str, ConnectorScope]:
+    """Spec 163 §2: `unrestricted` chỉ khai ở agent; mặc định không giới hạn = không khai mặc định."""
+    loose = sorted(connector for connector, scope in value.items() if scope.unrestricted)
+    if loose:
+        raise ValueError(f"default_scopes không nhận unrestricted ({', '.join(loose)}); bỏ mục đó thay vì khai")
+    return value
 
 
 # Màu mascot đại diện agent (chỉ để hiển thị; admin chọn khi tạo/sửa agent). Danh sách khớp `MASCOT_COLORS` của web
@@ -190,7 +215,8 @@ class AgentMember(_Model):
     disabled: bool = False
     # Spec 019: agent là moderator của tranh luận có điều phối; không khai = hoạt động như Spec 015.
     interaction: Interaction | None = None
-    # Spec 036: budget một run riêng của agent (chỉ hạ trần env/org); không khai = dùng trần chung.
+    # Spec 036, Spec 170 §13: budget một run riêng của agent (nâng hoặc hạ tới trần platform); không khai = trần mặc
+    # định của agent (trần chung; agent có tool máy tính dùng trần máy tính).
     budget: AgentBudget | None = None
     # Spec 039: phạm vi tài nguyên theo connector (`connector_id` của danh mục → đọc/ghi). Tool khai một lần trong
     # tools.yaml; quyền theo tài nguyên gắn với agent, platform tính phạm vi hiệu lực mỗi lần gọi.
@@ -397,7 +423,8 @@ _FIXED_SOURCE_TOOLS = frozenset({"knowledge_search", "knowledge_read", "sandbox_
                                  "plan_update", "routine_list", "routine_create", "routine_update", "routine_delete",
                                  "notify", "ticket_create", "ticket_list", "ticket_read", "ticket_comment",
                                  "ticket_update_status", "template_read", "trace_read", "template_update", "admin_overview",
-                                 "run_list", "approval_list", "connector_status", "audit_search"})
+                                 "run_list", "approval_list", "connector_status", "audit_search", "browser",
+                                 "computer"})
 # Built-in không có connector/params: nguồn, sandbox, file, kế hoạch và yêu cầu sửa Template là của platform.
 _PLATFORM_TOOLS = {
     "knowledge_search": "lấy nguồn từ corpora.yaml", "knowledge_read": "lấy nguồn từ corpora.yaml",
@@ -418,6 +445,8 @@ _PLATFORM_TOOLS = {
     "admin_overview": "là số liệu quản trị của platform", "run_list": "là danh sách run của platform",
     "approval_list": "là danh sách phê duyệt của platform", "connector_status": "là trạng thái kết nối của platform",
     "audit_search": "là audit của platform",
+    # Spec 170: máy tính của agent (phiên, chính sách mạng của org).
+    "browser": "là trình duyệt của platform", "computer": "là máy tính desktop của platform",
 }
 # Spec 063: tên built-in cũ → tên mới, chỉ để báo lỗi rõ khi nạp Template/cấu hình cũ (gợi ý, không phải alias).
 RENAMED_BUILTIN_TOOLS = {
@@ -835,6 +864,13 @@ class DefinitionMeta(_Model):
     name: NonEmpty
     description: str = ""
     slots: dict[SlotName, Slot] = Field(default_factory=dict)
+    # Spec 047: phạm vi mặc định theo connector cho agent không tự khai `connector_scopes` của connector đó.
+    default_scopes: dict[ConnectorId, ConnectorScope] = Field(default_factory=dict)
+
+    @field_validator("default_scopes")
+    @classmethod
+    def _defaults_limited(cls, value: dict[str, ConnectorScope]) -> dict[str, ConnectorScope]:
+        return limited_defaults(value)
 
 
 class Template(TemplateMeta):
@@ -864,6 +900,14 @@ class Template(TemplateMeta):
     # Spec 068 §2: artifact dùng chung (`artifacts/`, tùy chọn). Rỗng thì không ghi, để Template cũ giữ nguyên nội
     # dung/digest; HTML nằm trong kho blob như file `assets/` của skill, ở đây chỉ manifest.
     artifacts: tuple[TemplateArtifact, ...] = ()
+    # Spec 047: phạm vi mặc định (`template.yaml`) cho agent không khai `connector_scopes` của connector. Rỗng thì không
+    # ghi, để Template cũ giữ nguyên nội dung/digest.
+    default_scopes: dict[ConnectorId, ConnectorScope] = Field(default_factory=dict)
+
+    @field_validator("default_scopes")
+    @classmethod
+    def _defaults_limited(cls, value: dict[str, ConnectorScope]) -> dict[str, ConnectorScope]:
+        return limited_defaults(value)
     # Spec 063 §3 (C1) + Spec 068 §2: byte của file `scripts/`/`assets/` của skill và file `artifacts/` (sha256 → byte)
     # do loader đọc từ thư mục Template; không nằm trong nội dung (JSON) — lúc ghi version (`template.store`), byte vào kho
     # blob theo org. Template dựng từ DB không có byte (đã nằm trong kho).
@@ -899,4 +943,6 @@ class Template(TemplateMeta):
             value.pop("rooms", None)
         if not self.artifacts:
             value.pop("artifacts", None)
+        if not self.default_scopes:
+            value.pop("default_scopes", None)
         return value

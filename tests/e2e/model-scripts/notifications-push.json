@@ -1,0 +1,20 @@
+{
+  "format_version": 1,
+  "rules": [
+    {
+      "agent": "sample-orchestrator",
+      "objective_contains": "PUSH-E2E-ASK",
+      "unless": ["history"],
+      "outcome": {
+        "outcome_kind": "human_request",
+        "wait_reason": "input",
+        "question": "PUSH-E2E-ASK: kiểm kho nào trước, kho-a hay kho-b? (dữ liệu tổng hợp)"
+      }
+    },
+    {
+      "agent": "sample-orchestrator",
+      "objective_contains": "PUSH-E2E-DONE",
+      "outcome": {"outcome_kind": "final", "summary": "PUSH-E2E-DONE: kho-a còn 12 thùng (dữ liệu tổng hợp)."}
+    }
+  ]
+}

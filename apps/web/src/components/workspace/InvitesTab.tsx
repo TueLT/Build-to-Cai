@@ -89,7 +89,6 @@ function InviteDialog({ devUser, page, onClose, onCreated }: {
       const known: Record<string, string> = {
         google_email_taken: 'members.invite.errors.taken',
         invite_limit_reached: 'members.invite.errors.limit',
-        invite_email_unconfigured: 'members.invite.errors.unconfigured',
       };
       setError(failure.code && known[failure.code] ? t(known[failure.code]) : describeApiError(failure));
     } finally {

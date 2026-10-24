@@ -213,7 +213,8 @@ def test_hero_flow_over_http(client, worker, engine):
         headers=idempotent(OPS),
     )
     assert decision.status_code == 202, decision.json()
-    assert decision.json()["processing_status"] == "accepted"
+    # Phiếu đã đổi trạng thái (web cập nhật thẻ theo biên nhận); effect thì chưa chạy.
+    assert (decision.json()["processing_status"], decision.json()["status"]) == ("accepted", "approved")
     effect_before = client.get(
         f"/api/v1/approvals/{proposal_id}/effect?revision=1", headers=as_user(OPS)
     )

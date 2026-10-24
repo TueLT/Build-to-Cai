@@ -39,4 +39,7 @@ export const TEST_PEOPLE: readonly DemoPerson[] = [
   { id: 'user-files-owner', name: 'Người gửi file', org: 'org-sample-files' },
   { id: 'user-files-other', name: 'Người dùng khác', org: 'org-sample-files' },
   { id: 'user-files-admin', name: 'Quản trị org', org: 'org-sample-files' },
+  // Template fixture máy tính của agent `_sample_computer` (Spec 170–172, J8).
+  { id: 'user-computer-owner', name: 'Người giao việc trên web', org: 'org-sample-computer' },
+  { id: 'user-computer-admin', name: 'Quản trị máy tính agent', org: 'org-sample-computer' },
 ];

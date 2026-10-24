@@ -5,6 +5,7 @@ import { useApiResource } from '../../api/useApiResource';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { LoadingRegion } from '../common/Loading';
 import { toast, toastApiError } from '../common/Toaster';
+import { dateOptions } from '../../lib/locale';
 
 /**
  * Khối "Corpus" trên trang Kết nối (Spec 032 §1): corpus của Template hiện hành kèm trạng thái nạp. Corpus nguồn Drive
@@ -49,7 +50,7 @@ export function CorporaSection({ devUser }: { devUser: string }) {
       { corpus: result.corpus_id, documents: result.documents ?? 0 }), { severity: result.created ? 'success' : 'warning' });
   };
   const when = (value: string | null | undefined) =>
-    value ? new Date(value).toLocaleString(i18n.language === 'en' ? 'en-GB' : 'vi-VN') : '';
+    value ? new Date(value).toLocaleString(i18n.language === 'en' ? 'en-GB' : 'vi-VN', dateOptions()) : '';
   // Lỗi cùng mã ở nhiều corpus (vd. org chưa kết nối Google → mọi corpus Drive cùng lỗi) gom thành một thông báo phía
   // trên; thẻ chỉ còn lỗi riêng của nó.
   const errorCounts = new Map<string, number>();

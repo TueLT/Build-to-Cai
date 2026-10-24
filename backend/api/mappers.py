@@ -3,12 +3,13 @@
 import re
 from typing import Any
 
+from pydantic import ValidationError
+
 from api.schemas.views import (
     AgentThreadSummary,
     AgentThreadView,
     ApprovalView,
-    PlanApprovalView,
-    StepApprovalView,
+    ComputerStepView,
     ConversationFileView,
     ConversationView,
     EffectView,
@@ -17,16 +18,17 @@ from api.schemas.views import (
     Message,
     MessageSearchHit,
     NotificationView,
+    PlanApprovalView,
     RequestView,
     RunView,
     SearchConversationRef,
     SearchResults,
+    StepApprovalView,
     TaskView,
 )
 from persistence.message_kinds import published_message_kind
 from persistence.notification_preferences import category_of as notification_category
 from task_services.plans import approval_plan_view
-
 
 CONVERSATION_TITLE_MAX = 40
 TITLE_SEPARATOR = " · "
@@ -170,6 +172,7 @@ def conversation_view(row: dict[str, Any]) -> ConversationView:
         waiting_proposal_id=row.get("waiting_proposal_id"),
         working=bool(row.get("working")),
         unread=bool(row.get("unread")),
+        awaiting_routine=bool(row.get("awaiting_routine")),
     )
 
 
@@ -321,10 +324,31 @@ _APPROVAL_KINDS = {"assignment.human_task": "assignment", "step.approval": "step
                    "template.change": "template_change"}
 
 
+_COMPUTER_STEP_FIELDS = ("kind", "action_id", "session_id", "tool", "member", "url", "title", "domain", "origin",
+                         "target_name", "reason", "reason_detail", "handoff_kind", "description")
+
+
+def _computer_step(data: Any) -> ComputerStepView | None:
+    """Thẻ máy tính của payload (executor ghi, đã bind digest); hình dạng lạ → None (thẻ vẫn duyệt được bằng mô tả)."""
+    if not isinstance(data, dict):
+        return None
+    values = {key: data[key] for key in _COMPUTER_STEP_FIELDS if data.get(key) is not None}
+    highlight = data.get("highlight")
+    if isinstance(highlight, dict) and {"x", "y", "width", "height"} <= highlight.keys():
+        values["highlight"] = {key: highlight[key] for key in ("x", "y", "width", "height")}
+    viewport = data.get("viewport")
+    if isinstance(viewport, list) and len(viewport) == 2:
+        values["viewport"] = viewport
+    try:
+        return ComputerStepView.model_validate(values)
+    except ValidationError:
+        return None
+
+
 def _step_view(payload: dict[str, Any]) -> StepApprovalView:
     return StepApprovalView(description=payload["summary"], reason=payload["reason"], origin=payload["origin"],
                             agent_ref=payload["agent_id"], action=payload.get("action"),
-                            corpus_refs=payload.get("corpus_refs", []))
+                            corpus_refs=payload.get("corpus_refs", []), computer=_computer_step(payload.get("computer")))
 
 
 def approval_view(row: dict[str, Any]) -> ApprovalView:

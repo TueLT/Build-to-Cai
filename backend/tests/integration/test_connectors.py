@@ -250,9 +250,10 @@ def test_enable_writes_new_version_with_bindings_digest_and_audit(connectors, en
     other = client.post(f"/api/v1/connectors/{GOOGLE}/enable", json=payload | {"tools": ["drive_read"]},
                         headers=headers(ADMIN_B) | {"Idempotency-Key": key})
     assert other.status_code == 409  # cùng key, khác nội dung
+    # Spec 163 §3: bật cộng dồn — tool đã bật hiện `already_enabled` và chọn lại → 422 (xem test thêm tool bên dưới).
     again = client.post(f"/api/v1/connectors/{GOOGLE}/enable", json=payload | {"expected_template_version": before + 1},
                         headers=headers(ADMIN_B))
-    assert again.status_code == 409 and "đã được bật" in again.json()["message"]
+    assert again.status_code == 422 and "already_enabled" in again.json()["message"]
 
     # Tool mới chưa gắn cho agent nào: chọn được trong editor agent (tool_options), chưa ai dùng được.
     options = client.get(f"/api/v1/agents/{KB_RESEARCHER}/configuration", headers=headers(DESK_DEPUTY)).json()
@@ -275,6 +276,41 @@ def test_enable_writes_new_version_with_bindings_digest_and_audit(connectors, en
     with TestClient(fresh) as restarted:
         listing = restarted.get("/api/v1/connectors", headers=headers(ADMIN_B)).json()
     assert item(listing, GOOGLE)["enabled"] is True
+
+
+def test_enabled_connector_takes_more_tools_without_disconnecting(connectors, engine):
+    """Spec 163 §3: connector có tài khoản đã bật (ngắt chỉ ngắt tài khoản, Spec 092) vẫn thêm được tool: xem trước đánh
+    dấu tool đã bật, bật thêm chỉ ghi tool mới vào version mới, binding cũ giữ nguyên."""
+    client, headers, _ = connectors
+    assert connect_account(client, headers).status_code == 303
+    before = version(client, headers)
+    assert enable(client, headers, tools=["drive_search"]).status_code == 200
+    preview = client.get(f"/api/v1/connectors/{GOOGLE}/tools", headers=headers(ADMIN_B)).json()
+    reasons = {t["remote_tool"]: (t["bindable"], t["reason"]) for t in preview["tools"]}
+    assert preview["enabled"] is True and reasons["drive_search"] == (False, "already_enabled")
+    assert reasons["drive_read"] == (True, None)
+    added = client.post(f"/api/v1/connectors/{GOOGLE}/enable", headers=headers(ADMIN_B) | {
+        "Idempotency-Key": uuid.uuid4().hex}, json={"expected_template_version": before + 1,
+                                                     "manifest_digest": preview["manifest_digest"],
+                                                     "tools": ["drive_read", "sheets_append_rows"]})
+    assert added.status_code == 200, added.text
+    assert added.json()["tool_ids"] == ["drive_read", "sheets_append_rows"]
+    assert added.json()["template_version"] == before + 2
+    with engine.connect() as conn:
+        stored = load_template(conn, ORG_B, before + 2)
+    google = sorted(t.tool_id for t in stored.tools if t.params.get("server_ref") == f"directory:{GOOGLE}")
+    assert google == ["drive_read", "drive_search", "sheets_append_rows"]
+    assert sorted(m.tool_id for m in stored.tool_manifests if m.tool_id in google) == google
+    assert [e["reason_code"] for e in audits(engine, "connector.enabled")[-2:]] == [
+        f"template_version_{before + 1}", f"template_version_{before + 2}"]
+    listing = client.get("/api/v1/connectors", headers=headers(ADMIN_B)).json()
+    assert sorted(t["tool_id"] for t in item(listing, GOOGLE)["tools"]) == google
+    # Chọn lại tool đã bật (kể cả lẫn tool mới) → 422, không ghi version.
+    mixed = client.post(f"/api/v1/connectors/{GOOGLE}/enable", headers=headers(ADMIN_B), json={
+        "expected_template_version": before + 2, "manifest_digest": preview["manifest_digest"],
+        "tools": ["drive_list", "drive_search"]})
+    assert mixed.status_code == 422 and "already_enabled" in mixed.json()["message"]
+    assert version(client, headers) == before + 2
 
 
 def test_enable_write_tools_binds_derived_tier_and_agent_can_attach_them(connectors, engine):
