@@ -156,3 +156,21 @@ def test_diff_card_has_only_the_edited_file_when_slots_come_back_in_jsonb_order(
     candidate, _ = rebuild(definition, files, changed, ORG, values)
     items = _file_items(state, ORG, candidate, _people(ORG, {}, {}), [], {})
     assert [(item["path"], item["change"]) for item in items] == [("roles.yaml", "update")]
+
+
+def test_template_yaml_edits_default_scopes_with_slots(tmp_path: Path):
+    """Spec 047: `default_scopes` của template.yaml sửa được (như name, description), slot dựng theo org."""
+    from tests.unit.test_template_definitions import with_slots
+
+    definition = load_definition_dir(with_slots(tmp_path, ["slot:kho"], kho={"type": "drive_folder"},
+                                                bao_cao={"type": "drive_folder"}))
+    tree = file_tree(definition, PEOPLE)
+    files, changed = apply_edits(tree, [{"path": "template.yaml", "old_str": "slots:", "new_str": (
+        "default_scopes:\n  google-workspace:\n    read: [\"slot:kho\"]\n    write: [\"slot:bao_cao\"]\nslots:")}])
+    template, _ = rebuild(definition, files, changed, ORG, {"kho": "folderA", "bao_cao": "folderB"})
+    default = template.default_scopes["google-workspace"]
+    assert (default.read, default.write) == (("folderA",), ("folderB",))
+    with pytest.raises(FileEditError, match="slot 'khac' chưa khai"):
+        files, changed = apply_edits(tree, [{"path": "template.yaml", "old_str": "slots:", "new_str": (
+            "default_scopes:\n  google-workspace:\n    read: [\"slot:khac\"]\nslots:")}])
+        rebuild(definition, files, changed, ORG, {"kho": "folderA", "bao_cao": "folderB"})

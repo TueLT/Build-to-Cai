@@ -40,6 +40,8 @@ export const TODO_KINDS: Record<string, ActionCategory> = {
   'approval.requested': 'approve',
   'access.requested': 'answer',
   'room.question': 'answer',
+  // Spec 168 §1: agent hỏi chính requester; trùng đích với dòng hội thoại đang chờ thì bỏ.
+  'request.question': 'answer',
   'ticket.created': 'ticket',
 };
 

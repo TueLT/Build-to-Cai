@@ -46,6 +46,7 @@ from task_services.usage import UsageServices
 from task_services.agent_pins import AgentPinServices
 from task_services.access import AccessServices
 from task_services.agent_sidebar_hidden import AgentSidebarHiddenServices
+from task_services.notification_channels import NotificationChannelServices
 from task_services.user_preferences import UserPreferenceServices
 from task_services.activity import ActivityServices
 from task_services.agent_activity import AgentActivityServices
@@ -98,6 +99,8 @@ from api.schemas.configuration import (
     ModelSettingsRevisionPage, ModelSettingsView, UpdateModelSettingsCommand,
     ProviderKeysView, SaveProviderKeyCommand, UsageReportView,
     AgentPinsView, UpdateAgentPinsCommand, HiddenAgentsView, UpdateHiddenAgentsCommand, AccessView,
+    MutedAgentsView, UpdateMutedAgentsCommand, PresenceCommand, PushConfigView, PushDeviceList, PushDeviceView,
+    SubscribePushCommand,
     ActivityView,
     AgentActivityView,
     MemoryDeletedReceipt, MemoryFileContent, MemoryPage, MemoryWriteCommand,
@@ -1210,6 +1213,65 @@ def get_my_access(caller: Caller, services: Services) -> AccessView:
     """Mục nào của app viewer dùng được (Spec 140 PR 8b), thay các lần gọi thử 403 khi mở app. Mỗi cờ chạy đúng kiểm quyền
     (có audit) của route tương ứng; cờ chỉ để ẩn/hiện, route vẫn tự kiểm quyền."""
     return AccessView.model_validate(AccessServices(services).get(caller))
+
+
+# --- Thông báo ngoài app: agent tắt thông báo, hiện diện, thiết bị web push (Spec 168) ---
+
+
+@router.get("/muted-agents", response_model=MutedAgentsView, responses=_READ_ERRORS, tags=["notifications"])
+def get_muted_agents(caller: Caller, services: Services) -> MutedAgentsView:
+    """Agent chính viewer đã tắt thông báo ngoài app (owner rule S2 `preference.read`), theo thứ tự tắt."""
+    return MutedAgentsView.model_validate(NotificationChannelServices(services).muted_agents(caller))
+
+
+@router.put("/muted-agents", response_model=MutedAgentsView, responses=_MUTATION_ERRORS, tags=["notifications"])
+def update_muted_agents(body: UpdateMutedAgentsCommand, idempotency_key: IdempotencyKey, caller: Caller,
+                        services: Services) -> MutedAgentsView:
+    """Lưu đè danh sách agent tắt thông báo ngoài app (tối đa 200, không trùng; owner rule S2 `preference.write`): không
+    push, không email từ các agent này; chuông trong app vẫn có. Lưu đè vốn idempotent."""
+    return MutedAgentsView.model_validate(NotificationChannelServices(services).save_muted_agents(caller, body.agent_ids))
+
+
+@router.put("/presence", status_code=status.HTTP_204_NO_CONTENT, responses=_MUTATION_ERRORS, tags=["notifications"])
+def put_presence(body: PresenceCommand, idempotency_key: IdempotencyKey, caller: Caller,
+                 services: Services) -> Response:
+    """Heartbeat của một thiết bị (tab hiện và đang focus: mỗi 60 giây; ẩn/đóng: `active: false`). Dùng để không push
+    ngay khi người dùng đang ở cAI (Spec 168 §2–§3); không hiện cho ai. Owner rule S2 `preference.write`."""
+    NotificationChannelServices(services).presence(caller, device_id=body.device_id, active=body.active)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/push/config", response_model=PushConfigView, responses=_READ_ERRORS, tags=["notifications"])
+def get_push_config(caller: Caller, services: Services) -> PushConfigView:
+    """Web push có bật không và khóa công khai VAPID cho `PushManager.subscribe` (owner rule S2 `preference.read`)."""
+    return PushConfigView.model_validate(NotificationChannelServices(services).push_config(caller))
+
+
+@router.get("/push/subscriptions", response_model=PushDeviceList, responses=_READ_ERRORS, tags=["notifications"])
+def list_push_subscriptions(caller: Caller, services: Services) -> PushDeviceList:
+    """Thiết bị nhận web push của chính viewer, mới nhất trước; không trả endpoint hay khóa của thiết bị."""
+    return PushDeviceList(items=[PushDeviceView.model_validate(row)
+                                 for row in NotificationChannelServices(services).push_devices(caller)])
+
+
+@router.post("/push/subscriptions", response_model=PushDeviceView, status_code=status.HTTP_201_CREATED,
+             responses={**_MUTATION_ERRORS, 422: _ERROR}, tags=["notifications"])
+def create_push_subscription(body: SubscribePushCommand, idempotency_key: IdempotencyKey, caller: Caller,
+                             services: Services) -> PushDeviceView:
+    """Đăng ký thiết bị này nhận web push (trùng endpoint = cập nhật). Endpoint phải https và thuộc dịch vụ push trong
+    `CAI_PUSH_ALLOWED_HOSTS` (422 `push_endpoint_invalid`); push chưa bật → 409 `push_disabled`. Tối đa 10 thiết bị mỗi
+    người (thiết bị cũ nhất bị thay). Audit `push.subscribed`."""
+    return PushDeviceView.model_validate(NotificationChannelServices(services).subscribe(
+        caller, endpoint=body.endpoint, p256dh=body.keys.p256dh, auth=body.keys.auth, label=body.label))
+
+
+@router.delete("/push/subscriptions/{subscription_id}", status_code=status.HTTP_204_NO_CONTENT,
+               responses=_MUTATION_ERRORS, tags=["notifications"])
+def delete_push_subscription(subscription_id: OpaqueId, idempotency_key: IdempotencyKey, caller: Caller,
+                             services: Services) -> Response:
+    """Hủy đăng ký một thiết bị của chính viewer (không phải của mình hoặc không có → 404). Audit `push.unsubscribed`."""
+    NotificationChannelServices(services).unsubscribe(caller, subscription_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 # --- Preference của người dùng (Spec 054 §1) ---

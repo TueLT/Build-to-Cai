@@ -119,3 +119,67 @@ def test_directory_user_oauth_entry(tmp_path, monkeypatch):
     monkeypatch.setenv("CAI_MCP_DIRECTORY_FILE", str(bad))
     with pytest.raises(ValueError):
         load_directory()
+
+
+# --- Spec 164 §2: đồng ý của người đó cho agent dùng tài khoản riêng ---
+
+
+class Consents:
+    """Callback `consent_of` giả: ghi lại lời hỏi, trả `answer`."""
+
+    def __init__(self, answer: bool) -> None:
+        self.answer = answer
+        self.asked: list[tuple[str, str, str, str]] = []
+
+    def __call__(self, run_id: str, agent_id: str, connector_id: str, subject_id: str) -> bool:
+        self.asked.append((run_id, agent_id, connector_id, subject_id))
+        return self.answer
+
+
+@pytest.fixture
+def directory_user(monkeypatch, tmp_path, mcp_fixture_server, sample) -> Template:
+    """Binding `account: user` trỏ mục danh mục `servicedesk` (connector có id, nên gateway hỏi đồng ý)."""
+    use_directory(monkeypatch, tmp_path, {"servicedesk": mcp_fixture_server.url}, servicedesk={"risk_tier": "R"})
+    tools = [binding.model_dump() for binding in user_template(sample).tools]
+    for dump in tools:
+        if dump["tool_id"] == TOOL:
+            dump["params"] = {**dump["params"], "server_ref": "directory:servicedesk"}
+    return Template.model_validate(sample.model_dump() | {"tools": tools})
+
+
+def consent_gateway(template: Template, consents: Consents):
+    audit = Audit()
+    gateway = McpToolGateway(template, permits=lambda scope, action, rtype, rid: True, audit=audit, settings=SETTINGS,
+                             environment="test", subject_of=lambda run_id: "user-abc", consent_of=consents)
+    return gateway, audit
+
+
+def test_missing_consent_blocks_before_server_and_asks_the_person(directory_user, mcp_fixture_server):
+    consents = Consents(False)
+    gateway, audit = consent_gateway(directory_user, consents)
+    before = len(mcp_fixture_server.requests)
+    result = call(gateway)
+    assert result.status == "error" and result.error.code == "user_consent_required"
+    assert len(mcp_fixture_server.requests) == before  # không gọi server
+    assert consents.asked == [("run-1", AGENT, "servicedesk", "user-abc")]
+    needed = result.connection_needed
+    assert needed is not None and needed.reason == "consent" and needed.account == "user"
+    assert needed.connector_id == "servicedesk" and needed.agent_id == AGENT and needed.agent_name
+    assert result.limitations and [(r.decision, r.result) for r in audit.records] == [("deny", "user_consent_required")]
+
+
+def test_consent_given_lets_the_call_through(directory_user):
+    consents = Consents(True)
+    gateway, audit = consent_gateway(directory_user, consents)
+    result = call(gateway)
+    assert result.error is None or result.error.code != "user_consent_required"
+    assert consents.asked == [("run-1", AGENT, "servicedesk", "user-abc")]
+    assert all(record.result != "user_consent_required" for record in audit.records)
+
+
+def test_consent_is_not_asked_without_a_catalog_connector_or_for_org_bindings(sample):
+    for template in (user_template(sample), sample):  # `env:` server (không có connector id), rồi binding của org
+        consents = Consents(False)
+        gateway, _ = consent_gateway(template, consents)
+        result = call(gateway)
+        assert result.status == "ok" and consents.asked == []

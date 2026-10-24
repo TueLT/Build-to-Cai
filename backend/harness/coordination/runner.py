@@ -29,6 +29,7 @@ from openai import OpenAI
 from sqlalchemy import select
 from governance.auth.actions import Action, ResourceType
 from governance.crypto import envelope_from_env
+from persistence import connector_consents as consents
 from persistence.orgs import root_org
 from persistence.provider_keys import CACHE_SECONDS, ProviderKeyring
 from persistence.usage_ledger import UsageLedger
@@ -63,6 +64,7 @@ from observability.otel import mark_idle, setup_tracing, shutdown_tracing, stage
 from observability.worker_vitals import WorkerVitals
 from mailer.backends import backend_from_env as email_backend_from_env
 from mailer.outbox import EmailDispatcher, outbox_metrics
+from notify.dispatcher import dispatcher_from_env
 from harness.runtime.access_needs import access_question
 from harness.runtime.attachments import AttachmentContextModel, FileReader
 from harness.runtime.budget import TreeLimits
@@ -641,14 +643,16 @@ def tool_gateway(engine, template, guard, files=None) -> McpToolGateway:
     """Gate `tool.execute` cho tool connector của Template version run đã pin (Spec 012 §4).
 
     `files`: kho file của run cho binding `result: file` (Spec 024 §2). `subject_of`: run_id → initiator, cho
-    binding `account: user` (Spec 032) — server chọn token cá nhân theo requester. `requester_texts`: chữ do người viết
-    của cây run, cho kiểm URL đã thấy (Spec 111 §6)."""
+    binding `account: user` (Spec 032) — server chọn token cá nhân theo requester; `consent_of`: người đó đã cho agent
+    dùng tài khoản riêng chưa (Spec 164, đồng ý theo org của Template, space có đồng ý riêng). `requester_texts`: chữ
+    do người viết của cây run, cho kiểm URL đã thấy (Spec 111 §6)."""
     with engine.connect() as conn:
         connection = root_org(conn, template.org_id)  # Spec 087 §8: space dùng tài khoản kết nối của org gốc
     # Spec 052 B2: memo kết quả tool đọc trong một request (công tắc theo tool ở danh mục connector).
     return McpToolGateway(template, permits=guard.permits, audit=PgToolCallAudit(engine), files=files,
                           subject_of=run_initiator_of(engine), memos=PgToolMemos(engine), connection_org=connection,
-                          requester_texts=run_requester_texts_of(engine))
+                          requester_texts=run_requester_texts_of(engine),
+                          consent_of=consent_checker(engine, template.org_id))
 
 
 def source_catalog_for(engine, template, agent_names: dict[str, str]):
@@ -692,6 +696,18 @@ def run_initiator_of(engine):
             return conn.execute(select(runs.c.initiator_id).where(runs.c.run_id == run_id)).scalar()
 
     return subject_of
+
+
+def consent_checker(engine, org_id: str):
+    """Spec 164: (run_id, agent_id, connector_id, subject_id) → subject đã đồng ý cho agent dùng tài khoản riêng chưa.
+    Đồng ý `once` chưa dùng được gắn vào lượt của run ngay trong lần kiểm (transaction riêng)."""
+
+    def consent_of(run_id: str, agent_id: str, connector_id: str, subject_id: str) -> bool:
+        with engine.begin() as conn:
+            return consents.allowed(conn, org_id=org_id, principal_id=subject_id, connector_id=connector_id,
+                                    agent_id=agent_id, turn=consents.turn_of_run(conn, run_id))
+
+    return consent_of
 
 
 def template_cards_for(engine, template, org_id: str, version: int):
@@ -816,6 +832,8 @@ def sandbox_cleaner(engine, config: SandboxSettings, client) -> SandboxCleaner |
 SANDBOX_CLEANUP_INTERVAL_SECONDS = 60
 # Spec 052 B2: dọn memo tool của cây run đã kết thúc (memo chỉ dùng trong một request).
 MEMO_PURGE_INTERVAL_SECONDS = 60
+# Spec 168 §3: nhịp xét thông báo chưa đọc để gửi push/email.
+NOTIFY_INTERVAL_SECONDS = 15
 
 
 def file_reader(guard, attachments: PgRunAttachments) -> FileReader:
@@ -1449,6 +1467,9 @@ def main() -> None:
     org_deletion_grace_days()
     # Spec 102: outbox email; backend đọc lúc khởi động để cấu hình sai (vd SES thiếu CAI_EMAIL_FROM) dừng worker ngay.
     emails = EmailDispatcher(engine, email_backend_from_env())
+    # Spec 168: push/email cho thông báo chưa đọc; khóa VAPID hay base URL sai thì dừng worker ngay (ADR 007).
+    notifier = dispatcher_from_env(engine)
+    leading_now = threading.Event()
     # Spec 093 §3: corpus Drive chưa nạp tự nạp ở thread nền (cùng loader/embedder với nút làm mới).
     corpus_autoload = CorpusAutoloadLoop(
         CorpusAutoloader(engine, embedder=embedder_from_env(engine), org_id=settings.org_id), autoload_interval_from_env())
@@ -1492,10 +1513,24 @@ def main() -> None:
                     stop.wait(settings.poll_seconds)
 
         threading.Thread(target=deletion_loop, name="cai-org-deletions", daemon=True).start()
+
+        def notify_loop() -> None:
+            # Spec 168 §3: gửi push là lời gọi HTTP tới dịch vụ push (tới 10 giây mỗi thiết bị) nên chạy thread riêng để
+            # không chặn vòng claim request; chỉ process giữ leader gửi, nên không gửi trùng.
+            while not stop.is_set():
+                if leading_now.is_set():
+                    run_stage("notification dispatch", notifier.run_once, 0)
+                stop.wait(NOTIFY_INTERVAL_SECONDS)
+
+        threading.Thread(target=notify_loop, name="cai-notifications", daemon=True).start()
         while not stop.is_set():
             vitals.progress()
             # Spec 029 §1: việc định kỳ không có khóa hàng riêng chỉ chạy ở leader (một process giữ advisory lock).
             leading = run_stage("leader lock", leader.is_leader, False)
+            if leading:
+                leading_now.set()
+            else:
+                leading_now.clear()
             if leading:
                 run_stage("worker metrics", vitals.emit_metrics_if_due, False)
             if leading and time.monotonic() - last_cleanup >= SANDBOX_CLEANUP_INTERVAL_SECONDS:
@@ -1512,6 +1547,7 @@ def main() -> None:
                 if removed:
                     logger.info("dọn kho file: đã xóa %s blob mồ côi", removed)
                 run_stage("email purge", emails.purge_once, 0)
+                run_stage("notification purge", notifier.purge_once, 0)
                 # Spec 113 §2: bản xuất quá hạn tải → xóa archive.
                 run_stage("expire org exports", lambda: expire_exports(engine, blob_store), 0)
                 # Spec 113 §3.3: thu hồi token connector còn lỗi của tổ chức đã xóa (lùi dần).

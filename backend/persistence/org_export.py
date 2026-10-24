@@ -67,6 +67,7 @@ SKIPPED_TABLES: dict[str, str] = {
     "tool_call_memos": "Bộ nhớ đệm kết quả tool trong một run.",
     "org_exports": "Chính các bản xuất (archive cũ không nằm trong archive mới).",
     "org_deletions": "Lịch xóa tổ chức và bản ghi còn lại sau khi xóa (Spec 113 §3.4): dữ liệu vận hành.",
+    "principal_presence": "Nhịp hiện diện của tab đang mở (Spec 168): dữ liệu vận hành, tự hết hạn sau vài phút.",
 }
 # Cột không xuất trong bảng được xuất: secret, hoặc dữ liệu tính lại được. Cột kiểu vector luôn bị bỏ (tính lại được từ
 # văn bản đi kèm).
@@ -86,6 +87,12 @@ SKIPPED_COLUMNS: dict[str, dict[str, str]] = {
     },
     "computer_saved_logins": {"sealed": "Mật khẩu đã lưu cho site, mã hóa phong bì (secret)."},
     "computer_profiles": {"digest": "Hồ sơ trình duyệt (cookie, đăng nhập) đã mã hóa; file không xuất (SKIPPED_FILES)."},
+    # Spec 168: endpoint của dịch vụ push là capability URL (ai có nó gửi được tới thiết bị), `auth` là bí mật xác thực.
+    "push_subscriptions": {
+        "endpoint": "URL đăng ký của dịch vụ push trình duyệt (capability URL).",
+        "p256dh": "Khóa công khai của thiết bị để mã hóa payload.",
+        "auth": "Bí mật xác thực của thiết bị (RFC 8291).",
+    },
 }
 # Blob không xuất (theo bảng trỏ tới nó): secret hoặc vô dụng ngoài platform.
 SKIPPED_FILES: dict[str, str] = {

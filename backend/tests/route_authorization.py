@@ -262,6 +262,21 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     # Spec 140 PR 8b: cờ mục dùng được của chính viewer; mỗi cờ là kết quả kiểm quyền (có audit) của route tương ứng.
     ("GET", f"{V1}/me/access"): Expectation(200, f"{V1}/me/access", reason=(
         "200: chỉ trả cờ của chính viewer (member không role: mọi cờ false); không lộ dữ liệu, route thật vẫn kiểm quyền.")),
+    # Spec 168: kênh thông báo ngoài app của chính viewer (owner rule S2 preference.*); không có route cho người khác.
+    ("GET", f"{V1}/muted-agents"): Expectation(200, f"{V1}/muted-agents", reason=OWN_ITEMS),
+    ("PUT", f"{V1}/muted-agents"): Expectation(200, f"{V1}/muted-agents", {"agent_ids": ["{agent_id}"]}, reason=(
+        "200: owner rule S2 — chỉ tắt push/email của chính viewer; không đổi quyền hay thông báo của người khác.")),
+    ("PUT", f"{V1}/presence"): Expectation(204, f"{V1}/presence", {"device_id": "route-coverage", "active": True},
+                                           reason="204: owner rule S2 — chỉ ghi hiện diện thiết bị của chính viewer."),
+    ("GET", f"{V1}/push/config"): Expectation(200, f"{V1}/push/config", reason=(
+        "200: owner rule S2 — chỉ cờ bật/tắt và khóa công khai VAPID (công khai theo thiết kế của Push API).")),
+    ("GET", f"{V1}/push/subscriptions"): Expectation(200, f"{V1}/push/subscriptions", reason=OWN_ITEMS),
+    ("POST", f"{V1}/push/subscriptions"): Expectation(409, f"{V1}/push/subscriptions", {
+        "endpoint": "https://fcm.googleapis.com/fcm/send/route-coverage",
+        "keys": {"p256dh": "route-coverage", "auth": "route-coverage"}}, reason=(
+        "409: owner rule S2 cho phép (thiết bị của chính viewer); môi trường test không đặt khóa VAPID nên push_disabled.")),
+    ("DELETE", f"{V1}/push/subscriptions/{{subscription_id}}"): Expectation(
+        404, f"{V1}/push/subscriptions/psub_route_coverage", reason=HIDDEN),
     # Spec 054 §1: preference của chính viewer (owner rule S2 preference.*); không có route cho preference người khác.
     ("GET", f"{V1}/me/preferences"): Expectation(200, f"{V1}/me/preferences", reason=(
         "200: owner rule S2 — chỉ trả preference của chính viewer; chưa chọn → approval_mode auto.")),
@@ -454,6 +469,18 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         404, f"{V1}/connectors/my/google-personal/account", reason=(
             "404: owner rule S2 cho phép tự ngắt tài khoản của chính mình; 'google-personal' chưa có trong danh "
             "mục của môi trường test → che tồn tại.")),
+    # --- Đồng ý cho agent dùng tài khoản riêng (Spec 164): owner rule S2 như tài khoản cá nhân ---
+    ("GET", f"{V1}/connectors/my/consents"): Expectation(200, f"{V1}/connectors/my/consents", reason=(
+        "200: owner rule S2 — ai cũng xem đồng ý của chính mình (identity.read trên principal của mình); chưa có → rỗng.")),
+    ("POST", f"{V1}/connectors/my/{{connector_id}}/consents"): Expectation(
+        404, f"{V1}/connectors/my/google-personal/consents", {"agent_id": None, "scope": "always"}, reason=(
+            "404: owner rule S2 cho phép tự đồng ý cho agent dùng tài khoản của chính mình; 'google-personal' chưa có "
+            "trong danh mục của môi trường test → che tồn tại.")),
+    ("DELETE", f"{V1}/connectors/my/consents/{{consent_id}}"): Expectation(
+        404, f"{V1}/connectors/my/consents/ccon_{'0' * 32}", reason=(
+            "404: owner rule S2 — chỉ thu hồi đồng ý của chính mình; đồng ý không có (hoặc của người khác) → che tồn tại.")),
+    ("DELETE", f"{V1}/connectors/my/consents"): Expectation(200, f"{V1}/connectors/my/consents", reason=(
+        "200: owner rule S2 — thu hồi mọi đồng ý của chính mình; chưa có thì không xóa gì (revoked = 0).")),
     # --- Corpus nguồn Drive (Spec 032 §1): connector.manage trên org của viewer, kiểm trước khi đọc Template ---
     ("GET", f"{V1}/corpora"): Expectation(403, f"{V1}/corpora"),
     ("POST", f"{V1}/corpora/{{corpus_id}}/refresh"): Expectation(403, f"{V1}/corpora/handbook/refresh"),

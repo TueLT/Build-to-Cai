@@ -9,7 +9,9 @@
   `tool_id` sẽ dùng, có bind được không và lý do, cùng `manifest_digest` của danh sách đã xem.
 - **Bật:** discover lại, `manifest_digest` phải khớp bản admin đã xem (server đổi giữa hai bước → 409);
   ghi binding `mcp` (`server_ref: directory:<id>`) + manifest đã pin vào Template version mới, audit
-  `connector.enabled`. Gắn tool vào agent là việc của editor agent / form tạo agent.
+  `connector.enabled`. Gắn tool vào agent là việc của editor agent / form tạo agent. Spec 163 §3: bật cộng dồn —
+  connector đã có tool thì bật thêm tool mới (tool đã bind có lý do `already_enabled`, chọn lại → 422), vì connector có
+  tài khoản không ngắt để bật lại được (Spec 092) và Template có thể bind sẵn tool của connector.
 - **Tắt** connector không có tài khoản: gỡ binding + manifest của connector và gỡ tool đó khỏi mọi agent trong cùng
   Template version mới (kể cả effect `kind: tool` trỏ tới tool ghi của connector và effect đó khỏi `effects` của agent,
   Spec 022), audit `connector.disabled`. Run đang chạy giữ version đã pin. Validator Template vẫn áp (skill
@@ -556,9 +558,10 @@ class ConnectorServices:
         # Spec 032: chỉ liệt kê tool cùng family với mục (bật chặn family khác bằng 422) — hai mục dùng chung một server
         # nên không lọc thì lựa chọn mặc định "mọi tool bind được" của hộp thoại bật luôn bị 422. Digest vẫn tính trên
         # toàn bộ danh sách của server như lúc bật.
+        owned = set(owned_tool_ids(template, entry))
         return {"connector_id": connector_id, "origin": origin, "template_version": version,
-                "manifest_digest": manifest_digest(tools), "enabled": bool(owned_tool_ids(template, entry)),
-                "tools": [_preview_item(tool, template, entry) for tool in sorted(tools, key=lambda t: t.name)
+                "manifest_digest": manifest_digest(tools), "enabled": bool(owned),
+                "tools": [_preview_item(tool, template, entry, owned) for tool in sorted(tools, key=lambda t: t.name)
                           if _in_family(entry, tool.name)]}
 
     # --- Bật ---
@@ -606,14 +609,13 @@ class ConnectorServices:
                 return replay
             version = self._check_version(conn, org, body.expected_template_version)
             template = load_template(conn, org, version)
-            if owned_tool_ids(template, entry):
-                raise Conflict(f"Connector '{connector_id}' đã được bật. Ngắt kết nối trước khi bật lại.")
+            owned = set(owned_tool_ids(template, entry))
             bindings, manifests = [], []
             for name in chosen:
                 tool = by_name.get(name)
                 if tool is None:
                     raise ApiError(422, "invalid_configuration", f"server không có tool '{name}'")
-                reason = _unbindable_reason(tool, template, entry.allow_write)
+                reason = _unbindable_reason(tool, template, entry.allow_write, owned)
                 if reason is not None:
                     raise ApiError(422, "invalid_configuration", f"tool '{name}' không bind được: {reason}")
                 tool_id = tool_id_for(name)
@@ -856,7 +858,8 @@ def tool_users(template: Template, tool_id: str) -> list[str]:
 def agent_scopes(template: Template, connector_id: str) -> list[dict[str, Any]]:
     """Phạm vi tài nguyên từng agent khai cho connector (Spec 039), theo thứ tự agent_id."""
     return [{"agent_id": agent.member_id, "read": list(agent.connector_scopes[connector_id].read),
-             "write": list(agent.connector_scopes[connector_id].write)}
+             "write": list(agent.connector_scopes[connector_id].write),
+             "unrestricted": agent.connector_scopes[connector_id].unrestricted}
             for agent in sorted(template.agents, key=lambda a: a.member_id) if connector_id in agent.connector_scopes]
 
 
@@ -888,13 +891,15 @@ def _in_family(entry: DirectoryEntry, tool_name: str) -> bool:
     return _is_personal(tool_name) == entry.user_oauth
 
 
-def _unbindable_reason(tool: Any, template: Template, allow_write: bool) -> str | None:
+def _unbindable_reason(tool: Any, template: Template, allow_write: bool, owned: set[str] = frozenset()) -> str | None:
     """Lý do (mã ổn định) một tool của server không bind được; None = bind được.
 
     Spec 091 §4: tool ghi (tier suy ra W/X, kể cả tool không khai annotation) chỉ bật được trên mục danh mục
-    `allow_write: true`; không thì `write_tool`.
+    `allow_write: true`; không thì `write_tool`. Spec 163 §3: tool đã bind cho chính connector này → `already_enabled`.
     """
     tool_id = tool_id_for(tool.name)
+    if tool_id in owned:
+        return "already_enabled"
     if default_tier(tool_annotations(tool)) in WRITE_TIERS and not allow_write:
         return "write_tool"
     if not isinstance(tool.input_schema, dict) or schema_issues(tool.input_schema):
@@ -906,8 +911,8 @@ def _unbindable_reason(tool: Any, template: Template, allow_write: bool) -> str 
     return None
 
 
-def _preview_item(tool: Any, template: Template, entry: DirectoryEntry) -> dict[str, Any]:
-    reason = _unbindable_reason(tool, template, entry.allow_write)
+def _preview_item(tool: Any, template: Template, entry: DirectoryEntry, owned: set[str]) -> dict[str, Any]:
+    reason = _unbindable_reason(tool, template, entry.allow_write, owned)
     annotations = tool_annotations(tool)
     tier = default_tier(annotations, entry.risk_tier)
     # Spec 091 §4: đường duyệt suy ra của tool ghi (ra ngoài hoặc không khai openWorldHint → người duyệt); Spec 132 §5:

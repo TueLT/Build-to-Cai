@@ -54,6 +54,14 @@ function DetailSections({ detail }: { detail: Detail }) {
                 </div>
                 {agent.responsibilities ? <p className="line-clamp-4 whitespace-pre-line text-xs leading-5 text-[var(--muted-foreground)]">{agent.responsibilities}</p> : null}
                 {agent.reports_to ? <p className="text-xs">{t('library.reportsTo', { name: names[agent.reports_to] ?? agent.reports_to })}</p> : null}
+                {agent.starters?.length ? (
+                  <div className="space-y-1">
+                    <h4 className="text-xs font-medium text-[var(--muted-foreground)]">{t('library.starters')}</h4>
+                    <ul className="list-disc space-y-0.5 ps-4 text-xs leading-5">
+                      {agent.starters.map((starter) => <li key={starter}>{starter}</li>)}
+                    </ul>
+                  </div>
+                ) : null}
                 {agent.skills.length ? (
                   <div className="flex flex-wrap gap-1">
                     {agent.skills.map((skill) => <span key={skill} className={`${BADGE} mono`}>{skill}</span>)}
@@ -113,15 +121,22 @@ function DetailSections({ detail }: { detail: Detail }) {
 
       <Section id="library-routines" title={t('library.sections.routines')}>
         {detail.routines.length ? (
-          <Rows>
-            {detail.routines.map((routine) => (
-              <li key={routine.routine_id} className="space-y-0.5 px-4 py-2.5">
-                <span className="block text-sm font-medium">{t('library.routineAt', { time: routine.schedule, timezone: routine.timezone })}</span>
-                <span className="block text-xs text-[var(--muted-foreground)]">{t('library.routineTarget', { name: routine.target_name })}</span>
-                {routine.task ? <span className="block whitespace-pre-line text-xs leading-5">{routine.task}</span> : null}
-              </li>
-            ))}
-          </Rows>
+          <div className="space-y-2">
+            {/* TP-4 / Spec 165: routine của Template luôn bắt đầu tắt ở tổ chức nhận. */}
+            <p className="text-xs text-[var(--muted-foreground)]">{t('library.routinesStartOff')}</p>
+            <Rows>
+              {detail.routines.map((routine) => (
+                <li key={routine.routine_id} className="space-y-0.5 px-4 py-2.5">
+                  <span className="flex flex-wrap items-baseline gap-2 text-sm font-medium">
+                    {t('library.routineAt', { time: routine.schedule, timezone: routine.timezone })}
+                    <span className={`${BADGE} font-normal text-[var(--muted-foreground)]`}>{t('library.routineOff')}</span>
+                  </span>
+                  <span className="block text-xs text-[var(--muted-foreground)]">{t('library.routineTarget', { name: routine.target_name })}</span>
+                  {routine.task ? <span className="block whitespace-pre-line text-xs leading-5">{routine.task}</span> : null}
+                </li>
+              ))}
+            </Rows>
+          </div>
         ) : <None />}
       </Section>
 

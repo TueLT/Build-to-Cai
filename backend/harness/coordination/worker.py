@@ -408,7 +408,7 @@ class Worker:
         sequence = next_notification_sequence(conn, row.org_id, row.requester_id)
         conn.execute(insert(notifications).values(
             notification_id=notification_id, org_id=row.org_id, recipient_id=row.requester_id,
-            sequence=sequence, kind="request.failed", target_ref=row.conversation_id,
+            sequence=sequence, kind="request.failed", target_ref=row.conversation_id, source_agent_id=row.target_agent_id,
             summary=platform_message("request.attempts_exhausted", attempts=str(row.attempts))))
         append_event(conn, org_id=row.org_id, aggregate_type="notification", aggregate_id=notification_id,
                      event_type="notification.created",
@@ -705,7 +705,7 @@ class Worker:
             sequence = next_notification_sequence(conn, root.org_id, root.initiator_id)
             conn.execute(insert(notifications).values(
                 notification_id=notification_id, org_id=root.org_id, recipient_id=root.initiator_id,
-                sequence=sequence, kind="request.failed", target_ref=root.conversation_id or root.run_id,
+                sequence=sequence, kind="request.failed", target_ref=root.conversation_id or root.run_id, source_agent_id=root.agent_id,
                 summary=message))
             append_event(conn, org_id=root.org_id, aggregate_type="notification", aggregate_id=notification_id,
                          event_type="notification.created",
@@ -776,7 +776,7 @@ class Worker:
             sequence = next_notification_sequence(conn, root.org_id, root.initiator_id)
             conn.execute(insert(notifications).values(
                 notification_id=notification_id, org_id=root.org_id, recipient_id=root.initiator_id,
-                sequence=sequence, kind="request.failed", target_ref=root.conversation_id or root.run_id,
+                sequence=sequence, kind="request.failed", target_ref=root.conversation_id or root.run_id, source_agent_id=root.agent_id,
                 summary=message))
             append_event(conn, org_id=root.org_id, aggregate_type="notification", aggregate_id=notification_id,
                          event_type="notification.created",
@@ -1234,7 +1234,7 @@ class Worker:
             sequence = next_notification_sequence(conn, row.org_id, row.requester_id)
             conn.execute(insert(notifications).values(
                 notification_id=notification_id, org_id=row.org_id, recipient_id=row.requester_id,
-                sequence=sequence, kind="request.failed", target_ref=row.conversation_id,
+                sequence=sequence, kind="request.failed", target_ref=row.conversation_id, source_agent_id=row.target_agent_id,
                 summary=platform_message(message_key)))
             append_event(conn, org_id=row.org_id, aggregate_type="notification", aggregate_id=notification_id,
                          event_type="notification.created",

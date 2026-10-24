@@ -143,10 +143,14 @@ class ConnectorScope(_Model):
     server do mục danh mục connector khai (`resource_scope`, `integrations.mcp_directory`), không nằm trong core. Agent
     đã khai phạm vi cho connector thì mọi lời gọi tool của connector đó bị giới hạn: tool đọc (R/RX) dùng `read`, tool
     ghi (W/X, qua effect đã duyệt) dùng `write`; danh sách rỗng = không được dùng (fail closed).
+
+    Spec 163 §2: `unrestricted: true` (không đi cùng `read`/`write`) = Template cố ý không giới hạn thư mục cho agent trên
+    connector này; chỉ ghi ra khi `true` để digest của Template cũ không đổi.
     """
 
     read: tuple[ScopeRef, ...] = Field(default=(), max_length=MAX_SCOPE_REFS)
     write: tuple[ScopeRef, ...] = Field(default=(), max_length=MAX_SCOPE_REFS)
+    unrestricted: bool = False
 
     @field_validator("read", "write")
     @classmethod
@@ -154,6 +158,27 @@ class ConnectorScope(_Model):
         if len(set(value)) != len(value):
             raise ValueError("phạm vi không được khai trùng")
         return value
+
+    @model_validator(mode="after")
+    def _unrestricted_alone(self):
+        if self.unrestricted and (self.read or self.write):
+            raise ValueError("unrestricted: true không đi cùng read/write")
+        return self
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler):
+        value = handler(self)
+        if not value.get("unrestricted"):
+            value.pop("unrestricted", None)
+        return value
+
+
+def limited_defaults(value: dict[str, ConnectorScope]) -> dict[str, ConnectorScope]:
+    """Spec 163 §2: `unrestricted` chỉ khai ở agent; mặc định không giới hạn = không khai mặc định."""
+    loose = sorted(connector for connector, scope in value.items() if scope.unrestricted)
+    if loose:
+        raise ValueError(f"default_scopes không nhận unrestricted ({', '.join(loose)}); bỏ mục đó thay vì khai")
+    return value
 
 
 # Màu mascot đại diện agent (chỉ để hiển thị; admin chọn khi tạo/sửa agent). Danh sách khớp `MASCOT_COLORS` của web
@@ -839,6 +864,13 @@ class DefinitionMeta(_Model):
     name: NonEmpty
     description: str = ""
     slots: dict[SlotName, Slot] = Field(default_factory=dict)
+    # Spec 047: phạm vi mặc định theo connector cho agent không tự khai `connector_scopes` của connector đó.
+    default_scopes: dict[ConnectorId, ConnectorScope] = Field(default_factory=dict)
+
+    @field_validator("default_scopes")
+    @classmethod
+    def _defaults_limited(cls, value: dict[str, ConnectorScope]) -> dict[str, ConnectorScope]:
+        return limited_defaults(value)
 
 
 class Template(TemplateMeta):
@@ -868,6 +900,14 @@ class Template(TemplateMeta):
     # Spec 068 §2: artifact dùng chung (`artifacts/`, tùy chọn). Rỗng thì không ghi, để Template cũ giữ nguyên nội
     # dung/digest; HTML nằm trong kho blob như file `assets/` của skill, ở đây chỉ manifest.
     artifacts: tuple[TemplateArtifact, ...] = ()
+    # Spec 047: phạm vi mặc định (`template.yaml`) cho agent không khai `connector_scopes` của connector. Rỗng thì không
+    # ghi, để Template cũ giữ nguyên nội dung/digest.
+    default_scopes: dict[ConnectorId, ConnectorScope] = Field(default_factory=dict)
+
+    @field_validator("default_scopes")
+    @classmethod
+    def _defaults_limited(cls, value: dict[str, ConnectorScope]) -> dict[str, ConnectorScope]:
+        return limited_defaults(value)
     # Spec 063 §3 (C1) + Spec 068 §2: byte của file `scripts/`/`assets/` của skill và file `artifacts/` (sha256 → byte)
     # do loader đọc từ thư mục Template; không nằm trong nội dung (JSON) — lúc ghi version (`template.store`), byte vào kho
     # blob theo org. Template dựng từ DB không có byte (đã nằm trong kho).
@@ -903,4 +943,6 @@ class Template(TemplateMeta):
             value.pop("rooms", None)
         if not self.artifacts:
             value.pop("artifacts", None)
+        if not self.default_scopes:
+            value.pop("default_scopes", None)
         return value

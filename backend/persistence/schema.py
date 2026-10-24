@@ -870,9 +870,13 @@ notifications = Table(
     Column("source_effect_key", Text),
     Column("read_at", TIMESTAMP(timezone=True)),
     _created(),
+    # Spec 168 §6: agent gây ra thông báo (null = không do agent, hoặc thông báo trước 0095); công tắc theo agent dùng nó.
+    Column("source_agent_id", Text),
     UniqueConstraint("org_id", "recipient_id", "sequence"),
     UniqueConstraint("org_id", "source_effect_key", "recipient_id"),
 )
+# Spec 168 §3: điều phối kênh ngoài app quét thông báo chưa đọc mới tạo.
+Index("ix_notifications_unread_created_at", notifications.c.created_at, postgresql_where=text("read_at IS NULL"))
 
 routines = Table(
     "routines",
@@ -1431,6 +1435,62 @@ conversation_reads = Table(
     CheckConstraint("last_read_sequence >= 0", name="last_read_sequence_non_negative"),
     _same_org_fk(["conversation_id"], "conversations", ["conversation_id"]),
     _same_org_fk(["principal_id"], "principals", ["principal_id"]),
+)
+
+# Spec 168 §4: thiết bị nhận web push của một người (Push API). `endpoint` là URL của dịch vụ push của trình duyệt (host
+# trong danh sách cho phép); `p256dh`/`auth` là khóa công khai và bí mật xác thực của thiết bị để mã hóa payload (RFC 8291),
+# không trả lại qua API. Một endpoint thuộc người đăng ký sau cùng trong org.
+push_subscriptions = Table(
+    "push_subscriptions", metadata,
+    Column("subscription_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("principal_id", Text, nullable=False),
+    Column("endpoint", Text, nullable=False),
+    Column("p256dh", Text, nullable=False),
+    Column("auth", Text, nullable=False),
+    Column("label", Text, nullable=False, server_default=text("''")),
+    _created(),
+    Column("last_sent_at", TIMESTAMP(timezone=True)),
+    Column("last_error", Text),
+    UniqueConstraint("org_id", "endpoint"),
+    _same_org_fk(["principal_id"], "principals", ["principal_id"]),
+)
+Index("ix_push_subscriptions_org_id_principal_id", push_subscriptions.c.org_id, push_subscriptions.c.principal_id)
+
+# Spec 168 §2: lần cuối một thiết bị (tab) của người dùng có cAI hiện và đang focus (heartbeat 60 giây); một dòng mỗi thiết
+# bị, ghi đè; tab ẩn thì xóa dòng của nó. `device_id` là id ngẫu nhiên web tự sinh, không phải dấu vết thiết bị.
+principal_presence = Table(
+    "principal_presence", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("principal_id", Text, primary_key=True),
+    Column("device_id", Text, primary_key=True),
+    Column("seen_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now()),
+    _same_org_fk(["principal_id"], "principals", ["principal_id"]),
+)
+
+# Spec 168 §6 (AC-5): agent mà người dùng tắt thông báo ngoài app (push, email); chuông trong app vẫn có. Không FK tới agent
+# vì agent sống trong Template version (như `agent_sidebar_hidden`).
+agent_notification_mutes = Table(
+    "agent_notification_mutes", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("principal_id", Text, primary_key=True),
+    Column("agent_id", Text, primary_key=True),
+    _created(),
+    _same_org_fk(["principal_id"], "principals", ["principal_id"]),
+)
+
+# Spec 168 §3: kết quả điều phối một thông báo ra kênh ngoài app; có dòng = kênh đó đã xét xong (gửi, bỏ qua có lý do,
+# hoặc lỗi). Giữ 30 ngày.
+notification_deliveries = Table(
+    "notification_deliveries", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("notification_id", Text, primary_key=True),
+    Column("channel", Text, primary_key=True),
+    Column("status", Text, nullable=False),
+    Column("reason", Text),
+    _created(),
+    CheckConstraint("channel IN ('push', 'email')", name="channel_known"),
+    CheckConstraint("status IN ('sent', 'skipped', 'failed')", name="status_known"),
 )
 
 # Preference chung của người dùng (Spec 054 §1, migration 0044): một dòng mỗi người trong org; không có dòng = mặc định
@@ -2221,4 +2281,29 @@ org_deletions = Table(
           postgresql_where=text("status IN ('scheduled', 'purging')")),
     Index("ix_org_deletions_due", "scheduled_for", postgresql_where=text("status IN ('scheduled', 'purging')")),
     Index("ix_org_deletions_connectors_next_at", "connectors_next_at", postgresql_where=text("connectors_pending")),
+)
+
+
+# Spec 164 §1: đồng ý của một người cho agent dùng tài khoản riêng (binding `account: user`) của connector. `agent_id`
+# null = mọi agent. `once`: gắn hội thoại, hết hạn `expires_at`, lượt đầu tiên của chính người đó dùng thì ghi `request_id`.
+CONNECTOR_CONSENT_SCOPES = ("once", "always")
+connector_consents = Table(
+    "connector_consents", metadata,
+    Column("consent_id", Text, primary_key=True),
+    Column("org_id", Text, nullable=False),
+    Column("principal_id", Text, nullable=False),
+    Column("connector_id", Text, nullable=False),
+    Column("agent_id", Text),
+    Column("scope", Text, nullable=False),
+    Column("conversation_id", Text),
+    Column("request_id", Text),
+    Column("expires_at", TIMESTAMP(timezone=True)),
+    _created(),
+    CheckConstraint(_in("scope", CONNECTOR_CONSENT_SCOPES), name="scope"),
+    CheckConstraint("scope <> 'once' OR (conversation_id IS NOT NULL AND agent_id IS NOT NULL AND expires_at IS NOT NULL)",
+                    name="once_has_conversation"),
+    _same_org_fk(["principal_id"], "principals", ["principal_id"]),
+    Index("ix_connector_consents_org_id_principal_id", "org_id", "principal_id"),
+    Index("uq_connector_consents_always", "org_id", "principal_id", "connector_id", text("coalesce(agent_id, '')"),
+          unique=True, postgresql_where=text("scope = 'always'")),
 )

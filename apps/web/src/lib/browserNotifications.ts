@@ -57,7 +57,11 @@ export function userIsAway(): boolean {
   return document.visibilityState === 'hidden' || !document.hasFocus();
 }
 
-export interface SystemNotice { title: string; body: string; tag: string; onClick: () => void }
+export interface SystemNotice {
+  title: string; body: string; tag: string; onClick: () => void;
+  /** Đường dẫn mở khi bấm thông báo hiện qua service worker (`public/sw.js`, Spec 168), vd `/notifications/<id>`. */
+  url?: string;
+}
 
 /**
  * Hiện một thông báo hệ thống. Chrome Android không cho `new Notification()` trong trang (chỉ qua service worker),
@@ -65,7 +69,8 @@ export interface SystemNotice { title: string; body: string; tag: string; onClic
  */
 export async function showSystemNotice(notice: SystemNotice): Promise<void> {
   if (browserNotificationPermission() !== 'granted') return;
-  const options: NotificationOptions = { body: notice.body, tag: notice.tag, icon: '/icon-192.png' };
+  const options: NotificationOptions = { body: notice.body, tag: notice.tag, icon: '/icon-192.png',
+    data: { url: notice.url ?? '/' } };
   try {
     const shown = new window.Notification(notice.title, options);
     shown.onclick = () => { window.focus(); notice.onClick(); shown.close(); };

@@ -234,6 +234,54 @@ describe('AgentConfigPanel', () => {
       read: ['env:GSM_DRIVE_TRAM_SAC', 'env:GSM_DRIVE_QUY_DINH_CHUNG'], write: ['env:GSM_DRIVE_TRAM_SAC'] } } });
   });
 
+  it('Spec 047: agent dùng phạm vi mặc định của Template; sửa chip thành phạm vi riêng, Dùng mặc định bỏ phạm vi riêng', async () => {
+    const fallback = { read: ['env:GSM_DRIVE_ROOT'], write: ['env:GSM_DRIVE_BAO_CAO'] };
+    const stub = stubConfig({ ...CONFIG, tool_ids: ['drive_read'], tool_catalog: ['drive_read'], connector_scopes: {},
+      scope_options: [{ connector_id: 'google-workspace', kind: 'folders', default: fallback, uses_default: true,
+        read_refs: ['env:GSM_DRIVE_TRAM_SAC', 'env:GSM_DRIVE_ROOT'], write_refs: ['env:GSM_DRIVE_BAO_CAO'] }] });
+    renderPanel();
+    const region = await screen.findByRole('region', { name: 'Phạm vi tài nguyên' }, { timeout: 3000 });
+    expect(region).toHaveTextContent('Đang dùng phạm vi mặc định của Template. Sửa ở đây thì agent có phạm vi riêng.');
+    const reads = () => screen.getByRole('list', { name: 'Đọc (folders) đã chọn' });
+    expect(within(reads()).getByText('env:GSM_DRIVE_ROOT')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Dùng phạm vi mặc định/ })).not.toBeInTheDocument();
+    // Bỏ chip mặc định = agent có phạm vi riêng (bản sao mặc định đã sửa), nút Dùng mặc định hiện ra.
+    fireEvent.click(within(reads()).getByRole('button', { name: 'Bỏ env:GSM_DRIVE_ROOT' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Đọc (folders)' }));
+    fireEvent.click(screen.getByRole('option', { name: /env:GSM_DRIVE_TRAM_SAC/ }));
+    expect(region).toHaveTextContent('Agent có phạm vi riêng');
+    const back = screen.getByRole('button', { name: 'Dùng phạm vi mặc định của Template cho connector google-workspace' });
+    fireEvent.click(back);
+    expect(region).toHaveTextContent('Đang dùng phạm vi mặc định của Template');
+    expect(screen.getByRole('button', { name: 'Lưu và áp dụng' })).toBeDisabled(); // về đúng bản đang áp dụng
+    // Sửa lại rồi lưu: body có phạm vi riêng (bỏ đọc, ghi giữ như mặc định).
+    fireEvent.click(within(reads()).getByRole('button', { name: 'Bỏ env:GSM_DRIVE_ROOT' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu và áp dụng' }));
+    expect(await toasts().findByText(/Đã áp dụng v1/)).toBeInTheDocument();
+    const [save] = stub.callsTo('/configuration-revisions');
+    expect(save.body).toMatchObject({ connector_scopes: { 'google-workspace': {
+      read: [], write: ['env:GSM_DRIVE_BAO_CAO'] } } });
+  });
+
+  it('Spec 163 §2: agent không giới hạn thư mục (khai trong Template) — nói rõ, lưu giữ nguyên, chọn thư mục là giới hạn lại', async () => {
+    const stub = stubConfig({ ...CONFIG, tool_ids: ['drive_read'], tool_catalog: ['drive_read'],
+      connector_scopes: { 'google-workspace': { read: [], write: [], unrestricted: true } },
+      scope_options: [{ connector_id: 'google-workspace', kind: 'folders', unrestricted: true,
+        read_refs: ['env:GSM_DRIVE_TRAM_SAC'], write_refs: [] }] });
+    renderPanel();
+    const region = await screen.findByRole('region', { name: 'Phạm vi tài nguyên' }, { timeout: 3000 });
+    expect(region).toHaveTextContent('Không giới hạn thư mục (khai trong Template)');
+    expect(region).toHaveTextContent('Chọn thư mục ở đây là giới hạn lại.');
+    fireEvent.change(screen.getByDisplayValue('Dùng tool để đọc số liệu.'), { target: { value: 'Dùng tool.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu và áp dụng' }));
+    expect(await toasts().findByText(/Đã áp dụng v1/)).toBeInTheDocument();
+    expect(stub.callsTo('/configuration-revisions')[0].body).toMatchObject({ connector_scopes: { 'google-workspace': {
+      unrestricted: true } } });
+    fireEvent.click(screen.getByRole('button', { name: 'Đọc (folders)' }));
+    fireEvent.click(screen.getByRole('option', { name: /env:GSM_DRIVE_TRAM_SAC/ }));
+    expect(region).not.toHaveTextContent('Không giới hạn thư mục');
+  });
+
   it('Spec 039: Template không có phạm vi thì không hiện mục phạm vi và body không có connector_scopes', async () => {
     const stub = stubConfig(CONFIG);
     renderPanel();

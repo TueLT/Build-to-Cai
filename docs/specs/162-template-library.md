@@ -93,7 +93,9 @@ Quyết định dưới sự chấp thuận chung của owner ngày 21/10/2026.
    (agent đầu tiên có skill khởi động), sở thích chưa đặt thì hỏi khi bắt đầu, trạng thái làm việc ở file chứ không ở trí nhớ,
    routine tắt cho tới khi người bật (cơ chế chạy của routine là Spec 165). Kiểm tra máy làm được: `library.yaml` hợp lệ,
    Template validate được, Template `signup` có `org-admin` và không có slot bắt buộc; `test_library_catalog` chạy trên mọi
-   thư mục danh mục.
+   thư mục danh mục. Bổ sung 22/10/2026 (TP-4, quyết định dưới sự chấp thuận chung của owner ngày 21/10): mục danh mục cần
+   ít nhất một agent đang bật và agent đang bật nào cũng có `starters` hoặc skill; trang chi tiết hiện `starters` của agent
+   ("Việc đầu tiên nên thử") và ghi việc tự chạy "Bắt đầu tắt". E2E `library.spec.ts` (`@goal:H2 @ns:TP-4`).
 8. **Nhóm cố định** để lọc: `general`, `marketing`, `sales`, `operations`, `support`; chuỗi vi/en ở FE.
 9. **Môi trường test** thêm thư mục danh mục qua `CAI_TEMPLATE_CATALOG_DIRS` (danh sách đường dẫn, cách nhau bằng `:`), chỉ đọc
    khi `CAI_ENV=test`; fixture `backend/tests/fixtures/catalog/` có một Template `signup: true` thứ hai để J1 thử bộ chọn.

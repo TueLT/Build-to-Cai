@@ -37,7 +37,7 @@
 //
 // Thông số vận hành lấy giá trị khởi điểm từ .env.example (T08), rồi ghi đè phần riêng của E2E.
 import { spawn, spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { createWriteStream, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { dirname, resolve } from 'node:path';
@@ -84,6 +84,11 @@ const sessionSecret = `e2e-${randomBytes(24).toString('hex')}`;
 const liveModels = process.env.CAI_E2E_LIVE_MODELS === '1';
 const liveKeys = Object.fromEntries(['OPENAI_API_KEY', 'ANTHROPIC_API_KEY']
   .filter((name) => liveModels && process.env[name]).map((name) => [name, process.env[name]]));
+
+// Spec 168: khóa VAPID của lần chạy; web push chỉ tới dịch vụ push giả trên loopback của test (tests/e2e/notifications-push).
+const vapidJwk = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ format: 'jwk' });
+const vapidPublic = Buffer.concat([Buffer.from([4]), Buffer.from(vapidJwk.x, 'base64url'), Buffer.from(vapidJwk.y, 'base64url')])
+  .toString('base64url');
 
 const env = {
   ...process.env,
@@ -133,6 +138,12 @@ const env = {
   // Spec 112 §4: khóa ký phiên cookie, mỗi lần chạy một khóa mới; test phiên Google (ST-5) chèn phiên bằng
   // tools/e2e/seed_session.py đọc khóa này ở .local/e2e/session-secret (không có đăng nhập Google thật trong E2E).
   CAI_SESSION_SECRET: sessionSecret,
+  CAI_VAPID_PUBLIC_KEY: vapidPublic,
+  CAI_VAPID_PRIVATE_KEY: vapidJwk.d,
+  CAI_VAPID_SUBJECT: 'mailto:e2e@example.test',
+  CAI_PUSH_ALLOWED_HOSTS: '127.0.0.1',
+  // Đang dùng cAI thì push đợi 20 giây (đủ để "đã xem hội thoại" đóng thông báo trước), không phải 3 phút.
+  CAI_NOTIFY_PUSH_DELAY_SECONDS: '20',
   PYTHONUNBUFFERED: '1',
   PYTHONIOENCODING: 'utf-8',
 };
