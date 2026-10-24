@@ -9,7 +9,7 @@ import {
   getCaiMascotFrameRects,
   getCaiMascotFrameUrl,
 } from '../../lib/caiMascotSprite';
-import { subscribeFrames, useInView, usePrefersReducedMotion } from '../../lib/motion';
+import { subscribeSpriteTicks, useInView, usePrefersReducedMotion } from '../../lib/motion';
 
 export interface CaiMascotSvgNodeProps {
   color?: CaiMascotColor;
@@ -46,14 +46,8 @@ export const CaiMascotSvgNode: React.FC<CaiMascotSvgNodeProps> = ({
     if (!running) return;
     const def = MASCOT_ANIMS[anim];
     let i = 0;
-    let elapsed = 0;
-    let last = performance.now();
-    // Vòng rAF chung (lib/motion); chỉ setState khi sang frame mới.
-    return subscribeFrames((now) => {
-      elapsed += (now - last) / 1000;
-      last = now;
-      if (elapsed < 1 / def.fps) return;
-      elapsed = 0;
+    // Đồng hồ sprite chung (lib/motion): mỗi nhịp là một frame mới.
+    return subscribeSpriteTicks(def.fps, () => {
       if (i < def.frames.length - 1) i += 1;
       else if (def.loop) i = 0;
       else return;

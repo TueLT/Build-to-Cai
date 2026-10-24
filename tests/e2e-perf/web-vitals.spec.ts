@@ -21,9 +21,12 @@ const RUNS = Number(process.env.CAI_PERF_RUNS ?? 5);
  * CPU chậm theo máy chạy test, như hướng dẫn hiệu chỉnh của Lighthouse (docs/throttling.md): hệ số = BenchmarkIndex của
  * máy / BenchmarkIndex của thiết bị đích (điện thoại tầm trung). Desktop mạnh (BenchmarkIndex 1500–2000, vd. container
  * cloud ~1900) ra ~4×, đúng mặc định 4× của Lighthouse; laptop yếu hơn ra hệ số nhỏ hơn, để máy nào cũng giả lập cùng một
- * điện thoại thay vì một điện thoại chậm hơn trên máy chậm hơn. `CAI_PERF_CPU_SLOWDOWN` ghi đè (vd. 4 để so với số cũ).
+ * điện thoại thay vì một điện thoại chậm hơn trên máy chậm hơn. Tối đa 4× như bảng của Lighthouse (desktop mạnh nhất là
+ * 4×): BenchmarkIndex cao hơn chưa chắc trang chạy nhanh hơn (laptop Windows của owner 2921 nhưng đo chậm hơn cloud ~1950).
+ * `CAI_PERF_CPU_SLOWDOWN` ghi đè (vd. 4 để so với số cũ).
  */
 const TARGET_BENCHMARK_INDEX = 475;
+const MAX_CPU_SLOWDOWN = 4;
 const API = 'http://127.0.0.1:8000/api/v1';
 const MANAGER = 'user-sample-manager';
 const WEB_VITALS = readFileSync(resolve(repoRoot, 'node_modules', 'web-vitals', 'dist', 'web-vitals.iife.js'), 'utf8');
@@ -90,7 +93,8 @@ async function cpuSlowdown(browser: Browser): Promise<{ rate: number; benchmarkI
   for (let run = 0; run < 3; run += 1) values.push(await page.evaluate(benchmarkIndex));
   await page.close();
   const index = values.sort((a, b) => a - b)[1];
-  return { rate: Math.min(10, Math.max(1, Math.round((index / TARGET_BENCHMARK_INDEX) * 10) / 10)), benchmarkIndex: index };
+  const rate = Math.min(MAX_CPU_SLOWDOWN, Math.max(1, Math.round((index / TARGET_BENCHMARK_INDEX) * 10) / 10));
+  return { rate, benchmarkIndex: index };
 }
 
 /** Trang mới: CPU chậm `rate` lần, cache tắt, `web-vitals` ghi mọi thay đổi vào `window.__vitals`. */

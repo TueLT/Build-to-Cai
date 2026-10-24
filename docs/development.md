@@ -282,7 +282,7 @@ và worker dùng chung một `CAI_LOCAL_ENVELOPE_KEY` ngẫu nhiên. Chromium c�
 nhưng web là bản build production (`npm run build --workspace @cai/web` rồi `vite preview` ở cổng `CAI_E2E_PREVIEW_PORT`,
 mặc định **4173**, proxy `/api` như dev server). Kiểm ngân sách JS (ban đầu ≤ 300 KB gzip, mỗi chunk tải muộn ≤ 120 KB)
 và Core Web Vitals p75 (LCP ≤ 2,5 s, INP ≤ 200 ms, CLS ≤ 0,1) với CPU chậm như điện thoại tầm trung: hệ số tính theo
-máy chạy test (BenchmarkIndex của Lighthouse / 475, khoảng 4× trên desktop mạnh, nhỏ hơn trên máy yếu hơn; Spec 140 §10),
+máy chạy test (BenchmarkIndex của Lighthouse / 475, tối đa 4× như desktop mạnh, nhỏ hơn trên máy yếu hơn; Spec 140 §10),
 `CAI_PERF_CPU_SLOWDOWN` ghi đè; `CAI_PERF_RUNS` đổi số lần mở mỗi trang (mặc định 5). Bộ này chạy vài phút; số đo và
 hệ số đã dùng in ra log và nằm trong annotation của report. Chạy riêng, không song song với test khác.
 
