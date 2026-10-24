@@ -51,7 +51,7 @@ import { SignupView } from './components/auth/SignupView';
 import { CalendarChainNotice } from './components/auth/CalendarChainNotice';
 import { clearApiResourceCache, readShared, useApiResource } from './api/useApiResource';
 import { useTaskList } from './api/useTaskList';
-import { useConversation } from './api/useConversation';
+import { prefetchConversation, useConversation } from './api/useConversation';
 import { listConversations } from './api/client';
 import { Sidebar } from './components/workspace/Sidebar';
 import { ShellChrome } from './components/workspace/ShellChrome';
@@ -306,6 +306,13 @@ function AppRoutes() {
   );
 }
 
+/** Slug sau "/conversations/": id thật hoặc "new"; không dùng useParams vì Routes nằm cùng cấp. */
+function conversationSlug(pathname: string): string | null {
+  return pathname.startsWith('/conversations/')
+    ? decodeURIComponent(pathname.slice('/conversations/'.length).split('/')[0] ?? '')
+    : null;
+}
+
 /**
  * Org đang làm việc của người ở nhiều org (Spec 087 §7). Hỏi `GET /auth/memberships` trước khi dựng workspace để mọi
  * request đầu tiên đã mang `X-CAI-Org` đúng; org nhớ trong phiên tab (`auth/orgSelection`) chỉ dùng khi người đó còn là
@@ -336,6 +343,9 @@ function useOrgSelection(principal: string | null, onFallback?: () => void) {
           fallback.current?.();
         }
         setCurrentOrg(org && org !== root ? org : null);
+        // Mở thẳng một hội thoại (F5, deep link): đọc nội dung ngay khi biết org, trước các lần đọc lúc vào app (Spec 140 D16).
+        const opened = conversationSlug(window.location.pathname);
+        if (opened && opened !== 'new' && !(saved && org !== saved)) prefetchConversation(opened, principal);
         setState({ principal, ready: true, org, orgs: items.map((item) => ({ ...item, current: item.org_id === org })) });
       })
       .catch(() => {
@@ -391,10 +401,7 @@ function WorkspaceApp({
   // Route mới đã commit (trước khi trình duyệt vẽ): view transition chụp ảnh "sau" ngay lúc này.
   useLayoutEffect(() => { notifyRouteCommitted(); }, [location.key]);
   const currentPage = navPageFromPath(location.pathname);
-  // Slug sau "/conversations/": id thật hoặc "new"; không dùng useParams vì Routes nằm cùng cấp.
-  const conversationIdParam = location.pathname.startsWith('/conversations/')
-    ? decodeURIComponent(location.pathname.slice('/conversations/'.length).split('/')[0] ?? '')
-    : null;
+  const conversationIdParam = conversationSlug(location.pathname);
   // Spec 037: `/conversations/<id>/threads/<thread>` mở trao đổi giữa agent (chỉ xem) của hội thoại đó.
   const activeThreadId = threadIdFromPath(location.pathname);
   // URL hiện hành cho callback async: kết quả tải về sau khi URL đã đổi thì bỏ, không mở lại hội thoại cũ.
@@ -668,6 +675,8 @@ function WorkspaceApp({
   // Chỉ tải + mở hội thoại theo id; điều hướng URL do goToConversation/effect đồng bộ bên dưới lo.
   const openConversationById = useCallback(async (id: string) => {
     setNotificationActionError(null);
+    // Nội dung hội thoại đọc song song với danh sách (Spec 140 D16): lượt poll đầu sau khi mở dùng bản này.
+    chat.prefetchConversation(id);
     try {
       // Cùng request với danh sách ở thanh bên khi cả hai đọc lúc vào app (F5, deep link): một lần đọc nặng thay vì hai,
       // và không đọc lại danh sách sau khi mở (Spec 140 D16, LCP của hội thoại).
@@ -683,7 +692,7 @@ function WorkspaceApp({
       if (!item) throw new ApiError(404, { message: t('conversation.notFound') });
       chat.openConversation(item);
     } catch (cause) { setNotificationActionError(asApiError(cause)); }
-  }, [devUser, chat.openConversation, t]);
+  }, [devUser, chat.openConversation, chat.prefetchConversation, t]);
 
   // URL là nguồn sự thật cho hội thoại đang mở: khớp :conversationId với F5/deep link, và đẩy id
   // thật lên URL sau khi sendMessage tạo conversation mới từ "/conversations/new".

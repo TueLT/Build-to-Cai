@@ -89,6 +89,9 @@ let currentOrg: string | null = null;
 export function setCurrentOrg(org: string | null): void {
   currentOrg = org;
 }
+export function currentOrgId(): string | null {
+  return currentOrg;
+}
 /** Header danh tính cho mọi request (fetch, XHR, SSE): `X-Dev-User` (người mẫu) và `X-CAI-Org` (org đang chọn, nếu có). */
 export function identityHeaders(devUser: string | undefined): Record<string, string> {
   const headers: Record<string, string> = currentAuthMethod === 'google' || !devUser ? {} : { [DEV_USER_HEADER]: devUser };
@@ -728,17 +731,32 @@ export function deleteRoutineWebhook(id: string, options: CallOptions): Promise<
 
 /** Load từng child bằng route có kiểm quyền; không suy ra dữ liệu từ parent.
  * `settled`: run đã kết thúc đọc được ở lần trước trong cùng phiên xem hội thoại (trạng thái cuối không đổi nữa) — dùng
- * lại, không GET lại; vẫn đi tiếp xuống `child_refs` của nó (child chưa kết thúc vẫn được đọc). */
+ * lại, không GET lại; vẫn đi tiếp xuống `child_refs` của nó (child chưa kết thúc vẫn được đọc).
+ * `hintIds`: run con đoán trước (vd `child_run_id` của trao đổi giữa agent), đọc cùng lượt với run gốc thay vì chờ
+ * `child_refs` của cha (Spec 140 D16). Chỉ giữ run thuộc cây của run gốc; đọc gợi ý lỗi thì đọc lại như child thường. */
 export async function loadRunTree(rootIds: string[], options: CallOptions,
-  settled?: ReadonlyMap<string, RunView>): Promise<RunView[]> {
+  settled?: ReadonlyMap<string, RunView>, hintIds: readonly string[] = []): Promise<RunView[]> {
   const runs = new Map<string, RunView>();
-  let pending = [...new Set(rootIds)];
+  const hinted = new Set(hintIds.filter(id => !rootIds.includes(id)));
+  let pending = [...new Set([...rootIds, ...hinted])];
   while (pending.length) {
-    const batch = await Promise.all(pending.map(id => settled?.get(id) ?? getRun(id, options)));
-    for (const run of batch) runs.set(run.run_id, run);
-    pending = [...new Set(batch.flatMap(run => run.child_refs))].filter(id => !runs.has(id));
+    const batch = await Promise.all(pending.map(id => settled?.get(id) ?? (hinted.has(id)
+      ? getRun(id, options).catch((cause: unknown) => { if (options.signal?.aborted) throw cause; return null; })
+      : getRun(id, options))));
+    hinted.clear();
+    for (const run of batch) if (run) runs.set(run.run_id, run);
+    pending = [...new Set(batch.flatMap(run => run?.child_refs ?? []))].filter(id => !runs.has(id));
   }
-  return [...runs.values()];
+  if (!hintIds.length) return [...runs.values()];
+  const tree = new Set<string>();
+  const stack = [...rootIds];
+  for (let id = stack.pop(); id !== undefined; id = stack.pop()) {
+    const run = runs.get(id);
+    if (!run || tree.has(id)) continue;
+    tree.add(id);
+    stack.push(...run.child_refs);
+  }
+  return [...runs.values()].filter(run => tree.has(run.run_id));
 }
 
 // --- Nội dung bàn giao và evidence theo quyền hiện hành ---
