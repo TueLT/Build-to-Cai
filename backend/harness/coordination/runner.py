@@ -121,7 +121,7 @@ from observability.factory import tracer_from_env
 from observability.tracing import NOOP_TRACER, AnyTracer
 from persistence.answer_stream import PgAnswerStream
 from persistence.approvals import PgApprovalStore, PgProposalRecorder
-from persistence.auto_approvals import PgAutoApprover
+from persistence.auto_approvals import PgAutoApprover, requester_texts
 from persistence.audit import PgToolCallAudit
 from persistence.blobs import BlobGarbageCollector, default_blob_store
 from persistence.org_export import expire_exports, run_next_export
@@ -629,12 +629,14 @@ def tool_gateway(engine, template, guard, files=None) -> McpToolGateway:
     """Gate `tool.execute` cho tool connector của Template version run đã pin (Spec 012 §4).
 
     `files`: kho file của run cho binding `result: file` (Spec 024 §2). `subject_of`: run_id → initiator, cho
-    binding `account: user` (Spec 032) — server chọn token cá nhân theo requester."""
+    binding `account: user` (Spec 032) — server chọn token cá nhân theo requester. `requester_texts`: chữ do người viết
+    của cây run, cho kiểm URL đã thấy (Spec 111 §6)."""
     with engine.connect() as conn:
         connection = root_org(conn, template.org_id)  # Spec 087 §8: space dùng tài khoản kết nối của org gốc
     # Spec 052 B2: memo kết quả tool đọc trong một request (công tắc theo tool ở danh mục connector).
     return McpToolGateway(template, permits=guard.permits, audit=PgToolCallAudit(engine), files=files,
-                          subject_of=run_initiator_of(engine), memos=PgToolMemos(engine), connection_org=connection)
+                          subject_of=run_initiator_of(engine), memos=PgToolMemos(engine), connection_org=connection,
+                          requester_texts=run_requester_texts_of(engine))
 
 
 def source_catalog_for(engine, template, agent_names: dict[str, str]):
@@ -658,6 +660,16 @@ def source_catalog_for(engine, template, agent_names: dict[str, str]):
     catalog = catalog_from_template(template, connector_names=connector_names, file_name=file_name)
     return SourceCatalog(tools=catalog.tools, corpora=catalog.corpora, agents={**catalog.agents, **agent_names},
                          file_name=file_name)
+
+
+def run_requester_texts_of(engine):
+    """run_id → chữ do người viết của cây run (Spec 111 §6, `persistence.auto_approvals.requester_texts`)."""
+
+    def texts(run_id: str) -> list[str]:
+        with engine.connect() as conn:
+            return requester_texts(conn, run_id)
+
+    return texts
 
 
 def run_initiator_of(engine):
