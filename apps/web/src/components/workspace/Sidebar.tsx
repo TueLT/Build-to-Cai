@@ -164,6 +164,10 @@ interface SidebarProps {
   inboxCount?: number;
   /** Agent đích thật (GET /agents). */
   agents: AgentOption[];
+  /** Danh bạ đã tải và viewer chưa chạy được agent nào (`hasNoAgentAccess`): mục agent nói rõ thay vì để trống. */
+  noAgentAccess?: boolean;
+  /** Danh bạ agent đang tải lần đầu: chưa biết hội thoại thuộc nhóm agent nào. */
+  agentsLoading?: boolean;
   activeConversationId?: string | null;
   conversations: ConversationView[];
   conversationsLoading: boolean;
@@ -214,6 +218,8 @@ const SidebarView: React.FC<SidebarProps> = ({
   pendingTaskCount,
   inboxCount,
   agents,
+  noAgentAccess = false,
+  agentsLoading = false,
   activeConversationId,
   onSelectConversation, conversations, conversationsLoading, conversationsError, onReloadConversations, onNewConversation,
   onDeleteConversation, onRenameConversation, onOpenSearch, onSendFeedback, isMobileOpen, onCloseMobile, onToggleSidebar, showAdmin = false, showSettings = false, showTickets = false, navPending = false, resizeHandle,
@@ -364,7 +370,9 @@ const SidebarView: React.FC<SidebarProps> = ({
   const activeOwner = activeConversationId
     ? conversations.find((c) => c.conversation_id === activeConversationId) : undefined;
   React.useEffect(() => {
-    if (!activeConversationId || !activeOwner || revealedRef.current === activeConversationId) return;
+    // Danh bạ chưa về thì mọi hội thoại tạm nằm ở "Hội thoại khác": chờ danh bạ, không mở nhầm nhóm đó (mở thẳng hội thoại
+    // không còn chờ đọc lại danh sách hội thoại, nên có thể xong trước danh bạ).
+    if (agentsLoading || !activeConversationId || !activeOwner || revealedRef.current === activeConversationId) return;
     revealedRef.current = activeConversationId;
     const ownerId = agentIds.has(activeOwner.target_agent_id) ? activeOwner.target_agent_id : '__other__';
     if (pinned.isPinned(ownerId)) setOpenPinnedId(ownerId);
@@ -375,7 +383,7 @@ const SidebarView: React.FC<SidebarProps> = ({
     window.requestAnimationFrame(() => {
       document.querySelector('.sidebar .conversation.active')?.scrollIntoView?.({ block: 'nearest' });
     });
-  }, [activeConversationId, activeOwner, agentIds, pinned]);
+  }, [agentsLoading, activeConversationId, activeOwner, agentIds, pinned]);
   // Mới nhất lên đầu; hội thoại chưa có tiêu đề (Spec 020) hiện số theo thời điểm tạo (cũ nhất = 1).
   const conversationsOf = (row: AgentRow) => (row.isAgent
     ? conversations.filter((c) => c.target_agent_id === row.id) : otherConversations)
@@ -593,8 +601,12 @@ const SidebarView: React.FC<SidebarProps> = ({
           </button>
         )}
         <nav className="space-y-0.5" aria-label={t('nav.mainNav')} aria-busy={navPending || undefined}>
-          {navPending ? [0, 1, 2].map((index) => (
-            <span key={index} aria-hidden="true" className="block h-8 rounded-md bg-[var(--sidebar-accent)] opacity-60" />
+          {/* Chưa biết quyền: mỗi mục của member một dòng giữ chỗ cùng khung `.nav-item`, để danh sách thật hiện ra không
+              đẩy nhóm agent bên dưới (CLS, Spec 140 D16). */}
+          {navPending ? navItems.map((item) => (
+            <span key={item.id} aria-hidden="true" className="nav-item pointer-events-none">
+              <span className="block h-4 w-28 rounded bg-[var(--sidebar-accent)] opacity-60" />
+            </span>
           )) : navItems.map((item) => {
             const isActive = currentPage === item.id;
             return (
@@ -639,14 +651,21 @@ const SidebarView: React.FC<SidebarProps> = ({
           </div>
 
           {/* Chưa có dòng agent nào: skeleton cao bằng dòng .nav-item (36px, cách 2px) giữ chỗ cho danh sách. Dòng agent đã
-              hiện (danh bạ về trước) thì hội thoại nằm thu gọn trong từng dòng, skeleton sẽ không khớp gì → chỉ spinner. */}
-          {isAgentsSectionOpen && conversationsLoading && <LoadingRegion loading label={t('nav.loadingConversations')}
-            skeleton={agentRows.length ? undefined
-              : <SkeletonList rows={4} className="space-y-0.5" rowClassName="flex min-h-9 items-center px-3 py-2" />} />}
-          {/* 403 khi chưa chạy được agent nào (tài khoản chưa được gắn role): lời nhắn chờ cấp quyền, không phải lỗi. */}
+              hiện (danh bạ về trước) thì hội thoại nằm thu gọn trong từng dòng, skeleton sẽ không khớp gì. */}
+          {isAgentsSectionOpen && conversationsLoading && (agentRows.length
+            // Dòng agent đã hiện: chỉ báo cho trình đọc màn hình, không chèn dòng chữ phía trên (dòng agent bị đẩy xuống rồi
+            // nhảy lên khi tải xong là dịch chuyển bố cục, Spec 140 D16).
+            ? <div aria-busy="true"><span role="status" className="sr-only">{t('nav.loadingConversations')}</span></div>
+            : <LoadingRegion loading label={t('nav.loadingConversations')}
+              skeleton={<SkeletonList rows={4} className="space-y-0.5" rowClassName="flex min-h-9 items-center px-3 py-2" />} />)}
+          {/* 403 khi chưa chạy được agent nào (tài khoản chưa được gắn role): lời nhắn chờ cấp quyền, không phải lỗi. Danh
+              sách hội thoại đọc được nhưng không có agent nào chạy được và không có hội thoại nào: cùng lời nhắn, không để mục
+              trống dưới tiêu đề. */}
           {isAgentsSectionOpen && !rail && conversationsError && (conversationsError.kind === 'forbidden' && shownAgents.length === 0
             ? <NoAccessNotice compact />
             : <ApiErrorBanner error={conversationsError} onRetry={onReloadConversations} />)}
+          {isAgentsSectionOpen && !rail && !conversationsError && !conversationsLoading && noAgentAccess
+            && shownAgents.length === 0 && otherConversations.length === 0 && <NoAccessNotice compact />}
 
           {isAgentsSectionOpen && (pinnedRows.length > 0 || draggingAgentId || draggingPinnedId) && (
             <div

@@ -54,18 +54,20 @@ TRANSCRIPT_VERSION = 3
 # prefix khác nhau giữa các run của cùng agent); field rỗng không gửi. `memory` là chỉ mục memory của agent và requester
 # (F16) — đổi khi agent ghi memory nên đứng sau history; `unavailable_delegates` theo quyền của requester.
 STABLE_KEYS = ("agent_id", "knowledge_results", "tools", "corpora", "delegates", "effects", "members", "debate_option",
-               "sources", "history", "objective", "unavailable_delegates", "memory", "input_refs", "attachments",
-               "conversation_files")
+               "sources", "history", "objective", "unavailable_delegates", "requester_timezone", "memory", "input_refs",
+               "attachments", "conversation_files")
 # Spec 046 §7: message context (trước history) và message của yêu cầu (sau history). `unavailable_delegates` đi cạnh
-# objective: model thấy ngay việc cần agent nào requester chưa dùng được (browser pass 19/10).
+# objective: model thấy ngay việc cần agent nào requester chưa dùng được (browser pass 19/10); `requester_timezone` (Spec
+# 140 §8c) cũng theo requester.
 CONTEXT_KEYS = ("agent_id", "knowledge_results", "tools", "corpora", "delegates", "effects", "members", "debate_option")
-REQUEST_KEYS = ("objective", "unavailable_delegates", "memory", "input_refs", "attachments", "conversation_files")
+REQUEST_KEYS = ("objective", "unavailable_delegates", "requester_timezone", "memory", "input_refs", "attachments",
+                "conversation_files")
 # Khóa ổn định dạng danh sách chỉ dài thêm trong run: phần thêm được nối, không dựng lại.
 APPEND_KEYS = frozenset({"sources", "history", "attachments"})
 # Khóa của lượt chỉ gửi khi đổi so với lần gửi trước.
 CHANGED_KEYS = ("planning", "proposal", "plan", "debate")
 _OMIT_EMPTY = frozenset({"members", "effects", "corpora", "tools", "delegates", "unavailable_delegates",
-                         "debate_option", "attachments", "conversation_files", "memory",
+                         "requester_timezone", "debate_option", "attachments", "conversation_files", "memory",
                          "knowledge_results", "input_refs", "sources"})
 # (field của ModelContext, khóa trong message) của kết quả mỗi item một kết quả.
 RESULT_FIELDS = (("metrics_results", "metrics_results"), ("knowledge_results", "retrieved_knowledge"),

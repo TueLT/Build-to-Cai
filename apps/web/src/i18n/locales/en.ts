@@ -53,6 +53,8 @@ export const en: Translations = {
     data_other: 'read data {{count}} times',
     file_one: 'read {{count}} file',
     file_other: 'read {{count}} files',
+    save_one: 'saved {{count}} file',
+    save_other: 'saved {{count}} files',
     calc_one: 'ran {{count}} calculation',
     calc_other: 'ran {{count}} calculations',
     memory_one: 'used memory once',
@@ -75,6 +77,7 @@ export const en: Translations = {
       document: 'searching documents',
       data: 'reading data',
       file: 'reading a file',
+      save: 'saving a file',
       calc: 'running a calculation',
       memory: 'checking memory',
       skill: 'reading a skill',
@@ -257,6 +260,18 @@ export const en: Translations = {
     showShortcuts: 'See shortcuts',
     helpCenter: 'Full help center',
     opensInNewTab: '(opens in a new tab)',
+    install: {
+      title: 'Install cAI',
+      intro: 'Install cAI as an app: open it from your home screen or taskbar, in its own window, without looking for a tab.',
+      button: 'Install cAI',
+      done: 'cAI is installed. Open it from your home screen or app list.',
+      installed: 'cAI is running as an app on this device.',
+      ways: {
+        ios: 'iPhone, iPad: open cAI in Safari, tap Share, then choose "Add to Home Screen".',
+        android: 'Android: in Chrome, open the ⋮ menu, then choose "Install app" or "Add to Home screen".',
+        desktop: 'Computer: in Chrome or Edge, click the install icon at the end of the address bar, or ⋮ menu › "Install cAI".',
+      },
+    },
     contactTitle: 'Contact',
     sendFeedback: 'Send feedback',
     sendFeedbackHint: 'Report a problem or suggest an idea to your administrator.',
@@ -333,7 +348,16 @@ export const en: Translations = {
     send: 'Send',
     newLine: 'New line',
     mention: 'Mention an agent or person',
+    dictation: 'Turn dictation on or off',
     then: 'then',
+  },
+  dictation: {
+    start: 'Dictate',
+    stop: 'Stop dictation',
+    listening: 'Listening… speak now',
+    privacy: 'your browser handles the speech; cAI doesn\'t store audio',
+    denied: 'Your browser is blocking the microphone. Click the lock icon next to the page address, allow the microphone, then try again.',
+    failed: 'Couldn\'t pick up speech right now. Check your microphone and network, then try again.',
   },
   apiError: {
     server: 'cAI hit an error handling this. Try again in a few minutes; if it keeps failing, send the request ID to your admin.',
@@ -2081,11 +2105,19 @@ export const en: Translations = {
     },
     language: {
       title: 'Language',
-      intro: 'Applies immediately, on this browser only.',
+      intro: 'Applies immediately and is saved to your account, so other devices, emails and notifications use it too.',
       options: {
         vi: { label: 'Tiếng Việt' },
         en: { label: 'English' },
       },
+    },
+    timeZone: {
+      title: 'Time zone',
+      intro: 'Dates and times in the app, new routines and times the agent sets for you use this time zone. It is saved to your account, so it applies on every device.',
+      label: 'Time zone',
+      browser: 'Same as this browser ({{zone}})',
+      now: 'It is {{time}} now ({{offset}})',
+      failed: 'Couldn\'t save the time zone. Try again later.',
     },
     appearance: {
       title: 'Chat appearance',
@@ -3388,6 +3420,19 @@ export const en: Translations = {
     reattach: 'Attach {{name}} again',
     delete: 'Delete {{name}}',
     deleteFailed: 'Could not delete {{name}}.',
+    // Spec 140 §8b (CV-12): preview every file an agent creates.
+    previewAction: 'Preview',
+    previewOpen: 'Preview {{name}}',
+    preview: {
+      loading: 'Opening {{name}}…',
+      failed: 'Couldn\'t preview this file right now. Download it to open it.',
+      unsupported: 'This file type can\'t be previewed yet. Download it to open it in an app on your computer.',
+      tooLarge: 'This HTML file is too large to preview. Download it to open it.',
+      rows: 'Showing the first {{shown}} of {{total}} rows',
+      sheets: 'First sheet; the file has {{count}} sheets',
+      truncated: 'Showing the first {{shown}} of {{total}} characters. Download it to see everything.',
+      close: 'Close',
+    },
     // Spec 067 §1: agent-saved HTML files (dashboards) shown inline under the answer.
     htmlPreview: {
       frame: 'Preview of {{name}}',
@@ -3510,6 +3555,11 @@ export const en: Translations = {
     runningList: 'Running tasks in this room',
     noneRunning: 'Nothing is running.',
     runningFor: 'Working for {{name}}',
+    withheld: {
+      access: 'This content is hidden because it is based on a source you can’t read. Ask an administrator of your organization for read access to that source to see it.',
+      private: '{{author}} answered {{requester}} privately.',
+      requester: 'the requester',
+    },
     private: {
       note: 'Only you can see this answer: it cites sources some room members cannot read.',
       kept: 'Kept private — only you can see this answer.',

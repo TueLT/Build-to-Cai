@@ -9,7 +9,7 @@ import {
   getCaiMascotFrameRects,
   getCaiMascotFrameUrl,
 } from '../../lib/caiMascotSprite';
-import { subscribeFrames, useInView, usePrefersReducedMotion } from '../../lib/motion';
+import { subscribeSpriteTicks, useInView, usePrefersReducedMotion } from '../../lib/motion';
 
 export interface CaiMascotSvgNodeProps {
   color?: CaiMascotColor;
@@ -36,7 +36,7 @@ export const CaiMascotSvgNode: React.FC<CaiMascotSvgNodeProps> = ({
   flip = false,
   className = '',
 }) => {
-  const [liveFrame, setLiveFrame] = useState(0);
+  const [live, setLive] = useState<{ anim: CaiMascotAnim; frame: number }>({ anim, frame: 0 });
   const groupRef = useRef<SVGGElement>(null);
   const reducedMotion = usePrefersReducedMotion();
   const inView = useInView(groupRef);
@@ -46,22 +46,19 @@ export const CaiMascotSvgNode: React.FC<CaiMascotSvgNodeProps> = ({
     if (!running) return;
     const def = MASCOT_ANIMS[anim];
     let i = 0;
-    let elapsed = 0;
-    let last = performance.now();
-    // Vòng rAF chung (lib/motion); chỉ setState khi sang frame mới.
-    return subscribeFrames((now) => {
-      elapsed += (now - last) / 1000;
-      last = now;
-      if (elapsed < 1 / def.fps) return;
-      elapsed = 0;
+    // Đồng hồ sprite chung (lib/motion): mỗi nhịp là một frame mới.
+    return subscribeSpriteTicks(def.fps, () => {
       if (i < def.frames.length - 1) i += 1;
       else if (def.loop) i = 0;
       else return;
-      setLiveFrame(i);
+      setLive({ anim, frame: i });
     });
   }, [running, anim]);
 
   const palette = MASCOT_COLORS[color] as unknown as Record<string, string>;
+  // Frame chạy thuộc về animation đã đếm nó: đổi animation (vd. idle 6 frame → walk 4 frame khi agent bắt đầu làm) thì về
+  // frame 0 ngay, không đọc frame vượt số frame của animation mới trước nhịp đầu.
+  const liveFrame = live.anim === anim ? live.frame : 0;
   const shownFrame = animate && !reducedMotion ? liveFrame : frameIndex;
   // Một <image> (frame vẽ sẵn, pixelated) thay ~130 <rect>: đổi frame chỉ đổi `href`. Không có canvas thì vẽ bằng <rect>.
   const frameUrl = getCaiMascotFrameUrl(color, anim, shownFrame, flip);

@@ -33,6 +33,9 @@ export function replaceRefs(text: string, names: ReadonlyMap<string, string>): s
   return text.replace(pattern, (id) => names.get(id) ?? id);
 }
 
+const previews = new Map<string, string>();
+const PREVIEW_CACHE_LIMIT = 2000;
+
 /**
  * Chữ xem trước một dòng (Spec 097): bỏ markdown (code fence giữ nội dung, backtick, nhấn mạnh, gạch ngang, đầu dòng
  * tiêu đề/trích dẫn/danh sách, link và ảnh còn nhãn, thẻ HTML, `|` của bảng, mã trích dẫn), gộp khoảng trắng thành một
@@ -41,6 +44,17 @@ export function replaceRefs(text: string, names: ReadonlyMap<string, string>): s
  */
 export function previewText(text: string | null | undefined, max = 150): string {
   if (!text) return '';
+  // Cùng tiêu đề được tính lại mỗi lần vẽ (thanh bên, bảng lệnh, thẻ việc), mà hơn chục regex thì chậm (Spec 140 D16).
+  const cacheKey = `${max}\u0001${text}`;
+  const cached = previews.get(cacheKey);
+  if (cached !== undefined) return cached;
+  const preview = makePreview(text, max);
+  if (previews.size >= PREVIEW_CACHE_LIMIT) previews.clear();
+  previews.set(cacheKey, preview);
+  return preview;
+}
+
+function makePreview(text: string, max: number): string {
   let plain = text
     .replace(/(`{3,}|~{3,})[^\n]*\n?([\s\S]*?)(?:\1|$)/g, '$2')
     .replace(CITATION, '')

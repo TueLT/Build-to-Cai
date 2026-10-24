@@ -835,6 +835,14 @@ export interface paths {
      */
     get: operations["download_file"];
   };
+  "/api/v1/files/{file_id}/preview": {
+    /**
+     * Preview File
+     * @description Xem trước file (Spec 140 §8b, CV-12): bảng (cột + dòng đầu), chữ/tài liệu (ký tự đầu); ảnh/HTML web tự hiện.
+     * Quyền như tải về; file đã xóa → 410 `file_deleted`.
+     */
+    get: operations["preview_file"];
+  };
   "/api/v1/hidden-agents": {
     /**
      * Get Hidden Agents
@@ -851,6 +859,14 @@ export interface paths {
   "/api/v1/hooks/routines/{routine_id}": {
     /** Fire Routine Webhook */
     post: operations["fire_routine_webhook_api_v1_hooks_routines__routine_id__post"];
+  };
+  "/api/v1/me/access": {
+    /**
+     * Get My Access
+     * @description Mục nào của app viewer dùng được (Spec 140 PR 8b), thay các lần gọi thử 403 khi mở app. Mỗi cờ chạy đúng kiểm quyền
+     * (có audit) của route tương ứng; cờ chỉ để ẩn/hiện, route vẫn tự kiểm quyền.
+     */
+    get: operations["get_my_access"];
   };
   "/api/v1/me/artifacts": {
     /**
@@ -922,7 +938,8 @@ export interface paths {
     get: operations["get_user_preferences"];
     /**
      * Update User Preferences
-     * @description Đặt preference của chính mình (`preference.write`): chế độ duyệt, lúc rảnh/bận, ngôn ngữ, thông báo (Spec 140 §5);
+     * @description Đặt preference của chính mình (`preference.write`): chế độ duyệt, lúc rảnh/bận, ngôn ngữ, thông báo (Spec 140 §5),
+     * múi giờ (Spec 140 §8c);
      * lệch `expected_version` → 409; audit `preference.updated`. Chế độ duyệt áp cho request kế tiếp.
      */
     put: operations["update_user_preferences"];
@@ -1403,6 +1420,27 @@ export interface components {
       status: "queued" | "posted";
       /** Task Id */
       task_id?: string | null;
+    };
+    /**
+     * AccessView
+     * @description Mục người gọi dùng được, cho giao diện ẩn/hiện (Spec 140 PR 8b); route vẫn tự kiểm quyền. Mỗi cờ = route tương ứng
+     * không trả 403: `admin` (`/admin/overview`; cũng là `/admin/roles`, `/settings/usage`), `tickets` (`/tickets`: tạo hoặc
+     * xử lý), `model_settings` (`/settings/model`), `provider_keys` (`/settings/provider-keys`), `connectors_admin`
+     * (`/connectors`), `data_export` (`/org/exports`).
+     */
+    AccessView: {
+      /** Admin */
+      admin: boolean;
+      /** Connectors Admin */
+      connectors_admin: boolean;
+      /** Data Export */
+      data_export: boolean;
+      /** Model Settings */
+      model_settings: boolean;
+      /** Provider Keys */
+      provider_keys: boolean;
+      /** Tickets */
+      tickets: boolean;
     };
     /**
      * AccountLinkCommand
@@ -4143,6 +4181,11 @@ export interface components {
     };
     /** ConversationView */
     ConversationView: {
+      /**
+       * Awaiting Routine
+       * @default false
+       */
+      awaiting_routine?: boolean;
       /** Conversation Id */
       conversation_id: string;
       /**
@@ -4937,6 +4980,80 @@ export interface components {
       created_at: string;
       /** Feedback Id */
       feedback_id: string;
+    };
+    /**
+     * FilePreviewTable
+     * @description Bảng xem trước: tiêu đề cột và các dòng đầu (tối đa 20) của sheet đầu, lưu sẵn lúc tạo file.
+     */
+    FilePreviewTable: {
+      /** Column Count */
+      column_count: number;
+      /**
+       * Columns
+       * @default []
+       */
+      columns?: string[];
+      /** Row Count */
+      row_count: number;
+      /**
+       * Rows
+       * @default []
+       */
+      rows?: string[][];
+      /**
+       * Sheets
+       * @default []
+       */
+      sheets?: components["schemas"]["FileSheetView"][];
+    };
+    /**
+     * FilePreviewText
+     * @description Chữ xem trước: tối đa 20.000 ký tự đầu; `chars` là độ dài cả file; `format` để web chọn cách hiện.
+     */
+    FilePreviewText: {
+      /** Chars */
+      chars: number;
+      /** Content */
+      content: string;
+      /**
+       * Format
+       * @enum {string}
+       */
+      format: "markdown" | "json" | "plain";
+      /** Pages */
+      pages?: number | null;
+      /**
+       * Truncated
+       * @default false
+       */
+      truncated?: boolean;
+    };
+    /**
+     * FilePreviewView
+     * @description Xem trước file của hội thoại (Spec 140 §8b, CV-12), cùng quyền với `GET /files/{file_id}/content`. `preview`:
+     * `table` / `text` có dữ liệu ở đây; `image`, `html` web hiện từ nội dung file; `none`: chỉ tải về.
+     */
+    FilePreviewView: {
+      /** File Id */
+      file_id: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "table" | "text" | "image" | "file";
+      /** Mime Type */
+      mime_type: string;
+      /** Name */
+      name: string;
+      /**
+       * Preview
+       * @enum {string}
+       */
+      preview: "table" | "text" | "image" | "html" | "none";
+      /** Size Bytes */
+      size_bytes: number;
+      table?: components["schemas"]["FilePreviewTable"] | null;
+      text?: components["schemas"]["FilePreviewText"] | null;
     };
     /** FileSearchHit */
     FileSearchHit: {
@@ -9267,6 +9384,7 @@ export interface components {
      * @description PUT: đặt preference của chính mình; lệch `expected_version` → 409. Mỗi trường tùy chọn, không gửi = giữ.
      * `approval_mode` áp cho request kế tiếp; `calendar_freebusy_shared` (Spec 057 Q14): cho đồng nghiệp xem lúc rảnh/bận;
      * `locale`, `notification_preferences` (Spec 140 §5): gửi bản đầy đủ của nhóm/kênh muốn đổi (khóa thiếu = mặc định).
+     * `timezone` (Spec 140 §8c): tên IANA; chuỗi rỗng = bỏ múi giờ riêng (theo trình duyệt / org).
      */
     UpdateUserPreferencesCommand: {
       /** Approval Mode */
@@ -9278,6 +9396,8 @@ export interface components {
       /** Locale */
       locale?: ("vi" | "en") | null;
       notification_preferences?: components["schemas"]["NotificationPreferencesCommand"] | null;
+      /** Timezone */
+      timezone?: string | null;
     };
     /** UsageDayView */
     UsageDayView: {
@@ -9486,6 +9606,8 @@ export interface components {
        * @default false
        */
       org_auto_mode_disabled?: boolean;
+      /** Timezone */
+      timezone?: string | null;
       /** Updated At */
       updated_at?: string | null;
       /** Version */
@@ -16309,6 +16431,71 @@ export interface operations {
     };
   };
   /**
+   * Preview File
+   * @description Xem trước file (Spec 140 §8b, CV-12): bảng (cột + dòng đầu), chữ/tài liệu (ký tự đầu); ảnh/HTML web tự hiện.
+   * Quyền như tải về; file đã xóa → 410 `file_deleted`.
+   */
+  preview_file: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        file_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["FilePreviewView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Gone */
+      410: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
    * Get Hidden Agents
    * @description Agent chính viewer đã ẩn khỏi thanh bên (owner rule S2 `preference.read`), theo thứ tự ẩn.
    */
@@ -16467,6 +16654,56 @@ export interface operations {
       /** @description Quá 30 lần mỗi giờ */
       429: {
         content: never;
+      };
+    };
+  };
+  /**
+   * Get My Access
+   * @description Mục nào của app viewer dùng được (Spec 140 PR 8b), thay các lần gọi thử 403 khi mở app. Mỗi cờ chạy đúng kiểm quyền
+   * (có audit) của route tương ứng; cờ chỉ để ẩn/hiện, route vẫn tự kiểm quyền.
+   */
+  get_my_access: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["AccessView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
       };
     };
   };
@@ -17011,7 +17248,8 @@ export interface operations {
   };
   /**
    * Update User Preferences
-   * @description Đặt preference của chính mình (`preference.write`): chế độ duyệt, lúc rảnh/bận, ngôn ngữ, thông báo (Spec 140 §5);
+   * @description Đặt preference của chính mình (`preference.write`): chế độ duyệt, lúc rảnh/bận, ngôn ngữ, thông báo (Spec 140 §5),
+   * múi giờ (Spec 140 §8c);
    * lệch `expected_version` → 409; audit `preference.updated`. Chế độ duyệt áp cho request kế tiếp.
    */
   update_user_preferences: {

@@ -39,6 +39,7 @@ from persistence.notifications import next_notification_sequence
 from persistence.outbox import append_event
 from persistence.schema import PgVector, metadata, notifications, org_exports, orgs
 from persistence.tenancy import system_scope, tenant_scope
+from persistence.user_preferences import user_locale
 from runtime_config import org_export_retention_days
 
 logger = logging.getLogger("cai.org_export")
@@ -209,7 +210,9 @@ def release_after_error(engine: Engine, claimed: ClaimedExport) -> None:
         conn.execute(update(org_exports).where(*_fenced(claimed)).values(lease_until=text("now()")))
 
 
-def _notify(conn: Connection, claimed: ClaimedExport, kind: str, summary: str) -> None:
+def _notify(conn: Connection, claimed: ClaimedExport, kind: str, **params: str) -> None:
+    # Chữ thông báo theo ngôn ngữ tài khoản của người yêu cầu (Spec 140 §8e); `kind` cũng là key của chữ.
+    summary = platform_message(kind, locale=user_locale(conn, claimed.org_id, claimed.requested_by), **params)
     notification_id = f"ntf:{kind}:{claimed.export_id}"
     sequence = next_notification_sequence(conn, claimed.org_id, claimed.requested_by)
     conn.execute(insert(notifications).values(
@@ -225,7 +228,7 @@ def _fail(conn: Connection, claimed: ClaimedExport) -> None:
         status="failed", finished_at=text("now()"), lease_until=None, error_code=EXPORT_FAILED))
     append_audit(conn, org_id=claimed.org_id, actor_id=claimed.requested_by, event="org.export_failed",
                  resource_type="org", resource_id=claimed.export_id, decision="failed", reason_code=EXPORT_FAILED)
-    _notify(conn, claimed, "org.export_failed", platform_message("org.export_failed"))
+    _notify(conn, claimed, "org.export_failed")
     logger.error("bản xuất %s của %s thất bại sau %s lần", claimed.export_id, claimed.org_id, MAX_ATTEMPTS)
 
 
@@ -333,7 +336,7 @@ def finish_export(engine: Engine, claimed: ClaimedExport, *, digest: str, size: 
         append_audit(conn, org_id=claimed.org_id, actor_id=claimed.requested_by, event="org.exported",
                      resource_type="org", resource_id=claimed.export_id, decision="allow",
                      reason_code=f"rows={sum(manifest['tables'].values())};files={manifest['files']};bytes={size}")
-        _notify(conn, claimed, "org.export_ready", platform_message("org.export_ready", days=str(days)))
+        _notify(conn, claimed, "org.export_ready", days=str(days))
     return True
 
 

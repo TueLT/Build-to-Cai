@@ -24,6 +24,7 @@ import { agentStatus } from './RegistryAgentProfile';
 import { useAgentActivity } from '../../api/useAgentActivity';
 import { usePausedSinceLabel } from './pausedSince';
 import { notificationKindKey } from './NotificationBell';
+import { dateOptions } from '../../lib/locale';
 
 /**
  * Workspace "trung tâm điều hành" (khôi phục layout PR #55): công việc cần xử lý, sơ đồ agent theo
@@ -139,7 +140,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
   }, [tasks, scope, devUser]);
 
   const locale = i18n.language === 'en' ? 'en-US' : 'vi-VN';
-  const today = new Date().toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'numeric', year: 'numeric' });
+  const today = new Date().toLocaleDateString(locale, dateOptions({ weekday: 'long', day: 'numeric', month: 'numeric', year: 'numeric' }));
 
   return (
     <div className="flex h-full flex-col overflow-y-auto bg-[var(--background)] px-4 pt-6 sm:px-6">
@@ -369,6 +370,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = (props) => {
             popover={slash.menu}
             ariaLabel={t('workspace.composerLabel')}
             placeholder={t('workspace.assignPlaceholder')}
+            dictation
             placeholderHints={[t('workspace.hintSlash')]}
             leading={<span className="flex h-7 w-7 flex-none items-center justify-center text-[var(--muted-foreground)]"><MorphIcon icon={MessageSquare} size={14} /></span>}
             trailing={

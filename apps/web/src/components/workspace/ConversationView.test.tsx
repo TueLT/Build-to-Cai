@@ -181,6 +181,8 @@ describe('ConversationView — stream câu trả lời thật (Spec 021)', () =>
 
   it('07/10: delta tới trong cùng khung hình được gom, cập nhật luồng một lần ở khung hình kế tiếp', () => {
     const { pushInFrame, nextFrame, frames } = streamingView(RUNNING);
+    // Khung hình đầu sau khi gắn (mép cuộn đo ở khung hình, không đo lúc gắn): chạy trước để chỉ còn khung hình của delta.
+    nextFrame();
     pushInFrame({ seq: 0, delta: 'Ket ' }, { seq: 1, delta: 'qua ' }, { seq: 2, delta: 'tong hop' });
     // Chưa tới khung hình: chưa vẽ lại, chỉ hẹn đúng một khung hình cho cả ba delta.
     expect(draft()).toBeNull();
@@ -455,6 +457,19 @@ describe('ConversationView — hàng tin kiểu Slack (wireframe 04/10)', () => 
       expect(unread.compareDocumentPosition(screen.getByRole('article', { name: 'Tin nhắn từ Điều phối mẫu' }))
         & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       // Đã xem tới tin mới nhất.
+      expect(window.localStorage.getItem(`cai.chat.seen.${MANAGER}.conv-1`)).toBe('2');
+    } finally {
+      window.localStorage.removeItem(`cai.chat.seen.${MANAGER}.conv-1`);
+    }
+  });
+
+  it('mở thẳng (view dựng lúc hội thoại chưa về, App giữ key): vạch "Tin mới" vẫn theo chỗ đã đọc lúc hội thoại về', () => {
+    window.localStorage.setItem(`cai.chat.seen.${MANAGER}.conv-1`, '1');
+    try {
+      const { update } = view({ conversation: null, opening: true, history: [] });
+      expect(screen.queryByTestId('unread-divider')).toBeNull();
+      update({ history: [USER_MESSAGE, AGENT_MESSAGE] });
+      expect(screen.getByTestId('unread-divider')).toHaveTextContent('Tin mới');
       expect(window.localStorage.getItem(`cai.chat.seen.${MANAGER}.conv-1`)).toBe('2');
     } finally {
       window.localStorage.removeItem(`cai.chat.seen.${MANAGER}.conv-1`);
@@ -1015,6 +1030,21 @@ describe('ConversationView — file đính kèm (Spec 026)', () => {
     expect(onAttachFiles).toHaveBeenCalledTimes(2);
     fireEvent.change(screen.getByRole('combobox', { name: 'Nhập yêu cầu gửi cho agent…' }), { target: { value: 'Tính tổng' } });
     expect(screen.getByRole('button', { name: 'Gửi' })).toBeDisabled();
+  });
+
+  it('dán ảnh hoặc tệp vào ô nhập = đính kèm, ảnh chụp màn hình có tên theo giờ dán; dán chữ thì vào ô như thường (CV-2)', () => {
+    const onAttachFiles = vi.fn();
+    view({ onAttachFiles, onRemoveAttachment: vi.fn() });
+    const input = screen.getByRole('combobox', { name: 'Nhập yêu cầu gửi cho agent…' });
+    const shot = new File(['png'], 'image.png', { type: 'image/png' });
+    const sheet = new File(['a,b'], 'so-lieu.csv', { type: 'text/csv' });
+    const pasted = fireEvent.paste(input, { clipboardData: { files: [shot, sheet], getData: () => '' } });
+    expect(pasted).toBe(false);
+    const [files] = onAttachFiles.mock.calls[0] as [File[]];
+    expect(files.map((file) => file.name)).toEqual([expect.stringMatching(/^pasted-\d{8}-\d{6}\.png$/), 'so-lieu.csv']);
+    expect(files[0].type).toBe('image/png');
+    expect(fireEvent.paste(input, { clipboardData: { files: [], getData: () => 'chữ thường' } })).toBe(true);
+    expect(onAttachFiles).toHaveBeenCalledTimes(1);
   });
 });
 

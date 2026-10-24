@@ -9,7 +9,7 @@ import type { TFunction } from 'i18next';
 import type { RunActivityItem } from '../../api/client';
 
 /** Loại việc của một bước, theo lời người vận hành hiểu được (không phải tên tool). */
-export type ActionKind = 'delegate' | 'document' | 'data' | 'file' | 'calc' | 'memory' | 'skill' | 'tool';
+export type ActionKind = 'delegate' | 'document' | 'data' | 'file' | 'save' | 'calc' | 'memory' | 'skill' | 'tool';
 
 /** Tool có sẵn của platform (`backend/harness/runtime/activity.py`); tool connector (MCP) là đọc dữ liệu. */
 const BUILT_IN: Record<string, ActionKind> = {
@@ -18,7 +18,9 @@ const BUILT_IN: Record<string, ActionKind> = {
   metrics_query: 'data',
   files_list: 'file',
   files_read: 'file',
-  files_save: 'file',
+  // Spec 140 §8b: lưu file (và artifact) là "lưu tệp", không phải "đọc tệp".
+  files_save: 'save',
+  artifact_render: 'save',
   memory: 'memory',
   sandbox_run: 'calc',
   // Spec 062 (D24): đọc thân skill của agent.
@@ -61,6 +63,7 @@ export interface ActionTally {
   document: number;
   data: number;
   file: number;
+  save: number;
   calc: number;
   memory: number;
   skill: number;
@@ -72,7 +75,7 @@ export interface ActionTally {
 }
 
 export function emptyTally(): ActionTally {
-  return { delegations: 0, delegatedTo: [], document: 0, data: 0, file: 0, calc: 0, memory: 0, skill: 0, tool: 0, proposals: 0,
+  return { delegations: 0, delegatedTo: [], document: 0, data: 0, file: 0, save: 0, calc: 0, memory: 0, skill: 0, tool: 0, proposals: 0,
     asked: [] };
 }
 
@@ -96,14 +99,14 @@ export function tallyActions(items: RunActivityItem[]): ActionTally {
   return tally;
 }
 
-/** Các vế của câu tóm tắt, theo thứ tự cố định: giao việc, tra tài liệu, đọc dữ liệu, đọc tệp, chạy phép tính, ghi
+/** Các vế của câu tóm tắt, theo thứ tự cố định: giao việc, tra tài liệu, đọc dữ liệu, đọc tệp, lưu tệp, chạy phép tính, ghi
  * nhớ, công cụ khác, hỏi người, đề xuất. `name`: tên hiển thị của agent/người. */
 export function tallyParts(tally: ActionTally, t: TFunction, name: (ref: string) => string): string[] {
   const parts: string[] = [];
   if (tally.delegations) {
     parts.push(t('turn.delegate', { count: tally.delegations, names: tally.delegatedTo.map(name).join(', ') }));
   }
-  for (const kind of ['document', 'data', 'file', 'calc', 'memory', 'skill', 'tool'] as const) {
+  for (const kind of ['document', 'data', 'file', 'save', 'calc', 'memory', 'skill', 'tool'] as const) {
     if (tally[kind]) parts.push(t(`turn.${kind}`, { count: tally[kind] }));
   }
   if (tally.asked.length) parts.push(t('turn.ask', { names: tally.asked.map(name).join(', ') }));

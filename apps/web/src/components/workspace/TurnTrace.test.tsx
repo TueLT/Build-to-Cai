@@ -4,7 +4,7 @@ import type { AgentThreadSummary, RunActivityItem } from '../../api/client';
 import { jsonResponse, stubFetch } from '../../test/apiStub';
 import { WithDirectory } from '../../test/fixtures';
 import { ResultLine, TraceGroup, traceCalls, traceLabel } from './TurnTrace';
-import { isRawToolLabel } from './turnSummary';
+import { doneSummary, isRawToolLabel, tallyActions } from './turnSummary';
 import { itemActivity } from './liveStatus';
 import i18n from '../../i18n';
 
@@ -170,5 +170,19 @@ describe('nhãn tool connector (F4 12/10/2026)', () => {
     expect(line).not.toHaveTextContent('raw__geo');
     fireEvent.click(line.closest('button')!);
     expect(screen.getByTestId('trace-args')).toHaveTextContent('raw__geo!A1:H13');
+  });
+});
+
+describe('lưu tệp (Spec 140 §8b)', () => {
+  it('files_save và artifact_render đếm là "lưu tệp", không phải "đọc tệp"', () => {
+    const t = i18n.getFixedT('vi');
+    const tally = tallyActions([
+      step('a', 1, { kind: 'tool_call', tool_id: 'files_read' }),
+      step('b', 2, { kind: 'tool_call', tool_id: 'files_save' }),
+      step('c', 3, { kind: 'tool_call', tool_id: 'files_save' }),
+      step('d', 4, { kind: 'tool_call', tool_id: 'artifact_render' }),
+    ]);
+    expect([tally.file, tally.save, tally.data]).toEqual([1, 3, 0]);
+    expect(doneSummary(tally, t, (ref) => ref)).toBe('Đã đọc 1 tệp · lưu 3 tệp');
   });
 });

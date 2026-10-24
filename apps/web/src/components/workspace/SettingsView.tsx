@@ -89,13 +89,6 @@ function parseCount(text: string): number | null {
   return trimmed === '' ? null : Number(trimmed);
 }
 
-/** Mục "Cài đặt" chỉ hiện khi API cho phép: thử GET /settings/model, 403 thì ẩn. `null` = probe chưa trả về. */
-export function useModelSettingsAccess(devUser: string): boolean | null {
-  const probe = useApiResource((signal) => getModelSettings({ devUser, signal }).then(() => true), [devUser]);
-  if (probe.data === true) return true;
-  return probe.loading ? null : false;
-}
-
 export function ModelSettingsPanel({ devUser }: { devUser: string }) {
   const { t } = useTranslation();
   const settings = useApiResource((signal) => getModelSettings({ devUser, signal }), [devUser], undefined, `settings:model:${devUser}`);

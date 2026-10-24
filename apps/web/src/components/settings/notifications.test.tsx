@@ -135,6 +135,26 @@ describe('PreferencesSettings — ngôn ngữ lưu vào tài khoản (Spec 140 D
   });
 });
 
+describe('PreferencesSettings — múi giờ lưu vào tài khoản (Spec 140 §8c)', () => {
+  it('chọn Asia/Tokyo thì PUT timezone; "Theo trình duyệt" gửi chuỗi rỗng', async () => {
+    const stub = preferencesStub();
+    render(<WithPreferences><PreferencesSettings /></WithPreferences>);
+    const select = await screen.findByRole('combobox', { name: 'Múi giờ' });
+    await waitFor(() => expect(select).not.toBeDisabled());
+    expect(select).toHaveValue('');
+    expect(screen.getByRole('option', { name: /^Theo trình duyệt \(/ })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /^Asia\/Tokyo \(UTC\+9\)$/ })).toBeInTheDocument();
+    fireEvent.change(select, { target: { value: 'Asia/Tokyo' } });
+    await waitFor(() => expect(stub.calls.find((call) => call.method === 'PUT')?.body)
+      .toEqual({ expected_version: 4, timezone: 'Asia/Tokyo' }));
+    await waitFor(() => expect(select).toHaveValue('Asia/Tokyo'));
+    expect(screen.getByTestId('time-zone-now')).toHaveTextContent('(UTC+9)');
+    fireEvent.change(select, { target: { value: '' } });
+    await waitFor(() => expect(stub.calls.filter((call) => call.method === 'PUT').at(-1)?.body)
+      .toEqual({ expected_version: 5, timezone: '' }));
+  });
+});
+
 describe('BrowserNotifier (Spec 140 D9)', () => {
   function streamWith(listeners: Set<NotificationListener>): WorkspaceStream {
     return {

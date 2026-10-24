@@ -93,9 +93,10 @@ export function ActivityPanel({ devUser, agentId, onOpenConversation, onOpenRout
         <button type="button" className="btn primary text-xs" disabled={busy !== null} onClick={() => stop(item)}>{t('activityView.stopYes')}</button>
         <button type="button" className="btn ghost text-xs" onClick={() => setConfirming(null)}>{t('activityView.stopNo')}</button>
       </div> : <div className="flex flex-wrap gap-2">
-        <button type="button" className="btn ghost text-xs" onClick={() => onOpenConversation(item.conversation_id)}
+        {/* Nút có viền (polish bước 8): nút ghost trên trang danh sách trông như chữ thường và lệch lề với dòng chữ trên. */}
+        <button type="button" className="btn !h-7 text-xs" onClick={() => onOpenConversation(item.conversation_id)}
           aria-label={t('activityView.openLabel', { title })}>{t('activityView.open')}</button>
-        {item.stop && <button type="button" className="btn ghost text-xs" disabled={busy !== null}
+        {item.stop && <button type="button" className="btn !h-7 text-xs" disabled={busy !== null}
           onClick={() => setConfirming(item.request_id)} aria-label={t('activityView.stopLabel', { title })}>{t('activityView.stop')}</button>}
       </div>}
     </li>;
@@ -109,11 +110,11 @@ export function ActivityPanel({ devUser, agentId, onOpenConversation, onOpenRout
     </p>
     {routine.next_scheduled_at && <p>{t('activityView.nextRun', { time: timeText(routine.next_scheduled_at) })}</p>}
     <div className="flex flex-wrap gap-2">
-      {routine.conversation_id && <button type="button" className="btn ghost text-xs" onClick={() => onOpenConversation(routine.conversation_id!)}
+      {routine.conversation_id && <button type="button" className="btn !h-7 text-xs" onClick={() => onOpenConversation(routine.conversation_id!)}
         aria-label={t('activityView.openLabel', { title: routine.task_content })}>{t('activityView.open')}</button>}
-      <button type="button" className="btn ghost text-xs" disabled={busy !== null} onClick={() => pauseSchedule(routine)}
+      <button type="button" className="btn !h-7 text-xs" disabled={busy !== null} onClick={() => pauseSchedule(routine)}
         aria-label={t('activityView.pauseScheduleLabel', { title: routine.task_content })}>{t('activityView.pauseSchedule')}</button>
-      {onOpenRoutines && <button type="button" className="btn ghost text-xs" onClick={onOpenRoutines}>{t('activityView.editSchedule')}</button>}
+      {onOpenRoutines && <button type="button" className="btn !h-7 text-xs" onClick={onOpenRoutines}>{t('activityView.editSchedule')}</button>}
     </div>
   </li>;
 

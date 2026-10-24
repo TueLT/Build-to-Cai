@@ -3,10 +3,22 @@
 Kết quả run chỉ mang key (`effect: applied | not_applied`, `reason`); văn bản lấy ở đây để core
 không hardcode câu chữ của một kịch bản. Template có thể override theo key ở phase sau
 (`overrides`); key lạ là lỗi lập trình nên raise KeyError.
+
+Ngôn ngữ (Spec 140 §8e, E2): chữ người đọc theo ngôn ngữ tài khoản của người đọc. `reading_in(locale)` đặt ngôn ngữ cho
+một khối việc (lượt worker của một requester); `platform_message(..., locale=...)` chọn riêng cho một người nhận (thông
+báo). Key có bản tiếng Anh ở `PLATFORM_MESSAGES_EN`; key chỉ model đọc giữ tiếng Việt cho mọi người.
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
+
+from harness.runtime.messages_en import PLATFORM_MESSAGES_EN
+
+LOCALES = ("vi", "en")
+DEFAULT_LOCALE = "vi"
+_reader_locale: ContextVar[str] = ContextVar("cai_reader_locale", default=DEFAULT_LOCALE)
 
 PLATFORM_MESSAGES: dict[str, str] = {
     "effect.applied": "Đã chuyển việc và gửi thông báo cho người nhận.",
@@ -68,6 +80,7 @@ PLATFORM_MESSAGES: dict[str, str] = {
     "human_task.cancelled": "Requester đã hủy việc này; người nhận không cần gửi kết quả.",
     "human_task.parent_ended": "Run giao việc này đã dừng ({status}); người nhận không cần gửi kết quả.",
     "human_task.not_approved": "Người duyệt không đồng ý giao việc này; task không được tạo.",
+    "human_task.reason": "Lý do: {reason}",
     "human_task.approval_title": "Giao việc cho {assignee}",
     # Spec 085: lượt platform mở khi người nhận gửi kết quả cho task do effect tạo. Câu mở lượt không chép lời người nhận;
     # khối ngữ cảnh mang kết quả dưới dạng dữ liệu.
@@ -503,8 +516,31 @@ PLATFORM_MESSAGES: dict[str, str] = {
 }
 
 
-def platform_message(key: str, overrides: Mapping[str, str] | None = None, **params: str) -> str:
-    template = (overrides or {}).get(key) or PLATFORM_MESSAGES[key]
+def normalize_locale(locale: str | None) -> str:
+    return locale if locale in LOCALES else DEFAULT_LOCALE
+
+
+@contextmanager
+def reading_in(locale: str | None) -> Iterator[None]:
+    """Khối việc mà chữ platform viết cho một người đọc có ngôn ngữ `locale` (None/lạ = tiếng Việt)."""
+    token = _reader_locale.set(normalize_locale(locale))
+    try:
+        yield
+    finally:
+        _reader_locale.reset(token)
+
+
+def reader_locale() -> str:
+    return _reader_locale.get()
+
+
+def platform_message(key: str, overrides: Mapping[str, str] | None = None, *, locale: str | None = None,
+                     **params: str) -> str:
+    # Override của Template thắng (viết theo ngôn ngữ của Template); không có bản tiếng Anh thì dùng tiếng Việt.
+    template = (overrides or {}).get(key)
+    if not template:
+        english = normalize_locale(locale) == "en" if locale else _reader_locale.get() == "en"
+        template = (PLATFORM_MESSAGES_EN.get(key) if english else None) or PLATFORM_MESSAGES[key]
     return template.format(**params) if params else template
 
 

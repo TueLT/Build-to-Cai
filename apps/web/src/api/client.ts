@@ -89,10 +89,14 @@ let currentOrg: string | null = null;
 export function setCurrentOrg(org: string | null): void {
   currentOrg = org;
 }
-/** Header danh tính cho mọi request (fetch, XHR, SSE): `X-Dev-User` (người mẫu) và `X-CAI-Org` (org đang chọn, nếu có). */
-export function identityHeaders(devUser: string | undefined): Record<string, string> {
+export function currentOrgId(): string | null {
+  return currentOrg;
+}
+/** Header danh tính cho mọi request (fetch, XHR, SSE): `X-Dev-User` (người mẫu) và `X-CAI-Org` (org đang chọn, hay `org`
+ * của riêng request đó, nếu có). */
+export function identityHeaders(devUser: string | undefined, org: string | null = currentOrg): Record<string, string> {
   const headers: Record<string, string> = currentAuthMethod === 'google' || !devUser ? {} : { [DEV_USER_HEADER]: devUser };
-  if (currentOrg) headers[ORG_HEADER] = currentOrg;
+  if (org) headers[ORG_HEADER] = org;
   return headers;
 }
 
@@ -232,6 +236,29 @@ export interface CallOptions {
   /** Principal id của người đang dùng; chỉ thành header X-Dev-User khi đăng nhập bằng người mẫu (`identityHeaders`). */
   devUser: string;
   signal?: AbortSignal;
+  /** GET cần để vẽ hội thoại (nội dung, danh sách hội thoại, danh bạ): không chờ `holdOtherReads`. */
+  first?: boolean;
+  /** Org của riêng request này (`null`: org gốc); không có thì theo org đang chọn (`setCurrentOrg`). Dùng khi đọc trước
+   * lúc tải trang, trước khi `App` chọn org (`api/boot.ts`). */
+  org?: string | null;
+}
+
+/* Mở thẳng một hội thoại (F5, deep link): nội dung hội thoại đọc trước, các GET khác lúc vào app (thanh bên, thông báo,
+   quyền…) chờ lượt đọc đó xong, tối đa HOLD_MAX_MS. Trình duyệt chỉ mở 6 kết nối HTTP/1.1 tới một máy chủ (SSE giữ một)
+   và máy chủ xử lý gần như lần lượt, nên mười mấy GET lúc vào app đẩy nội dung hội thoại ra sau ~0,5 s (Spec 140 D16). */
+const HOLD_MAX_MS = 2_500;
+let held: Promise<void> | null = null;
+let heldUntil: Promise<unknown> | null = null;
+
+export function holdOtherReads(until: Promise<unknown>): void {
+  // Cùng một lượt đọc (đọc trước lúc tải trang rồi `App` gọi lại khi chọn org): giữ hạn chờ đã tính từ lần đầu.
+  if (held && heldUntil === until) return;
+  heldUntil = until;
+  const gate: Promise<void> = Promise.race([
+    until.then(() => undefined, () => undefined),
+    new Promise<void>((resolve) => { setTimeout(resolve, HOLD_MAX_MS); }),
+  ]).then(() => { if (held === gate) held = null; });
+  held = gate;
 }
 
 interface RequestOptions extends CallOptions {
@@ -270,7 +297,7 @@ async function request<T>(path: string, options: RequestOptions): Promise<T> {
   const method = options.method ?? 'GET';
   const headers: Record<string, string> = {
     Accept: 'application/json',
-    ...identityHeaders(options.devUser),
+    ...identityHeaders(options.devUser, options.org),
   };
   if (method !== 'GET') {
     headers['Content-Type'] = 'application/json';
@@ -278,6 +305,7 @@ async function request<T>(path: string, options: RequestOptions): Promise<T> {
     headers[IDEMPOTENCY_KEY_HEADER] = newIdempotencyKey();
   }
 
+  if (held && method === 'GET' && !options.first) await held;
   let response: Response;
   try {
     response = await fetch(buildUrl(path, options.query), {
@@ -627,6 +655,12 @@ export function listConversationFiles(conversationId: string, options: CallOptio
   return request(`/conversations/${encodeURIComponent(conversationId)}/files`, options);
 }
 
+/** Spec 140 §8b (CV-12): phần xem trước của file (bảng: cột + dòng đầu; chữ/tài liệu: ký tự đầu), quyền như tải về. */
+export type FilePreviewView = Schemas['FilePreviewView'];
+export function getFilePreview(fileId: string, options: CallOptions): Promise<FilePreviewView> {
+  return request(`/files/${encodeURIComponent(fileId)}/preview`, options);
+}
+
 export function deleteConversationFile(fileId: string, options: CallOptions): Promise<ConversationFileView> {
   return request(`/files/${encodeURIComponent(fileId)}`, { ...options, method: 'DELETE' });
 }
@@ -722,17 +756,32 @@ export function deleteRoutineWebhook(id: string, options: CallOptions): Promise<
 
 /** Load từng child bằng route có kiểm quyền; không suy ra dữ liệu từ parent.
  * `settled`: run đã kết thúc đọc được ở lần trước trong cùng phiên xem hội thoại (trạng thái cuối không đổi nữa) — dùng
- * lại, không GET lại; vẫn đi tiếp xuống `child_refs` của nó (child chưa kết thúc vẫn được đọc). */
+ * lại, không GET lại; vẫn đi tiếp xuống `child_refs` của nó (child chưa kết thúc vẫn được đọc).
+ * `hintIds`: run con đoán trước (vd `child_run_id` của trao đổi giữa agent), đọc cùng lượt với run gốc thay vì chờ
+ * `child_refs` của cha (Spec 140 D16). Chỉ giữ run thuộc cây của run gốc; đọc gợi ý lỗi thì đọc lại như child thường. */
 export async function loadRunTree(rootIds: string[], options: CallOptions,
-  settled?: ReadonlyMap<string, RunView>): Promise<RunView[]> {
+  settled?: ReadonlyMap<string, RunView>, hintIds: readonly string[] = []): Promise<RunView[]> {
   const runs = new Map<string, RunView>();
-  let pending = [...new Set(rootIds)];
+  const hinted = new Set(hintIds.filter(id => !rootIds.includes(id)));
+  let pending = [...new Set([...rootIds, ...hinted])];
   while (pending.length) {
-    const batch = await Promise.all(pending.map(id => settled?.get(id) ?? getRun(id, options)));
-    for (const run of batch) runs.set(run.run_id, run);
-    pending = [...new Set(batch.flatMap(run => run.child_refs))].filter(id => !runs.has(id));
+    const batch = await Promise.all(pending.map(id => settled?.get(id) ?? (hinted.has(id)
+      ? getRun(id, options).catch((cause: unknown) => { if (options.signal?.aborted) throw cause; return null; })
+      : getRun(id, options))));
+    hinted.clear();
+    for (const run of batch) if (run) runs.set(run.run_id, run);
+    pending = [...new Set(batch.flatMap(run => run?.child_refs ?? []))].filter(id => !runs.has(id));
   }
-  return [...runs.values()];
+  if (!hintIds.length) return [...runs.values()];
+  const tree = new Set<string>();
+  const stack = [...rootIds];
+  for (let id = stack.pop(); id !== undefined; id = stack.pop()) {
+    const run = runs.get(id);
+    if (!run || tree.has(id)) continue;
+    tree.add(id);
+    stack.push(...run.child_refs);
+  }
+  return [...runs.values()].filter(run => tree.has(run.run_id));
 }
 
 // --- Nội dung bàn giao và evidence theo quyền hiện hành ---
@@ -827,6 +876,10 @@ export type HiddenAgentsView = Schemas['HiddenAgentsView'];
 export const getHiddenAgents = (options: CallOptions) => request<HiddenAgentsView>('/hidden-agents', options);
 export const saveHiddenAgents = (agentIds: string[], options: CallOptions) =>
   request<HiddenAgentsView>('/hidden-agents', { ...options, method: 'PUT', body: { agent_ids: agentIds } });
+
+// Mục dùng được của chính người dùng (Spec 140 PR 8b): một lần đọc thay các lần gọi thử 403 khi mở app.
+export type AccessView = Schemas['AccessView'];
+export const getAccess = (options: CallOptions) => request<AccessView>('/me/access', options);
 
 // --- Memory bền của agent (F16): kho /memories theo (org, agent); cần memory.read/memory.write ---
 export type AgentMemoryPage = Schemas['MemoryPage'];

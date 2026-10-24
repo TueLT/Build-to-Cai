@@ -44,6 +44,7 @@ from task_services.model_settings import ModelSettingsServices
 from task_services.provider_keys import ProviderKeyServices
 from task_services.usage import UsageServices
 from task_services.agent_pins import AgentPinServices
+from task_services.access import AccessServices
 from task_services.agent_sidebar_hidden import AgentSidebarHiddenServices
 from task_services.user_preferences import UserPreferenceServices
 from task_services.activity import ActivityServices
@@ -96,7 +97,7 @@ from api.schemas.configuration import (
     AgentCreationOptions, AgentLifecycleReceipt, CreateAgentCommand, SetAgentStatusCommand,
     ModelSettingsRevisionPage, ModelSettingsView, UpdateModelSettingsCommand,
     ProviderKeysView, SaveProviderKeyCommand, UsageReportView,
-    AgentPinsView, UpdateAgentPinsCommand, HiddenAgentsView, UpdateHiddenAgentsCommand,
+    AgentPinsView, UpdateAgentPinsCommand, HiddenAgentsView, UpdateHiddenAgentsCommand, AccessView,
     ActivityView,
     AgentActivityView,
     MemoryDeletedReceipt, MemoryFileContent, MemoryPage, MemoryWriteCommand,
@@ -110,6 +111,7 @@ from api.schemas.views import (
     AgentThreadView,
     ApprovalView,
     ConversationFilePage,
+    FilePreviewView,
     ConversationFileView,
     ConversationPage,
     DebateView,
@@ -638,6 +640,18 @@ def download_file(
         "Cache-Control": "private, no-store",
         "Content-Security-Policy": "default-src 'none'; sandbox",
     })
+
+
+@router.get(
+    "/files/{file_id}/preview",
+    response_model=FilePreviewView,
+    responses={**_READ_ERRORS, 410: _ERROR, 503: _ERROR},
+    tags=["files"],
+)
+def preview_file(file_id: OpaqueId, caller: Caller, services: Services) -> FilePreviewView:
+    """Xem trước file (Spec 140 §8b, CV-12): bảng (cột + dòng đầu), chữ/tài liệu (ký tự đầu); ảnh/HTML web tự hiện.
+    Quyền như tải về; file đã xóa → 410 `file_deleted`."""
+    return FilePreviewView.model_validate(FileServices(services).preview(caller, file_id))
 
 
 @router.delete(
@@ -1190,6 +1204,13 @@ def update_hidden_agents(body: UpdateHiddenAgentsCommand, idempotency_key: Idemp
     return HiddenAgentsView.model_validate(AgentSidebarHiddenServices(services).save(caller, body.agent_ids))
 
 
+@router.get("/me/access", response_model=AccessView, responses=_READ_ERRORS, tags=["preferences"])
+def get_my_access(caller: Caller, services: Services) -> AccessView:
+    """Mục nào của app viewer dùng được (Spec 140 PR 8b), thay các lần gọi thử 403 khi mở app. Mỗi cờ chạy đúng kiểm quyền
+    (có audit) của route tương ứng; cờ chỉ để ẩn/hiện, route vẫn tự kiểm quyền."""
+    return AccessView.model_validate(AccessServices(services).get(caller))
+
+
 # --- Preference của người dùng (Spec 054 §1) ---
 
 
@@ -1203,12 +1224,13 @@ def get_user_preferences(caller: Caller, services: Services) -> UserPreferencesV
 @router.put("/me/preferences", response_model=UserPreferencesView, responses=_MUTATION_ERRORS, tags=["preferences"])
 def update_user_preferences(body: UpdateUserPreferencesCommand, idempotency_key: IdempotencyKey, caller: Caller,
                             services: Services) -> UserPreferencesView:
-    """Đặt preference của chính mình (`preference.write`): chế độ duyệt, lúc rảnh/bận, ngôn ngữ, thông báo (Spec 140 §5);
+    """Đặt preference của chính mình (`preference.write`): chế độ duyệt, lúc rảnh/bận, ngôn ngữ, thông báo (Spec 140 §5),
+    múi giờ (Spec 140 §8c);
     lệch `expected_version` → 409; audit `preference.updated`. Chế độ duyệt áp cho request kế tiếp."""
     return UserPreferencesView.model_validate(UserPreferenceServices(services).save(
         caller, approval_mode=body.approval_mode, expected_version=body.expected_version,
         idempotency_key=idempotency_key, calendar_freebusy_shared=body.calendar_freebusy_shared, locale=body.locale,
-        notification_preferences=None if body.notification_preferences is None
+        timezone=body.timezone, notification_preferences=None if body.notification_preferences is None
         else body.notification_preferences.model_dump()))
 
 
