@@ -595,7 +595,8 @@ const SidebarView: React.FC<SidebarProps> = ({
             aria-keyshortcuts={isMacPlatform() ? 'Meta+K' : 'Control+K'}>
             <span><MorphIcon icon={Search} size={16} /></span>
             <span className="rail-label flex-1 text-left">{t('nav.search')}</span>
-            <kbd aria-hidden className="rail-label rounded border border-[var(--border)] px-1.5 text-[11px] font-sans text-[var(--muted-foreground)]">
+            {/* Màn hình cảm ứng (điện thoại, tablet) không có phím tắt: không hiện gợi ý. */}
+            <kbd aria-hidden className="rail-label rounded border border-[var(--border)] px-1.5 text-[11px] font-sans text-[var(--muted-foreground)] [@media(pointer:coarse)]:hidden">
               {modKeyLabel()} K
             </kbd>
           </button>

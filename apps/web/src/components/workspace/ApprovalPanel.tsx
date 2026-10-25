@@ -190,8 +190,10 @@ function ToolEffectDetails({ tool, args }: { tool: ToolEffect; args: Record<stri
             <tbody>
               {entries.map(([name, value]) => (
                 <tr key={name} className="border-t border-[var(--border)]">
-                  <th scope="row" className="py-1 pr-3 text-left font-medium mono break-all">{name}</th>
-                  <td className="py-1 mono break-all">{JSON.stringify(value)}</td>
+                  {/* Tên đối số giữ nguyên một dòng (break-all ở cả hai cột làm bảng chia tên từng chữ trên điện thoại);
+                      giá trị xuống dòng ở khoảng trắng, chỉ cắt giữa chữ khi một chữ dài hơn cả cột (URL, id). */}
+                  <th scope="row" className="whitespace-nowrap py-1 pr-3 text-left align-top font-medium mono">{name}</th>
+                  <td className="py-1 mono [overflow-wrap:anywhere]">{JSON.stringify(value)}</td>
                 </tr>
               ))}
             </tbody>
@@ -285,7 +287,7 @@ function ToolWritePreview({ preview }: { preview: ToolWritePreviewData }) {
                   {change.cell}
                   {kindLabel(change.kind) && <span className="ml-1 text-[var(--muted-foreground)]">({kindLabel(change.kind)})</span>}
                 </th>
-                <td className="py-1 pr-2 break-all">
+                <td className="py-1 pr-2 [overflow-wrap:anywhere]">
                   <span className="line-through decoration-[var(--red)]/60">{change.before}</span>
                   {change.before_formula && (
                     <div className="text-[var(--amber)]">
@@ -293,7 +295,7 @@ function ToolWritePreview({ preview }: { preview: ToolWritePreviewData }) {
                     </div>
                   )}
                 </td>
-                <td className="py-1 break-all">
+                <td className="py-1 [overflow-wrap:anywhere]">
                   {change.after}
                   {change.value_after && (
                     <div className="text-[var(--muted-foreground)]">

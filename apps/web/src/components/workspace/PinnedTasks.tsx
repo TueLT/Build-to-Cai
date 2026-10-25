@@ -183,10 +183,11 @@ function PinnedTaskCard({ task, runs, viewer, onSelect, extras }: {
           <AgentAvatarBox agentRef={task.request.target_agent_id} size={16} />
           <span className="min-w-0 flex-1 truncate text-[var(--foreground)]">{title}</span>
           <span aria-hidden="true" className="text-[var(--muted-foreground)]">·</span>
-          <span data-testid="pinned-task-status" className={`flex flex-none items-center gap-1 ${TONE[task.state]}`}>
-            {task.state === 'asking' && <MorphIcon icon={CircleHelp} size={12} />}
-            {task.state === 'done' && <MorphIcon icon={Check} size={12} />}
-            {status}
+          {/* Hẹp (điện thoại, tiếng Anh): tên việc co hết rồi trạng thái mới co, không tràn xuống dưới nút việc. */}
+          <span data-testid="pinned-task-status" className={`flex min-w-0 items-center gap-1 ${TONE[task.state]}`}>
+            {task.state === 'asking' && <MorphIcon icon={CircleHelp} size={12} className="flex-none" />}
+            {task.state === 'done' && <MorphIcon icon={Check} size={12} className="flex-none" />}
+            <span className="truncate">{status}</span>
           </span>
           {duration && task.state !== 'queued' && (
             <span className="flex-none text-[var(--muted-foreground)]">· {duration}</span>
