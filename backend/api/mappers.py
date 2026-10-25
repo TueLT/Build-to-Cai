@@ -325,7 +325,7 @@ _APPROVAL_KINDS = {"assignment.human_task": "assignment", "step.approval": "step
 
 
 _COMPUTER_STEP_FIELDS = ("kind", "action_id", "session_id", "tool", "member", "url", "title", "domain", "origin",
-                         "target_name", "reason", "reason_detail", "handoff_kind", "description")
+                         "target_name", "reason", "reason_detail", "handoff_kind", "description", "device_id")
 
 
 def _computer_step(data: Any) -> ComputerStepView | None:
@@ -376,6 +376,10 @@ def approval_view(row: dict[str, Any]) -> ApprovalView:
         task_effect=row.get("task_effect"),
         auto_review=_auto_review(row.get("auto_review")),
         template_update=_template_update(row),
+        rule_offer=row.get("rule_offer"),
+        rule_offer_blocked=row.get("rule_offer_blocked"),
+        editable_fields=row.get("editable_fields") or [],
+        edited=row.get("edited"),
     )
 
 
@@ -392,7 +396,7 @@ def _template_update(row: dict[str, Any]) -> dict[str, Any] | None:
 
 def _auto_review(raw: Any) -> dict[str, Any] | None:
     """`proposals.auto_review` (Spec 054 §7) → view; chỉ verdict + lý do (model/hành động không ra API)."""
-    if not isinstance(raw, dict) or raw.get("verdict") not in {"approve", "block", "none", "limit"}:
+    if not isinstance(raw, dict) or raw.get("verdict") not in {"approve", "block", "none", "limit", "ask"}:
         return None
     return {"verdict": raw["verdict"], "reason": str(raw.get("reason") or "")}
 

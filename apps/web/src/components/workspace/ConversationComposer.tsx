@@ -8,6 +8,7 @@ import { useTypingPeers, useTypingReporter } from '../../api/useTyping';
 import { ChatComposer } from '../common/ChatComposer';
 import { MorphIcon } from '../common/MorphIcon';
 import { ApprovalModeChip } from './ApprovalModeChip';
+import { ComputerDeviceChip } from './computer/ComputerDeviceChip';
 import { ComposerAttachmentChips, ConversationFilesPanel, useFileDrop } from './FileAttachments';
 import { useRefDisplay } from './identityDisplay';
 import { useMentionPicker } from './MentionPicker';
@@ -271,6 +272,8 @@ export const ConversationComposer = forwardRef<ConversationComposerHandle, Conve
         )}
         trailing={
           <>
+            {/* Spec 173 §5: máy cloud hay máy của chính người dùng cho trình duyệt của agent (khi đã ghép máy). */}
+            <ComputerDeviceChip conversationId={conversationId} devUser={viewerId} />
             {/* Spec 054 §1: chế độ duyệt của người dùng, áp cho yêu cầu kế tiếp. */}
             <ApprovalModeChip />
             {/* Việc của viewer đang chạy và ô nhập trống: nút gửi thành nút Dừng (cùng việc với Esc — tạm dừng sau bước

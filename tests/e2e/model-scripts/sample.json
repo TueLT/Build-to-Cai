@@ -16,6 +16,28 @@
     },
     {
       "agent": "sample-orchestrator",
+      "objective_contains": "RULE-E2E-REPEAT",
+      "when": ["child_results"],
+      "outcome": {
+        "outcome_kind": "human_request",
+        "wait_reason": "approval",
+        "report": {"observations": [], "limitations": ["Dữ liệu tổng hợp cho E2E."], "source_refs": "$metric_source_ids"},
+        "proposal": {
+          "action": "assign_task",
+          "recipient_ref": "$effect_candidate",
+          "payload": {
+            "title": "Rà soát lại đơn xuất trễ kho-a (E2E quy tắc)",
+            "summary": "Kiểm tra lại các đơn xuất trễ ở kho-a.",
+            "observations": [],
+            "requested_followup": "Kiểm tra lại tại kho-a",
+            "source_refs": "$metric_source_ids",
+            "fields": {"due_date": "2026-09-30"}
+          }
+        }
+      }
+    },
+    {
+      "agent": "sample-orchestrator",
       "when": ["child_results"],
       "outcome": {
         "outcome_kind": "human_request",

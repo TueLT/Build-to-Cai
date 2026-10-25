@@ -1717,3 +1717,85 @@ export const saveComputerPolicy = (body: NetworkPolicyCommand, options: CallOpti
 /** Admin đặt lại máy tính của một agent: một người (`principal_id`) hoặc mọi người dùng agent đó trong org. */
 export const adminResetComputer = (body: Schemas['AdminResetCommand'], options: CallOptions) =>
   request<ResetReceipt>(`${COMPUTER}/admin/reset`, { ...options, method: 'POST', body });
+
+// --- Máy của chính người dùng (Spec 173): helper `cai-helper` chạy trình duyệt của agent trên máy người ---
+
+export type ComputerDeviceView = Schemas['ComputerDeviceView'];
+export type DevicePairingView = Schemas['DevicePairingView'];
+export type DeviceSiteView = Schemas['DeviceSiteView'];
+export type ConversationDeviceView = Schemas['ConversationDeviceView'];
+const computerDevice = (deviceId: string) => `${COMPUTER}/devices/${encodeURIComponent(deviceId)}`;
+
+/** Máy đã ghép của chính mình (`mine`) hoặc của cả org (`org`, admin; 403 với người khác). */
+export const listComputerDevices = (options: CallOptions & { scope?: 'mine' | 'org' }) =>
+  request<Schemas['ComputerDevicesView']>(`${COMPUTER}/devices`, { ...options, query: { scope: options.scope } });
+
+/** Mã ghép một lần (10 phút) cho `cai-helper pair`; mã cũ chưa dùng của mình bị huỷ. */
+export const createComputerDevicePairing = (options: CallOptions) =>
+  request<DevicePairingView>(`${COMPUTER}/devices/pairings`, { ...options, method: 'POST', body: {} });
+
+export const renameComputerDevice = (deviceId: string, name: string, options: CallOptions) =>
+  request<ComputerDeviceView>(computerDevice(deviceId), { ...options, method: 'PATCH', body: { name } });
+
+/** Ngắt máy: helper bị đóng kết nối và xoá token cùng hồ sơ trình duyệt trên máy đó. */
+export const revokeComputerDevice = (deviceId: string, options: CallOptions) =>
+  request<Schemas['DeviceRevokedReceipt']>(computerDevice(deviceId), { ...options, method: 'DELETE' });
+
+export const listComputerDeviceSites = (deviceId: string, options: CallOptions) =>
+  request<Schemas['DeviceSitesView']>(`${computerDevice(deviceId)}/sites`, options);
+
+/** "Luôn cho phép site này trên máy này" (ô trên thẻ duyệt `device_site`). */
+export const addComputerDeviceSite = (deviceId: string, site: string, options: CallOptions) =>
+  request<Schemas['DeviceSiteReceipt']>(`${computerDevice(deviceId)}/sites`, { ...options, method: 'POST', body: { site } });
+
+export const removeComputerDeviceSite = (deviceId: string, site: string, options: CallOptions) =>
+  request<Schemas['DeviceSiteReceipt']>(`${computerDevice(deviceId)}/sites/${encodeURIComponent(site)}`,
+    { ...options, method: 'DELETE' });
+
+/** Máy agent dùng cho trình duyệt trong hội thoại (`device` null = máy cloud) và các máy của mình để chọn. */
+export const getConversationComputerDevice = (conversationId: string, options: CallOptions) =>
+  request<ConversationDeviceView>(`${COMPUTER}/conversations/${encodeURIComponent(conversationId)}/device`, options);
+
+/** Chọn máy của mình (`deviceId`) hoặc máy cloud (`null`) cho hội thoại; phiên mới của agent theo lựa chọn. */
+export const selectConversationComputerDevice = (conversationId: string, deviceId: string | null, options: CallOptions) =>
+  request<ConversationDeviceView>(`${COMPUTER}/conversations/${encodeURIComponent(conversationId)}/device`,
+    { ...options, method: 'PUT', body: { device_id: deviceId } });
+
+/** `cai-helper.pyz` (zipapp Python 3.12+) để tải về máy. */
+export async function downloadComputerHelper(options: CallOptions): Promise<Blob> {
+  let response: Response;
+  try {
+    response = await fetch(buildUrl(`${COMPUTER}/helper/download`), {
+      headers: identityHeaders(options.devUser),
+      signal: options.signal,
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
+    throw new ApiError(0, { code: 'network_error', message: 'Không gọi được API.', retryable: true });
+  }
+  if (!response.ok) throw await errorFromResponse(response);
+  return response.blob();
+}
+
+// --- Quy tắc duyệt (Spec 167) ---
+
+export type ApprovalRulesView = Schemas['ApprovalRulesView'];
+export type ApprovalRuleView = Schemas['ApprovalRuleView'];
+export type ApprovalAppView = Schemas['ApprovalAppView'];
+export type ApprovalRuleBehavior = Schemas['ApprovalRuleView']['behavior'];
+export type ApprovalAppLevel = Schemas['ApprovalAppView']['level'];
+export type CreateApprovalRuleBody = Schemas['CreateApprovalRuleCommand'];
+export type RuleOfferBlocked = NonNullable<ApprovalView['rule_offer_blocked']>;
+
+export const getApprovalRules = (options: CallOptions) => request<ApprovalRulesView>('/approval-rules', options);
+/** Quy tắc của mình (`scope: own`) hoặc của tổ chức (`scope: org`, người quản trị). */
+export const createApprovalRule = (body: CreateApprovalRuleBody, options: CallOptions) =>
+  request<ApprovalRuleView>('/approval-rules', { ...options, method: 'POST', body });
+export const updateApprovalRule = (ruleId: string, body: Schemas['UpdateApprovalRuleCommand'], options: CallOptions) =>
+  request<ApprovalRuleView>(`/approval-rules/${encodeURIComponent(ruleId)}`, { ...options, method: 'PUT', body });
+export const deleteApprovalRule = (ruleId: string, options: CallOptions) =>
+  request<void>(`/approval-rules/${encodeURIComponent(ruleId)}`, { ...options, method: 'DELETE' });
+export const setApprovalAppLevel = (connectorId: string, body: Schemas['SetAppLevelCommand'], options: CallOptions) =>
+  request<ApprovalAppView>(`/approval-rules/apps/${encodeURIComponent(connectorId)}`, { ...options, method: 'PUT', body });
+export const updateApprovalSettings = (body: Schemas['UpdateApprovalSettingsCommand'], options: CallOptions) =>
+  request<Schemas['ApprovalSettingsView']>('/approval-rules/org-settings', { ...options, method: 'PUT', body });

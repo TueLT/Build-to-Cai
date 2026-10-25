@@ -16,11 +16,13 @@ import { toastApiError, toastSuccess } from '../common/Toaster';
 import { sectionClass, sectionHeadingClass } from '../workspace/AgentFormParts';
 import { useRefDisplay } from '../workspace/identityDisplay';
 import { hostOf, pageLabel } from '../workspace/computer/computerLabels';
+import { ComputerDevices } from './ComputerDevices';
 
 /**
- * Cài đặt › Máy tính của agent (Spec 171 §4, PC-1, PC-3, PC-8): máy đang chạy của bạn (kết thúc), mật khẩu đã lưu theo agent
- * và site (xoá), đặt lại máy của một agent (xoá cookie và đăng nhập của các trang, tuỳ chọn cả mật khẩu đã lưu). Chỉ dữ
- * liệu của chính người dùng; admin quản lý cả org ở mục "Máy tính của agent" nhóm Tổ chức.
+ * Cài đặt › Máy tính của agent (Spec 171 §4, PC-1, PC-3, PC-8, PC-11): máy tính của bạn mà agent dùng được (Spec 173), máy
+ * đang chạy của bạn (kết thúc), mật khẩu đã lưu theo agent và site (xoá), đặt lại máy của một agent (xoá cookie và đăng
+ * nhập của các trang, tuỳ chọn cả mật khẩu đã lưu). Chỉ dữ liệu của chính người dùng; admin quản lý cả org ở mục "Máy tính
+ * của agent" nhóm Tổ chức.
  */
 export function ComputerSettings({ devUser }: { devUser: string }) {
   const { t } = useTranslation();
@@ -81,6 +83,7 @@ export function ComputerSettings({ devUser }: { devUser: string }) {
 
   return (
     <div className="max-w-3xl space-y-8">
+      <ComputerDevices devUser={devUser} onRevoked={sessions.reload} />
       <section className={sectionClass} aria-label={t('settings.computer.sessions.title')}>
         <h3 className={sectionHeadingClass}>{t('settings.computer.sessions.title')}</h3>
         <p className="text-xs text-[var(--muted-foreground)]">{t('settings.computer.sessions.intro')}</p>

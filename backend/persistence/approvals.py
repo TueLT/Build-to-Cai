@@ -170,6 +170,22 @@ class PgApprovalStore:
             raise LookupError(f"không có payload đã approve cho {payload_ref}")
         return row.payload
 
+    def approved_content(self, org_id: str, proposal_id: str, revision: int) -> tuple[Any, str]:
+        """Spec 167 §6: nội dung đã duyệt của một revision và digest của nó — bản người duyệt sửa (decision `approve`
+        mang `effect_payload`) hoặc payload của proposal. LookupError khi revision chưa được duyệt."""
+        with self._engine.connect() as conn:
+            row = conn.execute(select(proposals.c.payload, proposals.c.status, proposals.c.content_digest).where(
+                proposals.c.org_id == org_id, proposals.c.proposal_id == proposal_id,
+                proposals.c.revision == revision)).one_or_none()
+            if row is None or row.status != ProposalStatus.APPROVED.value:
+                raise LookupError(f"{proposal_id} r{revision} chưa được duyệt")
+            edit = conn.execute(select(decisions.c.payload).where(
+                decisions.c.org_id == org_id, decisions.c.proposal_id == proposal_id, decisions.c.revision == revision,
+                decisions.c.choice == "approve")).scalar_one_or_none()
+        if isinstance(edit, dict) and isinstance(edit.get("effect_payload"), dict):
+            return edit["effect_payload"], str(edit.get("edited_digest") or "")
+        return row.payload, row.content_digest
+
     def append_decision(
         self,
         org_id: str,
@@ -188,7 +204,10 @@ class PgApprovalStore:
 
         Spec 054 slice 3: `on_behalf_of` = requester mà bộ duyệt tự động (`actor_id`) quyết định thay; audit
         `approval.decided` mang `subject_id` = requester và `reason_code = approved_by_classifier`. `also(conn, row)`: ghi
-        thêm trong cùng transaction (message "Đã tự duyệt", bộ đếm của request)."""
+        thêm trong cùng transaction (message "Đã tự duyệt", bộ đếm của request).
+
+        Spec 167 §6: `payload` có `effect_payload` = bản người duyệt sửa (chỉ với `approve`); audit `approval.edited` mang
+        digest của bản sửa (`edited_digest`), proposal giữ bản gốc."""
         if choice not in _STATUS_AFTER:
             raise ValueError(f"choice không hợp lệ: {choice}")
         with self._engine.begin() as conn:
@@ -230,7 +249,11 @@ class PgApprovalStore:
                     resource_type="approval", resource_id=proposal_id, decision=choice,
                     run_id=row.run_id, payload_digest=row.content_digest, decision_id=decision_id,
                     subject_id=on_behalf_of, reason_code="approved_by_classifier")
-            if payload is not None:
+            if payload is not None and "effect_payload" in payload:
+                append_audit(conn, org_id=org_id, actor_id=actor_id, event="approval.edited",
+                    resource_type="approval", resource_id=proposal_id, decision=choice,
+                    run_id=row.run_id, payload_digest=payload["edited_digest"], reason_code=f"r{revision}")
+            elif payload is not None:
                 append_audit(conn, org_id=org_id, actor_id=actor_id, event="plan.edited",
                     resource_type="approval", resource_id=proposal_id, decision=choice,
                     run_id=row.run_id, payload_digest=content_digest(payload), reason_code=f"r{revision}")

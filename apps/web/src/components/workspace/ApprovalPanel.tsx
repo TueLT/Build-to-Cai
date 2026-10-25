@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { formatDateTime, formatMoney } from '../../lib/locale';
 import {
+  addComputerDeviceSite,
   asApiError,
   ApiError,
   DecisionChoice,
@@ -32,6 +33,7 @@ import { MessageSources } from './MessageSources';
 import { CalendarErrorNotice, MeetingEffectCard, calendarAction, calendarErrorCode } from './MeetingEffectCard';
 import { TemplateUpdateCard } from './TemplateUpdateCard';
 import { ComputerStepCard, computerChoiceKey, computerChoices } from './computer/ComputerStepCard';
+import { AlwaysAllowOption, AutoReviewNote, DraftEditor, EditedSummary, changedEdits } from './ApprovalRuleControls';
 import {
   effectStatusLabel,
   HANDOFF_STATUS_TONE,
@@ -393,10 +395,16 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
   // Không chọn sẵn: duyệt là quyết định có hệ quả, người duyệt phải tự chọn trước khi gửi.
   const [choice, setChoice] = useState<DecisionChoice | null>(null);
   const [comment, setComment] = useState('');
+  const [alwaysAllowSite, setAlwaysAllowSite] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [decisionError, setDecisionError] = useState<ApiError | null>(null);
   const [commentError, setCommentError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<DecisionReceipt | null>(null);
+  // Spec 167: sửa bản nháp (§6) và "Luôn cho phép" (§5); chỉ đi cùng quyết định Duyệt.
+  const [editing, setEditing] = useState(false);
+  const [edits, setEdits] = useState<Record<string, string>>({});
+  const [alwaysAllow, setAlwaysAllow] = useState(false);
+  const [ruleText, setRuleText] = useState('');
 
   const [handoff, setHandoff] = useState<EffectView | null>(null);
   const [handoffError, setHandoffError] = useState<ApiError | null>(null);
@@ -419,7 +427,18 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
     setCommentError(null);
     setDecisionError(null);
     setSubmitting(true);
+    const changed = choice === 'approve' ? changedEdits(view.editable_fields ?? [], edits) : {};
+    const allow = choice === 'approve' && alwaysAllow && view.rule_offer;
     try {
+      // Spec 173 §6: "Luôn cho phép site này trên máy này" ghi trước khi duyệt; lỗi thì vẫn duyệt cho phiên này.
+      const step = view.kind === 'step' ? view.step?.computer : null;
+      if (choice === 'approve' && alwaysAllowSite && step?.reason === 'device_site' && step.device_id && step.domain) {
+        try {
+          await addComputerDeviceSite(step.device_id, step.domain, { devUser });
+        } catch (cause) {
+          toastApiError(asApiError(cause));
+        }
+      }
       const result = await postDecision(
         proposalId,
         {
@@ -427,6 +446,8 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
           expected_version: view.version,
           choice,
           comment: comment.trim() ? comment.trim() : null,
+          ...(Object.keys(changed).length > 0 ? { edits: changed } : {}),
+          ...(allow ? { always_allow: { text: ruleText.trim() || null } } : {}),
         },
         { devUser }
       );
@@ -448,7 +469,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
     } finally {
       setSubmitting(false);
     }
-  }, [choice, comment, devUser, proposalId, view, onAccepted, reloadApproval, t]);
+  }, [choice, comment, alwaysAllowSite, devUser, proposalId, view, onAccepted, reloadApproval, t, edits, alwaysAllow, ruleText]);
 
   // Theo dõi handoff sau khi duyệt: pending/waiting_access chưa phải thành công (Spec 004 §3).
   useEffect(() => {
@@ -520,6 +541,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
   const limitations = payload.limitations ?? [];
   const recipient = view ? refDisplay(view.recipient_ref) : null;
   const toolEffect = view?.tool_effect ?? null;
+  const editableFields = view?.editable_fields ?? [];
   const meeting = calendarAction(toolEffect);
   // Spec 057 §5: lỗi của luồng họp (khi gửi quyết định hoặc khi effect chạy) có thông báo dễ hiểu riêng.
   const decisionCalendarError = calendarErrorCode(decisionError?.code);
@@ -577,7 +599,8 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
           <div className="grid min-h-0 flex-1 overflow-y-auto text-xs md:grid-cols-[minmax(0,1fr)_320px] md:overflow-hidden">
             <div aria-label={t('approval.panel.content')} className="min-w-0 space-y-4 p-5 md:overflow-y-auto">
               {computerStep && view.step ? (
-                <ComputerStepCard step={computerStep} agentRef={view.step.agent_ref} devUser={devUser} pending={canDecide} />
+                <ComputerStepCard step={computerStep} agentRef={view.step.agent_ref} devUser={devUser} pending={canDecide}
+                  alwaysAllow={alwaysAllowSite} onAlwaysAllowChange={setAlwaysAllowSite} />
               ) : kind === 'step' && view.step ? (
                 <StepDetails step={view.step} />
               ) : kind === 'plan' && view.plan ? (
@@ -586,6 +609,17 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                 // Nội dung agent viết, hiển thị nguyên văn; cỡ chữ và giãn dòng kiểu văn bản đọc (không phải bảng dữ liệu).
                 <Markdown className="max-w-[68ch] text-sm leading-7 text-[var(--foreground)]">{payload.summary}</Markdown>
               )}
+
+              {canDecide && editableFields.length > 0 && (editing ? (
+                <DraftEditor fields={editableFields} edits={edits} disabled={submitting} hasPreview={Boolean(toolEffect?.preview)}
+                  onChange={(path, value) => setEdits((current) => ({ ...current, [path]: value }))}
+                  onDiscard={() => { setEdits({}); setEditing(false); }} />
+              ) : (
+                <button type="button" className="btn ghost text-xs" onClick={() => setEditing(true)}>
+                  {t('approval.edit.open')}
+                </button>
+              ))}
+              {view.edited && view.edited.fields.length > 0 && <EditedSummary edited={view.edited} fields={editableFields} />}
 
               {meeting && <MeetingEffectCard action={meeting} args={(payload.fields ?? {}) as Record<string, unknown>} />}
               {toolEffect && <ToolEffectDetails tool={toolEffect} args={payload.fields ?? {}} />}
@@ -701,6 +735,8 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                 </p>
               )}
 
+              {canDecide && <AutoReviewNote review={view.auto_review} />}
+
               {canDecide && (
                 <fieldset className="space-y-2">
                   <legend className={sideHeading}>{t('approval.panel.decision')}</legend>
@@ -728,6 +764,13 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                       </span>
                     </label>
                   ))}
+
+                  {choice === 'approve' && (
+                    <AlwaysAllowOption offer={view.rule_offer} blocked={view.rule_offer_blocked} checked={alwaysAllow}
+                      text={ruleText} disabled={submitting}
+                      onToggle={(on) => { setAlwaysAllow(on); if (on && !ruleText) setRuleText(view.rule_offer?.text ?? ''); }}
+                      onText={setRuleText} />
+                  )}
 
                   <div className="pt-1">
                     <label className="mb-1 block font-medium" htmlFor="decision-comment">

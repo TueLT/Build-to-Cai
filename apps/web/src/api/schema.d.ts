@@ -463,6 +463,51 @@ export interface paths {
      */
     post: operations["set_agent_status"];
   };
+  "/api/v1/approval-rules": {
+    /**
+     * Get Approval Rules
+     * @description Quy tắc của mình, quy tắc của tổ chức (chỉ đọc với thành viên), ứng dụng có tool ghi kèm mức của mình và của tổ
+     * chức, `members_can_allow`, `can_manage_org`.
+     */
+    get: operations["get_approval_rules"];
+    /**
+     * Create Approval Rule
+     * @description Thêm quy tắc (Hỏi trước / Tự cho phép). Thành viên thêm Tự cho phép khi tổ chức tắt → 403 `members_cannot_allow`;
+     * quá 50 quy tắc của mình (100 của tổ chức) → 422 `too_many_approval_rules`. Audit `approval_rule.created`.
+     */
+    post: operations["create_approval_rule"];
+  };
+  "/api/v1/approval-rules/apps/{connector_id}": {
+    /**
+     * Set Approval App Level
+     * @description Mức duyệt của một ứng dụng: `ask` (luôn hỏi trước), `default`, `allow_all` (bộ duyệt tự động duyệt mọi thao tác
+     * ghi được hạ). Ứng dụng `human_only` không đặt được `allow_all` (422 `app_always_human`). Gọi lại cùng mức không đổi
+     * gì.
+     */
+    put: operations["set_approval_app_level"];
+  };
+  "/api/v1/approval-rules/org-settings": {
+    /**
+     * Update Approval Settings
+     * @description Người quản trị bật/tắt "Thành viên được thêm quy tắc Tự cho phép"; lệch `expected_version` → 409. Header
+     * `Idempotency-Key` theo quy ước mọi mutation; gửi lại cùng giá trị sau khi đã lưu → 409 (version đã tăng). Audit
+     * `approval_settings.updated`.
+     */
+    put: operations["update_approval_settings"];
+  };
+  "/api/v1/approval-rules/{rule_id}": {
+    /**
+     * Update Approval Rule
+     * @description Sửa hành vi và câu của quy tắc (của mình, hoặc của tổ chức với người quản trị); lệch `expected_version` → 409; quy
+     * tắc của người khác → 404. Audit `approval_rule.updated`.
+     */
+    put: operations["update_approval_rule"];
+    /**
+     * Delete Approval Rule
+     * @description Xóa quy tắc; quy tắc của người khác → 404. Audit `approval_rule.deleted`.
+     */
+    delete: operations["delete_approval_rule"];
+  };
   "/api/v1/approvals/{proposal_id}": {
     /**
      * Get Approval
@@ -611,6 +656,68 @@ export interface paths {
      * @description Đặt lại máy của agent cho chính mình (PC-8): kết thúc phiên, xoá hồ sơ, tuỳ chọn xoá mật khẩu đã lưu.
      */
     post: operations["reset_my_agent_computer"];
+  };
+  "/api/v1/computer/conversations/{conversation_id}/device": {
+    /**
+     * Get Conversation Computer Device
+     * @description Máy agent dùng cho trình duyệt trong hội thoại (None = máy cloud) và các máy của mình để chọn.
+     */
+    get: operations["get_conversation_computer_device"];
+    /**
+     * Select Conversation Computer Device
+     * @description "Dùng máy của tôi" (`device_id`) / "Dùng máy cloud" (`null`) cho hội thoại; phiên mới của agent theo lựa chọn.
+     */
+    put: operations["select_conversation_computer_device"];
+  };
+  "/api/v1/computer/devices": {
+    /**
+     * List Computer Devices
+     * @description Máy đã ghép của chính mình (`mine`) hoặc của cả org (`org`, admin).
+     */
+    get: operations["list_computer_devices"];
+  };
+  "/api/v1/computer/devices/pairings": {
+    /**
+     * Create Computer Device Pairing
+     * @description Mã ghép một lần (10 phút) cho `cai-helper pair`; mã cũ chưa dùng của mình bị huỷ.
+     */
+    post: operations["create_computer_device_pairing"];
+  };
+  "/api/v1/computer/devices/{device_id}": {
+    /**
+     * Revoke Computer Device
+     * @description Ngắt máy (chủ máy hoặc admin org): helper bị đóng kết nối và xoá hồ sơ trình duyệt local.
+     */
+    delete: operations["revoke_computer_device"];
+    /** Rename Computer Device */
+    patch: operations["rename_computer_device"];
+  };
+  "/api/v1/computer/devices/{device_id}/sites": {
+    /** List Computer Device Sites */
+    get: operations["list_computer_device_sites"];
+    /**
+     * Add Computer Device Site
+     * @description Luôn cho agent dùng site này trên máy (thẻ duyệt "Luôn cho phép site này").
+     */
+    post: operations["add_computer_device_site"];
+  };
+  "/api/v1/computer/devices/{device_id}/sites/{site}": {
+    /** Remove Computer Device Site */
+    delete: operations["remove_computer_device_site"];
+  };
+  "/api/v1/computer/helper/download": {
+    /**
+     * Download Computer Helper
+     * @description `cai-helper.pyz` (zipapp Python 3.12+) dựng từ chính code của API: helper và `sessiond` của máy cloud.
+     */
+    get: operations["download_computer_helper"];
+  };
+  "/api/v1/computer/helper/pair": {
+    /**
+     * Pair Computer Helper
+     * @description Helper đổi mã ghép lấy token máy (công khai; mã là bằng chứng, giới hạn lần sai theo IP).
+     */
+    post: operations["pair_computer_helper"];
   };
   "/api/v1/computer/policy": {
     /**
@@ -1769,6 +1876,14 @@ export interface components {
       text: string;
       /** Version */
       version: number;
+    };
+    /**
+     * AddDeviceSiteCommand
+     * @description Host hoặc site (`www.` bỏ đi; cho phép cả subdomain).
+     */
+    AddDeviceSiteCommand: {
+      /** Site */
+      site: string;
     };
     /**
      * AdminAgentStatView
@@ -3326,10 +3441,115 @@ export interface components {
        */
       with_state: "working" | "delegating" | "answer" | "approval" | "synthesizing" | "done" | "stopped" | "parent_answer";
     };
+    /**
+     * AlwaysAllowCommand
+     * @description Câu của quy tắc (không gửi = câu mặc định của thẻ).
+     */
+    AlwaysAllowCommand: {
+      /** Text */
+      text?: string | null;
+    };
     /** ApplyConfigurationCommand */
     ApplyConfigurationCommand: {
       /** Expected Version */
       expected_version: number;
+    };
+    /**
+     * ApprovalAppView
+     * @description Ứng dụng có tool ghi trong Template hiện hành. `human_only`: mục danh mục khai `human_approval` (đăng bài, chi tiền,
+     * nhắn khách hàng): không đặt được `allow_all`. `level` của viewer, `org_level` của tổ chức.
+     */
+    ApprovalAppView: {
+      /** Connector Id */
+      connector_id: string;
+      /** Human Only */
+      human_only: boolean;
+      /**
+       * Level
+       * @enum {string}
+       */
+      level: "ask" | "default" | "allow_all";
+      /** Name */
+      name: string;
+      /**
+       * Org Level
+       * @enum {string}
+       */
+      org_level: "ask" | "default" | "allow_all";
+    };
+    /**
+     * ApprovalRuleView
+     * @description Một quy tắc. `owner`: `me` (của viewer) hoặc `org` (của tổ chức, chỉ người quản trị sửa). `applies` = false khi tổ
+     * chức tắt "Thành viên được thêm quy tắc Tự cho phép" (quy tắc vẫn lưu, không áp). Không khai `agent_id`/`action`/
+     * `connector_id` = quy tắc chỉ có câu chữ, bộ duyệt tự động đọc.
+     */
+    ApprovalRuleView: {
+      /** Action */
+      action?: string | null;
+      /** Agent Id */
+      agent_id?: string | null;
+      /**
+       * Applies
+       * @default true
+       */
+      applies?: boolean;
+      /**
+       * Behavior
+       * @enum {string}
+       */
+      behavior: "ask_first" | "allow_auto";
+      /** Connector Id */
+      connector_id?: string | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /**
+       * Origin
+       * @enum {string}
+       */
+      origin: "settings" | "card" | "app_level";
+      /**
+       * Owner
+       * @enum {string}
+       */
+      owner: "me" | "org";
+      /** Rule Id */
+      rule_id: string;
+      /** Text */
+      text: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+      /** Version */
+      version: number;
+    };
+    /** ApprovalRulesView */
+    ApprovalRulesView: {
+      /** Apps */
+      apps: components["schemas"]["ApprovalAppView"][];
+      /** Can Manage Org */
+      can_manage_org: boolean;
+      /** Max Rules */
+      max_rules: number;
+      /** Members Can Allow */
+      members_can_allow: boolean;
+      /** Org Rules */
+      org_rules: components["schemas"]["ApprovalRuleView"][];
+      /** Rules */
+      rules: components["schemas"]["ApprovalRuleView"][];
+      /** Settings Version */
+      settings_version: number;
+    };
+    /** ApprovalSettingsView */
+    ApprovalSettingsView: {
+      /** Members Can Allow */
+      members_can_allow: boolean;
+      /** Settings Version */
+      settings_version: number;
     };
     /**
      * ApprovalView
@@ -3356,6 +3576,12 @@ export interface components {
       };
       /** Content Digest */
       content_digest: string;
+      /**
+       * Editable Fields
+       * @default []
+       */
+      editable_fields?: components["schemas"]["EditableFieldView"][];
+      edited?: components["schemas"]["EditedApprovalView"] | null;
       /** Effect Ref */
       effect_ref?: string | null;
       /**
@@ -3376,6 +3602,9 @@ export interface components {
       recipient_ref: string;
       /** Revision */
       revision: number;
+      rule_offer?: components["schemas"]["RuleOfferView"] | null;
+      /** Rule Offer Blocked */
+      rule_offer_blocked?: ("permission_change" | "connector_floor" | "template_always_human" | "deletion" | "outside_org" | "unknown_tool" | "template_human" | "members_cannot_allow" | "auto_disabled" | "not_requester") | null;
       /** Run Id */
       run_id: string;
       /** Source Refs */
@@ -3588,7 +3817,8 @@ export interface components {
     /**
      * AutoReviewView
      * @description Kết luận của bộ duyệt tự động cho phiếu (Spec 054 §7): `approve` = đã duyệt thay requester; `block` = chặn, về
-     * requester; `none` = không có kết luận; `limit` = request đã chạm ngưỡng chặn (3 liên tiếp / 20 tổng).
+     * requester; `none` = không có kết luận; `limit` = request đã chạm ngưỡng chặn (3 liên tiếp / 20 tổng); `ask` (Spec 167
+     * §4) = quy tắc Hỏi trước hoặc bộ duyệt thấy quy tắc của người dùng muốn hỏi — về requester, không tính là chặn.
      */
     AutoReviewView: {
       /** Reason */
@@ -3597,7 +3827,7 @@ export interface components {
        * Verdict
        * @enum {string}
        */
-      verdict: "approve" | "block" | "none" | "limit";
+      verdict: "approve" | "block" | "none" | "limit" | "ask";
     };
     /** BlockedHostView */
     BlockedHostView: {
@@ -3937,6 +4167,45 @@ export interface components {
       items: components["schemas"]["ComputerActionView"][];
     };
     /**
+     * ComputerDeviceView
+     * @description Một máy đã ghép. `online`: helper đang nối (nhịp trong 90 giây).
+     */
+    ComputerDeviceView: {
+      /** Connected At */
+      connected_at?: string | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Device Id */
+      device_id: string;
+      /** Helper Version */
+      helper_version?: string | null;
+      /** Last Seen At */
+      last_seen_at?: string | null;
+      /** Name */
+      name: string;
+      /** Online */
+      online: boolean;
+      /** Platform */
+      platform?: string | null;
+      /** Principal Id */
+      principal_id: string;
+      /** Revoked At */
+      revoked_at?: string | null;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "active" | "revoked";
+    };
+    /** ComputerDevicesView */
+    ComputerDevicesView: {
+      /** Items */
+      items: components["schemas"]["ComputerDeviceView"][];
+    };
+    /**
      * ComputerHighlightView
      * @description Khung của phần tử sẽ bị tác động, theo toạ độ của ảnh chụp (viewport của phiên).
      */
@@ -3977,6 +4246,8 @@ export interface components {
        * Format: date-time
        */
       created_at: string;
+      /** Device Id */
+      device_id?: string | null;
       /** End Reason */
       end_reason?: string | null;
       /** Ended At */
@@ -4024,7 +4295,7 @@ export interface components {
      * @description Thẻ máy tính của bước đang chờ người (Spec 171 §3, Spec 172 §3): ảnh chụp của dòng trace `action_id`
      * (`GET /computer/actions/{action_id}/screenshot`), khung phần tử, trang và lý do. `kind`: `action` = hành động hệ quả
      * chờ duyệt; `sign_in` = agent nhờ đăng nhập (thẻ đăng nhập riêng); `handoff` = agent nhờ làm giúp một bước. `reason`
-     * (chỉ `action`): mã ổn định (`submit_button`, `submit_detected`, `ask_list`, `provider_safety_check`…).
+     * (chỉ `action`): mã ổn định (`submit_button`, `submit_detected`, `ask_list`, `provider_safety_check`, `device_site`…).
      */
     ComputerStepView: {
       /** Action Id */
@@ -4034,6 +4305,8 @@ export interface components {
        * @default
        */
       description?: string;
+      /** Device Id */
+      device_id?: string | null;
       /**
        * Domain
        * @default
@@ -4649,6 +4922,15 @@ export interface components {
       action: "take" | "return";
     };
     /**
+     * ConversationDeviceView
+     * @description Máy dùng cho hội thoại (None = máy cloud) và các máy của người gọi để chọn.
+     */
+    ConversationDeviceView: {
+      device?: components["schemas"]["ComputerDeviceView"] | null;
+      /** Devices */
+      devices: components["schemas"]["ComputerDeviceView"][];
+    };
+    /**
      * ConversationFilePage
      * @description File chưa xóa của hội thoại, mới nhất trước.
      */
@@ -4965,6 +5247,31 @@ export interface components {
       supervisor_role: string;
       /** Tools */
       tools?: string[];
+    };
+    /**
+     * CreateApprovalRuleCommand
+     * @description `scope: org` cần quyền quản trị. Phạm vi tùy chọn: khai trường nào thì effect phải bằng trường đó mới khớp.
+     */
+    CreateApprovalRuleCommand: {
+      /** Action */
+      action?: string | null;
+      /** Agent Id */
+      agent_id?: string | null;
+      /**
+       * Behavior
+       * @enum {string}
+       */
+      behavior: "ask_first" | "allow_auto";
+      /** Connector Id */
+      connector_id?: string | null;
+      /**
+       * Scope
+       * @default own
+       * @enum {string}
+       */
+      scope?: "own" | "org";
+      /** Text */
+      text: string;
     };
     /**
      * CreateArtifactCommand
@@ -5394,9 +5701,14 @@ export interface components {
      * người duyệt sửa kế hoạch rồi duyệt.
      */
     DecisionCommand: {
+      always_allow?: components["schemas"]["AlwaysAllowCommand"] | null;
       choice: components["schemas"]["DecisionChoice"];
       /** Comment */
       comment?: string | null;
+      /** Edits */
+      edits?: {
+        [key: string]: string;
+      } | null;
       /** Expected Version */
       expected_version: number;
       plan?: components["schemas"]["PlanEditCommand"] | null;
@@ -5470,10 +5782,88 @@ export interface components {
       /** Items */
       items: components["schemas"]["DevPersonaOrgView"][];
     };
+    /**
+     * DevicePairingView
+     * @description Mã ghép một lần (`ABCD-EFGH`), dán vào `cai-helper pair --code`.
+     */
+    DevicePairingView: {
+      /** Code */
+      code: string;
+      /**
+       * Expires At
+       * Format: date-time
+       */
+      expires_at: string;
+    };
+    /** DeviceRevokedReceipt */
+    DeviceRevokedReceipt: {
+      /** Device Id */
+      device_id: string;
+      /** Revoked */
+      revoked: boolean;
+    };
+    /** DeviceSiteReceipt */
+    DeviceSiteReceipt: {
+      /** Items */
+      items: components["schemas"]["DeviceSiteView"][];
+      /** Removed */
+      removed?: boolean | null;
+      /** Site */
+      site: string;
+    };
+    /** DeviceSiteView */
+    DeviceSiteView: {
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Site */
+      site: string;
+    };
+    /** DeviceSitesView */
+    DeviceSitesView: {
+      /** Items */
+      items: components["schemas"]["DeviceSiteView"][];
+    };
     /** DisableConnectorCommand */
     DisableConnectorCommand: {
       /** Expected Template Version */
       expected_template_version: number;
+    };
+    /**
+     * EditableFieldView
+     * @description Spec 167 §6: một trường chữ người duyệt sửa được trước khi duyệt (`path`: `title`, `summary`,
+     * `requested_followup` hoặc `fields.<tên>`).
+     */
+    EditableFieldView: {
+      /** Label */
+      label: string;
+      /** Multiline */
+      multiline: boolean;
+      /** Path */
+      path: string;
+      /** Value */
+      value: string;
+    };
+    /**
+     * EditedApprovalView
+     * @description Spec 167 §6: phiếu đã duyệt bản sửa — từng trường trước → sau, digest của bản đã sửa.
+     */
+    EditedApprovalView: {
+      /** Digest */
+      digest?: string | null;
+      /** Fields */
+      fields: components["schemas"]["EditedFieldView"][];
+    };
+    /** EditedFieldView */
+    EditedFieldView: {
+      /** After */
+      after?: unknown;
+      /** Before */
+      before?: unknown;
+      /** Path */
+      path: string;
     };
     /** EffectOptionView */
     EffectOptionView: {
@@ -5798,6 +6188,26 @@ export interface components {
        * @constant
        */
       status?: "ok";
+    };
+    /** HelperPairCommand */
+    HelperPairCommand: {
+      /** Code */
+      code: string;
+      /** Name */
+      name?: string | null;
+      /** Platform */
+      platform?: string | null;
+      /** Version */
+      version?: string | null;
+    };
+    /** HelperPairReceipt */
+    HelperPairReceipt: {
+      /** Device Id */
+      device_id: string;
+      /** Name */
+      name: string;
+      /** Token */
+      token: string;
     };
     /**
      * HiddenAgentsView
@@ -7689,6 +8099,11 @@ export interface components {
       /** Title */
       title: string | null;
     };
+    /** RenameDeviceCommand */
+    RenameDeviceCommand: {
+      /** Name */
+      name: string;
+    };
     /**
      * ReplyReceipt
      * @description Receipt của human reply vào đúng input wait của run.
@@ -8112,6 +8527,20 @@ export interface components {
       created_at: string;
       /** Key Hint */
       key_hint: string;
+    };
+    /**
+     * RuleOfferView
+     * @description Spec 167 §5: quy tắc "Luôn cho phép" thẻ đề nghị (câu sửa được; phạm vi agent + hành động do server đặt).
+     */
+    RuleOfferView: {
+      /** Action */
+      action: string;
+      /** Agent Id */
+      agent_id: string;
+      /** Connector Id */
+      connector_id?: string | null;
+      /** Text */
+      text: string;
     };
     /**
      * RunActivityItemView
@@ -8546,6 +8975,11 @@ export interface components {
       /** Messages */
       messages: components["schemas"]["MessageSearchHit"][];
     };
+    /** SelectConversationDeviceCommand */
+    SelectConversationDeviceCommand: {
+      /** Device Id */
+      device_id?: string | null;
+    };
     /**
      * SessionView
      * @description Một phiên đăng nhập Google còn hiệu lực của chính người gọi (Spec 112 §3). `current` = phiên của request này.
@@ -8599,6 +9033,20 @@ export interface components {
       disabled: boolean;
       /** Expected Template Version */
       expected_template_version: number;
+    };
+    /** SetAppLevelCommand */
+    SetAppLevelCommand: {
+      /**
+       * Level
+       * @enum {string}
+       */
+      level: "ask" | "default" | "allow_all";
+      /**
+       * Scope
+       * @default own
+       * @enum {string}
+       */
+      scope?: "own" | "org";
     };
     /**
      * SetGoogleIdentityCommand
@@ -10321,6 +10769,25 @@ export interface components {
     UpdateAgentPinsCommand: {
       /** Agent Ids */
       agent_ids: string[];
+    };
+    /** UpdateApprovalRuleCommand */
+    UpdateApprovalRuleCommand: {
+      /**
+       * Behavior
+       * @enum {string}
+       */
+      behavior: "ask_first" | "allow_auto";
+      /** Expected Version */
+      expected_version: number;
+      /** Text */
+      text: string;
+    };
+    /** UpdateApprovalSettingsCommand */
+    UpdateApprovalSettingsCommand: {
+      /** Expected Version */
+      expected_version: number;
+      /** Members Can Allow */
+      members_can_allow: boolean;
     };
     /**
      * UpdateHiddenAgentsCommand
@@ -14796,6 +15263,327 @@ export interface operations {
     };
   };
   /**
+   * Get Approval Rules
+   * @description Quy tắc của mình, quy tắc của tổ chức (chỉ đọc với thành viên), ứng dụng có tool ghi kèm mức của mình và của tổ
+   * chức, `members_can_allow`, `can_manage_org`.
+   */
+  get_approval_rules: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ApprovalRulesView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  /**
+   * Create Approval Rule
+   * @description Thêm quy tắc (Hỏi trước / Tự cho phép). Thành viên thêm Tự cho phép khi tổ chức tắt → 403 `members_cannot_allow`;
+   * quá 50 quy tắc của mình (100 của tổ chức) → 422 `too_many_approval_rules`. Audit `approval_rule.created`.
+   */
+  create_approval_rule: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateApprovalRuleCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        content: {
+          "application/json": components["schemas"]["ApprovalRuleView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Set Approval App Level
+   * @description Mức duyệt của một ứng dụng: `ask` (luôn hỏi trước), `default`, `allow_all` (bộ duyệt tự động duyệt mọi thao tác
+   * ghi được hạ). Ứng dụng `human_only` không đặt được `allow_all` (422 `app_always_human`). Gọi lại cùng mức không đổi
+   * gì.
+   */
+  set_approval_app_level: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        connector_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SetAppLevelCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ApprovalAppView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Update Approval Settings
+   * @description Người quản trị bật/tắt "Thành viên được thêm quy tắc Tự cho phép"; lệch `expected_version` → 409. Header
+   * `Idempotency-Key` theo quy ước mọi mutation; gửi lại cùng giá trị sau khi đã lưu → 409 (version đã tăng). Audit
+   * `approval_settings.updated`.
+   */
+  update_approval_settings: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateApprovalSettingsCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ApprovalSettingsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Update Approval Rule
+   * @description Sửa hành vi và câu của quy tắc (của mình, hoặc của tổ chức với người quản trị); lệch `expected_version` → 409; quy
+   * tắc của người khác → 404. Audit `approval_rule.updated`.
+   */
+  update_approval_rule: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        rule_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateApprovalRuleCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ApprovalRuleView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Delete Approval Rule
+   * @description Xóa quy tắc; quy tắc của người khác → 404. Audit `approval_rule.deleted`.
+   */
+  delete_approval_rule: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        rule_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        content: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
    * Get Approval
    * @description Trả canonical payload đầy đủ để người duyệt đọc đúng thứ sẽ được thực hiện.
    */
@@ -15640,6 +16428,709 @@ export interface operations {
       };
       /** @description Service Unavailable */
       503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Conversation Computer Device
+   * @description Máy agent dùng cho trình duyệt trong hội thoại (None = máy cloud) và các máy của mình để chọn.
+   */
+  get_conversation_computer_device: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        conversation_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ConversationDeviceView"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Select Conversation Computer Device
+   * @description "Dùng máy của tôi" (`device_id`) / "Dùng máy cloud" (`null`) cho hội thoại; phiên mới của agent theo lựa chọn.
+   */
+  select_conversation_computer_device: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        conversation_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SelectConversationDeviceCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ConversationDeviceView"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * List Computer Devices
+   * @description Máy đã ghép của chính mình (`mine`) hoặc của cả org (`org`, admin).
+   */
+  list_computer_devices: {
+    parameters: {
+      query?: {
+        scope?: "mine" | "org";
+      };
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ComputerDevicesView"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Create Computer Device Pairing
+   * @description Mã ghép một lần (10 phút) cho `cai-helper pair`; mã cũ chưa dùng của mình bị huỷ.
+   */
+  create_computer_device_pairing: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["DevicePairingView"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Revoke Computer Device
+   * @description Ngắt máy (chủ máy hoặc admin org): helper bị đóng kết nối và xoá hồ sơ trình duyệt local.
+   */
+  revoke_computer_device: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        device_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["DeviceRevokedReceipt"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /** Rename Computer Device */
+  rename_computer_device: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        device_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RenameDeviceCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ComputerDeviceView"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /** List Computer Device Sites */
+  list_computer_device_sites: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        device_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["DeviceSitesView"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Add Computer Device Site
+   * @description Luôn cho agent dùng site này trên máy (thẻ duyệt "Luôn cho phép site này").
+   */
+  add_computer_device_site: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        device_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AddDeviceSiteCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["DeviceSiteReceipt"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /** Remove Computer Device Site */
+  remove_computer_device_site: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        device_id: string;
+        site: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["DeviceSiteReceipt"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Download Computer Helper
+   * @description `cai-helper.pyz` (zipapp Python 3.12+) dựng từ chính code của API: helper và `sessiond` của máy cloud.
+   */
+  download_computer_helper: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": unknown;
+          "application/octet-stream": unknown;
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Pair Computer Helper
+   * @description Helper đổi mã ghép lấy token máy (công khai; mã là bằng chứng, giới hạn lần sai theo IP).
+   */
+  pair_computer_helper: {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["HelperPairCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["HelperPairReceipt"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };

@@ -367,4 +367,67 @@ describe('ApprovalPanel', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  // Spec 167 §5–§6 (AV-2, CV-10): sửa bản nháp và "Luôn cho phép" chỉ đi cùng Duyệt.
+  it('sửa bản nháp và luôn cho phép: gửi trường đã đổi và câu quy tắc cùng quyết định Duyệt', async () => {
+    const view = approval({
+      editable_fields: [
+        { path: 'title', value: 'Rà soát kho A', multiline: false, label: 'title' },
+        { path: 'summary', value: 'Tồn kho lệch', multiline: true, label: 'summary' },
+      ],
+      rule_offer: { text: 'Cho phép Điều phối mẫu: giao việc rà soát mà không cần hỏi lại', agent_id: 'sample-orchestrator',
+                    action: 'assign_task', connector_id: null },
+      auto_review: { verdict: 'ask', reason: 'Quy tắc Hỏi trước: Hỏi tôi trước khi giao việc' },
+    });
+    const stub = renderPanel(view, (url) => url.includes('/decisions')
+      ? jsonResponse({ decision_id: 'd1', proposal_id: view.proposal_id, proposal_revision: 1, choice: 'approve', processing_status: 'accepted' }, 202)
+      : undefined);
+    expect(await screen.findByRole('note')).toHaveTextContent('Cần bạn duyệt: Quy tắc Hỏi trước: Hỏi tôi trước khi giao việc');
+    fireEvent.click(screen.getByRole('button', { name: 'Sửa bản nháp' }));
+    const editor = screen.getByRole('region', { name: 'Sửa trước khi duyệt' });
+    fireEvent.change(within(editor).getByLabelText('Tiêu đề'), { target: { value: 'Rà soát kho A (gấp)' } });
+    expect(within(editor).getByRole('status')).toHaveTextContent('Bạn sẽ duyệt bản đã sửa.');
+    // "Luôn cho phép" chỉ hiện khi chọn Duyệt.
+    expect(screen.queryByLabelText('Luôn cho phép việc này')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText(/Duyệt/, { selector: 'input[value="approve"]' }));
+    fireEvent.click(screen.getByLabelText('Luôn cho phép việc này'));
+    expect(screen.getByLabelText('Câu quy tắc')).toHaveValue(view.rule_offer!.text);
+    fireEvent.change(screen.getByLabelText('Câu quy tắc'), { target: { value: 'Cho phép giao việc rà soát kho' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Duyệt và cho chạy' }));
+    expect(await screen.findByText(/Đã ghi nhận quyết định/)).toBeInTheDocument();
+    const [call] = stub.callsTo('/decisions');
+    expect(call.body).toEqual({ proposal_revision: 1, expected_version: 1, choice: 'approve', comment: null,
+      edits: { title: 'Rà soát kho A (gấp)' }, always_allow: { text: 'Cho phép giao việc rà soát kho' } });
+  });
+
+  it('không gửi bản sửa khi chọn quyết định khác Duyệt; lý do không có "Luôn cho phép"', async () => {
+    const view = approval({
+      editable_fields: [{ path: 'title', value: 'Rà soát kho A', multiline: false, label: 'title' }],
+      rule_offer: null, rule_offer_blocked: 'connector_floor',
+    });
+    const stub = renderPanel(view, (url) => url.includes('/decisions')
+      ? jsonResponse({ decision_id: 'd1', proposal_id: view.proposal_id, proposal_revision: 1, choice: 'reject', processing_status: 'accepted' }, 202)
+      : undefined);
+    fireEvent.click(await screen.findByRole('button', { name: 'Sửa bản nháp' }));
+    fireEvent.change(screen.getByLabelText('Tiêu đề'), { target: { value: 'Khác' } });
+    fireEvent.click(screen.getByLabelText(/Duyệt/, { selector: 'input[value="approve"]' }));
+    expect(screen.getByTestId('always-allow-unavailable')).toHaveTextContent(
+      'Không có "Luôn cho phép" cho việc này: đăng bài, chi tiền hoặc nhắn khách hàng luôn cần người duyệt.');
+    fireEvent.click(screen.getByLabelText(/Từ chối/));
+    fireEvent.click(screen.getByRole('button', { name: 'Từ chối' }));
+    expect(await screen.findByText(/Đã ghi nhận quyết định/)).toBeInTheDocument();
+    expect(stub.callsTo('/decisions')[0].body).toEqual({ proposal_revision: 1, expected_version: 1, choice: 'reject', comment: null });
+  });
+
+  it('phiếu đã duyệt bản sửa: hiện từng trường trước → sau, không còn nút sửa', async () => {
+    renderPanel(approval({
+      status: 'approved', editable_fields: [],
+      edited: { fields: [{ path: 'title', before: 'Rà soát kho A', after: 'Rà soát kho A (gấp)' }], digest: 'd2' },
+    }));
+    const summary = await screen.findByRole('region', { name: 'Đã duyệt bản đã sửa' });
+    expect(summary).toHaveTextContent('Tiêu đề');
+    expect(summary).toHaveTextContent('Trước: Rà soát kho A');
+    expect(summary).toHaveTextContent('Sau: Rà soát kho A (gấp)');
+    expect(screen.queryByRole('button', { name: 'Sửa bản nháp' })).not.toBeInTheDocument();
+  });
 });

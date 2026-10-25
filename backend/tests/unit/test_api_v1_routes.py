@@ -148,6 +148,13 @@ READ_ROUTES = [
     # Spec 054 §1: chế độ duyệt của chính người dùng.
     ("get", "/api/v1/me/preferences"),
     ("put", "/api/v1/me/preferences"),
+    # Spec 167 §8: quy tắc duyệt của mình / của tổ chức, mức theo ứng dụng.
+    ("get", "/api/v1/approval-rules"),
+    ("post", "/api/v1/approval-rules"),
+    ("put", "/api/v1/approval-rules/org-settings"),
+    ("put", "/api/v1/approval-rules/apps/{connector_id}"),
+    ("put", "/api/v1/approval-rules/{rule_id}"),
+    ("delete", "/api/v1/approval-rules/{rule_id}"),
     # Spec 112 §3: phiên đăng nhập của chính mình.
     ("get", "/api/v1/me/sessions"),
     ("delete", "/api/v1/me/sessions/{session_id}"),
@@ -204,6 +211,19 @@ READ_ROUTES = [
     ("get", "/api/v1/computer/policy"),
     ("put", "/api/v1/computer/policy"),
     ("post", "/api/v1/computer/admin/reset"),
+    # Máy tính của người dùng (Spec 173 §3, §5–§6): mã ghép dùng một lần (lần thứ hai là pairing_invalid), đổi tên, ngắt
+    # máy, thêm/bỏ site và chọn máy cho hội thoại theo trạng thái — không cần Idempotency-Key.
+    ("get", "/api/v1/computer/devices"),
+    ("post", "/api/v1/computer/devices/pairings"),
+    ("patch", "/api/v1/computer/devices/{device_id}"),
+    ("delete", "/api/v1/computer/devices/{device_id}"),
+    ("get", "/api/v1/computer/devices/{device_id}/sites"),
+    ("post", "/api/v1/computer/devices/{device_id}/sites"),
+    ("delete", "/api/v1/computer/devices/{device_id}/sites/{site}"),
+    ("get", "/api/v1/computer/conversations/{conversation_id}/device"),
+    ("put", "/api/v1/computer/conversations/{conversation_id}/device"),
+    ("get", "/api/v1/computer/helper/download"),
+    ("post", "/api/v1/computer/helper/pair"),
 ]
 
 # (method, path template, request path, json body)

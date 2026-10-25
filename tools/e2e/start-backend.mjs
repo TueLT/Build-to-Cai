@@ -112,6 +112,8 @@ const env = {
   CAI_TEMPLATE_CATALOG_DIRS: resolve(repoRoot, 'backend', 'tests', 'fixtures', 'catalog'),
   // Spec 140 §7 (north-star ER-3): trang Trợ giúp hiện link trạng thái khi deployment cấu hình (test chỉ kiểm link).
   CAI_STATUS_PAGE_URL: 'https://status.example.com',
+  // Spec 167 §4: bộ duyệt tự động giả chỉ xét theo quy tắc duyệt (không gọi model; effect không có quy tắc vẫn chờ người).
+  CAI_SCRIPTED_APPROVAL_REVIEWER: 'rules',
   // Worker poll ngắn để test không chờ lâu; lease vẫn phải lớn hơn nhịp poll.
   CAI_WORKER_POLL_SECONDS: process.env.CAI_E2E_WORKER_POLL_SECONDS ?? '0.2',
   // Fixture MCP server của E2E (Spec 012): URL cho binding `env:MCP_SERVICEDESK_URL`; allowlist là danh mục
@@ -142,6 +144,8 @@ const env = {
   // Spec 170 §6: trình duyệt của agent vào được site fixture trên loopback (chỉ CAI_ENV=local/test).
   CAI_COMPUTER_ALLOW_LOOPBACK: '1',
   CAI_COMPUTER_ALLOWED_PORTS: `80,443,${computerSitePort}`,
+  // Spec 173 §3: worker tới phiên trên máy người dùng (cai-helper) qua relay của chính API E2E.
+  CAI_COMPUTER_RELAY_URL: `http://127.0.0.1:${apiPort}`,
   // Spec 112 §4: khóa ký phiên cookie, mỗi lần chạy một khóa mới; test phiên Google (ST-5) chèn phiên bằng
   // tools/e2e/seed_session.py đọc khóa này ở .local/e2e/session-secret (không có đăng nhập Google thật trong E2E).
   CAI_SESSION_SECRET: sessionSecret,
