@@ -989,12 +989,15 @@ class SandboxExecutionsView(ContractModel):
 class ConnectionNeededView(ContractModel):
     """Spec 137: tài khoản connector mà lời gọi tool cần nhưng chưa kết nối / cần kết nối lại / thiếu quyền. Web hiện thẻ
     "Kết nối" dưới câu trả lời của lượt: `account: user` = người yêu cầu tự kết nối tài khoản của mình; `account: org` =
-    admin kết nối tài khoản của tổ chức (người khác chỉ thấy câu nhờ admin)."""
+    admin kết nối tài khoản của tổ chức (người khác chỉ thấy câu nhờ admin). `reason: consent` (Spec 164): người yêu cầu
+    chưa cho phép agent `agent_id` dùng tài khoản riêng của họ; thẻ "Cho phép" chỉ hiện cho người yêu cầu."""
 
     connector_id: str
     connector_name: str | None = None
     account: Literal["org", "user"]
-    reason: Literal["not_connected", "reauth_required", "missing_scopes"]
+    reason: Literal["not_connected", "reauth_required", "missing_scopes", "consent"]
+    agent_id: str | None = None
+    agent_name: str | None = None
 
 
 class RunActivityItemView(ContractModel):

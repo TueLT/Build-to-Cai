@@ -62,6 +62,13 @@ PUBLIC_ROUTES: dict[tuple[str, str], str] = {
     ("GET", "/api/v1/auth/signup"): "Email/tên của chính tài khoản Google trong cookie ký và cờ còn suất; không dữ liệu org.",
     ("POST", "/api/v1/auth/signup/orgs"): ("Tạo org mới cho chính tài khoản Google trong cookie ký (không vào org có "
                                            "sẵn), giới hạn mỗi ngày, có audit."),
+    # Spec 114: trang `/invite` gửi token lời mời (từ phần `#` của link, 32 byte ngẫu nhiên, server chỉ giữ hash) trong
+    # thân JSON. preview chỉ trả tên tổ chức/người mời/role/space và email được mời đã che; accept cần thêm cookie
+    # `cai_signup` (ID token Google đã xác minh, chưa liên kết) và chỉ vào đúng org của lời mời, một lần, có audit.
+    ("POST", "/api/v1/auth/signup/invites/preview"): ("Nội dung một lời mời theo token bí mật của nó (không liệt kê, "
+                                                      "không dữ liệu nghiệp vụ); token sai/hết hạn → 404."),
+    ("POST", "/api/v1/auth/signup/invites/accept"): ("Nhận lời mời theo token bằng tài khoản Google trong cookie ký "
+                                                     "(chưa thuộc ai): vào đúng org/space/role của lời mời, một lần, audit."),
     # Spec 165 §3: hệ thống bên ngoài gọi webhook của routine, không có phiên. Danh tính là khóa riêng của routine
     # (Bearer, so hash bằng compare_digest); khóa sai/thiếu → 401 như nhau. Khóa đúng thì lần chạy dùng quyền HIỆN HÀNH
     # của người tạo (authorize như lần chạy theo lịch), chờ duyệt mọi hành động ghi (`plan_first`), có audit.
@@ -83,6 +90,9 @@ PUBLIC_STATUS: dict[tuple[str, str], int] = {
     # tests/integration/test_self_signup.py).
     ("GET", "/api/v1/auth/signup"): 404,
     ("POST", "/api/v1/auth/signup/orgs"): 422,
+    # Thiếu body → 422 (luồng thật ở tests/integration/test_invites.py).
+    ("POST", "/api/v1/auth/signup/invites/preview"): 422,
+    ("POST", "/api/v1/auth/signup/invites/accept"): 422,
     # Không có khóa → 401 `invalid_webhook_key` (luồng thật ở tests/integration/test_routines.py).
     ("POST", "/api/v1/hooks/routines/{routine_id}"): 401,
     # Thiếu body → 422 (luồng ghép thật ở tests/integration/test_computer_devices.py).
@@ -269,6 +279,21 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     # Spec 140 PR 8b: cờ mục dùng được của chính viewer; mỗi cờ là kết quả kiểm quyền (có audit) của route tương ứng.
     ("GET", f"{V1}/me/access"): Expectation(200, f"{V1}/me/access", reason=(
         "200: chỉ trả cờ của chính viewer (member không role: mọi cờ false); không lộ dữ liệu, route thật vẫn kiểm quyền.")),
+    # Spec 168: kênh thông báo ngoài app của chính viewer (owner rule S2 preference.*); không có route cho người khác.
+    ("GET", f"{V1}/muted-agents"): Expectation(200, f"{V1}/muted-agents", reason=OWN_ITEMS),
+    ("PUT", f"{V1}/muted-agents"): Expectation(200, f"{V1}/muted-agents", {"agent_ids": ["{agent_id}"]}, reason=(
+        "200: owner rule S2 — chỉ tắt push/email của chính viewer; không đổi quyền hay thông báo của người khác.")),
+    ("PUT", f"{V1}/presence"): Expectation(204, f"{V1}/presence", {"device_id": "route-coverage", "active": True},
+                                           reason="204: owner rule S2 — chỉ ghi hiện diện thiết bị của chính viewer."),
+    ("GET", f"{V1}/push/config"): Expectation(200, f"{V1}/push/config", reason=(
+        "200: owner rule S2 — chỉ cờ bật/tắt và khóa công khai VAPID (công khai theo thiết kế của Push API).")),
+    ("GET", f"{V1}/push/subscriptions"): Expectation(200, f"{V1}/push/subscriptions", reason=OWN_ITEMS),
+    ("POST", f"{V1}/push/subscriptions"): Expectation(409, f"{V1}/push/subscriptions", {
+        "endpoint": "https://fcm.googleapis.com/fcm/send/route-coverage",
+        "keys": {"p256dh": "route-coverage", "auth": "route-coverage"}}, reason=(
+        "409: owner rule S2 cho phép (thiết bị của chính viewer); môi trường test không đặt khóa VAPID nên push_disabled.")),
+    ("DELETE", f"{V1}/push/subscriptions/{{subscription_id}}"): Expectation(
+        404, f"{V1}/push/subscriptions/psub_route_coverage", reason=HIDDEN),
     # Spec 054 §1: preference của chính viewer (owner rule S2 preference.*); không có route cho preference người khác.
     ("GET", f"{V1}/me/preferences"): Expectation(200, f"{V1}/me/preferences", reason=(
         "200: owner rule S2 — chỉ trả preference của chính viewer; chưa chọn → approval_mode auto.")),
@@ -375,6 +400,11 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         403, f"{V1}/admin/members/{{member_id}}", {"display_name": "Tên sửa", "expected_template_version": 1}),
     ("DELETE", f"{V1}/admin/members/{{member_id}}"): Expectation(
         403, f"{V1}/admin/members/{{member_id}}", params={"expected_template_version": 1}),
+    # --- Lời mời (Spec 114): role.manage trên org gốc (thêm space.manage khi lời mời có space) ---
+    ("GET", f"{V1}/admin/invites"): Expectation(403, f"{V1}/admin/invites"),
+    ("POST", f"{V1}/admin/invites"): Expectation(403, f"{V1}/admin/invites", {"role_ids": ["sample-role"]}),
+    ("DELETE", f"{V1}/admin/invites/{{invite_id}}"): Expectation(
+        403, f"{V1}/admin/invites/inv_00000000000000000000000000000000"),
     # --- Spaces (Spec 087 §6): mọi route cần space.manage trên org gốc của caller ---
     ("GET", f"{V1}/admin/spaces"): Expectation(403, f"{V1}/admin/spaces"),
     ("POST", f"{V1}/admin/spaces"): Expectation(
@@ -461,6 +491,18 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         404, f"{V1}/connectors/my/google-personal/account", reason=(
             "404: owner rule S2 cho phép tự ngắt tài khoản của chính mình; 'google-personal' chưa có trong danh "
             "mục của môi trường test → che tồn tại.")),
+    # --- Đồng ý cho agent dùng tài khoản riêng (Spec 164): owner rule S2 như tài khoản cá nhân ---
+    ("GET", f"{V1}/connectors/my/consents"): Expectation(200, f"{V1}/connectors/my/consents", reason=(
+        "200: owner rule S2 — ai cũng xem đồng ý của chính mình (identity.read trên principal của mình); chưa có → rỗng.")),
+    ("POST", f"{V1}/connectors/my/{{connector_id}}/consents"): Expectation(
+        404, f"{V1}/connectors/my/google-personal/consents", {"agent_id": None, "scope": "always"}, reason=(
+            "404: owner rule S2 cho phép tự đồng ý cho agent dùng tài khoản của chính mình; 'google-personal' chưa có "
+            "trong danh mục của môi trường test → che tồn tại.")),
+    ("DELETE", f"{V1}/connectors/my/consents/{{consent_id}}"): Expectation(
+        404, f"{V1}/connectors/my/consents/ccon_{'0' * 32}", reason=(
+            "404: owner rule S2 — chỉ thu hồi đồng ý của chính mình; đồng ý không có (hoặc của người khác) → che tồn tại.")),
+    ("DELETE", f"{V1}/connectors/my/consents"): Expectation(200, f"{V1}/connectors/my/consents", reason=(
+        "200: owner rule S2 — thu hồi mọi đồng ý của chính mình; chưa có thì không xóa gì (revoked = 0).")),
     # --- Corpus nguồn Drive (Spec 032 §1): connector.manage trên org của viewer, kiểm trước khi đọc Template ---
     ("GET", f"{V1}/corpora"): Expectation(403, f"{V1}/corpora"),
     ("POST", f"{V1}/corpora/{{corpus_id}}/refresh"): Expectation(403, f"{V1}/corpora/handbook/refresh"),

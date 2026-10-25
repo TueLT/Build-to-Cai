@@ -30,12 +30,14 @@ import { accountName, ConnectedAccounts, HEALTH_TONE, isMultiAccount, pickerNoti
 import { ConnectorTile } from './connectorLogo';
 import { relayOAuthReturn, type OAuthReturn } from './connectWindow';
 import { CorporaSection } from './CorporaSection';
+import { MyConsentsSection } from './MyConsents';
 
 /**
  * Mục "Kết nối" trong Cài đặt (`/settings/connectors`; Spec 016 §5, Spec 018 §5, Spec 032): hai phần.
  *
  * - **Tài khoản của bạn** (Spec 032): mọi member đều thấy — kết nối/ngắt tài khoản cá nhân (Google…) của
- *   chính mình cho connector `user_oauth` (route `/connectors/my`, owner rule S2 trên principal của mình).
+ *   chính mình cho connector `user_oauth` (route `/connectors/my`, owner rule S2 trên principal của mình). Dưới đó
+ *   "Agent được dùng tài khoản của bạn" (Spec 164 §4): đồng ý cho agent dùng tài khoản riêng, Thu hồi.
  * - **Quản lý connector** (Spec 016): chỉ hiện khi `GET /connectors` trả 200 (`connector.manage`) — danh mục
  *   connector MCP dạng lưới thẻ với hai tab "Của org" / "Khám phá" và ô tìm kiếm; thẻ có ＋ để Kết nối (xem trước
  *   tool rồi xác nhận), bấm thẻ mở chi tiết. Không có nút thêm connector theo URL: allowlist là danh mục của
@@ -229,6 +231,7 @@ function MyAccountsSection({ devUser, resource, navigate, onNotice }: {
         )}
         <FreebusyToggle />
       </div>
+      {data.items.length > 0 && <MyConsentsSection devUser={devUser} />}
       {linking && (
         <MyLinkDialog devUser={devUser} connector={linking.connector} accountId={linking.accountId}
           expectedEmail={data.expected_email ?? null} onClose={() => setLinking(null)} navigate={navigate} />
@@ -627,9 +630,12 @@ function ConnectorDetailDialog({ item, devUser, onClose, onConnect, onReconnect,
           </button>
         )}
         {(connected || account.status === 'reauth_required') && disconnectButton}
-        {connected ? (!item.enabled && (
-          <button type="button" className="btn primary" onClick={onAddTools}>{t('connections.addTools')}</button>
-        )) : !multi && (
+        {connected ? (
+          // Spec 163 §3: connector đã bật vẫn thêm được tool (bật cộng dồn); tool đã bật hiện "đã bật" trong hộp thoại.
+          <button type="button" className="btn primary" onClick={onAddTools}>
+            {t(item.enabled ? 'connections.addMoreTools' : 'connections.addTools')}
+          </button>
+        ) : !multi && (
           <button type="button" className="btn primary" onClick={() => onReconnect()}>
             {t(account.status === 'not_connected' ? 'connections.connect' : 'connections.account.reconnect')}
           </button>
@@ -659,11 +665,13 @@ function ConnectorDetailDialog({ item, devUser, onClose, onConnect, onReconnect,
         {serverDown && !item.enabled && (
           <p className="mr-auto text-xs text-[var(--muted-foreground)]">{t('connections.serverDownHint')}</p>
         )}
-        {!item.enabled && (
+        {!item.enabled ? (
           <button type="button" className="btn primary" onClick={onConnect}>
             {serverDown ? t('connections.retryConnect') : used ? t('connections.addTools')
               : userAccount ? t('connections.enableTools') : t('connections.connect')}
           </button>
+        ) : !serverDown && (
+          <button type="button" className="btn primary" onClick={onAddTools}>{t('connections.addMoreTools')}</button>
         )}
       </>
     );
@@ -757,9 +765,10 @@ function ConnectorDetailDialog({ item, devUser, onClose, onConnect, onReconnect,
             <ul className="space-y-0.5">
               {(item.agent_scopes ?? []).map((scope) => (
                 <li key={scope.agent_id} className="mono break-all">
-                  {t('connections.agentScope', { agent: scope.agent_id,
-                    read: (scope.read ?? []).join(', ') || t('connections.scopeNone'),
-                    write: (scope.write ?? []).join(', ') || t('connections.scopeNone') })}
+                  {scope.unrestricted ? t('connections.agentScopeUnrestricted', { agent: scope.agent_id })
+                    : t('connections.agentScope', { agent: scope.agent_id,
+                      read: (scope.read ?? []).join(', ') || t('connections.scopeNone'),
+                      write: (scope.write ?? []).join(', ') || t('connections.scopeNone') })}
                 </li>
               ))}
             </ul>
@@ -860,7 +869,8 @@ function ConnectDialog({ devUser, connector, onClose, onDone }: {
   };
   const row = (tool: ConnectorPreviewView['tools'][number]) => (
     <label key={tool.remote_tool} className={`flex items-start gap-2 text-sm ${tool.bindable ? '' : 'opacity-60'}`}>
-      <input type="checkbox" disabled={!tool.bindable} checked={tool.bindable && chosen.has(tool.remote_tool)}
+      <input type="checkbox" disabled={!tool.bindable}
+        checked={tool.reason === 'already_enabled' || (tool.bindable && chosen.has(tool.remote_tool))}
         onChange={() => toggle(tool.remote_tool)} aria-label={tool.tool_id} />
       <span>
         <span className="mono">{tool.tool_id}</span>
@@ -870,7 +880,11 @@ function ConnectDialog({ devUser, connector, onClose, onDone }: {
             {t(`connections.approval.${tool.approval}`)}</span></>
         )}
         <span className="block text-xs text-[var(--muted-foreground)]">{tool.description}</span>
-        {tool.reason && <span className="block text-xs text-[var(--red,inherit)]">{t(`connections.reason.${tool.reason}`)}</span>}
+        {tool.reason && (
+          // Spec 163 §3: tool đã bật của connector không phải lỗi.
+          <span className={`block text-xs ${tool.reason === 'already_enabled' ? 'text-[var(--muted-foreground)]'
+            : 'text-[var(--red,inherit)]'}`}>{t(`connections.reason.${tool.reason}`)}</span>
+        )}
       </span>
     </label>
   );
@@ -894,13 +908,15 @@ function ConnectDialog({ devUser, connector, onClose, onDone }: {
   };
 
   return (
-    <Modal isOpen onClose={onClose} size="md" title={t('connections.previewTitle', { name: connector.name })}
+    // Spec 163 §3: connector đã bật thì hộp thoại là "thêm tool", không phải kết nối lần đầu.
+    <Modal isOpen onClose={onClose} size="md"
+      title={t(connector.enabled ? 'connections.addToolsTitle' : 'connections.previewTitle', { name: connector.name })}
       description={t('connections.previewIntro')}
       footer={(
         <>
           <button type="button" className="btn" onClick={onClose}>{t('connections.cancel')}</button>
           <button type="button" className="btn primary" disabled={!preview.data || saving || chosen.size === 0}
-            onClick={() => void confirm()}>{t('connections.confirm')}</button>
+            onClick={() => void confirm()}>{t(connector.enabled ? 'connections.confirmAdd' : 'connections.confirm')}</button>
         </>
       )}>
       {accountName(connector.account) && (

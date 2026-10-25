@@ -1,33 +1,35 @@
-# SPEC 047 — Agent chỉ khai tool; phạm vi tài nguyên theo kết nối của org và policy của Template
+# SPEC 047 — Phạm vi tài nguyên mặc định của Template cho agent không tự khai
 
-- Trạng thái: **Draft — để sau (pending)**. Project Lead xem lại sau; chưa hiện thực.
-- Issue/PR: chưa có.
-- Owner và nhóm phối hợp: chưa phân công.
-- Người/ngày phê duyệt: chưa có.
+- Trạng thái: **Approved** 22/10/2026, quyết định dưới sự chấp thuận chung của owner ngày 21/10/2026 cho vòng 1 của kế
+  hoạch production (`/mnt/project-files/plans/streams/README.md`, quy tắc 1: Q&A của rule 6 được miễn; quyết định ghi ở
+  mục [Quyết định](#quyết-định)). Bản nháp 03/10 (Draft — để sau) được viết lại theo code hiện tại; phần thiết kế cũ
+  không còn dùng tóm tắt ở [Bản nháp cũ](#bản-nháp-cũ-và-phần-đã-có-chỗ-khác).
+- Issue/PR: PR của thread "Platform features backlog" (bước 7 của kế hoạch).
+- Owner và nhóm phối hợp: BE (Template, gateway), FE (cấu hình agent); bước 6 giữ chuẩn connector (danh mục,
+  `resource_scope`, hồ sơ scope Drive của [ADR 025](../decisions/025-google-drive-scope.md)).
+- Người/ngày phê duyệt: owner (Project Lead), chấp thuận chung 21/10/2026.
 - Finding gốc: [kiểm thử hành vi agent 01/10](../reviews/agent-behavior-test-2026-10-01.md) AB-23 (agent tạo từ form không
   dùng được Drive).
-- Sửa [Spec 039](039-tool-catalog-agent-scopes.md) §1–§2 (`connector_scopes` trên agent, luật opt-in theo Template). Giữ
-  của Spec 039: tool khai một lần trong `tools.yaml`, effect ghi khai một lần, phạm vi tính mỗi lần gọi ở gateway, server
-  nhận phạm vi đã thu hẹp qua header của mục danh mục.
-- Quyết định nền: ADR 009 (Template chỉ chứa cấu hình, core generic), [Spec 016](016-google-workspace-mcp-and-connector-directory.md)
-  (danh mục connector, quyền dùng tool theo `agent.execute`), [Spec 018](018-google-connector-org-oauth.md) (kết nối Google
-  của org), [Spec 032 Drive](032-green-sm-google-drive.md) và [Spec 032 per-user](032-per-user-google-oauth.md) (`account:
-  user`), [Spec 034](034-green-sm-human-drive-layout.md) (Drive theo bố cục phòng ban), [Spec 014](014-agent-create-disable.md)
-  (tạo agent từ UI), [policy decisions](../decisions/policy-framework-decisions.md) (quyền của run = requester ∩ agent ∩
-  task; delegation không tăng quyền).
+- Sửa [Spec 039](039-tool-catalog-agent-scopes.md) §1–§2 (luật opt-in `scope_required`). Giữ của Spec 039: tool khai một
+  lần trong `tools.yaml`, phạm vi tính mỗi lần gọi ở gateway, server nhận phạm vi qua header của mục danh mục.
+- Nền: [Spec 087](087-template-definitions-and-spaces.md) (định nghĩa Template, slot `slot:NAME` điền theo nơi dùng),
+  [ADR 025](../decisions/025-google-drive-scope.md) (hồ sơ `picked`: tài khoản Google chỉ thấy file người dùng chọn qua
+  Picker hoặc cAI tạo), [Spec 014](014-agent-create-disable.md) (tạo agent từ UI), [policy decisions](../decisions/policy-framework-decisions.md)
+  (quyền của run = requester ∩ agent ∩ task; delegation không tăng quyền).
+
+Đường dẫn code tính từ gốc repo, đối chiếu trên `main` tại `394153c`.
 
 ## Vấn đề
 
-1. **Id tài nguyên nằm trong bản ghi agent.** `AgentMember.connector_scopes` (`backend/template/model.py`,
-   `ConnectorScope.read/write`) chứa id thư mục Drive hoặc `env:NAME`. Template GSM dùng `env:GSM_DRIVE_*`; giá trị lấy từ
-   biến môi trường của **deployment** (`resolve_drive_refs`, `integrations/mcp_client.py`). Biến môi trường dùng chung cho
-   mọi org nên hai org dùng cùng Template không thể trỏ tới hai Drive khác nhau; đổi thư mục phải sửa env và khởi động lại.
-   Corpus Drive (`corpora.yaml`, `folder_id: env:GSM_DRIVE_*`) có cùng vấn đề.
-2. **Luật tất cả hoặc không.** `integrations/tool_scopes.py`: khi một agent bất kỳ khai phạm vi cho connector
-   (`scoped_connectors`), mọi agent khác không khai bị từ chối `scope_required`. Form tạo agent (Spec 014) không có chỗ khai
-   phạm vi, nên agent tạo từ UI trong org GSM không gọi được tool Drive nào (AB-23) — chỉ dùng được tool fleet-db.
-3. **Định nghĩa agent lẫn quyền với năng lực.** Muốn thêm agent phải biết id thư mục; người tạo agent (quản lý) không có
-   thông tin đó và không nên phải có.
+1. **Luật tất cả hoặc không** (`backend/integrations/tool_scopes.py`, `scoped_connectors`): Template khai phạm vi cho
+   connector ở một agent thì mọi agent khác không khai bị từ chối `scope_required`. Agent tạo từ form (Spec 014), agent
+   trợ lý quản trị đề xuất qua `template_update`, và chính trợ lý quản trị của GSM đều không khai, nên không gọi được
+   tool Drive nào (AB-23).
+2. **Màn cấu hình agent không cho đặt phạm vi ghi** cho agent chưa có: lựa chọn ghi chỉ là phạm vi ghi agent đang có
+   (`task_services/agent_configuration.py: scope_options`). Agent mới không bao giờ ghi được vào Drive dù người giám sát
+   muốn.
+3. Người tạo agent không biết nên chọn thư mục nào; Template author biết (ví dụ GSM: gốc `GSM/` để đọc, `08. Báo cáo` để
+   ghi) nhưng không có chỗ nói "mặc định".
 
 ## Chuẩn tham chiếu
 
@@ -67,214 +69,128 @@ gateway (như AgentCore Gateway); `account: user` = quyền delegated (không v�
 
 ## Mục tiêu
 
-1. Định nghĩa agent chỉ còn tool (và corpus, effect, skill như hiện nay); không chứa id tài nguyên.
-2. Trần ngoài theo org: thư mục gốc được phép của kết nối Google, lưu theo org trong DB, đặt ở trang Kết nối; thay biến
-   `GSM_DRIVE_*` của deployment.
-3. Luật thu hẹp tùy chọn trong file policy riêng của Template, dùng **tên vị trí** (named location); tên → id theo org
-   trong DB.
-4. Agent không có luật dùng được ngay phạm vi của kết nối (sửa AB-23); không có luật nào mở rộng quá trần.
-5. Template/run cũ vẫn chạy trong một release chuyển tiếp.
+1. Template author khai **phạm vi mặc định** cho một connector; agent không tự khai phạm vi cho connector đó dùng mặc
+   định, kể cả agent tạo sau này (form, trợ lý quản trị).
+2. Không mặc định thì giữ luật hiện nay (`scope_required`, fail closed).
+3. Màn cấu hình agent cho thấy agent đang dùng mặc định hay phạm vi riêng, và chọn được trong các tham chiếu Template đã
+   khai (kể cả mặc định), không mở rộng ra ngoài Template.
 
 ## Ngoài phạm vi
 
-- Luật theo tham số tool tùy ý (kiểu Cedar đầy đủ); chỉ có phạm vi theo vị trí × đọc/ghi.
-- Loại phạm vi khác Drive (fleet-db `domains`…): mô hình chung, nhưng chỉ Google hiện thực.
-- Đổi cổng quyền hiện có (`tool.execute`, `source.read`, `agent.execute` — Spec 016) và quy tắc effect cần người duyệt.
-- Tự động cập nhật bản đồ Drive khi Drive đổi.
-- Lịch và người làm (Project Lead quản lý).
+- Luật theo role của requester, file `resources.yaml`, bảng vị trí theo org, header nhiều lớp và `drive_list` không
+  `folder_id` của bản nháp cũ (xem [Bản nháp cũ](#bản-nháp-cũ-và-phần-đã-có-chỗ-khác)).
+- Đổi cổng quyền hiện có (`tool.execute`, `source.read`, `agent.execute`) và luật effect cần người duyệt.
+- Phạm vi cho tool `personal_*` (`account: user`): trần là Drive của chính requester (Spec 032), như nay.
 
 ## Thiết kế
 
-### 1. Agent = tool
-
-`connector_scopes` bị deprecate. Trong **một release chuyển tiếp** vẫn đọc được (alias, §6): validate cảnh báo, gateway
-áp như một lớp thu hẹp như hiện nay. Sau release đó, model từ chối field. Form tạo agent và editor không có mục phạm vi;
-editor chỉ hiển thị (read-only) phạm vi hiệu lực tính từ §2–§3.
-
-### 2. Trần ngoài: phạm vi của kết nối org
-
-- Mỗi org đặt **thư mục gốc được phép** cho kết nối Google (mục danh mục có `resource_scope`), ở trang Kết nối, quyền
-  `connector.manage`. Lưu trong DB theo `(org_id, connector_id)`; danh sách id + nhãn hiển thị. Đặt/sửa ghi audit.
-- Khi lưu, platform kiểm từng id bằng chính kết nối của org (thư mục tồn tại, account đọc được) — sai thì từ chối lưu.
-- Mục danh mục có `resource_scope` mà org chưa đặt thư mục gốc → mọi lời gọi tool của connector đó (account org) bị từ
-  chối `connection_scope_missing` (fail closed; không quay về "không giới hạn" như Spec 016). Mục không có
-  `resource_scope` giữ hành vi cũ.
-- `account: user` (Spec 032 per-user): trần ngoài là **Drive của chính requester** (token cá nhân, Google tự áp ACL).
-  Không áp thư mục gốc của org; luật của Template không áp cho tool `personal_*` trong spec này (Câu hỏi mở 4).
-- Đọc lúc gọi (không pin theo run), như quyền hiện nay: thu hẹp có hiệu lực ngay.
-
-### 3. Luật thu hẹp tùy chọn trong Template
-
-File mới `templates/<name>/resources.yaml` (tùy chọn; nằm trong nội dung version, digest, seed/export round-trip):
+### §1 `default_scopes` trong `template.yaml`
 
 ```yaml
-locations:                       # tên vị trí; id theo org nằm trong DB, không nằm ở đây
-  - name: quy-dinh-chung
-    connector: google-workspace
-    description: 01. Quy định chung
-  - name: tram-sac
-    connector: google-workspace
-    description: 04. Trạm sạc
-  - name: bao-cao
-    connector: google-workspace
-    description: 08. Báo cáo
-rules:
-  - principal: agent:gsm-ha-tang-sac
-    connector: google-workspace
-    access: read
-    locations: [quy-dinh-chung, tram-sac]
-  - principal: agent:gsm-ha-tang-sac
-    connector: google-workspace
-    access: write
-    locations: [tram-sac, bao-cao]
+default_scopes:                     # tùy chọn; khóa là connector_id có resource_scope trong danh mục
+  google-workspace:
+    read: ["slot:drive_root"]
+    write: ["slot:bao_cao"]
 ```
 
-- `principal`: `agent:<member_id>` hoặc `role:<role_id>` (role con người của requester). `access`: `read` (tool R/RX) hoặc
-  `write` (tool W/X và bản xem trước, qua effect đã duyệt) — theo tier Template khai như Spec 039.
-- Tên vị trí → id: bảng theo org trong DB, đặt ở trang Kết nối (cùng chỗ với thư mục gốc, `connector.manage`, audit). Khi
-  lưu, platform kiểm id nằm trong cây của một thư mục gốc (§2) — vị trí ngoài trần bị từ chối ngay lúc đặt.
-- Validate (seed/editor): tên vị trí khai đúng một lần, `connector` là mục danh mục có `resource_scope`, `principal` tồn
-  tại, mỗi `(principal, connector, access)` tối đa một rule, `locations` chỉ dùng tên đã khai. Vị trí chưa được org gán id
-  → cảnh báo lúc seed; lời gọi dùng rule đó bị từ chối `location_unmapped`.
-- Corpus Drive nhận thêm tham chiếu `location:<name>` cho `folder_id`/`file_ids` (thay `env:NAME`); `env:` còn nhận trong
-  release chuyển tiếp.
+- Cùng dạng với `connector_scopes` của agent (`read`, `write`; id, `env:NAME` hoặc `slot:NAME` loại `drive_folder` /
+  `drive_file`). Slot dựng theo nơi dùng như mọi chỗ khác (Spec 087 §3).
+- Agent **có** mục `connector_scopes[<connector>]` thì dùng mục của mình (như nay, thay hẳn mặc định, không giao với
+  mặc định). Agent **không có** mục đó thì dùng `default_scopes[<connector>]`. Danh sách rỗng ở mặc định = không được
+  dùng chế độ đó (`scope_denied`), như agent khai rỗng.
+- Connector có trong `default_scopes` tính là connector đã được Template khai phạm vi (`scoped_connectors`), nên agent
+  không có mục riêng không bao giờ gọi không giới hạn.
+- Validate: connector phải là mục danh mục có `resource_scope` (cùng kiểm với `connector_scopes`, `template/discovery.py`);
+  slot đúng loại (`SLOT_POSITIONS`); mặc định không dùng connector nào của Template → cảnh báo.
+- Không khai `default_scopes` thì nội dung và digest của Template cũ không đổi.
+- Sửa mặc định: màn Template (`PUT /api/v1/admin/template-config`, mục `default_scopes`, `{}` = bỏ) và `template_update`
+  của trợ lý quản trị (`template.yaml`: sửa được `name`, `description`, `default_scopes`). Đổi mặc định của một connector
+  là đổi phạm vi của mọi agent dùng connector đó mà không tự khai, nên cần `agent.configure` trên từng agent ấy (ngoài
+  `role.manage` của màn Template).
 
-**Phạm vi hiệu lực** = trần kết nối ∩ rule khớp ∩ quyền requester:
+### §2 Gateway
 
-| Tình huống (cho một `connector` × `access`) | Kết quả |
-| --- | --- |
-| Không có rule nào khớp agent hay role của requester | Toàn bộ trần kết nối |
-| Có rule cho agent | Trần ∩ vị trí của rule agent |
-| Có rule cho role của requester | Trần ∩ hợp các vị trí của các role requester đang giữ có rule (người nhiều role nhận hợp) |
-| Có cả rule agent và rule role | Trần ∩ rule agent ∩ hợp rule role |
-| Rule khớp có `locations: []` | Từ chối `scope_denied` (rule rỗng = cấm) |
-| Giao rỗng | Từ chối `scope_denied` |
+`effective_scope` (`integrations/tool_scopes.py`): lớp `agent` lấy mục riêng của agent, không có thì lấy mặc định (lớp
+`default` trong audit/test). Phần còn lại không đổi: `allowed_folders` của binding vẫn giao theo id; không lớp nào và
+connector đã được khai phạm vi → `scope_required`.
 
-"Quyền requester" ở tầng cAI là cổng `tool.execute`/`source.read` hiện có (requester ∩ agent) chạy trước bước này; với
-`account: user` còn là ACL Google của chính requester.
+### §3 Màn cấu hình agent
 
-**Delegation không bao giờ mở rộng.** Run con giữ requester (initiator) của run gốc, nên rule theo role và trần kết nối
-không đổi; agent con chỉ dùng rule của chính nó, không thừa hưởng phạm vi của agent cha (như Spec 039). Cổng
-`agent.execute` trên cả chuỗi vẫn áp (Spec 016).
+- `scope_options` thêm connector có mặc định mà agent dùng; tham chiếu đọc chọn được = mọi tham chiếu đọc Template đã khai
+  (agent khác, binding, **mặc định**); tham chiếu ghi chọn được = phạm vi ghi riêng của agent ∪ **mặc định**. Vẫn không
+  thêm được tham chiếu Template chưa khai.
+- Mỗi connector có `default` (đọc, ghi của mặc định) và `uses_default` (agent chưa có mục riêng). Màn hiện "Đang dùng phạm
+  vi mặc định của Template" với các chip mặc định; sửa chip thì agent có mục riêng; nút **Dùng mặc định** bỏ mục riêng.
+  Lệnh lưu gửi `connector_scopes` không có connector đó. Người chỉ xem (không có `agent.configure`, ví dụ người giám sát
+  theo Spec 058 §12) thấy trạng thái, không thấy gợi ý sửa hay nút.
 
-### 4. Đánh giá ở gateway
+### §4 Template
 
-Vẫn ở `effective_scope` (`integrations/tool_scopes.py`), gọi từ `call_scope` (`integrations/mcp_gateway.py`), **sau** cổng
-quyền tool và **trước** khi kết nối server. Thứ tự:
+- GSM (`templates/green_sm_fleet/template.yaml`): `google-workspace` đọc `slot:drive_root`, ghi `slot:bao_cao` — agent mới
+  và trợ lý quản trị đọc được cả cây GSM như A01 và chỉ ghi vào `08. Báo cáo` (ghi vẫn qua duyệt). A01–A05 giữ phạm vi riêng.
+- Template khởi đầu và Template thư viện: không khai (không có connector nào được khai phạm vi; với hồ sơ `picked` của ADR
+  025 trần là các file tổ chức đã chọn cho cAI).
 
-1. Cổng quyền hiện có (`tool.execute` + `source.read`); deny → `denied` như nay.
-2. Chế độ `read`/`write` theo tier của binding.
-3. `account: user` → không gửi header phạm vi (Drive của requester); dừng.
-4. Trần kết nối của org (DB). Mục có `resource_scope` mà chưa đặt → `connection_scope_missing`.
-5. Rule agent, rồi rule role của requester (Template version đã pin của run); rule rỗng → `scope_denied`; vị trí chưa gán →
-   `location_unmapped`.
-6. Lớp alias `connector_scopes` (release chuyển tiếp) và `allowed_folders` của binding (Spec 032) nếu có.
-7. Gửi phạm vi cho server.
+## Quyết định
 
-**Giao theo cây, không theo id.** Spec 039 giao theo id nên "gốc GSM ∩ thư mục phòng ban" ra rỗng. Spec này gửi các lớp
-riêng trong header của mục danh mục, ngăn cách bằng `;` (id trong một lớp vẫn ngăn cách bằng `,`): file hợp lệ khi nằm
-trong cây của ít nhất một thư mục **ở mỗi lớp**. Header không có `;` = một lớp (tương thích server cũ). Mục danh mục khai
-`resource_scope.layers: true` khi server hỗ trợ; không hỗ trợ mà cần hơn một lớp → `config_error`, không gửi.
+Quyết định dưới sự chấp thuận chung của owner ngày 21/10/2026.
 
-Từ chối không gọi server, ghi audit `tool_call` `deny` với mã, trả lỗi có cấu trúc cho agent (run không chết) — như Spec 039.
-Mã mới: `connection_scope_missing`, `location_unmapped`. Bỏ luật `scope_required` do opt-in theo Template (`scoped_connectors`);
-`required` của danh mục được thay bằng điều kiện "đã đặt thư mục gốc".
+1. **Mặc định ở mức Template, không có luật theo role.** Câu hỏi mở 1 của bản nháp: chỉ cần mặc định cho agent; quyền
+   theo người vẫn là cổng tool hiện có. Đơn giản, đủ cho AB-23.
+2. **Mục riêng thay mặc định, không giao.** Như Claude Code subagent khai `tools` riêng thì không thừa hưởng danh sách
+   chung; giao sẽ làm "gốc ∩ phòng ban" thành rỗng như lỗi giao theo id của Spec 039.
+3. **Không bảng DB, không trang Kết nối cho thư mục gốc.** Slot của Spec 087 đã là "tên vị trí, id theo nơi dùng"; hồ sơ
+   `picked` của ADR 025 đã là trần phía nhà cung cấp.
+4. **Không đổi `drive_list` (`folder_id` bắt buộc).** Đổi schema làm lệch manifest đã ghim của mọi org đang chạy; agent
+   lấy id từ `drive_search` hoặc từ hướng dẫn của Template.
+5. **Không có release chuyển tiếp** vì không bỏ gì: `connector_scopes` và `env:` vẫn hợp lệ.
+6. Sản phẩm khả dụng trước (owner 22/10): không có chính sách phạm vi theo role hay theo người, không có báo cáo phạm vi
+   hiệu lực cho kiểm toán. Thêm sau được bằng một lớp mới trong `effective_scope` mà không đổi dữ liệu.
 
-### 5. Bản đồ Drive và điều hướng
+## Tiêu chí chấp nhận
 
-- **Bản đồ Drive là một Google Doc hướng dẫn ở thư mục gốc** (như `AGENTS.md`/`CLAUDE.md` của repo): con người viết thư
-  mục nào chứa gì, quy ước đặt tên, Sheet nào là danh mục. Template nạp nó thành corpus `full_context` nhỏ (nguồn
-  `workspace_drive`, `file_ids: [location:<tên>]`), bind cho các agent cần. Nội dung ở Drive, không ở Template (Spec 032).
-  Quy ước chung dạng văn bản của Template là việc của [Spec 048](048-template-shared-conventions.md); bản đồ Drive thuộc
-  dữ liệu của org nên ở Drive.
-- **Soạn nháp một lần:** ở trang Kết nối, sau khi đặt thư mục gốc, platform có thể đề nghị tạo bản nháp bằng cách duyệt cây
-  thư mục (tên, cấp, loại file; không đọc nội dung). Con người sửa rồi lưu thành Doc; ghi Doc đi qua tool ghi đã duyệt như
-  mọi ghi khác. Không tự cập nhật về sau.
-- **`drive_list_folder` không có `folder_id`** liệt kê các thư mục gốc hiệu lực của lời gọi (thư mục ở lớp hẹp nhất nằm
-  trong mọi lớp; bỏ thư mục là con của thư mục khác trong danh sách), kèm tên và id. Agent bắt đầu điều hướng từ đây thay vì
-  đoán id. Thay đổi server Google: `folder_id` hiện bắt buộc (`min_length=1`) thành tùy chọn; thiếu `folder_id` mà lời gọi
-  không có header phạm vi → `invalid_argument`.
+1. Template có mặc định: agent không khai phạm vi gọi tool đọc với phạm vi đọc mặc định, tool ghi với phạm vi ghi mặc
+   định; agent có mục riêng dùng mục riêng.
+2. Template không có mặc định mà đã khai phạm vi ở agent khác: agent không khai vẫn bị `scope_required`.
+3. Mặc định rỗng cho một chế độ → `scope_denied`; connector không có `resource_scope` → lỗi validate.
+4. GSM: agent tạo từ form và trợ lý quản trị đọc được thư mục gốc GSM, ghi chỉ vào `bao_cao` (AB-23).
+5. Màn cấu hình agent hiện mặc định, chọn được tham chiếu mặc định, "Dùng mặc định" bỏ mục riêng; không thêm được tham
+   chiếu ngoài Template (422).
+6. Template không khai `default_scopes` giữ nguyên nội dung và digest; slot trong mặc định dựng đúng theo nơi dùng.
+7. Màn Template và `template_update` sửa được mặc định (slot giữ nguyên dạng `slot:NAME` trong định nghĩa); đổi mặc định
+   cần `agent.configure` trên agent bị ảnh hưởng.
 
-### 6. Tương thích
+## Test
 
-- Release chuyển tiếp: `connector_scopes` đọc được, áp như một lớp (§4 bước 6), validate cảnh báo; agent có cả
-  `connector_scopes` và rule trong `resources.yaml` cho cùng connector → lỗi validate. Export ghi lại như cũ.
-- Version Template/snapshot đã pin không có `resources.yaml` → không có rule; nếu có `connector_scopes` thì áp như alias.
-  Run đang chạy giữ Template version đã pin; trần kết nối và bảng vị trí đọc lúc gọi.
-- `env:` trong `connector_scopes` và corpus vẫn resolve trong release chuyển tiếp.
-- Template không dùng connector có `resource_scope` (`_sample*`) không đổi.
+- Unit: `backend/tests/unit/test_tool_scopes.py` (mặc định, mục riêng thắng, rỗng, giao với binding, validate, cảnh báo,
+  agent bị ảnh hưởng khi đổi mặc định), `test_template_definitions.py` (slot trong mặc định, export, digest không đổi, lỗi
+  slot), `test_template_files.py` (sửa `template.yaml`), `test_green_sm_template.py` (trợ lý quản trị và agent mới dùng
+  mặc định GSM).
+- DB: `test_drive_corpus_and_sheet_preview.py`: đọc Drive trong phạm vi mặc định (server nhận đúng thư mục, thư mục anh
+  em bị chặn); luồng AB-23: agent tạo bằng API dùng mặc định, màn cấu hình sửa thành mục riêng (422 khi ngoài Template)
+  rồi Dùng mặc định. `test_template_config.py`: mục `default_scopes` lưu, 422 khi sai dạng, `{}` bỏ mặc định.
+- Web: `AgentConfigPanel.test.tsx` (hiện mặc định, sửa thành mục riêng, Dùng mặc định, lưu).
+- E2E: `tests/e2e/default-scopes.spec.ts` (`@goal:H2`): admin đặt mặc định, hồ sơ agent hiện mặc định / phạm vi riêng.
 
-## Migration GSM
+## Việc của owner
 
-Một version Template mới; dữ liệu org đặt bằng trang Kết nối (hoặc API tương ứng), không phải env.
+Không có.
 
-| Hiện tại | Sau |
-| --- | --- |
-| `GSM_DRIVE_ROOT` | Thư mục gốc kết nối của `org-green-sm` |
-| `GSM_DRIVE_QUY_DINH_CHUNG`, `_DOI_XE`, `_KY_THUAT`, `_TRAM_SAC`, `_DIEU_PHOI`, `_CANH_BAO`, `_KE_HOACH`, `_PHUONG_AN`, `_BAO_CAO` | Vị trí `quy-dinh-chung`, `doi-xe`, `ky-thuat`, `tram-sac`, `dieu-phoi`, `canh-bao`, `ke-hoach`, `phuong-an`, `bao-cao` (khai trong `resources.yaml`, id gán theo org) |
-| `connector_scopes` ở 5 file `agents/*.yaml` | Rule trong `resources.yaml` (bảng dưới); xóa khỏi agent |
-| Corpus `folder_id: env:GSM_DRIVE_*` | `folder_id: location:<tên>` |
+## Hạn chế
 
-Rule (đúng bảng thư mục Spec 034 §4 / Spec 039 §6):
+- Không có phạm vi theo role của requester; người dùng khác nhau gọi cùng agent thấy cùng phạm vi (trong quyền tool của họ).
+- Mục riêng của agent thay hẳn mặc định; muốn "mặc định cộng thêm" thì khai đủ trong mục riêng.
 
-| Agent | `read` | `write` |
-| --- | --- | --- |
-| A01 `gsm-quan-ly-doi-xe` | không rule (= trần kết nối, tức gốc GSM — như `ROOT` hiện nay) | `phuong-an`, `bao-cao` |
-| A02 `gsm-tinh-trang-xe` | `quy-dinh-chung`, `doi-xe`, `ky-thuat` | `doi-xe`, `ky-thuat`, `bao-cao` |
-| A03 `gsm-ha-tang-sac` | `quy-dinh-chung`, `tram-sac` | `tram-sac`, `bao-cao` |
-| A04 `gsm-nhu-cau-khu-vuc` | `quy-dinh-chung`, `dieu-phoi` | `dieu-phoi`, `bao-cao` |
-| A05 `gsm-noti-bot` | `canh-bao` | `[]` (cấm ghi; A05 không có effect ghi) |
-| Agent tạo từ UI | không rule (= gốc GSM) | không rule (= gốc GSM, vẫn chỉ qua effect đã duyệt) — xem Câu hỏi mở 2 |
+## Bản nháp cũ và phần đã có chỗ khác
 
-Kiểm tương đương: test hiện có `test_google_tools_are_limited_to_the_agent_folders`
-(`backend/tests/unit/test_green_sm_template.py`) chuyển sang so phạm vi hiệu lực (theo lớp) với bảng trên. Biến
-`GSM_DRIVE_*` trong `.env.example` giữ trong release chuyển tiếp rồi bỏ; có thể có lệnh một lần chép giá trị env hiện tại
-vào bảng vị trí của org (chạy tay, không tự chạy lúc khởi động).
+Bản nháp 03/10 đề xuất bỏ `connector_scopes`, thêm `resources.yaml` (tên vị trí, rule theo agent/role), bảng thư mục gốc và
+vị trí theo org đặt ở trang Kết nối, header nhiều lớp và `drive_list` không `folder_id`. Từ đó:
 
-## Pha
+- Spec 087 thêm slot: id Drive không còn nằm trong Template hay biến môi trường dùng chung; mỗi org/space điền slot
+  (vấn đề 1 và 3 của bản nháp, mục tiêu 2–3).
+- ADR 025 và Spec 131 phần 2 (PR #276): hồ sơ `picked`, tổ chức chọn file/thư mục cho cAI qua Google Picker — trần ngoài
+  do nhà cung cấp áp, không cần bảng thư mục gốc.
+- Spec 039 đã cho sửa `connector_scopes` ở màn cấu hình agent.
 
-1. **Trần kết nối:** bảng thư mục gốc theo org + API/route (`connector.manage`, `PlatformServices.authorize`, dòng trong
-   `backend/tests/route_authorization.py`) + mục trên trang Kết nối; header nhiều lớp và `resource_scope.layers` ở server
-   Google; `drive_list_folder` không id; bỏ luật opt-in `scope_required`. `connector_scopes` áp như alias. Sửa AB-23.
-2. **Policy Template:** `resources.yaml` (model, loader, validate, digest, seed/export), bảng vị trí theo org + API/UI,
-   tham chiếu `location:` cho corpus, gateway đánh giá rule; editor hiển thị phạm vi hiệu lực read-only. Migrate GSM.
-3. **Bản đồ Drive:** corpus Doc hướng dẫn cho GSM, công cụ soạn nháp một lần. Hết release chuyển tiếp: bỏ
-   `connector_scopes` và `env:` cho tham chiếu tài nguyên.
+Phần còn lại là AB-23 (luật tất cả hoặc không), nên spec này chỉ giải quyết phần đó.
 
-Migration DB: hai bảng mới (thư mục gốc theo `(org_id, connector_id)`; vị trí theo `(org_id, connector_id, name)`), số
-migration kế tiếp lúc hiện thực.
-
-## Acceptance criteria
-
-1. Agent tạo từ form trong org GSM gọi được tool Drive đọc trong gốc GSM; không đọc được ngoài gốc (`folder_not_allowed`
-   từ server hoặc từ chối trước khi gọi).
-2. Org chưa đặt thư mục gốc: lời gọi tool connector có `resource_scope` (account org) bị từ chối
-   `connection_scope_missing`, có audit, không gọi server.
-3. Hai org dùng cùng Template, mỗi org gốc khác nhau → mỗi org chỉ thấy Drive của mình; không cần biến env.
-4. Rule agent/role thu hẹp đúng bảng §3; rule rỗng → `scope_denied`; vị trí chưa gán → `location_unmapped`; agent con
-   không thừa hưởng phạm vi cha; requester khác role cho kết quả theo role của requester.
-5. Header nhiều lớp: file trong phòng ban của agent và trong gốc → được; ngoài một lớp bất kỳ → `folder_not_allowed`.
-6. `drive_list_folder` không id trả thư mục gốc hiệu lực của lời gọi.
-7. GSM: phạm vi hiệu lực mỗi agent × tool trùng bảng Migration; corpus nạp từ `location:`; không còn `connector_scopes`
-   và `env:GSM_DRIVE_*` trong Template.
-8. Release chuyển tiếp: Template có `connector_scopes` vẫn seed (cảnh báo) và chạy; version cũ đã pin chạy được.
-9. Route mới có dòng trong `route_authorization.py`, gọi `PlatformServices.authorize`, ghi audit.
-
-## Verification
-
-Dự kiến (chưa chạy — spec chưa hiện thực): unit `test_tool_scopes.py` (bảng §3, §4), `test_green_sm_template.py`;
-test server Google cho header nhiều lớp và `drive_list_folder` không id (chế độ fake); integration cho route thư mục
-gốc/vị trí (quyền, audit, kiểm id lúc lưu) và luồng AB-23; web `ConnectionsView.test.tsx`, `AgentsView.test.tsx`.
-
-## Câu hỏi mở (Project Lead chốt)
-
-1. Có cần `role:` trong pha 2 không, hay chỉ `agent:` (đơn giản hơn; quyền theo người vẫn qua cổng tool hiện có)?
-2. Agent không có rule ghi được ghi trong toàn bộ trần kết nối (vẫn chỉ qua effect người duyệt). Có cần rule mặc định
-   (ví dụ `principal: agent:*`) để Template đặt mặc định chặt hơn cho agent tạo từ UI không?
-3. Ai đặt thư mục gốc và vị trí: chỉ `connector.manage` (admin) hay thêm quyền riêng cho người phụ trách dữ liệu?
-4. `account: user`: có áp rule của Template lên Drive cá nhân không (vị trí theo người dùng), hay giữ "Drive của requester"
-   là đủ?
-5. Bản đồ Drive: tên/vị trí Doc cố định theo quy ước (ví dụ Doc "AGENTS" ở gốc) hay Template khai qua vị trí? Có cần công
-   cụ soạn nháp ở pha 3 không?
-6. Độ dài release chuyển tiếp cho `connector_scopes` và `env:` (một release như đã thống nhất, hay tới khi GSM migrate xong)?
-7. Có giữ `allowed_folders` của binding (Spec 032) không? Không Template nào trong repo còn dùng (Spec 039, câu hỏi mở 5).

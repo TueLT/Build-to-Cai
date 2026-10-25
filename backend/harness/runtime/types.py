@@ -114,6 +114,8 @@ class ToolCallError(_Model):
                   "timeout", "unavailable", "protocol_error", "tool_error", "response_too_large", "config_error",
                   # Spec 032: binding `account: user` thiếu subject (run không tra được initiator).
                   "subject_missing",
+                  # Spec 164 §2: người đó chưa cho phép agent này dùng tài khoản riêng của họ (không gọi server).
+                  "user_consent_required",
                   # Spec 039: phạm vi tài nguyên hiệu lực rỗng / thiếu khi connector bắt buộc (không gọi server).
                   "scope_denied", "scope_required",
                   # R-02 (review 03/10/2026): tool raise exception ngoài dự kiến; graph đổi thành kết quả lỗi model thấy.
@@ -138,8 +140,11 @@ class ConnectionNeeded(_Model):
     connector_name: str | None = None
     # `org`: tài khoản dùng chung của tổ chức (admin kết nối); `user`: tài khoản riêng của người yêu cầu.
     account: Literal["org", "user"]
-    # `missing_scopes`: đã kết nối nhưng chưa cấp quyền tool cần (kết nối lại để cấp thêm).
-    reason: Literal["not_connected", "reauth_required", "missing_scopes"]
+    # `missing_scopes`: đã kết nối nhưng chưa cấp quyền tool cần (kết nối lại để cấp thêm). `consent` (Spec 164): người hỏi
+    # chưa cho agent này dùng tài khoản riêng của mình; thẻ "Cho phép" nêu tên agent.
+    reason: Literal["not_connected", "reauth_required", "missing_scopes", "consent"]
+    agent_id: str | None = None
+    agent_name: str | None = None
 
 
 class ToolCallResult(_Model):

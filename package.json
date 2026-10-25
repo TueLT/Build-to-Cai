@@ -31,6 +31,7 @@
     "mcp:meta": "uv run --directory backend python ../tools/mcp_meta/server.py --port 8770",
     "mcp:web": "uv run --directory backend python ../tools/mcp_web/server.py --port 8773",
     "mcp:tiktok": "uv run --directory backend python ../tools/mcp_tiktok/server.py --port 8771",
+    "mcp:google-marketing": "uv run --directory backend python ../tools/mcp_google_marketing/server.py --port 8772",
     "connectors:smoke": "uv run --directory backend python ../tools/connectors_smoke.py",
     "fleet:db:setup": "uv run --directory backend python ../tools/fleet_db/load_postgres.py setup",
     "fleet:db:verify": "uv run --directory backend python ../tools/fleet_db/load_postgres.py verify",

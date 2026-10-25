@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Globe, Laptop } from 'lucide';
 import {
@@ -126,6 +126,8 @@ export function ComputerStepCard({ step, agentRef, devUser, pending, alwaysAllow
 }
 
 const HANDOFF_KINDS = new Set(['captcha', 'verification', 'payment', 'other']);
+/** Live view trong phiếu duyệt: khung hình, trạng thái và nút Tiếp quản / Trả quyền cùng nằm trong phần cuộn của phiếu. */
+const DIALOG_SCREEN_MAX = 'calc(100dvh - 22rem)';
 
 /** Câu hành động đứng giữa câu ("… muốn bấm “Gửi”"): chữ đầu viết thường. */
 function lowerFirst(text: string | undefined): string {
@@ -142,11 +144,19 @@ function HumanStep({ step, devUser, site }: { step: ComputerStepView; devUser: s
     if (resource.data) setSession(resource.data);
   }, [resource.data]);
   const [mode, setMode] = useState<'form' | 'live'>(step.kind === 'sign_in' ? 'form' : 'live');
+  // Người chọn "Tiếp quản để đăng nhập": cuộn phiếu tới live view (khung hình nằm dưới phần mô tả của bước).
+  const liveRef = useRef<HTMLDivElement>(null);
+  const [chose, setChose] = useState(false);
+  const loaded = session !== null;
+  useEffect(() => {
+    if (chose && mode === 'live' && loaded) liveRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [chose, mode, loaded]);
 
   return (
     <div className="space-y-3">
       {step.kind === 'sign_in' && (
-        <SegmentedSwitch label={t('computer.step.sign_in.how')} value={mode} onChange={setMode}
+        <SegmentedSwitch label={t('computer.step.sign_in.how')} value={mode} fill
+          onChange={(value) => { setChose(true); setMode(value); }}
           options={[
             { value: 'form', label: t('computer.step.sign_in.form') },
             { value: 'live', label: t('computer.step.sign_in.live') },
@@ -155,10 +165,10 @@ function HumanStep({ step, devUser, site }: { step: ComputerStepView; devUser: s
       {step.kind === 'sign_in' && mode === 'form' && <SignInForm sessionId={step.session_id} devUser={devUser} site={site} />}
       {mode === 'live' && (
         session ? (
-          <>
+          <div ref={liveRef} className="space-y-2">
             <p className="text-xs text-[var(--muted-foreground)]">{t(`computer.step.${step.kind}.liveHint`)}</p>
-            <ComputerLiveView session={session} devUser={devUser} onSessionChange={setSession} />
-          </>
+            <ComputerLiveView session={session} devUser={devUser} onSessionChange={setSession} screenMaxHeight={DIALOG_SCREEN_MAX} />
+          </div>
         ) : resource.error ? (
           resource.error.kind === 'not_found'
             ? <p className="text-xs text-[var(--muted-foreground)]">{t('computer.panel.notFound')}</p>

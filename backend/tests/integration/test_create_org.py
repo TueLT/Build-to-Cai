@@ -2,7 +2,8 @@
 
 Org vừa tạo chỉ có admin đầu tiên (role `org-admin`) và trợ lý quản trị; admin đăng nhập được ngay (email Google đã liên
 kết), thấy trợ lý trong danh bạ và tự thêm agent mới bằng tool của trợ lý (không escalation). Danh mục test có thêm mục
-`google-personal` cho tool `personal_drive_*` của trợ lý. Không gọi model/network thật.
+`google-personal` cho tool `personal_drive_*` của trợ lý. Spec 163: trợ lý có sẵn Drive của tổ chức (`drive_*`, tài khoản
+Google của org, `unrestricted`). Không gọi model/network thật.
 
 Từ Spec 087 giai đoạn 2, principals có khóa `(principal_id, org_id)`: nhiều org tạo từ Template khởi đầu cùng có agent
 `admin-assistant`.
@@ -19,7 +20,7 @@ from persistence.checkpoint import postgres_checkpointer
 from persistence.schema import audit_events, google_identities, principals, template_current
 from template import cli
 from tests.fleet_support import PERSONAL_ENTRY, PERSONAL_ID
-from tests.mcp_support import use_directory
+from tests.mcp_support import link_fake_account, use_directory
 from test_effect_routing import api, seed_template, worker_for  # noqa: F401  (fixture `api`)
 
 ORG = "org-starter-flow"
@@ -87,8 +88,8 @@ def test_new_org_admin_has_the_assistant_and_can_build_from_scratch(api, engine,
     other = client.get("/api/v1/agents", headers=headers("user-sample-admin")).json()["items"]
     assert ASSISTANT not in {a["agent_id"] for a in other}
 
-    # Admin chat với trợ lý: model nhận tool Drive cá nhân; admin chưa liên kết Google thì tool trả
-    # account_not_connected (không fallback tài khoản org) và run vẫn xong.
+    # Admin chat với trợ lý: model nhận tool Drive cá nhân; admin chưa cho trợ lý dùng tài khoản Google riêng (Spec 164)
+    # thì tool không gọi server, trả user_consent_required (không fallback tài khoản org) và run vẫn xong.
     StarterModel.contexts = []
     monkeypatch.setattr(runner, "OpenAIModelPort", StarterModel)
     conversation = client.post("/api/v1/conversations", json={"target_agent_id": ASSISTANT}, headers=headers(ADMIN))
@@ -101,10 +102,13 @@ def test_new_org_admin_has_the_assistant_and_can_build_from_scratch(api, engine,
     assert processed.status == "succeeded", processed
     first, last = StarterModel.contexts[0], StarterModel.contexts[-1]
     # `tools` của context là tool connector (built-in quản trị đi theo protocol; `administers_template` ở trên đã kiểm).
+    # Spec 163: cùng tool đọc Drive của tổ chức (tool ghi drive_create_file là effect, không nằm trong `tools`).
     assert {tool.tool_id for tool in first.tools} == {"personal_drive_search", "personal_drive_list", "personal_drive_read",
-                                                       "personal_drive_export_text"}
-    (error,) = [result.error for result in last.tool_results if result.error]
-    assert "account_not_connected" in error.message
+                                                       "personal_drive_export_text", "drive_search", "drive_list",
+                                                       "drive_read", "drive_export_text"}
+    (failed,) = [result for result in last.tool_results if result.error]
+    assert failed.error.code == "user_consent_required"
+    assert (failed.connection_needed.reason, failed.connection_needed.agent_id) == ("consent", ASSISTANT)
 
     # Chạy lại: không bao giờ seed đè Template admin đã dựng; `--skip-existing` (dev:all) thoát 0.
     assert org_cli("--org", ORG, "--admin", ADMIN, "--admin-name", "Quản trị thử") == 1
@@ -134,6 +138,82 @@ def test_new_org_admin_has_the_assistant_and_can_build_from_scratch(api, engine,
     receipt = apply_update(services, ADMIN, fields, idempotency_key="starter-flow-support", base_version=2)
     assert receipt["agents_created"] == ["starter-flow-support"] and current_version(engine, ORG) == 3
     assert "principal_id: " + ADMIN in read_file(services, ADMIN, "people.yaml")
+
+
+class OrgDriveModel:
+    """Trợ lý tìm trên Drive của tổ chức (`drive_search`) rồi trả lời; ghi lại context model nhận."""
+
+    contexts: list = []
+
+    def __init__(self, client, registry, **settings):
+        pass
+
+    def decide(self, c):
+        type(self).contexts.append(c)
+        if not c.tool_results:
+            return ToolCallOutcome(tool_id="drive_search", args={"query": "máy in", "max_results": 3})
+        return FinalOutcome(summary="Đã tìm trên Drive của tổ chức.")
+
+
+DRIVE_ORG, DRIVE_ADMIN = "org-starter-drive", "user-starter-drive-admin"
+
+
+def ask_assistant(client, headers, engine, database_url, text):
+    conversation = client.post("/api/v1/conversations", json={"target_agent_id": ASSISTANT}, headers=headers(DRIVE_ADMIN))
+    assert conversation.status_code == 201, conversation.text
+    posted = client.post(f"/api/v1/conversations/{conversation.json()['conversation_id']}/messages",
+                         headers=headers(DRIVE_ADMIN), json={"target_agent_id": ASSISTANT, "text": text})
+    assert posted.status_code == 202, posted.text
+    with postgres_checkpointer(database_url) as cp:
+        processed = worker_for(engine, cp, DRIVE_ORG).poll_once()
+    assert processed.status == "succeeded", processed
+    return OrgDriveModel.contexts[-1].tool_results[-1]
+
+
+def test_assistant_reads_the_org_drive_and_keeps_it_when_another_agent_is_scoped(  # noqa: F811
+        api, engine, database_url, org_cli, google_fake_server, monkeypatch):
+    """Spec 163 §1–§2: chưa kết nối tài khoản org → lời gọi báo cần kết nối (thẻ Kết nối); kết nối xong trợ lý đọc được.
+    Admin giới hạn thư mục cho một agent khác: trợ lý (`unrestricted`) vẫn đọc, agent dùng Drive mà không khai bị chặn."""
+    client, headers = api
+    assert org_cli("--org", DRIVE_ORG, "--name", "Tổ chức Drive", "--admin", DRIVE_ADMIN, "--admin-name", "Quản trị Drive",
+                   "--admin-email", "starter-drive-admin@example.test") == 0
+    OrgDriveModel.contexts = []
+    monkeypatch.setattr(runner, "OpenAIModelPort", OrgDriveModel)
+    first = ask_assistant(client, headers, engine, database_url, "Tìm quy trình máy in trên Drive công ty.")
+    assert first.status == "error" and "not_connected" in first.error.message
+    assert first.connection_needed is not None and first.connection_needed.account == "org"
+
+    assert link_fake_account(google_fake_server, DRIVE_ORG).status_code == 303
+    found = ask_assistant(client, headers, engine, database_url, "Tìm lại quy trình máy in.")
+    assert found.status == "ok", found.error
+    assert "máy in" in json.dumps([e.model_dump(mode="json") for e in found.evidence], ensure_ascii=False).lower()
+
+    # Admin (qua trợ lý) tạo agent đọc một thư mục và một agent dùng Drive mà quên khai phạm vi.
+    from task_services.template_update import apply_update
+
+    agent = ("member_id: {id}\ndisplay_name: {id}\nposition: Đọc tài liệu\nsupervisor_role: org-admin\n"
+             "instructions: Trả lời ngắn.\ntools: [drive_search]\n")
+    fields = {"edits": json.dumps([
+        {"path": "agents/drive-scoped.yaml", "create": agent.format(id="drive-scoped") + (
+            "connector_scopes:\n  google-workspace: {read: [fake-folder-gsm]}\n")},
+        {"path": "agents/drive-forgot.yaml", "create": agent.format(id="drive-forgot")}]), "note": "Hai agent đọc Drive"}
+    receipt = apply_update(client.app.state.services, DRIVE_ADMIN, fields, idempotency_key="drive-agents",
+                           base_version=current_version(engine, DRIVE_ORG))
+    assert sorted(receipt["agents_created"]) == ["drive-forgot", "drive-scoped"]
+    again = ask_assistant(client, headers, engine, database_url, "Tìm quy trình máy in lần nữa.")
+    assert again.status == "ok", again.error
+    from integrations.mcp_client import directory_entry
+    from integrations.tool_scopes import ScopeDenied, effective_scope
+    from template.connectors import McpParams
+    from template.repository import current_pin, load_template
+
+    with engine.connect() as conn:
+        template = load_template(conn, DRIVE_ORG, current_pin(conn, DRIVE_ORG).version)
+    params = McpParams.model_validate(next(t for t in template.tools if t.tool_id == "drive_search").params)
+    with pytest.raises(ScopeDenied) as denied:
+        effective_scope(template, "drive-forgot", params, directory_entry(params))
+    assert denied.value.code == "scope_required"
+    assert effective_scope(template, ASSISTANT, params, directory_entry(params)).values is None
 
 
 def test_email_owned_by_someone_else_creates_nothing(engine, org_cli, capsys):

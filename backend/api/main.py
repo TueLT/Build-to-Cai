@@ -18,11 +18,14 @@ from api.bundles import spaces_router as bundle_spaces_router
 from api.computer import router as computer_router
 from api.computer_devices import router as computer_devices_router
 from api.library import router as library_router
+from api.connector_consents import router as connector_consents_router
 from api.connectors import router as connectors_router
 from api.corpora import router as corpora_router
 from api.evidence import router as evidence_router
 from api.health import router as health_router
 from api.hooks import router as hooks_router
+from api.invites import admin_router as invites_admin_router
+from api.invites import public_router as invites_public_router
 from api.me_sessions import router as me_sessions_router
 from api.dev_identity import assert_dev_identity_is_safe
 from api.org_context import OrgContextMiddleware
@@ -66,6 +69,7 @@ def build_app() -> FastAPI:
     app.include_router(health_router)
     v1.install(app)
     app.include_router(auth_router)
+    app.include_router(invites_public_router)
     # Spec 112 §3: phiên đăng nhập của chính người gọi.
     app.include_router(me_sessions_router)
     app.include_router(evidence_router)
@@ -77,10 +81,12 @@ def build_app() -> FastAPI:
     app.include_router(bundle_config_router)
     app.include_router(template_config_router)
     app.include_router(member_admin_router)
+    app.include_router(invites_admin_router)
     app.include_router(spaces_router)
     app.include_router(bundle_spaces_router)
     app.include_router(data_rights_router)
     app.include_router(library_router)
+    app.include_router(connector_consents_router)  # Spec 164: trước router connector, đường dẫn /my/consents cố định
     app.include_router(connectors_router)
     app.include_router(computer_router)
     app.include_router(computer_devices_router)

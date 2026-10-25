@@ -222,7 +222,8 @@ class NotifyToolPort:
             message = " ".join(query.message.split())
             conn.execute(insert(notifications).values(
                 notification_id=notification_id, org_id=run.org_id, recipient_id=recipient, sequence=sequence,
-                kind=NOTIFY_KIND, target_ref=run.conversation_id or run_id, summary=f"{name}: {message}"[:1000]))
+                kind=NOTIFY_KIND, target_ref=run.conversation_id or run_id, summary=f"{name}: {message}"[:1000],
+                source_agent_id=agent_id))
             append_event(conn, org_id=run.org_id, aggregate_type="notification", aggregate_id=notification_id,
                          event_type="notification.created",
                          payload={"notification_id": notification_id, "sequence": sequence},

@@ -19,7 +19,9 @@ Một điểm enforce duy nhất trong cAI (ADR 011 D14), thứ tự cố địn
    trần byte (`integrations.mcp_client`).
 5. **Credential.** `auth_ref` đọc từ env lúc gọi, chỉ nằm trong header HTTP; org của Template đi trong header
    `X-Cai-Org-Id` (Spec 018) để server dùng chung chọn tài khoản của org. Binding `account: user` (Spec 032) còn
-   gửi `X-Cai-Subject-Id` = initiator của run (caller truyền `subject_id`; thiếu → fail closed `subject_missing`).
+   gửi `X-Cai-Subject-Id` = initiator của run (caller truyền `subject_id`; thiếu → fail closed `subject_missing`), và chỉ
+   khi người đó đã đồng ý cho agent của lời gọi dùng tài khoản riêng (Spec 164, `consent_of`; thiếu → `user_consent_required`,
+   không gọi server, thẻ "Cho phép").
 6. **Kết quả.** Output là dữ liệu không tin cậy, cắt theo `CAI_MCP_MAX_OUTPUT_CHARS`, thành evidence
    `source_id = mcp:<tool_id>:<call_id>` (provider `mcp`) để cite và xem qua source viewer.
 7. **Lỗi.** Timeout/không khả dụng/lỗi giao thức → `status="error"` có cấu trúc; run không chết.
@@ -125,6 +127,13 @@ URL_NOT_SEEN_MESSAGE = ("Chỉ đọc được URL đã có nguyên văn trong t
                         "này (kết quả tìm kiếm, trang đã đọc, tài liệu, file); URL tự ghép hoặc thêm dữ liệu vào URL bị "
                         "chặn để dữ liệu không rò ra ngoài. Dùng đúng URL trong kết quả tìm kiếm, hoặc nhờ người dùng gửi "
                         "link.")
+# Spec 164: người hỏi chưa đồng ý cho agent này dùng tài khoản riêng. Câu cố định do cAI viết; model không tự xin quyền.
+CONSENT_NOTE = ("Người yêu cầu chưa cho phép agent này dùng tài khoản riêng của họ cho connector này, nên cAI không gọi "
+                "tool. cAI tự hiện thẻ \"Cho phép\" dưới câu trả lời (chỉ người yêu cầu thấy): nói ngắn gọn bạn cần dùng "
+                "tài khoản nào để làm gì; đừng thử lại tool này trong lượt này và đừng dùng tài khoản khác thay.")
+# Callback của runner (Spec 164): (run_id, agent_id, connector_id, subject_id) → đã đồng ý chưa. None = không kiểm (làm mới
+# thẻ HTML theo quyền người xem: người xem tự bấm, không có agent quyết định).
+ConsentCheck = Callable[[str, str, str, str], bool]
 USER_ACCOUNT_NOTE = ("Người yêu cầu chưa kết nối (hoặc cần kết nối lại) tài khoản riêng của mình cho connector này; "
                      "tool không bao giờ dùng tài khoản của người khác hay của tổ chức thay thế.")
 
@@ -305,7 +314,8 @@ class McpToolGateway:
                  settings: McpSettings | None = None, environment: str | None = None, files: Any = None,
                  subject_of: Callable[[str], str | None] | None = None, memos: Any = None,
                  connection_org: str | None = None,
-                 requester_texts: Callable[[str], Sequence[str]] | None = None) -> None:
+                 requester_texts: Callable[[str], Sequence[str]] | None = None,
+                 consent_of: ConsentCheck | None = None) -> None:
         self._template = template
         # Spec 087 §8: org gửi lên server MCP (`X-Cai-Org-Id`) là org gốc; space dùng tài khoản của org cha.
         self._connection_org = connection_org or template.org_id
@@ -321,10 +331,22 @@ class McpToolGateway:
         self._memos = memos
         # Spec 111 §6: run_id → chữ do người viết của request gốc (tin requester, objective run gốc); None = không có.
         self._requester_texts = requester_texts
+        # Spec 164: đồng ý của subject cho agent dùng tài khoản riêng; None = không kiểm.
+        self._consent_of = consent_of
         self._bindings = {tool.tool_id: tool for tool in template.tools if tool.connector == "mcp"}
         self._manifests = {manifest.tool_id: manifest for manifest in template.tool_manifests}
         self._agents = {agent.member_id: agent for agent in template.agents}
         self._effects = {effect.effect_type: effect for effect in template.effects}
+
+    def _consent_needed(self, params: McpParams, connector_id: str, agent_id: str) -> ConnectionNeeded:
+        try:
+            entry = directory_entry(params)
+        except McpCallError:
+            entry = None
+        agent = self._agents.get(agent_id)
+        return ConnectionNeeded(connector_id=connector_id, connector_name=entry.name if entry is not None else None,
+                                account="user", reason="consent", agent_id=agent_id,
+                                agent_name=agent.display_name if agent is not None else None)
 
     def _params(self, tool_id: str) -> McpParams | None:
         binding = self._bindings.get(tool_id)
@@ -631,6 +653,13 @@ class McpToolGateway:
             if not subject_id:
                 return failed("subject_missing", "tool cá nhân cần người dùng đã kết nối tài khoản của mình; run "
                                                  "không tra được subject (X-Cai-Subject-Id)")
+            # Spec 164 §2: chưa đồng ý cho agent này → không gọi server, thẻ "Cho phép" cho người hỏi.
+            connector_id = params.directory_id
+            if (self._consent_of is not None and connector_id is not None
+                    and not self._consent_of(run_id, agent_id, connector_id, subject_id)):
+                return failed("user_consent_required", "người yêu cầu chưa cho phép agent này dùng tài khoản riêng của "
+                                                       "họ cho connector này", limitations=[CONSENT_NOTE],
+                              connection=self._consent_needed(params, connector_id, agent_id))
         try:
             scope = call_scope(self._template, agent_id, params)
         except ScopeDenied as denied:

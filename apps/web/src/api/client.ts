@@ -265,6 +265,8 @@ interface RequestOptions extends CallOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   query?: Record<string, string | number | undefined>;
+  /** Request vẫn đi khi trang đang đóng/ẩn (báo hết hiện diện, Spec 168 §2). */
+  keepalive?: boolean;
 }
 
 function buildUrl(path: string, query?: RequestOptions['query']): string {
@@ -313,6 +315,7 @@ async function request<T>(path: string, options: RequestOptions): Promise<T> {
       headers,
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
       signal: options.signal,
+      keepalive: options.keepalive,
     });
   } catch (error) {
     // Hủy request là hành vi bình thường của React effect, không phải lỗi API.
@@ -881,6 +884,27 @@ export const saveHiddenAgents = (agentIds: string[], options: CallOptions) =>
 export type AccessView = Schemas['AccessView'];
 export const getAccess = (options: CallOptions) => request<AccessView>('/me/access', options);
 
+// --- Thông báo ngoài app (Spec 168): agent tắt thông báo, hiện diện, thiết bị nhận web push ---
+
+export type MutedAgentsView = Schemas['MutedAgentsView'];
+export const getMutedAgents = (options: CallOptions) => request<MutedAgentsView>('/muted-agents', options);
+export const saveMutedAgents = (agentIds: string[], options: CallOptions) =>
+  request<MutedAgentsView>('/muted-agents', { ...options, method: 'PUT', body: { agent_ids: agentIds } });
+
+export const reportPresence = (deviceId: string, active: boolean, options: CallOptions & { keepalive?: boolean }) =>
+  request<void>('/presence', { ...options, method: 'PUT', body: { device_id: deviceId, active } });
+
+export type PushConfigView = Schemas['PushConfigView'];
+export type PushDeviceView = Schemas['PushDeviceView'];
+export type SubscribePushCommand = Schemas['SubscribePushCommand'];
+export const getPushConfig = (options: CallOptions) => request<PushConfigView>('/push/config', options);
+export const listPushDevices = (options: CallOptions) =>
+  request<Schemas['PushDeviceList']>('/push/subscriptions', options);
+export const subscribePushDevice = (body: SubscribePushCommand, options: CallOptions) =>
+  request<PushDeviceView>('/push/subscriptions', { ...options, method: 'POST', body });
+export const unsubscribePushDevice = (subscriptionId: string, options: CallOptions) =>
+  request<void>(`/push/subscriptions/${encodeURIComponent(subscriptionId)}`, { ...options, method: 'DELETE' });
+
 // --- Memory bền của agent (F16): kho /memories theo (org, agent); cần memory.read/memory.write ---
 export type AgentMemoryPage = Schemas['MemoryPage'];
 export type AgentMemoryFileView = Schemas['MemoryFileView'];
@@ -1035,6 +1059,22 @@ export const startMyAccountLink = (id: string, options: CallOptions, accountId?:
 /** Ngắt tài khoản cá nhân của chính mình: server thu hồi token với Google rồi xóa bản ghi. */
 export const deleteMyAccount = (id: string, options: CallOptions) =>
   request<MyAccountUnlinkReceipt>(`/connectors/my/${encodeURIComponent(id)}/account`, { ...options, method: 'DELETE' });
+// Spec 164: đồng ý cho agent dùng tài khoản riêng của chính mình (thẻ "Cho phép", Cài đặt › Kết nối).
+export type ConnectorConsentView = Schemas['ConnectorConsentView'];
+export type ConnectorConsentsView = Schemas['ConnectorConsentsView'];
+export type ConsentScope = ConnectorConsentView['scope'];
+/** `always` của tôi; có `conversationId` thì thêm đồng ý "một lần" của tôi trong hội thoại đó. */
+export const listMyConsents = (options: CallOptions & { conversationId?: string }) =>
+  request<ConnectorConsentsView>('/connectors/my/consents', { ...options, query: { conversation_id: options.conversationId } });
+/** `agentId` null = mọi agent (chỉ `always`); `once` cần `conversationId` của thẻ. */
+export const grantMyConsent = (connectorId: string, body: Schemas['GrantConsentCommand'], options: CallOptions) =>
+  request<ConnectorConsentView>(`/connectors/my/${encodeURIComponent(connectorId)}/consents`,
+    { ...options, method: 'POST', body });
+/** Thu hồi một đồng ý (204), hoặc mọi đồng ý của tôi khi không có `consentId` (trả số đã thu hồi). */
+export const revokeMyConsent = (consentId: string | null, options: CallOptions) =>
+  request<Schemas['ConsentsRevokedView'] | void>(
+    consentId ? `/connectors/my/consents/${encodeURIComponent(consentId)}` : '/connectors/my/consents',
+    { ...options, method: 'DELETE' });
 
 // --- Dashboard quản trị chỉ đọc (Spec 013): cần admin.view trên org; chỉ metadata ---
 
@@ -1173,6 +1213,27 @@ export const deleteAdminMember = (memberId: string, expectedTemplateVersion: num
   request<MemberWriteReceipt>(`/admin/members/${encodeURIComponent(memberId)}`, {
     ...options, method: 'DELETE', query: { expected_template_version: expectedTemplateVersion },
   });
+
+// --- Lời mời vào tổ chức (Spec 114): admin org gốc mời qua email hoặc link; người được mời nhận ở trang /invite ---
+
+export type InviteView = Schemas['InviteView'];
+export type InvitePage = Schemas['InvitePage'];
+export type InviteCreated = Schemas['InviteCreated'];
+export type CreateInviteCommand = Schemas['CreateInviteCommand'];
+export type InvitePreview = Schemas['InvitePreview'];
+export type InviteAccepted = Schemas['InviteAcceptedView'];
+
+export const listInvites = (options: CallOptions) => request<InvitePage>('/admin/invites', options);
+export const createInvite = (body: CreateInviteCommand, options: CallOptions) =>
+  request<InviteCreated>('/admin/invites', { ...options, method: 'POST', body });
+export const revokeInvite = (inviteId: string, options: CallOptions) =>
+  request<InviteView>(`/admin/invites/${encodeURIComponent(inviteId)}`, { ...options, method: 'DELETE' });
+/** Công khai: token lấy từ phần `#` của link, gửi trong thân JSON (không bao giờ nằm trong URL). */
+export const previewInvite = (token: string, signal?: AbortSignal) =>
+  request<InvitePreview>('/auth/signup/invites/preview', { devUser: '', method: 'POST', body: { token }, signal });
+/** Nhận lời mời bằng tài khoản Google vừa đăng nhập (cookie `cai_signup`); server đặt cookie phiên. */
+export const acceptInvite = (token: string) =>
+  request<InviteAccepted>('/auth/signup/invites/accept', { devUser: '', method: 'POST', body: { token } });
 
 // --- Gói cai-bundle (ADR 030): xuất/nhập skill (Spec 160), Template và space (Spec 161); cần role.manage ---
 

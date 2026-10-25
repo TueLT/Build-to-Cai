@@ -78,6 +78,7 @@ RULES_FILE = "rules.yaml"
 TRIGGERS_FILE = "triggers.yaml"
 EFFECTS_FILE = "effects.yaml"
 ROOMS_FILE = "rooms.yaml"
+TEMPLATE_FILE = "template.yaml"
 
 
 def agent_file(member_id: str) -> str:
@@ -679,6 +680,7 @@ def template_warnings(template: Template) -> list[Issue]:
     - Binding `mcp` trùng nhau, chỉ khác phạm vi (`allowed_folders`): khai tool một lần, phạm vi chuyển sang
       `connector_scopes` của agent.
     - Agent khai `connector_scopes` cho connector mà không tool/effect nào của agent dùng (phạm vi thừa, có thể gõ sai).
+    - `default_scopes` (Spec 047) cho connector mà không tool nào của Template dùng.
     - Effect `kind: tool` khai trong `effects.yaml` (cách cũ): tool ghi nay liệt kê thẳng trong `tools` của agent (Spec 091 §2).
     """
     issues: list[Issue] = []
@@ -704,6 +706,11 @@ def template_warnings(template: Template) -> list[Issue]:
             if connector not in used:
                 issues.append(Issue(agent_file(agent.member_id), f"connector_scopes.{connector}",
                                     f"agent không dùng tool nào của connector '{connector}'"))
+    connectors = {binding_connector(binding) for binding in template.tools}
+    for connector in template.default_scopes:
+        if connector not in connectors:
+            issues.append(Issue(TEMPLATE_FILE, f"default_scopes.{connector}",
+                                f"Template không có tool nào của connector '{connector}'"))
     return issues
 
 

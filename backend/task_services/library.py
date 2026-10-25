@@ -100,7 +100,8 @@ def _detail(template: Template, definition: TemplateDefinition) -> dict[str, Any
     return {
         "team": [{"agent_id": agent.member_id, "name": agent.display_name, "position": agent.position,
                   "responsibilities": agent.responsibilities, "skills": list(agent.skills),
-                  "reports_to": agent.reports_to, "disabled": agent.disabled} for agent in template.agents],
+                  "reports_to": agent.reports_to, "disabled": agent.disabled, "starters": list(agent.starters)}
+                 for agent in template.agents],
         "knowledge": {
             "conventions": _excerpt(template.shared_instructions, CONVENTIONS_MAX_CHARS) if template.shared_instructions else "",
             "corpora": [{"corpus_id": corpus.corpus_id, "description": corpus.description,

@@ -26,7 +26,8 @@ const STATUS_TONE: Record<LiveStatus | 'starting', string> = {
  * nối / trực tiếp / đang nối lại / không kết nối được / đã kết thúc), ai đang điều khiển, trang đang mở, khung hình, và
  * nút **Tiếp quản** / **Trả quyền**. Xem không trao quyền; chỉ chủ phiên tiếp quản được (server kiểm).
  */
-export function ComputerLiveView({ session, devUser, onSessionChange, onEnded, footer, onUnreachable, onOpenPending }: {
+export function ComputerLiveView({ session, devUser, onSessionChange, onEnded, footer, onUnreachable, onOpenPending,
+  screenMaxHeight }: {
   session: ComputerSessionView;
   devUser: string;
   onSessionChange: (session: ComputerSessionView) => void;
@@ -39,6 +40,8 @@ export function ComputerLiveView({ session, devUser, onSessionChange, onEnded, f
   /** Mở yêu cầu đang chờ người (thẻ duyệt/đăng nhập): nhãn "Cần bạn" thành nút. Trên điện thoại khung máy tính che cả hội
    * thoại nên đây là đường tới yêu cầu mà không phải đóng khung. */
   onOpenPending?: () => void;
+  /** Chiều cao tối đa của khung hình (CSS): khung hình, trạng thái và nút Tiếp quản / Trả quyền cùng nằm trong màn. */
+  screenMaxHeight?: string;
 }) {
   const { t } = useTranslation();
   const refDisplay = useRefDisplay();
@@ -66,6 +69,10 @@ export function ComputerLiveView({ session, devUser, onSessionChange, onEnded, f
   const url = live.state.url ?? session.url ?? '';
   const title = live.state.title ?? session.title ?? '';
   const page = pageLabel(url, title);
+  // "Cần bạn": agent đang chờ người. Phiên cũng được giữ khi bạn đang điều khiển; lúc đó chỉ báo khi có yêu cầu thật đang
+  // chờ (nút mở yêu cầu), không nhắc bạn làm việc bạn đang làm.
+  const needsYou = (live.state.waitingForUser || session.waiting_for_user) && !ended
+    && (controller !== 'user' || onOpenPending !== undefined);
 
   // Đổi người điều khiển → thông báo cho trình đọc màn hình (Spec 171 §7).
   const previous = useRef(controller);
@@ -131,7 +138,7 @@ export function ComputerLiveView({ session, devUser, onSessionChange, onEnded, f
             {controller === 'user' ? t('computer.live.youControl') : t('computer.live.agentControls', { agent: agentName })}
           </span>
         )}
-        {(live.state.waitingForUser || session.waiting_for_user) && !ended && (onOpenPending ? (
+        {needsYou && (onOpenPending ? (
           <button type="button" className="badge amber cursor-pointer underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2"
             onClick={onOpenPending} aria-label={t('computer.live.openPending')} data-testid="computer-open-pending">
             {t('computer.live.needsYou')}
@@ -145,7 +152,7 @@ export function ComputerLiveView({ session, devUser, onSessionChange, onEnded, f
         </p>
       )}
 
-      <ComputerScreen ref={screen} viewport={session.viewport} inControl={inControl} send={live.send}
+      <ComputerScreen ref={screen} viewport={session.viewport} inControl={inControl} send={live.send} maxHeight={screenMaxHeight}
         label={page ? t('computer.live.screenAlt', { agent: agentName, page }) : t('computer.live.screenAltBlank', { agent: agentName })}
         onKeyboardRelease={() => setAnnouncement(t('computer.live.keyboardReleased'))}>
         {overlay}
@@ -154,8 +161,6 @@ export function ComputerLiveView({ session, devUser, onSessionChange, onEnded, f
       {live.rejectedInput && controller !== 'user' && (
         <p role="status" className="text-xs text-[var(--amber)]">{t('computer.live.notInControl')}</p>
       )}
-      {inControl && <p className="text-xs text-[var(--muted-foreground)]">{t('computer.live.controlHint')}</p>}
-
       {!ended && (
         <div className="flex flex-wrap items-center gap-2">
           {controller === 'user' ? (
@@ -178,6 +183,8 @@ export function ComputerLiveView({ session, devUser, onSessionChange, onEnded, f
           {footer}
         </div>
       )}
+      {/* Dưới hàng nút: hiện khi tiếp quản mà không đẩy nút Trả quyền xuống (điện thoại: xuống dưới chân của phiếu duyệt). */}
+      {inControl && <p className="text-xs text-[var(--muted-foreground)]">{t('computer.live.controlHint')}</p>}
       <p aria-live="polite" className="sr-only">{announcement}</p>
     </section>
   );

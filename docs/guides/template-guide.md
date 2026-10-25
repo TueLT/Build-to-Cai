@@ -229,11 +229,27 @@ connector_scopes:
   dùng `connector_scopes` được (seed báo lỗi).
 - Platform tính phạm vi hiệu lực **mỗi lần gọi** theo agent đang gọi (giao với `allowed_folders` của binding nếu còn) và
   gửi cho server; model không sửa được. Agent đã khai connector mà thiếu `write` → không ghi được; rỗng → từ chối.
-- Template đã khai phạm vi cho một connector ở bất kỳ agent nào thì agent **không khai** (kể cả agent tạo từ UI) bị từ
-  chối khi gọi tool của connector đó (`scope_required`) — thêm `connector_scopes` cho agent đó.
+- **Phạm vi mặc định (Spec 047):** `default_scopes` trong `template.yaml`, cùng dạng (nhận `slot:NAME`), áp cho agent không
+  khai `connector_scopes` của connector đó, kể cả agent tạo sau từ UI hoặc trợ lý quản trị. Mục riêng của agent thay hẳn
+  mặc định (không giao). Sửa được ở màn Template, `template_update` của trợ lý quản trị (`template.yaml`), và ở tab Cấu
+  hình của hồ sơ agent (chọn tham chiếu mặc định, nút **Dùng mặc định**).
+
+  ```yaml
+  default_scopes:
+    google-workspace:
+      read: ["slot:drive_root"]
+      write: ["slot:bao_cao"]
+  ```
+- Không có mặc định mà Template đã khai phạm vi cho một connector ở bất kỳ agent nào thì agent **không khai** (kể cả agent
+  tạo từ UI) bị từ chối khi gọi tool của connector đó (`scope_required`) — thêm `connector_scopes` cho agent đó hoặc khai
+  `default_scopes`.
+- **Không giới hạn thư mục, khai rõ (Spec 163):** `connector_scopes.<connector>: {unrestricted: true}` (không đi cùng
+  `read`/`write`) cho agent cố ý dùng mọi thứ tài khoản của connector thấy, ví dụ trợ lý quản trị của Template khởi đầu. Mục
+  này thay mặc định của Template, không làm agent khác bị `scope_required`, và không hợp lệ trên connector danh mục khai
+  `required: true`. Chỉ Template author khai được; editor ở hồ sơ agent chỉ thu hẹp (chọn thư mục).
 - Agent con chỉ dùng phạm vi của chính nó (phạm vi agent cha không truyền xuống); người chạy vẫn cần `agent.execute` trên
   cả chuỗi.
-- Trình sửa ở tab Cấu hình của hồ sơ agent (trang Thành viên) sửa được phạm vi: đọc chọn trong các tham chiếu Template đã khai cho connector, ghi chỉ thu hẹp.
+- Trình sửa ở tab Cấu hình của hồ sơ agent (trang Thành viên) sửa được phạm vi: đọc chọn trong các tham chiếu Template đã khai cho connector, ghi chỉ thu hẹp (hoặc chọn phạm vi ghi mặc định).
 
 ### 4.3a. `interaction` — agent điều phối tranh luận (Spec 019)
 
@@ -1022,3 +1038,8 @@ version mới (xem trước kèm khác biệt). `npm run template:validate` và 
    `plan_update` / tài liệu trên Drive để người và agent khác đọc được; memory chỉ giữ sở thích và bài học.
 4. **Việc tự chạy (routine) của Template tắt cho tới khi người bật.** Ghi rõ trong mô tả routine nó làm gì, lúc nào; cơ
    chế bật/tắt theo Spec 165.
+
+Kiểm bằng máy (`test_library_catalog`, `npm run template:validate`): mục danh mục phải có ít nhất một agent đang bật, và
+agent đang bật nào cũng có `starters` hoặc skill (gợi ý ở hội thoại trống, Spec 140). Trang chi tiết của thư viện hiện
+"Việc đầu tiên nên thử" (starters) của từng agent và ghi mỗi việc tự chạy là "Bắt đầu tắt". Điều 2 và 3 nằm ở lời của
+skill, người duyệt Template kiểm khi đưa vào danh mục.

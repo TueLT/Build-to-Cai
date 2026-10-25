@@ -5,6 +5,8 @@ import { errorResponse, jsonResponse, stubFetch } from '../../../test/apiStub';
 import { MANAGER, WithDirectory } from '../../../test/fixtures';
 import { ApprovalPanel } from '../ApprovalPanel';
 import { ComputerLiveView } from './ComputerLiveView';
+import { ComputerPanel } from './ComputerPanel';
+import { ComputerStripLine } from './ComputerStripLine';
 import { ComputerFixSteps } from './ComputerFixSteps';
 import { SignInForm } from './SignInForm';
 import { ComputerPolicySettings } from '../../settings/ComputerPolicySettings';
@@ -369,5 +371,79 @@ describe('ComputerPolicySettings', () => {
       expected_version: 3 });
     fireEvent.click(screen.getByTestId('computer-policy-save'));
     await waitFor(() => expect(api.calls.filter((call) => call.method === 'PUT')).toHaveLength(2));
+  });
+});
+
+// Spec 140 G26: lớp hoàn thiện của máy tính agent.
+describe('máy tính agent: hoàn thiện (G26)', () => {
+  it('"Cần bạn" không hiện khi bạn đang điều khiển mà không có yêu cầu đang chờ; có yêu cầu thì vẫn là nút', async () => {
+    computerApi();
+    const held = session({ controller: 'user', waiting_for_user: true });
+    const { rerender } = render(<WithDirectory>
+      <ComputerLiveView session={held} devUser={MANAGER} onSessionChange={vi.fn()} />
+    </WithDirectory>);
+    await waitFor(() => expect(FakeSocket.instances).toHaveLength(1));
+    lastSocket().serverState({ status: 'ready', controller: 'user', waiting_for_user: true });
+    lastSocket().serverFrame();
+    expect(screen.getByTestId('computer-controller')).toHaveTextContent('Bạn đang điều khiển');
+    expect(screen.queryByText('Cần bạn')).toBeNull();
+    const open = vi.fn();
+    rerender(<WithDirectory>
+      <ComputerLiveView session={held} devUser={MANAGER} onSessionChange={vi.fn()} onOpenPending={open} />
+    </WithDirectory>);
+    fireEvent.click(screen.getByRole('button', { name: 'Cần bạn: mở yêu cầu đang chờ' }));
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('tiếp quản: nút Trả quyền ở đúng chỗ nút Tiếp quản, lời nhắc hiện bên dưới; khung hình theo chiều cao tối đa', async () => {
+    computerApi();
+    render(<WithDirectory>
+      <ComputerLiveView session={session()} devUser={MANAGER} onSessionChange={vi.fn()} screenMaxHeight="calc(100dvh - 22rem)" />
+    </WithDirectory>);
+    await waitFor(() => expect(FakeSocket.instances).toHaveLength(1));
+    lastSocket().serverState({ status: 'ready', controller: 'agent' });
+    lastSocket().serverFrame();
+    // jsdom rút gọn calc (1280/800 = 1.6), nên chỉ so các phần.
+    const width = screen.getByTestId('computer-screen').parentElement!.style.width;
+    expect(width).toMatch(/^min\(100%, .*calc\(100dvh - 22rem\)/);
+    expect(width).toMatch(/1\.6|1280/);
+    fireEvent.click(screen.getByRole('button', { name: 'Tiếp quản' }));
+    const back = await screen.findByRole('button', { name: 'Trả quyền' });
+    const hint = screen.getByText(/Chuột và bàn phím đang đi vào máy tính này/);
+    expect(back.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('phóng to: khung ra <body> trên thanh bên mà không dựng lại live view; thu nhỏ trả về chỗ cũ', async () => {
+    computerApi((url) => {
+      if (url.endsWith('/actions')) return jsonResponse({ items: [] });
+      if (url.endsWith(`/computer/sessions/${SESSION_ID}`)) return jsonResponse(session());
+      return undefined;
+    });
+    const { container } = render(<WithDirectory>
+      <div data-testid="slot"><ComputerPanel sessionId={SESSION_ID} devUser={MANAGER} onClose={vi.fn()} /></div>
+    </WithDirectory>);
+    const live = await screen.findByTestId('computer-live');
+    await waitFor(() => expect(FakeSocket.instances).toHaveLength(1));
+    const panel = screen.getByTestId('computer-panel');
+    expect(container.contains(panel)).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Phóng to' }));
+    expect(container.contains(panel)).toBe(false);
+    expect(panel.parentElement!.parentElement).toBe(document.body);
+    expect(panel.parentElement).toHaveClass('fixed', 'inset-0', 'z-50');
+    expect(screen.getByTestId('computer-live')).toBe(live);
+    expect(FakeSocket.instances).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Thu nhỏ' })).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Thu nhỏ' }));
+    expect(container.contains(panel)).toBe(true);
+    expect(screen.getByTestId('computer-live')).toBe(live);
+  });
+
+  it('dòng trên dải hội thoại: đang điều khiển thì báo "Bạn đang điều khiển", không phải "Cần bạn"', () => {
+    render(<WithDirectory>
+      <ComputerStripLine session={session({ controller: 'user', waiting_for_user: true })} onOpen={vi.fn()} />
+    </WithDirectory>);
+    const line = screen.getByTestId('live-computer');
+    expect(line).toHaveTextContent('Bạn đang điều khiển');
+    expect(line).not.toHaveTextContent('Cần bạn');
   });
 });

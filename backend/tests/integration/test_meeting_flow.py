@@ -37,7 +37,7 @@ from test_effect_routing import (  # noqa: F401  (fixture `api`)
     DESK_DEPUTY, DESK_HEAD, KB_RESEARCHER, OPS_LEAD, ORG_B, PEOPLE, REPO, TRIAGE, api, approve, seed_template,
     start_chat, worker_for,
 )
-from tests.db_support import set_approval_mode
+from tests.db_support import personal_accounts_allowed, set_approval_mode
 from tests.mcp_support import GOOGLE_TOKEN_ENV, link_fake_account, use_directory
 
 VN = ZoneInfo("Asia/Ho_Chi_Minh")
@@ -174,7 +174,9 @@ def flow(api, engine, database_url, monkeypatch, tmp_path, google_fake_server, m
     monkeypatch.setattr(meeting_time, "current_time", lambda: NOW)
     MeetingModel.contexts, MeetingModel.script = [], []
     monkeypatch.setattr(runner, "OpenAIModelPort", MeetingModel)
-    with postgres_checkpointer(database_url) as cp:
+    # Luồng trước Spec 164: mọi người đã cho agent dùng lịch cá nhân của mình (thẻ "Cho phép" ở test của Spec 164).
+    with personal_accounts_allowed(engine, ORG_B, list(EMAILS), "google-personal"), \
+            postgres_checkpointer(database_url) as cp:
         yield client, headers, worker_for(engine, cp, ORG_B), fake, asked
     with engine.begin() as conn:
         conn.execute(update(turn_requests).where(turn_requests.c.created_seq > before,
@@ -242,6 +244,11 @@ def test_meeting_is_found_proposed_approved_and_created_with_meet(flow, engine):
         (EMAILS[OPS_LEAD], OPS_LEAD, "Trưởng nhóm vận hành")]
     assert view["tool_effect"]["connector_id"] == "google-personal"
 
+    # Spec 164 §5: việc ghi bằng tài khoản riêng chỉ chính chủ tài khoản (initiator = approver) duyệt; người khác 403.
+    for other in (DESK_DEPUTY, OPS_LEAD):
+        denied = client.post(f"/api/v1/approvals/{run['proposal_id']}/decisions", headers=headers(other), json={
+            "proposal_revision": view["revision"], "expected_version": view["version"], "choice": "approve"})
+        assert denied.status_code == 403 and "actor_not_approver" in denied.json()["message"], denied.text
     approve(client, headers, DESK_HEAD, run["proposal_id"])
     (done,) = worker.resume_decided_runs()
     assert done.status == "succeeded", done

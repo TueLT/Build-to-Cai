@@ -69,6 +69,9 @@ import { AdminAssistantContext, type AdminAssistant } from './components/workspa
 import { AccountContext, type Account } from './components/settings/accountContext';
 import { BrowserNotifier } from './components/workspace/BrowserNotifier';
 import { WorkspaceDialogs, type WorkspaceDialogsHandle } from './components/workspace/WorkspaceDialogs';
+import { NotificationLink } from './components/workspace/NotificationLink';
+import { OutOfAppNotifications } from './components/workspace/OutOfAppNotifications';
+import { forgetPushOnLogout } from './lib/webPush';
 import { usePaletteItems } from './components/workspace/paletteItems';
 import { useSettingsSections } from './components/settings/sections';
 import { useGlobalHotkeys, type GoTarget } from './lib/hotkeys';
@@ -79,7 +82,7 @@ import { changeLanguage } from './i18n';
 import {
   AdminOverviewPage, AdminTemplatePage, AdminView, AgentThreadView, ApprovalPanel, ConversationView, HelpView, InboxView,
   ActivityView, Inspector, IntelligentWorkspaceView, LibraryCatalogDetail, LibraryTemplateDetail, LibraryView, MembersView,
-  NewTaskModal, navPageFromPath, PageFallback, prefetchCommonPages, SettingsView, TasksView, TicketsView,
+  InviteView, NewTaskModal, navPageFromPath, PageFallback, prefetchCommonPages, SettingsView, TasksView, TicketsView,
 } from './lazyPages';
 import { PanelResizeHandle, usePanelWidth } from './components/common/PanelResizeHandle';
 import { TEMPLATE_CHANGE_REQUESTS_UI } from './lib/features';
@@ -105,8 +108,9 @@ function withoutTemplateChanges(items: NotificationView[] | undefined): Notifica
 // Notification trỏ tới conversation (target_ref = conversation_id).
 // Spec 055: agent hỏi thành viên phòng (`room.question`), người được @ trong phòng (`room.mention`).
 // Spec 063 §3: `agent.message` / `routine.failed` mở hội thoại của run.
+// Spec 168 §1: agent trả lời xong (`request.finished`) / hỏi chính requester (`request.question`).
 const CONVERSATION_KINDS = ['routine.alert', 'routine.failed', 'agent.message', 'access.requested', 'request.failed',
-  'room.question', 'room.mention'];
+  'room.question', 'room.mention', 'request.finished', 'request.question'];
 // Notification trỏ tới task (target_ref = task_id).
 // Spec 085: `task.result` — kết quả việc giao qua effect mà agent không mở được lượt mới.
 const TASK_KINDS = ['task.assigned', 'task.cancelled', 'task.result'];
@@ -177,6 +181,8 @@ function ConnectionsRedirect() {
 const LOGIN_PATH = '/login';
 /** Tạo tổ chức cho tài khoản Google chưa thuộc org nào (Spec 098); không cần phiên, theo cookie `cai_signup`. */
 const SIGNUP_PATH = '/signup';
+/** Nhận lời mời vào tổ chức (Spec 114); công khai, token ở phần `#` của link. */
+const INVITE_PATH = '/invite';
 /** Trang chủ sau đăng nhập; `/` chỉ là điểm vào: chưa đăng nhập → /login, đã đăng nhập → đây. */
 const WORKSPACE_PATH = '/workspace';
 /** Đường dẫn người có quyền Quản trị được vào (`/template`, `/connections` tự chuyển hướng sang Quản trị, Cài đặt). */
@@ -246,6 +252,12 @@ function AppRoutes() {
   }, [google]);
 
   const handleLogout = useCallback(async () => {
+    // Spec 168 §4: máy dùng chung — thiết bị này thôi nhận push của người vừa đăng xuất (cần phiên còn hiệu lực).
+    const leaving = google?.principal_id ?? session;
+    if (leaving) {
+      await Promise.race([forgetPushOnLogout({ devUser: leaving }),
+        new Promise((resolve) => { setTimeout(resolve, 2000); })]);
+    }
     if (google) {
       // Thu hồi phiên ở server rồi mới về /login; lỗi (mạng, phiên đã hết hạn) vẫn đăng xuất phía client.
       try { await logoutSession(); } catch { /* bỏ qua */ }
@@ -257,7 +269,7 @@ function AppRoutes() {
     setLoggedOut(true);
     setSession(null);
     // Cố ý không đụng data-theme: màn đăng nhập giữ nguyên theme đang dùng.
-  }, [google]);
+  }, [google, session]);
 
   const handleLogoutClick = useCallback(() => { void handleLogout(); }, [handleLogout]);
 
@@ -287,6 +299,7 @@ function AppRoutes() {
           : <Navigate to={safeNextPath(location.search)} replace />}
       />
       <Route path={SIGNUP_PATH} element={<SignupView />} />
+      <Route path={INVITE_PATH} element={<React.Suspense fallback={null}><InviteView /></React.Suspense>} />
       <Route
         path="*"
         element={principal === null || !persona
@@ -824,11 +837,17 @@ function WorkspaceApp({
   const conversationItemsRef = useRef(conversationItems);
   conversationItemsRef.current = conversationItems;
   const { reload: reloadConversations } = conversationsResource;
+  const unreadNotificationsRef = useRef(unreadNotifications);
+  unreadNotificationsRef.current = unreadNotifications;
   const onConversationMarked = useCallback((conversationId: string) => {
     if (conversationItemsRef.current.some((item) => item.conversation_id === conversationId && item.unread)) {
       reloadConversations();
     }
-  }, [reloadConversations]);
+    // Spec 168 §1: "agent đã trả lời bạn" tự đóng khi đã xem hội thoại; đọc lại để chuông bỏ thông báo đó ngay.
+    if (unreadNotificationsRef.current.some((item) => item.kind === 'request.finished' && item.target_ref === conversationId)) {
+      reloadNotifications();
+    }
+  }, [reloadConversations, reloadNotifications]);
   useMarkConversationRead({ devUser, conversationId: conversation?.conversation_id, history,
     active: currentPage === 'conversation', onMarked: onConversationMarked });
   const startNewConversation = useCallback((agentId?: string) => {
@@ -990,6 +1009,8 @@ function WorkspaceApp({
                 <CalendarChainNotice devUser={devUser} googleEmail={googleEmail} />
                 {/* Spec 140 §5: thông báo hệ thống khi người dùng không ở trên tab (kênh trình duyệt bật và đã cho phép). */}
                 <BrowserNotifier devUser={devUser} onOpen={handleOpenNotificationTarget} />
+                {/* Spec 168: hiện diện, service worker và thiết bị nhận web push của trình duyệt này. */}
+                <OutOfAppNotifications devUser={devUser} onOpenPath={navigate} />
                 <WorkspaceDialogs ref={dialogs} devUser={devUser} palette={palette} onOpenMessage={openMessageHit}
                   onOpenFile={openFileHit} />
                 {stream.status === 'denied' && <div role="alert" className="fixed bottom-12 left-4 z-50 p-2 rounded border bg-[var(--background)] text-xs">{t('common.streamDenied')} <button type="button" className="underline" onClick={stream.retry}>{t('common.retry')}</button></div>}
@@ -1242,6 +1263,12 @@ function WorkspaceApp({
 
                               <Route path="/tickets" element={ticketAccess === 'no' ? <NoAccessPage /> : <TicketsRoute devUser={devUser} />} />
                               <Route path="/tickets/:number" element={ticketAccess === 'no' ? <NoAccessPage /> : <TicketsRoute devUser={devUser} />} />
+
+                              {/* Spec 168: link trong web push/email → đánh dấu đọc rồi mở như bấm trong chuông. */}
+                              <Route path="/notifications/:notificationId" element={
+                                <NotificationLink devUser={devUser} onOpen={handleOpenNotificationTarget}
+                                  onDone={() => { void routerNavigate(WORKSPACE_PATH, { replace: true }); }} />
+                              } />
 
                               <Route path="/inbox" element={
                                 <InboxView devUser={devUser} unread={unreadNotifications} tasks={tasks}

@@ -125,6 +125,24 @@ def test_save_text_sections_creates_new_version_and_audit(config_env):
     assert (f"template_version_{receipt['template_version']}", ADMIN) in [tuple(row) for row in events]
 
 
+def test_default_scopes_section_saves_and_clears(config_env):
+    """Spec 047: `default_scopes` là một mục của màn Template; gửi `{}` thì bỏ mặc định (nội dung như trước)."""
+    client, _ = config_env
+    base = view(client)
+    assert base["content"]["default_scopes"] == {}
+    scopes = {"google-workspace": {"read": ["thu-muc-chung"], "write": []}}
+    response = save(client, base["template_version"], default_scopes=scopes)
+    assert response.status_code == 200, response.text[:300]
+    assert response.json()["changed_sections"] == ["default_scopes"]
+    assert view(client)["content"]["default_scopes"] == scopes
+    bad = save(client, response.json()["template_version"], default_scopes={"google-workspace": {"read": ["../x"]}})
+    assert bad.status_code == 422 and bad.json()["code"] == "invalid_configuration"
+    cleared = save(client, response.json()["template_version"], default_scopes={})
+    assert cleared.status_code == 200, cleared.text[:300]
+    after = view(client)
+    assert after["content"]["default_scopes"] == {} and after["content"]["agents"] == base["content"]["agents"]
+
+
 def test_edit_agent_skill_and_rules(config_env):
     client, _ = config_env
     base = view(client)

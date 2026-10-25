@@ -31,8 +31,10 @@ export const ComputerScreen = React.forwardRef<ComputerScreenHandle, {
   /** Mô tả thay thế của khung hình (trang đang mở). */
   label: string;
   onKeyboardRelease?: () => void;
+  /** Chiều cao tối đa (CSS, vd. `calc(100dvh - 22rem)`): khung thu hẹp theo đúng tỉ lệ, nằm giữa. */
+  maxHeight?: string;
   children?: React.ReactNode;
-}>(function ComputerScreen({ viewport, inControl, send, label, onKeyboardRelease, children }, ref) {
+}>(function ComputerScreen({ viewport, inControl, send, label, onKeyboardRelease, maxHeight, children }, ref) {
   const { t } = useTranslation();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const keyboardRef = useRef<HTMLTextAreaElement>(null);
@@ -235,8 +237,9 @@ export const ComputerScreen = React.forwardRef<ComputerScreenHandle, {
   };
 
   return (
-    <div className="relative w-full overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--secondary)]"
-      style={{ aspectRatio: `${width} / ${height}` }}>
+    <div className="relative mx-auto w-full overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--secondary)]"
+      style={{ aspectRatio: `${width} / ${height}`,
+        ...(maxHeight ? { width: `min(100%, calc((${maxHeight}) * ${width} / ${height}))` } : {}) }}>
       <canvas ref={canvasRef} width={width} height={height} role="img" aria-label={label}
         data-testid="computer-screen" data-in-control={inControl ? 'true' : 'false'}
         className={`block h-full w-full ${inControl ? 'cursor-default touch-none outline outline-2 outline-[var(--selected)]' : 'cursor-not-allowed'}`}

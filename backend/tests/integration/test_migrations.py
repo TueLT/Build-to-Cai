@@ -1207,7 +1207,7 @@ def test_0098_computer_devices(engine, alembic_config):
         conn.execute(text(row), {"id": "cs-93-cloud-b", "backend": "local", "device": None})
     with engine.begin() as conn:  # hạ cấp cần trả unique index cũ: chỉ còn một phiên sống cho khóa
         conn.execute(text("UPDATE computer_sessions SET status = 'ended' WHERE session_id = 'cs-93-cloud'"))
-    command.downgrade(alembic_config, "0093")
+    command.downgrade(alembic_config, "0097")
     try:
         with engine.connect() as conn:
             assert not tables(conn)

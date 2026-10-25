@@ -113,3 +113,20 @@ def set_approval_mode(engine: Engine, org_id: str, principal_id: str, mode: str 
         if mode is not None:
             conn.execute(text("INSERT INTO user_preferences (org_id, principal_id, approval_mode) "
                               "VALUES (:org, :principal, :mode)"), {"org": org_id, "principal": principal_id, "mode": mode})
+
+
+@contextmanager
+def personal_accounts_allowed(engine: Engine, org_id: str, principal_ids, connector_id: str) -> Iterator[None]:
+    """Spec 164: những người này luôn cho mọi agent dùng tài khoản riêng của họ ở connector trong khối `with` — cho test
+    của luồng trước Spec 164 (agent gọi tool cá nhân mà không hỏi). Ra khỏi khối thì xóa đúng các dòng đã thêm."""
+    ids = [f"ccon_{uuid.uuid4().hex}" for _ in principal_ids]
+    with engine.begin() as conn:
+        for consent_id, principal_id in zip(ids, principal_ids, strict=True):
+            conn.execute(text("INSERT INTO connector_consents (consent_id, org_id, principal_id, connector_id, scope) "
+                              "VALUES (:id, :org, :principal, :connector, 'always') ON CONFLICT DO NOTHING"),
+                         {"id": consent_id, "org": org_id, "principal": principal_id, "connector": connector_id})
+    try:
+        yield
+    finally:
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM connector_consents WHERE consent_id = ANY(:ids)"), {"ids": ids})
