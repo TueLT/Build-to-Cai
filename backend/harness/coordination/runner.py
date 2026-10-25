@@ -44,6 +44,7 @@ from runtime_config import (
     reasoning_summary_max_chars, reasoning_summary_mode, model_protocol, DEFAULT_MODEL_PROTOCOL,
     upload_table_preview_rows, RetrievalSettings, retrieval_settings, ProviderRetrySettings, provider_retry_settings,
     history_compaction_enabled, AgentLimitCeilings, agent_limit_ceilings_from_env, scripted_approval_reviewer,
+    notify_interval_seconds,
 )
 
 from agents.effective import agent_model_binding, effective_registry
@@ -835,8 +836,6 @@ def sandbox_cleaner(engine, config: SandboxSettings, client) -> SandboxCleaner |
 SANDBOX_CLEANUP_INTERVAL_SECONDS = 60
 # Spec 052 B2: dọn memo tool của cây run đã kết thúc (memo chỉ dùng trong một request).
 MEMO_PURGE_INTERVAL_SECONDS = 60
-# Spec 168 §3: nhịp xét thông báo chưa đọc để gửi push/email.
-NOTIFY_INTERVAL_SECONDS = 15
 
 
 def file_reader(guard, attachments: PgRunAttachments) -> FileReader:
@@ -1468,6 +1467,8 @@ def main() -> None:
     # Spec 113 §2–§3: hạn tải bản xuất và ân hạn xóa tổ chức sai thì dừng worker ngay.
     org_export_retention_days()
     org_deletion_grace_days()
+    # Spec 168 §3: nhịp xét thông báo chưa đọc để gửi push/email (`CAI_NOTIFY_INTERVAL_SECONDS`).
+    notify_interval = notify_interval_seconds()
     # Spec 102: outbox email; backend đọc lúc khởi động để cấu hình sai (vd SES thiếu CAI_EMAIL_FROM) dừng worker ngay.
     emails = EmailDispatcher(engine, email_backend_from_env())
     # Spec 168: push/email cho thông báo chưa đọc; khóa VAPID hay base URL sai thì dừng worker ngay (ADR 007).
@@ -1523,7 +1524,7 @@ def main() -> None:
             while not stop.is_set():
                 if leading_now.is_set():
                     run_stage("notification dispatch", notifier.run_once, 0)
-                stop.wait(NOTIFY_INTERVAL_SECONDS)
+                stop.wait(notify_interval)
 
         threading.Thread(target=notify_loop, name="cai-notifications", daemon=True).start()
         while not stop.is_set():

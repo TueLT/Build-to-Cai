@@ -6,7 +6,7 @@ import { apiAs, openAgentConfig, startConversation } from './support/workspace';
 /**
  * Máy tính của agent (Spec 170–172, journey J8). Template fixture `_sample_computer`: agent `web-agent` có trình duyệt
  * riêng (backend local, Chromium thật); model scripted `tests/e2e/model-scripts/computer.json` đi từng bước trên site
- * fixture tổng hợp `shop.localhost:8779` (tools/e2e/computer_site.py). Test đọc nhật ký request của site để kiểm "gửi
+ * fixture tổng hợp `shop.localhost:<cổng>` (tools/e2e/computer_site.py, cổng `CAI_E2E_COMPUTER_SITE_PORT`, mặc định 8779). Test đọc nhật ký request của site để kiểm "gửi
  * đúng một lần, sau khi duyệt" và "đăng nhập do người làm".
  *
  * Hai test J8 (desktop và điện thoại) là hành trình của check E2: chữ giao diện qua `t()`/`tKey()`/`tPattern()` (journey.ts)
@@ -19,7 +19,8 @@ const OWNER = 'user-computer-owner';
 const ADMIN = 'user-computer-admin';
 const AGENT = 'web-agent';
 /** Đường điều khiển của site fixture (nhật ký request, làm hết hạn phiên); trình duyệt của agent mở `shop.localhost`. */
-const SITE_CONTROL = 'http://127.0.0.1:8779';
+const SITE_PORT = process.env.CAI_E2E_COMPUTER_SITE_PORT ?? '8779';
+const SITE_CONTROL = `http://127.0.0.1:${SITE_PORT}`;
 const PASSWORD = 'dung-mat-khau';
 
 interface SiteRequest {
@@ -209,7 +210,7 @@ test('J8: agent làm trên site, người xem trực tiếp, tiếp quản để
   await expect(submitted).toContainText(t('Bấm “{{target}}”', { target: 'Gửi' }));
   await expect(submitted).toContainText(t('Đã duyệt'));
   await expect(trace.locator('[data-member="navigate"]').first())
-    .toContainText(t('Mở {{url}}', { url: 'http://shop.localhost:8779/contact' }));
+    .toContainText(t('Mở {{url}}', { url: `http://shop.localhost:${SITE_PORT}/contact` }));
   await expect(trace).not.toContainText(PASSWORD);
   await submitted.getByRole('button', { name: tPattern('Xem ảnh sau bước: {{step}}', {}, { start: true }) }).click();
   const shot = page.getByRole('dialog', { name: t('Bấm “{{target}}”', { target: 'Gửi' }) });

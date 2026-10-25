@@ -1011,11 +1011,15 @@ DEFAULT_PUSH_ALLOWED_HOSTS = ("fcm.googleapis.com", "updates.push.services.mozil
                               "*.notify.windows.com")
 NOTIFY_PUSH_DELAY_ENV = "CAI_NOTIFY_PUSH_DELAY_SECONDS"
 NOTIFY_EMAIL_DELAY_ENV = "CAI_NOTIFY_EMAIL_DELAY_SECONDS"
+NOTIFY_INTERVAL_ENV = "CAI_NOTIFY_INTERVAL_SECONDS"
 # Đang dùng cAI ở thiết bị khác thì push đợi 3 phút; email khi 15 phút vẫn chưa đọc (Spec 168 §3).
 DEFAULT_NOTIFY_PUSH_DELAY_SECONDS = 180
 DEFAULT_NOTIFY_EMAIL_DELAY_SECONDS = 900
 NOTIFY_PUSH_DELAY_CEILING = 3600
 NOTIFY_EMAIL_DELAY_CEILING = 6 * 3600
+# Nhịp worker xét thông báo chưa đọc để gửi push/email (Spec 168 §3).
+DEFAULT_NOTIFY_INTERVAL_SECONDS = 15
+NOTIFY_INTERVAL_CEILING = 300
 APP_BASE_URL_ENV = "CAI_APP_BASE_URL"
 _HOST_PATTERN = re.compile(r"^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$")
 
@@ -1066,6 +1070,12 @@ def notify_push_delay_seconds() -> int:
     """`CAI_NOTIFY_PUSH_DELAY_SECONDS` (mặc định 180, tối đa 3600): người nhận đang dùng cAI ở thiết bị khác thì push đợi
     chừng này kể từ lúc tạo thông báo, và chỉ gửi nếu vẫn chưa đọc."""
     return _bounded_int(NOTIFY_PUSH_DELAY_ENV, DEFAULT_NOTIFY_PUSH_DELAY_SECONDS, NOTIFY_PUSH_DELAY_CEILING)
+
+
+def notify_interval_seconds() -> int:
+    """`CAI_NOTIFY_INTERVAL_SECONDS` (mặc định 15, tối đa 300): nhịp vòng gửi thông báo của worker. E2E đặt 2 để test push
+    không phải chờ vòng."""
+    return _bounded_int(NOTIFY_INTERVAL_ENV, DEFAULT_NOTIFY_INTERVAL_SECONDS, NOTIFY_INTERVAL_CEILING)
 
 
 def notify_email_delay_seconds() -> int:

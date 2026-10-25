@@ -57,9 +57,13 @@ TEST_APP_PASSWORD = "cai-app-test-only"
 
 
 def migrated_engine(url: str) -> Engine:
-    """Xóa và dựng lại schema public của database bằng migration tới head; trả engine (vai trò chủ bảng) của database đó."""
+    """Xóa và dựng lại schema public của database bằng migration tới head; trả engine (vai trò chủ bảng) của database đó.
+
+    Database test không cần bền khi máy sập (mỗi phiên dựng lại): `synchronous_commit = off` cho mọi kết nối mới tới nó,
+    commit không chờ ghi WAL xuống đĩa. Commit vẫn thấy ngay ở mọi kết nối như trước."""
     engine = create_engine(url)
     with engine.begin() as conn:
+        conn.execute(text(f'ALTER DATABASE "{make_url(url).database}" SET synchronous_commit = off'))
         conn.execute(text("DROP SCHEMA public CASCADE"))
         conn.execute(text("CREATE SCHEMA public"))
     command.upgrade(alembic_config_for(url), "head")

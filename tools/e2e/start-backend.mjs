@@ -27,22 +27,25 @@
 //    `CAI_E2E_FAKE_OPENAI=down`: 503), Anthropic trả lời, nên mọi lượt chạy trên model dự phòng. Không gọi provider thật.
 //    API nhận base URL của provider giả để kiểm khóa riêng của org (Spec 121) và cùng khóa chủ mã hóa local ngẫu nhiên
 //    với worker; worker đọc lại khóa của org ở mỗi lượt (CAI_PROVIDER_KEY_CACHE_SECONDS=0).
-// 4. Máy tính của agent (Spec 170–172, J8): site fixture tổng hợp (tools/e2e/computer_site.py) trên loopback cổng 8779;
-//    kịch bản model `tests/e2e/model-scripts/computer.json` mở đúng địa chỉ này nên cổng cố định. Trình duyệt của agent
-//    chạy backend local (Chromium của Playwright); loopback và cổng của site chỉ mở cho E2E (CAI_ENV=test).
+// 4. Máy tính của agent (Spec 170–172, J8): site fixture tổng hợp (tools/e2e/computer_site.py) trên loopback cổng
+//    CAI_E2E_COMPUTER_SITE_PORT (mặc định 8779); kịch bản model `tests/e2e/model-scripts/computer.json` mở địa chỉ
+//    `shop.localhost:8779`, cổng khác thì script chép thư mục kịch bản vào thư mục trạng thái với cổng đã thay. Trình duyệt
+//    của agent chạy backend local (Chromium của Playwright); loopback và cổng của site chỉ mở cho E2E (CAI_ENV=test).
 // 5. Eval (Spec 123, `npm run eval`): `CAI_E2E_MODEL_SCRIPT` thay thư mục kịch bản model scripted, `CAI_E2E_STATE_DIR` thay
 //    thư mục log/trạng thái (.local/e2e) để chạy song song với E2E. `CAI_E2E_LIVE_MODELS=1` (chỉ `npm run eval -- --live`):
 //    worker gọi model thật bằng OPENAI_API_KEY/ANTHROPIC_API_KEY của tiến trình gọi (thiếu khóa nào thì provider đó tắt).
+//    Kho file (CAI_DATA_DIR) của lần chạy ở `<thư mục trạng thái>/data`, xóa lúc bắt đầu như DB, nên các stack chạy song
+//    song (tools/e2e/pool.mjs, mỗi stack một thư mục trạng thái) không đụng nhau.
 // 6. Một tiến trình con dừng thì dừng cả hai; Playwright kết thúc cây tiến trình này sau khi test xong.
-//    Log API/worker ghi vào .local/e2e/backend.log (ngoài git); tiến trình con dừng bất thường thì in
+//    Log API/worker ghi vào <thư mục trạng thái>/backend.log (ngoài git); tiến trình con dừng bất thường thì in
 //    phần cuối log ra stderr.
 //
 // Thông số vận hành lấy giá trị khởi điểm từ .env.example (T08), rồi ghi đè phần riêng của E2E.
 import { spawn, spawnSync } from 'node:child_process';
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
-import { createWriteStream, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createWriteStream, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
-import { dirname, resolve } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -63,7 +66,9 @@ const tiktokOrigin = `http://127.0.0.1:${tiktokPort}`;
 const marketingPort = process.env.CAI_E2E_GOOGLE_MARKETING_PORT ?? '8772';
 const marketingOrigin = `http://127.0.0.1:${marketingPort}`;
 const webPort = process.env.CAI_E2E_WEB_PORT ?? '5173';
-const computerSitePort = '8779';
+// Cổng site fixture mà kịch bản model trong repo ghi sẵn (computer.json).
+const SCRIPTED_SITE_PORT = '8779';
+const computerSitePort = process.env.CAI_E2E_COMPUTER_SITE_PORT ?? SCRIPTED_SITE_PORT;
 const signinPort = process.env.CAI_E2E_SIGNIN_PORT ?? '8768';
 
 function envExample() {
@@ -153,8 +158,10 @@ const env = {
   CAI_VAPID_PRIVATE_KEY: vapidJwk.d,
   CAI_VAPID_SUBJECT: 'mailto:e2e@example.test',
   CAI_PUSH_ALLOWED_HOSTS: '127.0.0.1',
-  // Đang dùng cAI thì push đợi 20 giây (đủ để "đã xem hội thoại" đóng thông báo trước), không phải 3 phút.
+  // Đang dùng cAI thì push đợi 20 giây (đủ để "đã xem hội thoại" đóng thông báo trước), không phải 3 phút; vòng gửi
+  // thông báo mỗi 2 giây thay vì 15 để test push không phải chờ vòng.
   CAI_NOTIFY_PUSH_DELAY_SECONDS: '20',
+  CAI_NOTIFY_INTERVAL_SECONDS: '2',
   PYTHONUNBUFFERED: '1',
   PYTHONIOENCODING: 'utf-8',
 };
@@ -185,6 +192,25 @@ const uv = (args) => ['uv', ['run', '--directory', 'backend', ...args]];
 
 const logDir = process.env.CAI_E2E_STATE_DIR ? resolve(process.env.CAI_E2E_STATE_DIR) : resolve(repoRoot, '.local', 'e2e');
 mkdirSync(logDir, { recursive: true });
+const started = Date.now();
+const elapsed = () => `${((Date.now() - started) / 1000).toFixed(1)} s`;
+env.CAI_DATA_DIR = resolve(logDir, 'data');
+rmSync(env.CAI_DATA_DIR, { recursive: true, force: true });
+mkdirSync(env.CAI_DATA_DIR, { recursive: true });
+// Site fixture ở cổng khác cổng ghi trong kịch bản: chép kịch bản model với cổng của lần chạy này.
+if (computerSitePort !== SCRIPTED_SITE_PORT && env.CAI_MODEL_SCRIPT) {
+  const source = env.CAI_MODEL_SCRIPT;
+  const files = statSync(source).isDirectory()
+    ? readdirSync(source).filter((name) => name.endsWith('.json')).map((name) => resolve(source, name)) : [source];
+  const scripts = resolve(logDir, 'model-scripts');
+  rmSync(scripts, { recursive: true, force: true });
+  mkdirSync(scripts, { recursive: true });
+  for (const file of files) {
+    writeFileSync(resolve(scripts, basename(file)), readFileSync(file, 'utf8')
+      .replaceAll(`shop.localhost:${SCRIPTED_SITE_PORT}`, `shop.localhost:${computerSitePort}`), 'utf8');
+  }
+  env.CAI_MODEL_SCRIPT = scripts;
+}
 const logPath = resolve(logDir, 'backend.log');
 writeFileSync(resolve(logDir, 'session-secret'), sessionSecret, { mode: 0o600 });
 // Danh mục connector của E2E: các mục như local nhưng theo cổng E2E.
@@ -429,6 +455,7 @@ if (prepare.status !== 0) {
   console.error(`[e2e] dựng database E2E lỗi (exit ${prepare.status ?? prepare.signal})`);
   stopAll(1);
 }
+console.log(`[e2e] server fake và DB E2E sẵn sàng sau ${elapsed()}`);
 
 // API chỉ nhận base URL (kiểm khóa riêng của org) và khóa Anthropic giả (để biết platform có khóa), không có khóa OpenAI:
 // seed và API chạy như E2E thường (không embed bằng provider giả).

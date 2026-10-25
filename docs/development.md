@@ -202,6 +202,8 @@ npm run test:db         # tests/integration trên cai_test_gw0… (mỗi worker 
 uv run --directory backend python -m api.export_contracts --check
 npx playwright install chromium
 npm run test:e2e
+npm run test:e2e:all   # E2E thường (chia theo file) + bốn project hành trình, song song trên nhiều stack E2E
+npm run test:full      # full suite trước merge: build, Vitest, unit, DB, rồi test:e2e:all; bảng thời gian ở cuối
 npm run goal:check     # chỉ các test gắn mã check của plan production, rồi gộp scorecard
 npm run test:load      # kiểm tải A7 (Spec 150); cần PostgreSQL max_connections ≥ 300
 ```
@@ -290,7 +292,9 @@ hệ số đã dùng in ra log và nằm trong annotation của report. Chạy r
 chạy các test hành trình gắn `@goal:J<n>` ở bốn project, tiếng Việt và tiếng Anh trên desktop (Desktop Chrome) và điện
 thoại (Pixel 7, 412 px, thanh bên là drawer): `vi-desktop`, `en-desktop`, `vi-phone`, `en-phone`. Mỗi project một lần
 Playwright riêng, nên mỗi lần dựng DB E2E mới (hành trình ghi dữ liệu và đếm số lần gọi tool). Report JSON ở
-`.local/journeys/playwright-journeys-<project>.json`, trace và ảnh của test hỏng ở `.local/journeys/results-<project>/`.
+`.local/journeys/playwright-journeys-<project>.json`, log từng project ở `.local/journeys/journeys-<project>.log`, trace và
+ảnh của test hỏng ở `.local/journeys/results-journeys-<project>/`. Các project chạy song song, mỗi project một stack E2E
+riêng (xem "E2E song song" bên dưới); `-- --jobs 1` chạy lần lượt.
 `-- --projects en-desktop,vi-phone` chạy một số project; `-- tests/e2e/mcp-tool.spec.ts` chỉ một file; sửa một spec
 thì chạy thẳng `npx playwright test -c playwright.journeys.config.ts --project=en-phone tests/e2e/mcp-tool.spec.ts`.
 Spec hành trình import `test`, `expect` từ `tests/e2e/support/journey.ts` thay cho `@playwright/test`:
@@ -310,6 +314,18 @@ Spec hành trình import `test`, `expect` từ `tests/e2e/support/journey.ts` th
 Project mặc định của `playwright.config.ts` không đặt ngôn ngữ, nên cùng spec chạy trong `npm run test:e2e` như cũ
 (tiếng Việt, desktop). `npm run goal:check` chạy cả bộ này (suite `journeys`) và chấm E2 theo từng ô hành trình ×
 project: xanh khi mọi ô có test pass.
+
+**E2E song song** (`tools/e2e/pool.mjs`, dùng bởi `test:e2e:journeys` và `test:e2e:all`): mỗi lần Playwright chạy trên
+một stack E2E riêng như `npm run test:e2e` một mình (một worker, DB dựng lại, backend và web do `webServer` bật rồi
+tắt), chỉ khác chỗ: DB `cai_s<n>_e2e`, khối cổng từ 21000 (mọi biến `CAI_E2E_*_PORT`, kể cả `CAI_E2E_COMPUTER_SITE_PORT`
+của site fixture máy tính agent; kịch bản model được chép với cổng đó), thư mục trạng thái `<out>/stack-<lần chạy>` (log
+backend, khóa phiên, kho file `data/`) và cache Vite riêng (`CAI_VITE_CACHE_DIR`, `.local/e2e-pool/vite-s<n>`). Số stack
+cùng lúc mặc định một stack mỗi 3 luồng CPU, tối đa 4 (`--jobs N`). `npm run test:e2e:all` chia các file của E2E thường
+thành `--shards N` phần (mặc định bằng số stack) theo thời gian từng file ở `tools/e2e/durations.json` (file mới ước
+theo số test; `-- --write-durations` ghi lại từ lần chạy vừa xong, `-- --dry-run` in cách chia), rồi chạy các phần đó
+trước, bốn project hành trình sau, cùng một hàng chờ. Report ở `.local/e2e-all/`: `playwright-e2e-<n>.json` và
+`playwright-journeys-<project>.json`; cuối lần chạy in kết quả và test hỏng của từng phần. Một stack dùng chừng 2–3
+luồng CPU và 15 kết nối Postgres khi chạy.
 
 Yêu cầu: PostgreSQL compose local đang chạy (`npm run db:up`), cổng 8000/5173/8765/8766/8768 (thêm 8767 khi chạy `test:e2e:failover`; hoặc cổng đã đổi) trống (dừng cả `mcp:fixture`/`mcp:google` nếu đang chạy) (dừng các terminal `dev:api`/`dev:worker`/`dev:web` trước), Chromium của Playwright (`npx playwright install chromium`). Không cần `.env` hay `OPENAI_API_KEY`.
 

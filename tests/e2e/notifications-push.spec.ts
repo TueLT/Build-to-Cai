@@ -123,11 +123,11 @@ test('thông báo ngoài app: không báo điều đang xem; rời cAI thì câu
     await expect(page.getByText('PUSH-E2E-DONE: kho-a còn 12 thùng').first()).toBeVisible({ timeout: 60_000 });
     await expect.poll(async () => (await notices(api, doneId, 'request.finished')).map((item) => Boolean(item.read_at)),
       { timeout: 30_000 }).toEqual([true]);
-    // Quá thời gian chờ push (20 giây ở E2E) và hơn một vòng điều phối (15 giây): vẫn không có push nào.
-    await page.waitForTimeout(40_000);
+    // Quá thời gian chờ push (20 giây ở E2E) và hơn hai vòng gửi thông báo (2 giây ở E2E): vẫn không có push nào.
+    await page.waitForTimeout(26_000);
     expect(push.received).toHaveLength(0);
 
-    // AC-5: rời cAI (đóng tab: báo hết hiện diện) rồi agent hỏi bạn → push ngay vòng điều phối kế tiếp.
+    // AC-5: rời cAI (đóng tab: báo hết hiện diện) rồi agent hỏi bạn → push ngay vòng gửi thông báo kế tiếp.
     await page.close();
     const askId = await send(api, `PUSH-E2E-ASK ${stamp}: kiểm tồn kho trước khi giao`);
     await expect.poll(() => push.received.length, { timeout: 60_000 }).toBe(1);
@@ -177,7 +177,8 @@ test('thông báo ngoài app: không báo điều đang xem; rời cAI thì câu
     // Agent đã tắt: câu hỏi mới vẫn ở chuông, nhưng không có push.
     const mutedId = await send(api, `PUSH-E2E-ASK ${stamp}-2: kiểm lại`);
     await expect.poll(async () => (await notices(api, mutedId, 'request.question')).length, { timeout: 60_000 }).toBe(1);
-    await new Promise((resolve) => { setTimeout(resolve, 35_000); });
+    // Quá thời gian chờ push và hai vòng gửi (kể cả khi hiện diện của tab vừa đóng chưa kịp hết): vẫn chỉ một push.
+    await new Promise((resolve) => { setTimeout(resolve, 25_000); });
     expect(push.received).toHaveLength(1);
     await context.close();
   } finally {
