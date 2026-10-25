@@ -1222,7 +1222,7 @@ sau ngày cuối có dữ liệu quan sát; dự báo/kế hoạch các ngày sa
 
 ### Tốc độ test (Spec 030)
 
-- `pytest-xdist` (dev dependency): `npm run test:api` và `npm run test:db` chạy `-n auto --dist loadfile`; `tests/conftest.py` (`pytest_xdist_auto_num_workers`) chọn số worker theo số CPU, tối đa 8 cho unit và 4 cho integration; `PYTEST_XDIST_AUTO_NUM_WORKERS` ghi đè, `-n 0` chạy một process (ví dụ `npm run test:db -- -n 0 tests/integration/test_queue.py`).
+- `pytest-xdist` (dev dependency): `npm run test:api` và `npm run test:db` chạy `-n auto --dist loadfile`; `tests/conftest.py` (`pytest_xdist_auto_num_workers`) chọn số worker theo số CPU, tối đa 8 cho unit và 6 cho integration; `PYTEST_XDIST_AUTO_NUM_WORKERS` ghi đè, `-n 0` chạy một process (ví dụ `npm run test:db -- -n 0 tests/integration/test_queue.py`).
 - Integration: mỗi worker xdist dùng database riêng `<db>_<worker>` (ví dụ `cai_test_gw0`); `tests/integration/conftest.py` (qua `tests/db_support.py`) tạo database nếu chưa có rồi dựng schema bằng migration như trước. Không có xdist thì dùng đúng database của `CAI_TEST_DATABASE_URL`. `test_migrations.py` (downgrade/upgrade) dùng database riêng `<db>_migrations` để không phụ thuộc dữ liệu file test khác để lại.
 - `--durations=30` để xem test chậm (docs/development.md). Số đo trước/sau ghi trong Spec 030.
 

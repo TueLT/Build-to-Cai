@@ -68,17 +68,18 @@ os.environ["CAI_DATA_DIR"] = str(_DATA_DIR)
 
 
 def pytest_xdist_auto_num_workers(config):
-    """Số worker của `-n auto` (pytest-xdist, Spec 030): theo số CPU, tối đa 8 cho unit và 4 cho integration.
+    """Số worker của `-n auto` (pytest-xdist, Spec 030): theo số CPU, tối đa 8 cho unit và 6 cho integration.
 
-    Integration mỗi worker giữ một database riêng và vài pool kết nối (PostgreSQL local `max_connections` mặc định
-    100, dùng chung với môi trường dev); unit không cần DB. `PYTEST_XDIST_AUTO_NUM_WORKERS` ghi đè như mặc định của
-    xdist; `-n 0` chạy một process.
+    Integration mỗi worker giữ một database riêng và vài pool kết nối (đỉnh chừng 8 kết nối mỗi worker; PostgreSQL local
+    `max_connections` mặc định 100, dùng chung với môi trường dev); unit không cần DB. Phần lớn thời gian của
+    integration là CPU của chính process test (PostgreSQL chừng một phần năm), nên thêm worker rút ngắn gần tuyến tính
+    tới số CPU. `PYTEST_XDIST_AUTO_NUM_WORKERS` ghi đè như mặc định của xdist; `-n 0` chạy một process.
     """
     raw = os.environ.get("PYTEST_XDIST_AUTO_NUM_WORKERS", "").strip()
     if raw.isdigit():
         return int(raw)
     integration = any("integration" in str(arg) for arg in config.args)
-    return max(1, min(os.cpu_count() or 1, 4 if integration else 8))
+    return max(1, min(os.cpu_count() or 1, 6 if integration else 8))
 
 
 def pytest_configure(config):
