@@ -953,6 +953,15 @@ export interface paths {
      */
     post: operations["enable_connector"];
   };
+  "/api/v1/connectors/{connector_id}/spend-caps/{ad_account_id}": {
+    /**
+     * Set Connector Spend Cap
+     * @description Trần chi tiêu tháng của một tài khoản quảng cáo (Spec 135): tài khoản phải có trong tài sản của một tài khoản
+     * org (`GET …/assets`), tiền tệ theo tài sản; `monthly_cap: null` = bỏ trần. Connector server chặn lệnh ghi có khoản
+     * chi cam kết vượt trần; thẻ duyệt hiện trần. Audit `connector.spend_cap_set`.
+     */
+    put: operations["set_connector_spend_cap"];
+  };
   "/api/v1/connectors/{connector_id}/tools": {
     /**
      * Preview Connector Tools
@@ -4531,6 +4540,8 @@ export interface components {
       id: string;
       /** Kind */
       kind?: string | null;
+      /** Monthly Cap */
+      monthly_cap?: number | null;
       /** Name */
       name?: string | null;
       /** Status */
@@ -4765,6 +4776,17 @@ export interface components {
       unrestricted?: boolean;
       /** Write */
       write?: string[];
+    };
+    /** ConnectorSpendCapView */
+    ConnectorSpendCapView: {
+      /** Ad Account Id */
+      ad_account_id: string;
+      /** Connector Id */
+      connector_id: string;
+      /** Currency */
+      currency?: string | null;
+      /** Monthly Cap */
+      monthly_cap?: number | null;
     };
     /** ConnectorToolView */
     ConnectorToolView: {
@@ -9559,6 +9581,15 @@ export interface components {
       templates: components["schemas"]["SpaceTemplateOption"][];
     };
     /**
+     * SpendCapCommand
+     * @description Trần chi tiêu tháng của một tài khoản quảng cáo (Spec 135), đơn vị chính của tiền tệ tài khoản (200000 VND,
+     * 25.5 USD); `null` = bỏ trần. Áp cho mỗi thay đổi agent đề xuất (một chiến dịch, một nhóm, một lần đổi ngân sách).
+     */
+    SpendCapCommand: {
+      /** Monthly Cap */
+      monthly_cap: number | null;
+    };
+    /**
      * StateConflictBody
      * @description 409 `version_conflict` / `artifact_version_conflict`: state hiện hành của server.
      */
@@ -10708,6 +10739,8 @@ export interface components {
      * ToolWriteSpendView
      * @description Khoản chi cam kết nếu lời gọi được duyệt (Spec 132 §4, Spec 135): theo tiền tệ của tài khoản quảng cáo, đơn vị
      * chính (25.5 USD, 200000 VND). `monthly_max` = trần một tháng (ngân sách ngày × 30,4, hoặc ngân sách trọn đời).
+     * `cai_monthly_cap` = trần tháng admin đặt cho tài khoản quảng cáo ở trang Kết nối; vượt trần thì bản xem trước có
+     * `blocked` (`spend_cap_exceeded`) và server từ chối lệnh ghi.
      */
     ToolWriteSpendView: {
       /** Account Spend Cap */
@@ -10716,6 +10749,8 @@ export interface components {
       ad_account_id?: string | null;
       /** Amount Spent */
       amount_spent?: number | null;
+      /** Cai Monthly Cap */
+      cai_monthly_cap?: number | null;
       /** Currency */
       currency?: string | null;
       /** Daily Budget */
@@ -19056,6 +19091,72 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["ConnectorReceipt"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Set Connector Spend Cap
+   * @description Trần chi tiêu tháng của một tài khoản quảng cáo (Spec 135): tài khoản phải có trong tài sản của một tài khoản
+   * org (`GET …/assets`), tiền tệ theo tài sản; `monthly_cap: null` = bỏ trần. Connector server chặn lệnh ghi có khoản
+   * chi cam kết vượt trần; thẻ duyệt hiện trần. Audit `connector.spend_cap_set`.
+   */
+  set_connector_spend_cap: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        connector_id: string;
+        ad_account_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SpendCapCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ConnectorSpendCapView"];
         };
       };
       /** @description Unauthorized */

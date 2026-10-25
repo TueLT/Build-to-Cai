@@ -992,7 +992,8 @@ def budget_request(runtime: MetaRuntime, session: AccessSession,
 
 def spend_block(account: dict[str, Any], *, daily: float | None = None, lifetime: float | None = None,
                 note: str) -> dict[str, Any]:
-    """Khoản chi cam kết (Spec 135 đọc khối này ở cổng effect): ngân sách ngày → trần tháng ước tính 30,4 ngày."""
+    """Khoản chi cam kết (trần chi tiêu Spec 135 của connector kit đọc khối này): ngân sách ngày → trần tháng ước tính 30,4
+    ngày."""
     view = ad_account_view(account)
     monthly = round(daily * 30.4, 2) if daily else lifetime
     return {"ad_account_id": view["ad_account_id"], "currency": view["currency"], "daily_budget": daily,

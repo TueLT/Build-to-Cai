@@ -846,6 +846,51 @@ describe('ConnectionsView — nhiều tài khoản (Spec 130)', () => {
     expect(stub.callsTo('/connectors/meta/assets')).toHaveLength(1);
   });
 
+  it('trần chi tiêu trên dòng tài khoản quảng cáo: đặt, đổi, bỏ; Page không có trần (Spec 135)', async () => {
+    const withAssets = { ...SHOP, assets_count: 2 };
+    let cap: number | null = null;
+    const stub = stubFetch((requested, init) => {
+      if (requested.endsWith('/api/v1/connectors')) return jsonResponse(metaWith([withAssets, ADS]));
+      if (requested.includes('/connectors/meta/assets')) {
+        return jsonResponse({ connector_id: 'meta', account_id: SHOP.account_id, assets: [
+          { id: '1110000000000001', name: 'Hoa Mai Shop', kind: 'facebook_page' },
+          { id: 'act_1001', name: 'Hoa Mai Ads', kind: 'ad_account', currency: 'VND', status: 'active', monthly_cap: cap },
+        ] });
+      }
+      if (requested.includes('/connectors/meta/spend-caps/act_1001') && init?.method === 'PUT') {
+        cap = (JSON.parse(String(init.body)) as { monthly_cap: number | null }).monthly_cap;
+        return jsonResponse({ connector_id: 'meta', ad_account_id: 'act_1001', monthly_cap: cap, currency: cap ? 'VND' : null });
+      }
+      return handler(requested, init);
+    });
+    renderWithToaster(<ConnectionsView devUser={ADMIN} />);
+    const card = await screen.findByRole('region', { name: 'Meta (Facebook, Instagram)' });
+    const details = await openDetails(card, 'Meta (Facebook, Instagram)');
+    const shop = within(details).getByRole('listitem', { name: 'Shop Hoa Mai' });
+    fireEvent.click(within(shop).getByRole('button', { name: 'Xem 2 tài sản' }));
+    const assets = await within(shop).findByRole('list', { name: 'Tài sản của Shop Hoa Mai' });
+    const [page, ads] = within(assets).getAllByRole('listitem');
+    expect(within(page).queryByTestId('spend-cap')).not.toBeInTheDocument();
+    expect(within(ads).getByTestId('spend-cap')).toHaveTextContent('Chưa đặt trần chi tiêu');
+    fireEvent.click(within(ads).getByRole('button', { name: 'Đặt trần chi tiêu cho Hoa Mai Ads' }));
+    const field = within(ads).getByLabelText('Trần chi tiêu một tháng (VND)');
+    const save = within(ads).getByRole('button', { name: 'Lưu trần' });
+    fireEvent.change(field, { target: { value: 'năm triệu' } });
+    expect(save).toBeDisabled();
+    fireEvent.change(field, { target: { value: '5.000.000' } });
+    expect(ads).toHaveTextContent(/= 5\.000\.000\s?₫ một tháng/);
+    fireEvent.click(save);
+    await waitFor(() => expect(toasts().getByText(/Đã lưu trần chi tiêu: 5\.000\.000\s?₫ một tháng/)).toBeInTheDocument());
+    expect(stub.callsTo('/connectors/meta/spend-caps/act_1001')[0].body).toEqual({ monthly_cap: 5_000_000 });
+    expect(within(ads).getByTestId('spend-cap')).toHaveTextContent(/Trần chi tiêu: 5\.000\.000\s?₫ một tháng/);
+    fireEvent.click(within(ads).getByRole('button', { name: 'Đổi trần chi tiêu của Hoa Mai Ads' }));
+    expect(within(ads).getByLabelText('Trần chi tiêu một tháng (VND)')).toHaveValue('5.000.000');
+    fireEvent.click(within(ads).getByRole('button', { name: 'Bỏ trần' }));
+    await waitFor(() => expect(toasts().getByText('Đã bỏ trần chi tiêu')).toBeInTheDocument());
+    expect(stub.callsTo('/connectors/meta/spend-caps/act_1001')[1].body).toEqual({ monthly_cap: null });
+    expect(within(ads).getByTestId('spend-cap')).toHaveTextContent('Chưa đặt trần chi tiêu');
+  });
+
   it('Đặt làm mặc định: POST rồi báo và tải lại danh sách', async () => {
     const ok = { ...ADS, status: 'connected', health: 'ok', problems: [], action: null };
     const stub = stubFetch((requested, init) => {

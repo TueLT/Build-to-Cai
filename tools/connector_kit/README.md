@@ -77,6 +77,10 @@ Chạy: `check_runtime(fake=...)`, `check_bind_host(host)`, rồi `uvicorn.run(c
   mục chỉ bật và gọi được tool của họ mình. Connector có lệnh ghi ra công chúng, chi tiền hay nhắn khách khai thêm
   `human_approval: true` (luật B3: Template không hạ xuống bộ duyệt tự động). Bản xem trước của lệnh chi tiền trả khối
   `spend` (Spec 132 §4) để thẻ duyệt nêu khoản chi. Ví dụ: `tools/mcp_meta`.
+- Trần chi tiêu (Spec 135, `spend.py`): kit tự áp, connector không viết gì thêm, miễn là tool ghi chi tiền có bản xem
+  trước trong `register_preview` trả khối `spend` với `ad_account_id` trùng id tài sản (có `currency`) của lister, và
+  `args` truyền cho `connector.write` cùng dạng với đối số của bản xem trước (kit dựng lại bản xem trước lúc ghi khi org
+  có trần).
 - Trang công khai riêng của connector ngoài đăng nhập (ví dụ trang chọn file Google Picker, Spec 131 §5): thêm đường vào
   `connector.public_paths` (không cần bearer, như callback OAuth). Luồng nhiều bước dùng state niêm phong của kit với
   `PendingLogin(purpose="<tên>")`: callback OAuth chỉ tiêu state `login`, state mục đích khác bị từ chối ở callback và

@@ -1130,7 +1130,9 @@ class ToolWriteBlockView(ContractModel):
 
 class ToolWriteSpendView(ContractModel):
     """Khoản chi cam kết nếu lời gọi được duyệt (Spec 132 §4, Spec 135): theo tiền tệ của tài khoản quảng cáo, đơn vị
-    chính (25.5 USD, 200000 VND). `monthly_max` = trần một tháng (ngân sách ngày × 30,4, hoặc ngân sách trọn đời)."""
+    chính (25.5 USD, 200000 VND). `monthly_max` = trần một tháng (ngân sách ngày × 30,4, hoặc ngân sách trọn đời).
+    `cai_monthly_cap` = trần tháng admin đặt cho tài khoản quảng cáo ở trang Kết nối; vượt trần thì bản xem trước có
+    `blocked` (`spend_cap_exceeded`) và server từ chối lệnh ghi."""
 
     ad_account_id: str | None = None
     currency: str | None = None
@@ -1139,6 +1141,7 @@ class ToolWriteSpendView(ContractModel):
     monthly_max: float | None = None
     account_spend_cap: float | None = None
     amount_spent: float | None = None
+    cai_monthly_cap: float | None = None
     note: str | None = None
 
 

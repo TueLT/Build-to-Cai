@@ -2713,6 +2713,23 @@ export const en: Translations = {
           unverified: 'Unverified',
         },
       },
+      // Spec 135: monthly spend cap per ad account, enforced by the connector server.
+      spendCap: {
+        none: 'No spend cap',
+        value: 'Spend cap: {{amount}} a month',
+        set: 'Set spend cap',
+        change: 'Change',
+        setFor: 'Set a spend cap for {{name}}',
+        changeFor: 'Change the spend cap of {{name}}',
+        label: 'Monthly spend cap ({{currency}})',
+        preview: '= {{amount}} a month',
+        hint: 'Agents cannot create a campaign, turn one on or set a budget that could spend more than this in a month on this ad account. Each change is checked on its own; the platform\'s own account limit still caps the total.',
+        save: 'Save cap',
+        remove: 'Remove cap',
+        cancel: 'Cancel',
+        saved: 'Spend cap saved: {{amount}} a month',
+        removed: 'Spend cap removed',
+      },
       // Spec 131 §5: Google Drive file picker (Google Picker) for accounts on `drive.file`.
       picker: {
         open: 'Choose files for cAI',
@@ -3171,6 +3188,7 @@ export const en: Translations = {
       callId: 'Call',
       resultDigest: 'Result digest',
       unconfirmed: 'The call was sent to the server but its result could not be confirmed. The platform does not retry: check the target system.',
+      spendCapRefused: 'The connector refused this call because its spend is over the cap your admin set; nothing was sent to the ad platform.',
       preview: {
         title: 'Preview of changes',
         intro: 'Previewed by the server when proposed (nothing written yet). Data at the provider may change before approval; the real result is in the tool call status.',
@@ -3183,6 +3201,7 @@ export const en: Translations = {
         noChanges: 'No cell changes.',
         truncated: 'Showing {{shown}} of {{total}} changes.',
         blocked: 'The server will refuse this call ({{code}}): {{message}}',
+        blockedSpendCap: 'Over the spend cap your admin set ({{amount}} a month): approving will fail. Lower the budget, or ask an admin to raise the cap under Connections.',
         unavailable: 'Preview unavailable ({{code}}); you can still approve based on the arguments below.',
         notSupported: 'This tool has no preview; approve based on the arguments below.',
         target: 'Range',
@@ -3197,6 +3216,7 @@ export const en: Translations = {
           lifetime: '{{amount}} for the whole campaign',
           monthlyMax: 'At most about {{amount}} per month',
           cap: 'Account spending limit: {{amount}}',
+          caiCap: 'Spend cap set by your admin: {{amount}} a month',
           spent: 'Account has spent: {{amount}}',
         },
       },

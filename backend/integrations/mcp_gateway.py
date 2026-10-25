@@ -109,6 +109,10 @@ ORG_ACCOUNT_CODES = frozenset({"google_not_connected", "google_reauth_required",
 # Spec 130 §9.4: server báo lệnh ghi đã gửi tới nhà cung cấp mà không rõ kết quả (timeout/5xx sau khi gửi, hoặc lần
 # trước cùng effect_key chưa xong) → lời gọi effect `unconfirmed`, con người đối soát; không bao giờ coi là thất bại.
 UNCONFIRMED_REMOTE_CODES = frozenset({"outcome_unknown", "write_in_progress"})
+# Spec 135: mã của connector kit khi lệnh ghi vượt trần chi tiêu; giữ nguyên làm `failure_code` của effect.
+SPEND_CAP_CODE = "spend_cap_exceeded"
+# Server đã trả lời lỗi (thất bại chắc chắn, không phải `unconfirmed`).
+ANSWERED_CODES = frozenset({"tool_error", SPEND_CAP_CODE})
 ORG_ACCOUNT_NOTE = ("Tài khoản của tổ chức cho connector này chưa kết nối hoặc đã hết hạn: admin của tổ chức bấm "
                     "\"Kết nối lại\" ở "
                     "Cài đặt › Kết nối (tool của agent vẫn giữ nguyên). Đây không phải do người yêu cầu thiếu quyền: "
@@ -277,9 +281,10 @@ class GateOutcome:
     @property
     def unconfirmed(self) -> bool:
         """Đã gửi `tools/call` mà không có kết quả (timeout, mất kết nối, response quá trần…): không rõ server đã
-        chạy tool hay chưa. `tool_error` là server trả lời lỗi nên không thuộc loại này."""
+        chạy tool hay chưa. `tool_error`, `spend_cap_exceeded` là server trả lời lỗi nên không thuộc loại này."""
         error = self.result.error
-        return self.dispatched and self.result.status == "error" and error is not None and error.code != "tool_error"
+        return self.dispatched and self.result.status == "error" and error is not None \
+            and error.code not in ANSWERED_CODES
 
 
 @dataclass(frozen=True)
@@ -755,6 +760,10 @@ class McpToolGateway:
             if remote in UNCONFIRMED_REMOTE_CODES and effect_key is not None:
                 return failed("outcome_unknown", f"MCP server không xác nhận được kết quả của '{manifest.remote_tool}' "
                                                  f"(mã {remote}): cần kiểm tra trên nền tảng, không gửi lại",
+                              decision="allow", dispatched=True, limitations=notes)
+            if remote == SPEND_CAP_CODE:
+                return failed(SPEND_CAP_CODE, f"'{manifest.remote_tool}' bị từ chối: khoản chi cam kết vượt trần chi tiêu "
+                                              "admin đặt cho tài khoản quảng cáo (không gửi tới nền tảng)",
                               decision="allow", dispatched=True, limitations=notes)
             return failed("tool_error", f"MCP server báo lỗi khi chạy '{manifest.remote_tool}'{detail}",
                           decision="allow", dispatched=True, limitations=notes, connection=connection)

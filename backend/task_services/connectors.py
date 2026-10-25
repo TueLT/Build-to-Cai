@@ -44,6 +44,9 @@ danh sách tài khoản + sức khỏe (`ok`, `expiring`, `reauth_required`, `mi
 động gợi ý; admin kết nối thêm, kết nối lại đúng một tài khoản, chọn mặc định, ngắt từng tài khoản (audit
 `connector.account_default`, `connector.account_unlinked`). Server cũ chỉ có một tài khoản (`legacy`).
 
+Trần chi tiêu (Spec 135): admin đặt trần tháng cho một tài khoản quảng cáo trong tài sản của tài khoản org; server giữ
+trần và chặn lệnh ghi vượt trần (bản xem trước kèm trần, thẻ duyệt hiện); audit `connector.spend_cap_set`.
+
 Tài khoản cá nhân (Spec 032) của người đã liên kết tài khoản Google (Spec 057 §2): cAI gửi email đó làm
 `expected_email` — server chỉ nhận đúng tài khoản ấy (sửa 06/10/2026). `chain_link_after_signin`: mời kết nối ngay sau
 khi đăng nhập Google (xem docstring). Tắt connector cá nhân = thu hồi token của mọi người đã liên kết (Spec 032 Q8),
@@ -66,7 +69,7 @@ from domain.payload_schema import schema_issues
 from governance.auth.actions import Action, ResourceType
 from integrations.mcp_account import (
     ConnectedAccount, SubjectAccount, account_status, linked_subjects, list_accounts, list_assets, set_default_account,
-    start_link, start_picker, unlink, worst_health,
+    set_spend_cap, start_link, start_picker, unlink, worst_health,
 )
 from integrations.mcp_client import (
     McpCallError, check_egress, connector_settings, entry_limits, list_tools, resolve_server, tool_annotations,
@@ -304,6 +307,30 @@ class ConnectorServices:
                 raise ApiError(409, "connector_account_not_connected", error.message) from None
             raise _api_error(error) from None
         return {"connector_id": connector_id, "account_id": found, "assets": items}
+
+    # --- Trần chi tiêu (Spec 135) ---
+
+    def set_spend_cap(self, caller: str, connector_id: str, ad_account_id: str,
+                      monthly_cap: float | None) -> dict[str, Any]:
+        """Đặt hoặc bỏ (`None`) trần chi tiêu tháng của một tài khoản quảng cáo; audit `connector.spend_cap_set`."""
+        digest = _digest({"operation": "connector.spend_cap_set", "connector_id": connector_id,
+                          "ad_account_id": ad_account_id, "monthly_cap": monthly_cap})
+        context = self._manage(caller, digest)
+        entry = self._oauth_entry(connector_id, personal=False)
+        try:
+            stored = set_spend_cap(entry, self._connection_org(context.org_id), ad_account_id, monthly_cap)
+        except McpCallError as error:
+            if error.code == "not_found":
+                raise NotFound(f"{connector_id}:{ad_account_id}") from None
+            if error.code == "invalid_argument":
+                raise ApiError(422, "invalid_spend_cap", error.message) from None
+            raise _api_error(error) from None
+        with self.engine.begin() as conn:
+            append_audit(conn, org_id=context.org_id, actor_id=caller, event="connector.spend_cap_set",
+                         resource_type="connector_asset", resource_id=ad_account_id[:64], decision="allow",
+                         reason_code=entry.connector_id, payload_digest=digest, connector="mcp",
+                         target_origin=entry.origin)
+        return {"connector_id": connector_id, **stored}
 
     # --- Chọn file cho tài khoản (Spec 131 §5) ---
 

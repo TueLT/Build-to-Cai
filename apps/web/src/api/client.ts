@@ -996,6 +996,12 @@ export const listConnectorAssets = (scope: 'org' | 'my', id: string,
   options: CallOptions & { accountId?: string; kind?: string }) =>
   request<ConnectorAssetsView>(`/connectors/${scope === 'my' ? 'my/' : ''}${encodeURIComponent(id)}/assets`,
     { ...options, query: { account_id: options.accountId, kind: options.kind } });
+export type ConnectorSpendCapView = Schemas['ConnectorSpendCapView'];
+/** Spec 135: trần chi tiêu tháng của một tài khoản quảng cáo (đơn vị chính của tiền tệ tài khoản); `null` = bỏ trần.
+ * Connector server chặn lệnh ghi có khoản chi cam kết vượt trần. */
+export const setConnectorSpendCap = (id: string, adAccountId: string, monthlyCap: number | null, options: CallOptions) =>
+  request<ConnectorSpendCapView>(`/connectors/${encodeURIComponent(id)}/spend-caps/${encodeURIComponent(adAccountId)}`,
+    { ...options, method: 'PUT', body: { monthly_cap: monthlyCap } });
 export type ConnectorPickerLinkView = Schemas['ConnectorPickerLinkView'];
 /** Spec 131 §5: trang chọn file (Google Picker) của server cho một tài khoản; URL dùng một lần, hết hạn sau
  * `expires_in` giây. Chọn xong server đưa trình duyệt về trang Kết nối `?connector=…&picker=picked&count=…`. */

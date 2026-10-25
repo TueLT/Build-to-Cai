@@ -215,7 +215,7 @@ const SHEET_CELL = /^([A-Z]{1,3}\d+(:[A-Z]{1,3}\d+)?|\d+:\d+)$/;
  * hiển thị, không phải kết quả đã ghi.
  */
 function ToolWritePreview({ preview }: { preview: ToolWritePreviewData }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   if (preview.status === 'unavailable') {
     return (
       <p className="text-xs text-[var(--muted-foreground)]" data-testid="tool-preview-unavailable">
@@ -256,7 +256,10 @@ function ToolWritePreview({ preview }: { preview: ToolWritePreviewData }) {
       {preview.spend && <PreviewSpend spend={preview.spend} />}
       {preview.blocked && (
         <p role="alert" className="text-xs text-[var(--red)]" data-testid="tool-preview-blocked">
-          {t('approval.toolEffect.preview.blocked', { code: preview.blocked.code, message: preview.blocked.message })}
+          {preview.blocked.code === 'spend_cap_exceeded' && preview.spend?.cai_monthly_cap != null
+            ? t('approval.toolEffect.preview.blockedSpendCap', {
+              amount: formatMoney(preview.spend.cai_monthly_cap, preview.spend.currency, i18n.language) })
+            : t('approval.toolEffect.preview.blocked', { code: preview.blocked.code, message: preview.blocked.message })}
         </p>
       )}
       {(preview.warnings ?? []).map((warning) => (
@@ -322,6 +325,7 @@ function PreviewSpend({ spend }: { spend: ToolWriteSpend }) {
     spend.monthly_max != null && t('approval.toolEffect.preview.spend.monthlyMax', { amount: money(spend.monthly_max) }),
     spend.account_spend_cap != null && t('approval.toolEffect.preview.spend.cap', { amount: money(spend.account_spend_cap) }),
     spend.amount_spent != null && t('approval.toolEffect.preview.spend.spent', { amount: money(spend.amount_spent) }),
+    spend.cai_monthly_cap != null && t('approval.toolEffect.preview.spend.caiCap', { amount: money(spend.cai_monthly_cap) }),
   ].filter((line): line is string => Boolean(line));
   return (
     <div role="group" aria-label={t('approval.toolEffect.preview.spend.title')} data-testid="tool-preview-spend"
@@ -834,7 +838,9 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
                               )}
                             </p>
                           )}
-                          {handoff.reason && (
+                          {handoff.reason === 'spend_cap_exceeded' && toolEffect ? (
+                            <p role="alert" className="text-xs text-[var(--red)]">{t('approval.toolEffect.spendCapRefused')}</p>
+                          ) : handoff.reason && (
                             <p className="text-xs text-[var(--muted-foreground)]">
                               {t('approval.panel.reason', { reason: handoff.reason })}
                             </p>
