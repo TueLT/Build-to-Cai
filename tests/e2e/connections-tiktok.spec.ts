@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test, type Page } from '@playwright/test';
-import { apiAs, approveFromConversation, loginAs, openConnections, startConversation } from './support/workspace';
+import type { Page } from '@playwright/test';
+import { expect, money, t, test, tKey, tPattern } from './support/journey';
+import { apiAs, approveFromConversation, loginAs, openConnections, startConversation, toasts } from './support/workspace';
 
 /**
  * Spec 133 (north star AP-2, AP-3, AP-11; hành trình J2; luật B3) trên server TikTok chế độ fake (TikTok giả, OAuth giả,
@@ -12,6 +13,7 @@ import { apiAs, approveFromConversation, loginAs, openConnections, startConversa
  * 3. Agent đề xuất tạo chiến dịch → thẻ duyệt nêu khoản chi theo VND của nhà quảng cáo → duyệt → chiến dịch tạo ở trạng
  *    thái tắt.
  * Model scripted: tests/e2e/model-scripts/connector-tiktok.json (xếp trước luật kb-researcher chung của sample-b.json).
+ * Tên connector, tài khoản, nội dung bài và câu xem trước của server TikTok là dữ liệu (chỉ tiếng Việt): không dịch.
  */
 const ADMIN = 'user-b-admin';
 const REQUESTER = 'user-b-desk-head';
@@ -20,17 +22,16 @@ const CONTENT = 'TikTok';
 const ADS = 'Quảng cáo TikTok';
 const SHOP = '@hoamai.shop';
 const OWNER = 'Trần Minh Anh';
-/** Thông báo đẩy (toast) ở góc trên: vùng live "Thông báo trạng thái". */
-const toasts = (page: Page) => page.getByRole('region', { name: 'Thông báo trạng thái' });
 
-/** Qua cảnh báo, chọn danh tính trên màn đồng ý giả của connector kit rồi chờ quay về Cài đặt › Kết nối. */
+/** Qua cảnh báo, chọn danh tính trên màn đồng ý giả của connector kit (trang của server, chỉ tiếng Việt) rồi chờ quay
+ * về Cài đặt › Kết nối. */
 async function signIn(page: Page, identity: string): Promise<void> {
   const warning = page.getByRole('dialog');
-  await expect(warning.getByRole('note')).toContainText('tài khoản riêng cho agent');
-  await warning.getByRole('button', { name: 'Tiếp tục đăng nhập' }).click();
+  await expect(warning.getByRole('note')).toContainText(t('Nên dùng một tài khoản riêng cho agent (ví dụ tài khoản Google hoặc trang dành riêng cho agent). Agent thấy toàn bộ những gì tài khoản này thấy, và mọi người dùng được agent có tool này đều thấy như vậy. Chỉ share cho tài khoản đó tài liệu dành cho agent.'));
+  await warning.getByRole('button', { name: t('Tiếp tục đăng nhập') }).click();
   await page.getByRole('link', { name: `Cho phép bằng ${identity}`, exact: true }).click();
   await page.waitForURL(/127\.0\.0\.1:\d+\/settings\/connectors/);
-  await expect(toasts(page).getByText('Đã kết nối tài khoản.')).toBeVisible();
+  await expect(toasts(page).getByText(t('Đã kết nối tài khoản.'))).toBeVisible();
 }
 
 /** Gắn thêm một tool (đã bật cho org) vào kb-researcher qua API. Template không khai effect riêng (Spec 091). */
@@ -62,18 +63,18 @@ test.describe.serial('connector TikTok', () => {
   }, async ({ page }) => {
     await loginAs(page, ADMIN);
     await openConnections(page);
-    await page.getByRole('tab', { name: 'Khám phá' }).click();
+    await page.getByRole('tab', { name: t('Khám phá') }).click();
     const contentTile = page.getByRole('region', { name: CONTENT, exact: true });
     const details = page.getByRole('dialog', { name: CONTENT, exact: true });
-    await contentTile.getByRole('button', { name: `Xem chi tiết ${CONTENT}`, exact: true }).click();
-    await expect(details).toContainText('Chưa kết nối tài khoản');
-    await details.getByRole('button', { name: 'Kết nối', exact: true }).click();
+    await contentTile.getByRole('button', { name: t('Xem chi tiết {{name}}', { name: CONTENT }), exact: true }).click();
+    await expect(details).toContainText(t('Chưa kết nối tài khoản'));
+    await details.getByRole('button', { name: tKey('connections.connect'), exact: true }).click();
     await signIn(page, SHOP);
 
     // Chọn tool: chỉ họ tool đăng bài/số liệu (tool quảng cáo cùng server không lọt vào), tool đọc chọn sẵn, tool ghi
     // không chọn sẵn và luôn chờ người duyệt (human_approval của mục).
     const picker = page.getByRole('dialog');
-    await expect(picker).toContainText(`Đã kết nối với ${SHOP}`);
+    await expect(picker).toContainText(t('Đã kết nối với {{email}}', { email: SHOP }));
     for (const tool of ['tiktok_profile', 'tiktok_videos_list', 'tiktok_creator_info', 'tiktok_post_status',
       'tiktok_content_list_accounts']) {
       await expect(picker.getByRole('checkbox', { name: tool, exact: true })).toBeChecked();
@@ -84,51 +85,51 @@ test.describe.serial('connector TikTok', () => {
       await expect(box).not.toBeChecked();
     }
     await expect(picker.getByRole('checkbox', { name: 'tiktok_ads_create_campaign', exact: true })).toHaveCount(0);
-    await expect(picker.getByText('luôn chờ người duyệt').first()).toBeVisible();
-    await expect(picker.getByText('bộ duyệt tự động')).toHaveCount(0);
+    await expect(picker.getByText(t('luôn chờ người duyệt')).first()).toBeVisible();
+    await expect(picker.getByText(t('bộ duyệt tự động'))).toHaveCount(0);
     await picker.getByRole('checkbox', { name: 'tiktok_publish_video', exact: true }).check();
     await page.screenshot({ path: test.info().outputPath('01-tiktok-tools.png'), fullPage: true });
-    await picker.getByRole('button', { name: 'Xác nhận kết nối' }).click();
-    await expect(toasts(page).getByText('Đã lưu Template version')).toBeVisible();
+    await picker.getByRole('button', { name: t('Xác nhận kết nối') }).click();
+    await expect(toasts(page).getByText(tPattern('Đã lưu Template version {{version}}.'))).toBeVisible();
 
     // Chi tiết ở tab Của org: nhãn là @username, tài sản là tài khoản TikTok.
-    await page.getByRole('tab', { name: 'Của org' }).click();
-    await contentTile.getByRole('button', { name: `Xem chi tiết ${CONTENT}`, exact: true }).click();
-    const accounts = details.getByRole('list', { name: `Tài khoản đã kết nối của ${CONTENT}` });
+    await page.getByRole('tab', { name: t('Của org') }).click();
+    await contentTile.getByRole('button', { name: t('Xem chi tiết {{name}}', { name: CONTENT }), exact: true }).click();
+    const accounts = details.getByRole('list', { name: t('Tài khoản đã kết nối của {{name}}', { name: CONTENT }) });
     const shop = accounts.getByRole('listitem', { name: SHOP, exact: true });
-    await expect(shop).toContainText('Đã kết nối');
-    await shop.getByRole('button', { name: 'Xem 1 tài sản' }).click();
-    const assets = shop.getByRole('list', { name: `Tài sản của ${SHOP}` });
+    await expect(shop).toContainText(t('Đã kết nối'));
+    await shop.getByRole('button', { name: t('Xem {{count}} tài sản', { count: 1 }) }).click();
+    const assets = shop.getByRole('list', { name: t('Tài sản của {{label}}', { label: SHOP }) });
     await expect(assets.getByRole('listitem')).toHaveCount(1);
-    await expect(assets).toContainText('Tài khoản TikTok');
+    await expect(assets).toContainText(t('Tài khoản TikTok'));
     await expect(assets).toContainText(SHOP);
     await page.screenshot({ path: test.info().outputPath('02-tiktok-account.png'), fullPage: true });
-    await details.getByRole('button', { name: 'Đóng' }).first().click();
+    await details.getByRole('button', { name: t('Đóng') }).first().click();
 
     // Quảng cáo TikTok: app TikTok for Business riêng, kết nối riêng; tài sản là nhà quảng cáo kèm tiền tệ.
-    await page.getByRole('tab', { name: 'Khám phá' }).click();
+    await page.getByRole('tab', { name: t('Khám phá') }).click();
     const adsTile = page.getByRole('region', { name: ADS, exact: true });
     const adsDetails = page.getByRole('dialog', { name: ADS, exact: true });
-    await adsTile.getByRole('button', { name: `Xem chi tiết ${ADS}`, exact: true }).click();
-    await expect(adsDetails).toContainText('Chưa kết nối tài khoản');
-    await adsDetails.getByRole('button', { name: 'Kết nối', exact: true }).click();
+    await adsTile.getByRole('button', { name: t('Xem chi tiết {{name}}', { name: ADS }), exact: true }).click();
+    await expect(adsDetails).toContainText(t('Chưa kết nối tài khoản'));
+    await adsDetails.getByRole('button', { name: tKey('connections.connect'), exact: true }).click();
     await signIn(page, OWNER);
     const adsPicker = page.getByRole('dialog');
-    await expect(adsPicker).toContainText(`Đã kết nối với ${OWNER}`);
+    await expect(adsPicker).toContainText(t('Đã kết nối với {{email}}', { email: OWNER }));
     await expect(adsPicker.getByRole('checkbox', { name: 'tiktok_ads_list_advertisers', exact: true })).toBeChecked();
     await expect(adsPicker.getByRole('checkbox', { name: 'tiktok_publish_video', exact: true })).toHaveCount(0);
     await adsPicker.getByRole('checkbox', { name: 'tiktok_ads_create_campaign', exact: true }).check();
-    await adsPicker.getByRole('button', { name: 'Xác nhận kết nối' }).click();
-    await expect(toasts(page).getByText('Đã lưu Template version')).toBeVisible();
-    await page.getByRole('tab', { name: 'Của org' }).click();
-    await adsTile.getByRole('button', { name: `Xem chi tiết ${ADS}`, exact: true }).click();
-    await adsDetails.getByRole('button', { name: 'Xem 2 tài sản' }).click();
-    const advertisers = adsDetails.getByRole('list', { name: `Tài sản của ${OWNER}` });
+    await adsPicker.getByRole('button', { name: t('Xác nhận kết nối') }).click();
+    await expect(toasts(page).getByText(tPattern('Đã lưu Template version {{version}}.'))).toBeVisible();
+    await page.getByRole('tab', { name: t('Của org') }).click();
+    await adsTile.getByRole('button', { name: t('Xem chi tiết {{name}}', { name: ADS }), exact: true }).click();
+    await adsDetails.getByRole('button', { name: t('Xem {{count}} tài sản', { count: 2 }) }).click();
+    const advertisers = adsDetails.getByRole('list', { name: t('Tài sản của {{label}}', { label: OWNER }) });
     await expect(advertisers.getByRole('listitem')).toHaveCount(2);
-    await expect(advertisers).toContainText('Nhà quảng cáo TikTok');
+    await expect(advertisers).toContainText(t('Nhà quảng cáo TikTok'));
     await expect(advertisers).toContainText('VND');
     await expect(advertisers).toContainText('USD');
-    await expect(advertisers).toContainText('Đang hoạt động');
+    await expect(advertisers).toContainText(tKey('connections.accounts.assets.status.active'));
     await page.screenshot({ path: test.info().outputPath('03-tiktok-advertisers.png'), fullPage: true });
     // Hẹp như điện thoại, giao diện tối: danh sách nhà quảng cáo không tràn ngang.
     await page.setViewportSize({ width: 390, height: 844 });
@@ -155,7 +156,7 @@ test.describe.serial('connector TikTok', () => {
 
     const dialog = await approveFromConversation(page);
     await expect(dialog).toContainText('Đăng video Tết lên TikTok');
-    const tool = dialog.getByRole('region', { name: 'Gọi tool ghi ra hệ thống ngoài' });
+    const tool = dialog.getByRole('region', { name: t('Gọi tool ghi ra hệ thống ngoài') });
     await expect(tool).toContainText('tiktok-content');
     await expect(tool).toContainText('tiktok_publish_video');
     // Bản xem trước của server theo Content Sharing Guidelines: ai nhìn thấy, link video, nhãn quảng bá, xác nhận nhạc,
@@ -165,18 +166,18 @@ test.describe.serial('connector TikTok', () => {
       'https://cdn.hoamai.example/video/bo-hoa-tet.mp4');
     await expect(tool).toContainText('TikTok gắn nhãn "Promotional content" cho bài.');
     await expect(tool).toContainText('Music Usage Confirmation');
-    const changes = tool.getByRole('table', { name: 'Xem trước thay đổi' });
+    const changes = tool.getByRole('table', { name: t('Xem trước thay đổi') });
     await expect(changes.getByRole('row', { name: /^duet/ })).toContainText('tắt');
     await expect(changes.getByRole('row', { name: /^nội dung quảng bá/ })).toContainText('Promotional content');
     await expect(tool.getByTestId('tool-preview-blocked')).toHaveCount(0);
     await page.screenshot({ path: test.info().outputPath('05-post-approval.png'), fullPage: true });
 
-    await dialog.getByRole('radio', { name: /^Duyệt/ }).check();
-    await dialog.getByRole('button', { name: 'Duyệt và cho chạy' }).click();
-    await expect(dialog.getByText('Tool đã chạy xong', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await dialog.getByRole('radio', { name: new RegExp(`^${tKey('approval.choice.approve.label')}`) }).check();
+    await dialog.getByRole('button', { name: t('Duyệt và cho chạy') }).click();
+    await expect(dialog.getByText(t('Tool đã chạy xong'), { exact: true })).toBeVisible({ timeout: 30_000 });
     await page.screenshot({ path: test.info().outputPath('06-post-approved.png'), fullPage: true });
-    await dialog.getByRole('button', { name: 'Đóng' }).first().click();
-    await expect(page.getByRole('article', { name: `Tin nhắn từ ${RESEARCHER}` })
+    await dialog.getByRole('button', { name: t('Đóng') }).first().click();
+    await expect(page.getByRole('article', { name: t('Tin nhắn từ {{name}}', { name: RESEARCHER }) })
       .filter({ hasText: 'Đã đăng video Tết lên TikTok @hoamai.shop' })).toBeVisible();
     await expectOneWrite('tiktok_publish_video');
   });
@@ -190,21 +191,21 @@ test.describe.serial('connector TikTok', () => {
 
     const dialog = await approveFromConversation(page);
     await expect(dialog).toContainText('Tạo chiến dịch TikTok Hoa Tết 2027 (tắt)');
-    const tool = dialog.getByRole('region', { name: 'Gọi tool ghi ra hệ thống ngoài' });
+    const tool = dialog.getByRole('region', { name: t('Gọi tool ghi ra hệ thống ngoài') });
     await expect(tool).toContainText('tiktok-ads');
     await expect(tool.getByTestId('tool-preview-visibility')).toContainText('chưa chạy và chưa chi tiền');
-    const spend = tool.getByRole('group', { name: 'Khoản chi nếu duyệt' });
+    const spend = tool.getByRole('group', { name: t('Khoản chi nếu duyệt') });
     await expect(spend).toContainText('7300000000000000001');
-    await expect(spend).toContainText(/300\.000\s₫ mỗi ngày/);
-    await expect(spend).toContainText(/Tối đa khoảng 9\.120\.000\s₫ mỗi tháng/);
+    await expect(spend).toContainText(tPattern('{{amount}} mỗi ngày', { amount: money(300_000, 'VND') }));
+    await expect(spend).toContainText(tPattern('Tối đa khoảng {{amount}} mỗi tháng', { amount: money(9_120_000, 'VND') }));
     await expect(spend).toContainText('Không chi cho tới khi chiến dịch được bật');
     await page.screenshot({ path: test.info().outputPath('07-campaign-approval.png'), fullPage: true });
 
-    await dialog.getByRole('radio', { name: /^Duyệt/ }).check();
-    await dialog.getByRole('button', { name: 'Duyệt và cho chạy' }).click();
-    await expect(dialog.getByText('Tool đã chạy xong', { exact: true })).toBeVisible();
-    await dialog.getByRole('button', { name: 'Đóng' }).first().click();
-    await expect(page.getByRole('article', { name: `Tin nhắn từ ${RESEARCHER}` })
+    await dialog.getByRole('radio', { name: new RegExp(`^${tKey('approval.choice.approve.label')}`) }).check();
+    await dialog.getByRole('button', { name: t('Duyệt và cho chạy') }).click();
+    await expect(dialog.getByText(t('Tool đã chạy xong'), { exact: true })).toBeVisible();
+    await dialog.getByRole('button', { name: t('Đóng') }).first().click();
+    await expect(page.getByRole('article', { name: t('Tin nhắn từ {{name}}', { name: RESEARCHER }) })
       .filter({ hasText: 'Đã tạo chiến dịch TikTok Hoa Tết 2027 ở trạng thái tắt' })).toBeVisible();
     await expectOneWrite('tiktok_ads_create_campaign');
   });

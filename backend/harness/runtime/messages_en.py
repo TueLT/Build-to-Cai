@@ -55,6 +55,7 @@ PLATFORM_MESSAGES_EN: dict[str, str] = {
     "step.approval_question": "Agent {agent} asks for approval before this step: {description}\nReason: {reason}",
     "step.corpus_description": "Search the corpus {corpora} for: {query}",
     "step.corpus_reason": "The Template requires a person to approve searches of this corpus.",
+    "step.computer_open_page": "the open page",
     "progress.child_done": "{agent} finished: {summary}.",
     "progress.child_done_bare": "{agent} finished.",
     "progress.child_failed": "{agent} didn't finish its part.",
@@ -238,4 +239,9 @@ PLATFORM_MESSAGES_EN: dict[str, str] = {
     ),
     "org.export_ready": "Your organization's data export is ready. Download it in Settings › Data within {days} days.",
     "org.export_failed": "The organization's data export couldn't be created. Try again; if it keeps failing, contact support.",
+    "org.deletion_scheduled": (
+        "Your organization will be permanently deleted on {date}, with every space, conversation and file. Save the "
+        "data you need before then. An administrator can cancel the deletion in Settings › Data."
+    ),
+    "org.deletion_cancelled": "The organization's deletion was cancelled. The organization and its data are kept.",
 }

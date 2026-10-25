@@ -9,18 +9,18 @@
 
 from collections.abc import Iterator
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 from sqlalchemy import select
 
 from api.errors import ApiError
 from governance.auth.actions import Action, ResourceType
-from harness.runtime.messages import platform_message
 from persistence.audit import append_audit
 from persistence.blobs import BlobNotFound, BlobStore, default_blob_store
 from persistence.org_deletion import (
-    DeletionInProgress, DeletionScheduled, NoDeletionScheduled, active_deletion, cancel_deletion, deletion_view,
-    notify_members, record_audit, schedule_deletion, scheduled_message,
+    DeletionInProgress, DeletionScheduled, NoDeletionScheduled, active_deletion, cancel_deletion, cancelled_message,
+    deletion_view, notify_members, record_audit, schedule_deletion, scheduled_message,
 )
 from persistence.org_export import ExportInProgress, export_row, list_exports, request_export, tenant_orgs
 from persistence.schema import orgs, principals
@@ -150,7 +150,7 @@ class DataRightsServices:
                          digest=digest, reason=f"orgs={','.join(row['org_ids'])};scheduled_for="
                                                f"{row['scheduled_for'].isoformat()}")
             notify_members(conn, root=root, tenant=row["org_ids"], kind="org.deletion_scheduled",
-                           ref=row["deletion_id"], summary=scheduled_message(row["scheduled_for"]))
+                           ref=row["deletion_id"], summary=partial(scheduled_message, row["scheduled_for"]))
             return self._deletion_view(conn, root, row)
 
     def cancel_deletion(self, caller: str) -> None:
@@ -167,4 +167,4 @@ class DataRightsServices:
                          digest=digest, reason=f"orgs={','.join(row['org_ids'])}")
             tenant = [item["org_id"] for item in tenant_orgs(conn, root)]
             notify_members(conn, root=root, tenant=tenant, kind="org.deletion_cancelled", ref=row["deletion_id"],
-                           summary=platform_message("org.deletion_cancelled"))
+                           summary=cancelled_message)

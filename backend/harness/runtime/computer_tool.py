@@ -158,7 +158,7 @@ class ComputerToolPort:
         kind = str(approval.get("kind") or "action")
         if kind == "sign_in":
             description = platform_message("step.computer_sign_in", site=approval.get("domain") or approval.get("url")
-                                           or "trang đang mở")
+                                           or platform_message("step.computer_open_page"))
             reason = approval.get("reason_detail") or platform_message("step.computer_reason.sign_in")
         elif kind == "handoff":
             description = platform_message("step.computer_handoff", reason=approval.get("reason_detail") or "")

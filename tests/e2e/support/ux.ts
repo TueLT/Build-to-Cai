@@ -1,10 +1,12 @@
 import { expect, type Page } from '@playwright/test';
+import { openNav, t, uiLanguage } from './journey';
 
 /**
  * Đăng nhập bằng người mẫu cho test UX (Spec 140), theo màn đăng nhập hiện tại: chọn người, "Vào bằng người mẫu", chờ vùng
- * nội dung và nút tài khoản ở chân sidebar. `language` đặt trước khi trang tải (localStorage `cai-language`).
+ * nội dung và nút tài khoản ở chân sidebar. `language` đặt trước khi trang tải (localStorage `cai-language`); mặc định
+ * là ngôn ngữ của project (journey.ts: tiếng Việt, trừ project tiếng Anh của hành trình).
  */
-export async function signIn(page: Page, principalId: string, language: 'vi' | 'en' = 'vi'): Promise<void> {
+export async function signIn(page: Page, principalId: string, language: 'vi' | 'en' = uiLanguage()): Promise<void> {
   await page.addInitScript((lng) => {
     if (!window.localStorage.getItem('cai-language')) window.localStorage.setItem('cai-language', lng);
   }, language);
@@ -18,15 +20,17 @@ export async function signIn(page: Page, principalId: string, language: 'vi' | '
   await expect(page.locator('aside.sidebar [aria-label^="Tài khoản:"], aside.sidebar [aria-label^="Account:"]')).toHaveCount(1);
 }
 
-export function accountButton(page: Page, language: 'vi' | 'en' = 'vi') {
+export function accountButton(page: Page, language: 'vi' | 'en' = uiLanguage()) {
   return page.getByRole('button', { name: language === 'en' ? /^Account:/ : /^Tài khoản:/ });
 }
 
-/** Đăng xuất qua menu tài khoản (không còn bộ đổi người trong app). */
+/** Đăng xuất qua menu tài khoản (không còn bộ đổi người trong app). Điện thoại: mở drawer để tới nút tài khoản. */
 export async function signOut(page: Page): Promise<void> {
+  await openNav(page);
   await accountButton(page).click();
-  await page.getByRole('menuitem', { name: 'Đăng xuất' }).click();
-  await expect(page.getByRole('button', { name: 'Chọn người dùng mẫu' })).toBeVisible();
+  await page.getByRole('menuitem', { name: t('Đăng xuất') }).click();
+  await expect(page.getByRole('button', { name: uiLanguage() === 'en' ? /Choose a sample person/ : 'Chọn người dùng mẫu' }))
+    .toBeVisible();
 }
 
 /**

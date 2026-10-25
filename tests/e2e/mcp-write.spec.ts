@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, t, tKey, tPattern, test } from './support/journey';
 import { apiAs, approveFromConversation, loginAs, openConnections, startConversation, switchPersona } from './support/workspace';
 
 /**
@@ -13,36 +13,36 @@ test('tool ghi chạy qua effect sau khi con người duyệt đúng payload', {
   await startConversation(page, 'Đóng ticket TCK-1002 trên bàn dịch vụ (WRITE-E2E).', 'kb-researcher');
 
   const dialog = await approveFromConversation(page);
-  await expect(dialog.getByTestId('approval-kind')).toHaveText('Việc có tác động');
+  await expect(dialog.getByTestId('approval-kind')).toHaveText(t('Việc có tác động'));
   await expect(dialog).toContainText('Đóng ticket TCK-1002 (E2E)');
-  await expect(dialog).not.toContainText('Đề xuất chuyển cho');
-  const tool = dialog.getByRole('region', { name: 'Gọi tool ghi ra hệ thống ngoài' });
+  await expect(dialog).not.toContainText(t('Đề xuất chuyển cho'));
+  const tool = dialog.getByRole('region', { name: t('Gọi tool ghi ra hệ thống ngoài') });
   await expect(tool.getByTestId('tool-effect-tier')).toHaveText('W');
   await expect(tool).toContainText('servicedesk');
   await expect(tool).toContainText('update_desk_ticket');
   await expect(tool).toContainText('update_ticket_status');
-  const args = tool.getByRole('table', { name: 'Đối số sẽ gửi' });
+  const args = tool.getByRole('table', { name: t('Đối số sẽ gửi') });
   await expect(args).toContainText('"TCK-1002"');
   await expect(args).toContainText('"closed"');
   // Người duyệt không thấy địa chỉ máy chủ connector (địa chỉ nội bộ chỉ hiện ở trang quản trị).
-  await expect(tool).not.toContainText('Máy chủ');
+  await expect(tool.getByText(t('Máy chủ'), { exact: true })).toHaveCount(0);
   await expect(tool).not.toContainText('127.0.0.1');
-  await expect(dialog.getByTestId('approval-status')).toHaveText('Chờ duyệt');
+  await expect(dialog.getByTestId('approval-status')).toHaveText(tKey('labels.proposalStatus.pending'));
   await page.screenshot({ path: test.info().outputPath('approval-card.png'), fullPage: true });
 
-  await dialog.getByRole('radio', { name: /^Duyệt/ }).check();
-  await dialog.getByRole('button', { name: 'Duyệt và cho chạy' }).click();
-  await expect(dialog.getByText('Trạng thái gọi tool')).toBeVisible();
-  await expect(dialog.getByText('Tool đã chạy xong', { exact: true })).toBeVisible();
-  await expect(dialog).toContainText('Lần gọi:');
+  await dialog.getByRole('radio', { name: new RegExp(`^${tKey('approval.choice.approve.label')}`) }).check();
+  await dialog.getByRole('button', { name: t('Duyệt và cho chạy') }).click();
+  await expect(dialog.getByText(t('Trạng thái gọi tool'))).toBeVisible();
+  await expect(dialog.getByText(t('Tool đã chạy xong'), { exact: true })).toBeVisible();
+  await expect(dialog).toContainText(`${t('Lần gọi')}:`);
   // Thẻ trạng thái ở đầu phiếu cập nhật ngay sau quyết định.
-  await expect(dialog.getByTestId('approval-status')).toHaveText('Đã duyệt');
+  await expect(dialog.getByTestId('approval-status')).toHaveText(tKey('labels.proposalStatus.approved'));
   await page.screenshot({ path: test.info().outputPath('approval-approved.png'), fullPage: true });
-  await dialog.getByRole('button', { name: 'Đóng' }).first().click();
+  await dialog.getByRole('button', { name: t('Đóng') }).first().click();
   await expect(dialog).toBeHidden();
 
   // Agent nhận kết quả tool và trả lời trong hội thoại.
-  await expect(page.getByRole('article', { name: 'Tin nhắn từ Tra cứu sổ tay dịch vụ' })
+  await expect(page.getByRole('article', { name: t('Tin nhắn từ {{name}}', { name: 'Tra cứu sổ tay dịch vụ' }) })
     .filter({ hasText: 'Đã đổi trạng thái ticket TCK-1002 sang closed qua tool ghi (E2E).' })).toBeVisible();
 
   // Audit `tool_call` của lời gọi ghi (dashboard quản trị): một lần, allow/ok; tool W kèm giới hạn đang áp.
@@ -58,9 +58,10 @@ test('tool ghi chạy qua effect sau khi con người duyệt đúng payload', {
   await switchPersona(page, 'user-b-admin', 'Quản trị org mẫu B');
   await openConnections(page);
   await page.getByRole('region', { name: 'Bàn dịch vụ (fixture)' })
-    .getByRole('button', { name: 'Xem chi tiết Bàn dịch vụ (fixture)' }).click();
+    .getByRole('button', { name: t('Xem chi tiết {{name}}', { name: 'Bàn dịch vụ (fixture)' }) }).click();
   const desk = page.getByRole('dialog', { name: 'Bàn dịch vụ (fixture)', exact: true });
-  await expect(desk).toContainText('Cho phép tool ghi');
-  await expect(desk).toContainText('qua effect update_ticket_status');
-  await expect(desk.getByTestId('connector-limits')).toContainText('20000 ký tự kết quả');
+  await expect(desk).toContainText(t('Cho phép tool ghi'));
+  await expect(desk).toContainText(t('qua effect {{effects}} (cần duyệt trước mỗi lần ghi)', { effects: 'update_ticket_status' }));
+  await expect(desk.getByTestId('connector-limits')).toContainText(
+    tPattern('Giới hạn: {{chars}} ký tự kết quả · {{bytes}} byte response · timeout {{seconds}} giây', { chars: 20000 }));
 });

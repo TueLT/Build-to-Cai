@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, openNav, t, tKey, test } from './support/journey';
 import { apiAs, loginAs, startConversation } from './support/workspace';
 
 /**
@@ -12,7 +12,7 @@ test('agent gọi tool MCP qua gate → trích dẫn và xem kết quả tool', 
   await loginAs(page, 'user-b-desk-head');
   const url = await startConversation(page, 'Tra giúp ticket TCK-1001 trên bàn dịch vụ.', 'triage-lead');
   // Chế độ duyệt mặc định `auto` (Spec 054 §1) bỏ qua cổng "có điều tra không?" của _sample_b: giao việc ngay.
-  const conclusion = page.getByRole('article', { name: 'Tin nhắn từ Dẫn nhóm phân loại sự cố' })
+  const conclusion = page.getByRole('article', { name: t('Tin nhắn từ {{name}}', { name: 'Dẫn nhóm phân loại sự cố' }) })
     .filter({ hasText: 'Kết quả tra ticket qua MCP (E2E).' });
   await expect(conclusion).toBeVisible();
 
@@ -43,15 +43,16 @@ test('agent gọi tool MCP qua gate → trích dẫn và xem kết quả tool', 
 
   // Tab Template (trang Thành viên): tool gộp theo nhóm (thẻ "MCP", TemplateCatalog từ commit 71c10d8); mở thẻ thấy
   // tool của Template kèm mô tả. Risk tier và tool phía server kiểm ở API bên trên (UI mới không hiện hai trường này).
-  await page.getByRole('button', { name: 'Thành viên', exact: true }).click();
-  await page.getByRole('tab', { name: 'Template' }).click();
-  const tools = page.getByRole('region', { name: 'Tool', exact: true });
+  await openNav(page);
+  await page.getByRole('button', { name: t('Thành viên'), exact: true }).click();
+  await page.getByRole('tab', { name: t('Template') }).click();
+  const tools = page.getByRole('region', { name: tKey('members.template.tools'), exact: true });
   const mcp = tools.getByRole('button', { name: /^MCP/ });
   await expect(mcp).toContainText('ticket_lookup');
   await mcp.click();
   // Pop-up gộp theo connector: `ticket_lookup` khai `server_ref: env:…` (không thuộc mục danh mục) nằm ở "Connector khác".
   const dialog = page.getByRole('dialog');
-  await dialog.getByRole('button', { name: /Connector khác/ }).click();
+  await dialog.getByRole('button', { name: t('Connector khác') }).click();
   await expect(dialog.getByText('ticket_lookup', { exact: true })).toBeVisible();
   await expect(dialog).toContainText('Tra một ticket bàn dịch vụ theo mã');
 });

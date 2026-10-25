@@ -108,14 +108,16 @@ export function ConnectedAccounts({ scope, connectorId, connectorName, accounts,
     return () => window.removeEventListener('message', onMessage);
   }, [connectorId, t]);
 
-  // Người dùng đóng cửa sổ con mà không chọn: thôi chờ.
+  // Cửa sổ con đã đóng (chọn xong hoặc người dùng tự đóng): thôi hiện "đang chờ" và đọc lại danh sách. Giữ `waitingFor`:
+  // cửa sổ con gửi kết quả rồi mới đóng, nhưng lần kiểm `closed` có thể chạy trước khi tin nhắn tới, tin tới sau vẫn phải
+  // được nhận (lần chọn sau ghi đè nó).
   useEffect(() => {
     if (!choosing) return undefined;
     const timer = window.setInterval(() => {
       if (pickerWindow.current && pickerWindow.current.closed) {
-        waitingFor.current = null;
         pickerWindow.current = null;
         setChoosing(null);
+        changed.current(null);
       }
     }, 600);
     return () => window.clearInterval(timer);

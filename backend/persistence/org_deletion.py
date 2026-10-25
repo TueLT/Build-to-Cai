@@ -31,7 +31,7 @@ from typing import Any
 from sqlalchemy import Connection, Engine, Table, delete, func, insert, select, text, update
 from sqlalchemy.exc import IntegrityError
 
-from harness.runtime.messages import platform_message
+from harness.runtime.messages import normalize_locale, platform_message
 from persistence.audit import append_audit
 from persistence.blobs import BlobStore
 from persistence.notifications import next_notification_sequence
@@ -39,6 +39,7 @@ from persistence.org_export import org_column_of, tenant_orgs
 from persistence.outbox import append_event
 from persistence.schema import metadata, notifications, org_deletions, orgs, principals, runs, user_sessions
 from persistence.tenancy import system_scope, tenant_scope
+from persistence.user_preferences import user_locale
 
 logger = logging.getLogger("cai.org_deletion")
 
@@ -179,15 +180,17 @@ def tenant_members(conn: Connection, tenant: Iterable[str]) -> list[tuple[str, s
     return [(row.org_id, row.principal_id) for row in rows]
 
 
-def notify_members(conn: Connection, *, root: str, tenant: Iterable[str], kind: str, ref: str, summary: str) -> int:
-    """Một thông báo cho mỗi người của tenant, ở org của người đó; `target_ref` = org gốc."""
+def notify_members(conn: Connection, *, root: str, tenant: Iterable[str], kind: str, ref: str,
+                   summary: Callable[[str], str]) -> int:
+    """Một thông báo cho mỗi người của tenant, ở org của người đó; `target_ref` = org gốc. `summary(locale)` viết chữ theo
+    ngôn ngữ tài khoản của người nhận ở org đó (Spec 140 §8e; chưa chọn = tiếng Việt)."""
     sent = 0
     for org_id, recipient in tenant_members(conn, tenant):
         notification_id = f"ntf:{kind}:{ref}:{org_id}:{recipient}"
         sequence = next_notification_sequence(conn, org_id, recipient)
         conn.execute(insert(notifications).values(
             notification_id=notification_id, org_id=org_id, recipient_id=recipient, sequence=sequence, kind=kind,
-            target_ref=root, summary=summary))
+            target_ref=root, summary=summary(normalize_locale(user_locale(conn, org_id, recipient)))))
         append_event(conn, org_id=org_id, aggregate_type="notification", aggregate_id=notification_id,
                      event_type="notification.created", payload={"notification_id": notification_id,
                                                                  "sequence": sequence},
@@ -196,8 +199,14 @@ def notify_members(conn: Connection, *, root: str, tenant: Iterable[str], kind: 
     return sent
 
 
-def scheduled_message(scheduled_for: datetime) -> str:
-    return platform_message("org.deletion_scheduled", date=f"{scheduled_for:%d/%m/%Y %H:%M} UTC")
+def scheduled_message(scheduled_for: datetime, locale: str = "vi") -> str:
+    # Tiếng Anh ghi năm-tháng-ngày: 07/11 đọc theo kiểu Mỹ thành 11 tháng 7.
+    when = f"{scheduled_for:%Y-%m-%d %H:%M}" if locale == "en" else f"{scheduled_for:%d/%m/%Y %H:%M}"
+    return platform_message("org.deletion_scheduled", locale=locale, date=f"{when} UTC")
+
+
+def cancelled_message(locale: str = "vi") -> str:
+    return platform_message("org.deletion_cancelled", locale=locale)
 
 
 # --- Job của worker ---

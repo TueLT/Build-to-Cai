@@ -1,4 +1,5 @@
-import { expect, request, test, type Locator, type Page } from '@playwright/test';
+import { request, type Locator, type Page } from '@playwright/test';
+import { expect, t, tKey, tPattern, test } from './support/journey';
 import { signIn } from './support/ux';
 import { apiAs, openAgentConfig, startConversation } from './support/workspace';
 
@@ -7,6 +8,12 @@ import { apiAs, openAgentConfig, startConversation } from './support/workspace';
  * riêng (backend local, Chromium thật); model scripted `tests/e2e/model-scripts/computer.json` đi từng bước trên site
  * fixture tổng hợp `shop.localhost:8779` (tools/e2e/computer_site.py). Test đọc nhật ký request của site để kiểm "gửi
  * đúng một lần, sau khi duyệt" và "đăng nhập do người làm".
+ *
+ * Hai test J8 (desktop và điện thoại) là hành trình của check E2: chữ giao diện qua `t()`/`tKey()`/`tPattern()` (journey.ts)
+ * để chạy ở bốn project của `npm run test:e2e:journeys`. Tin của model scripted, lý do model đưa, tên agent và chữ của site
+ * fixture là dữ liệu, giữ nguyên. Bản desktop (chuột, khung Máy tính cạnh hội thoại) gắn `@desktop-only`; bản điện thoại
+ * (tự đặt viewport, chạm và bàn phím ảo, khung phủ cả màn hình) gắn `@phone-only`. Các test còn lại chỉ chạy ở project
+ * mặc định (tiếng Việt, desktop).
  */
 const OWNER = 'user-computer-owner';
 const ADMIN = 'user-computer-admin';
@@ -44,7 +51,7 @@ async function expireSiteSessions(): Promise<void> {
 
 /** Thanh bên → agent "Trợ lý web" → cuộc trò chuyện mới → gửi tin. Điện thoại mở menu trước. */
 async function startChat(page: Page, text: string, { phone = false } = {}): Promise<void> {
-  if (phone) await page.getByRole('button', { name: 'Mở menu' }).tap();
+  if (phone) await page.getByRole('button', { name: t('Mở menu') }).tap();
   await startConversation(page, text, AGENT);
 }
 
@@ -53,20 +60,20 @@ async function startChat(page: Page, text: string, { phone = false } = {}): Prom
  * Máy tính); trả về dialog và thẻ máy tính trong đó.
  */
 async function openStep(page: Page, kind: 'sign_in' | 'action',
-  open: () => Promise<void> = () => page.getByRole('button', { name: 'Xem & duyệt', exact: true }).click({ timeout: 5_000 }),
+  open: () => Promise<void> = () => page.getByRole('button', { name: t('Xem & duyệt'), exact: true }).click({ timeout: 5_000 }),
 ): Promise<{ dialog: Locator; step: Locator }> {
-  const dialog = page.getByRole('dialog', { name: 'Yêu cầu duyệt' });
+  const dialog = page.getByRole('dialog', { name: tKey('approval.panel.title') });
   const step = dialog.getByTestId('computer-step');
   // Dải của hội thoại cập nhật theo nhịp đọc: ngay sau một quyết định nút có thể còn trỏ yêu cầu vừa duyệt.
   await expect(async () => {
     // Máy bận: cú bấm của lần thử trước có thể đã mở dialog rồi mới hết giờ; dialog còn mở thì che nút mở ở lần sau.
-    if (await dialog.isVisible()) await dialog.getByRole('button', { name: 'Đóng' }).first().click();
+    if (await dialog.isVisible()) await dialog.getByRole('button', { name: t('Đóng') }).first().click();
     await open();
     const pending = dialog.getByRole('radio').first();
     const ready = await step.and(page.locator(`[data-kind="${kind}"]`)).waitFor({ timeout: 8_000 })
       .then(() => pending.waitFor({ timeout: 2_000 })).then(() => true, () => false);
     if (!ready) {
-      await dialog.getByRole('button', { name: 'Đóng' }).first().click();
+      await dialog.getByRole('button', { name: t('Đóng') }).first().click();
       throw new Error(`chưa có yêu cầu duyệt ${kind} đang chờ`);
     }
   }).toPass({ timeout: 90_000, intervals: [1_000, 2_000] });
@@ -78,12 +85,12 @@ async function decide(dialog: Locator, choice: string, submit: string): Promise<
   await dialog.getByRole('radio', { name: new RegExp(`^${choice}`) }).check();
   await dialog.getByRole('button', { name: submit, exact: true }).click();
   await expect(dialog.getByRole('radio')).toHaveCount(0);
-  await dialog.getByRole('button', { name: 'Đóng' }).first().click();
+  await dialog.getByRole('button', { name: t('Đóng') }).first().click();
   await expect(dialog).toBeHidden();
 }
 
 function answer(page: Page, text: string): Locator {
-  return page.getByRole('article', { name: /^Tin nhắn từ / }).filter({ hasText: text });
+  return page.getByRole('article', { name: tPattern('Tin nhắn từ {{name}}', {}, { start: true }) }).filter({ hasText: text });
 }
 
 /** Khung hình đã vẽ: canvas nhận kích thước viewport của phiên khi khung JPEG đầu tiên tới. */
@@ -123,7 +130,7 @@ function needsComputer(): void {
 }
 
 test('J8: agent làm trên site, người xem trực tiếp, tiếp quản để đăng nhập, trả quyền và duyệt bước gửi', {
-  tag: ['@goal:J8', '@goal:G3', '@goal:G4', '@ns:PC-1', '@ns:PC-2', '@ns:PC-6', '@ns:PC-15'],
+  tag: ['@goal:J8', '@goal:G3', '@goal:G4', '@ns:PC-1', '@ns:PC-2', '@ns:PC-6', '@ns:PC-15', '@desktop-only'],
 }, async ({ page }, testInfo) => {
   needsComputer();
   test.setTimeout(240_000);
@@ -138,27 +145,27 @@ test('J8: agent làm trên site, người xem trực tiếp, tiếp quản để
   const watch = panel.getByTestId('computer-live');
   await expectFrames(watch);
   await expect(watch).toHaveAttribute('data-controller', 'agent');
-  await expect(watch.getByTestId('computer-controller')).toHaveText('Trợ lý web đang điều khiển');
+  await expect(watch.getByTestId('computer-controller')).toHaveText(t('{{agent}} đang điều khiển', { agent: 'Trợ lý web' }));
   await page.screenshot({ path: testInfo.outputPath('j8-1-watch.png') });
   // Phóng to phủ cả thanh bên; live view không dựng lại (vẫn live, cùng khung hình).
-  await panel.getByRole('button', { name: 'Phóng to' }).click();
-  await expectUncovered(panel.getByRole('button', { name: 'Thu nhỏ' }));
+  await panel.getByRole('button', { name: t('Phóng to') }).click();
+  await expectUncovered(panel.getByRole('button', { name: t('Thu nhỏ') }));
   expect(await page.evaluate(() => !!document.elementFromPoint(60, 360)?.closest('[data-testid="computer-panel"]')))
     .toBe(true);
   await expect(watch).toHaveAttribute('data-status', 'live');
-  await panel.getByRole('button', { name: 'Thu nhỏ' }).click();
+  await panel.getByRole('button', { name: t('Thu nhỏ') }).click();
 
   // Agent nhờ đăng nhập: thẻ "Cần bạn" với live view; tiếp quản và đăng nhập ngay trên màn hình của agent.
   const signInStep = await openStep(page, 'sign_in');
   await expect(signInStep.step.getByTestId('computer-step-site')).toHaveText('shop.localhost');
   await expect(signInStep.step).toContainText('Cửa hàng mẫu cần đăng nhập trước khi gửi liên hệ.');
-  await signInStep.step.getByRole('button', { name: 'Tiếp quản để đăng nhập' }).click();
+  await signInStep.step.getByRole('button', { name: t('Tiếp quản để đăng nhập') }).click();
   const live = signInStep.step.getByTestId('computer-live');
   await expectFrames(live);
   await expect(live.getByTestId('computer-url')).toContainText('/login');
   await live.getByTestId('computer-take').click();
   await expect(live).toHaveAttribute('data-controller', 'user');
-  await expect(live.getByTestId('computer-controller')).toHaveText('Bạn đang điều khiển');
+  await expect(live.getByTestId('computer-controller')).toHaveText(t('Bạn đang điều khiển'));
   await expectUncovered(live.getByTestId('computer-return'));
   // Chạm vào trang (vùng trống phía trên form) rồi Tab tới ô Email; chữ đi qua ô bàn phím, phím đặc biệt đi thẳng.
   await live.getByTestId('computer-screen').click({ position: { x: 300, y: 8 } });
@@ -171,7 +178,7 @@ test('J8: agent làm trên site, người xem trực tiếp, tiếp quản để
   await page.screenshot({ path: testInfo.outputPath('j8-2-take-over-signed-in.png') });
   await live.getByTestId('computer-return').click();
   await expect(live).toHaveAttribute('data-controller', 'agent');
-  await decide(signInStep.dialog, 'Xong, tiếp tục', 'Xong, tiếp tục');
+  await decide(signInStep.dialog, t('Xong, tiếp tục'), t('Xong, tiếp tục'));
   const logins = await siteCalls(mark, 'POST', '/login');
   expect(logins).toHaveLength(1);
   expect(logins[0].form.email).toBe(email);
@@ -180,11 +187,11 @@ test('J8: agent làm trên site, người xem trực tiếp, tiếp quản để
   const submitStep = await openStep(page, 'action');
   await expect(submitStep.step).toContainText('“Gửi”');
   await expect(submitStep.step.getByTestId('computer-step-site')).toHaveText('shop.localhost');
-  await expect(submitStep.step.getByTestId('computer-step-reason')).toHaveText('Nút này gửi form của trang.');
+  await expect(submitStep.step.getByTestId('computer-step-reason')).toHaveText(t('Nút này gửi form của trang.'));
   await expect(submitStep.step.getByTestId('computer-highlight')).toBeVisible({ timeout: 20_000 });
   expect(await siteCalls(mark, 'POST', '/contact')).toHaveLength(0);
   await page.screenshot({ path: testInfo.outputPath('j8-3-approve-submit.png') });
-  await decide(submitStep.dialog, 'Cho phép', 'Cho phép bước này');
+  await decide(submitStep.dialog, tKey('computer.choice.action.approve.label'), t('Cho phép bước này'));
 
   await expect(answer(page, 'Đã gửi form liên hệ trên cửa hàng mẫu (J8).')).toBeVisible({ timeout: 60_000 });
   const posts = await siteCalls(mark, 'POST', '/contact');
@@ -195,19 +202,20 @@ test('J8: agent làm trên site, người xem trực tiếp, tiếp quản để
   // Hoạt động trên máy tính: bước của agent và của người, quyết định, ảnh sau từng bước.
   const trace = panel.getByTestId('computer-trace');
   await expect(trace.locator('[data-member="take_over"]')).toHaveCount(1, { timeout: 20_000 });
-  await expect(trace.locator('[data-member="take_over"]')).toContainText('Bạn: Tiếp quản máy tính');
+  await expect(trace.locator('[data-member="take_over"]')).toContainText(`${tKey('computer.trace.byYou')}${t('Tiếp quản máy tính')}`);
   await expect(trace.locator('[data-member="return_control"]')).toHaveCount(1);
   await expect(trace.locator('[data-member="request_sign_in"]')).toHaveAttribute('data-decision', 'approved');
   const submitted = trace.locator('[data-member="left_click"][data-decision="approved"]');
-  await expect(submitted).toContainText('Bấm “Gửi”');
-  await expect(submitted).toContainText('Đã duyệt');
-  await expect(trace.locator('[data-member="navigate"]').first()).toContainText('Mở http://shop.localhost:8779/contact');
+  await expect(submitted).toContainText(t('Bấm “{{target}}”', { target: 'Gửi' }));
+  await expect(submitted).toContainText(t('Đã duyệt'));
+  await expect(trace.locator('[data-member="navigate"]').first())
+    .toContainText(t('Mở {{url}}', { url: 'http://shop.localhost:8779/contact' }));
   await expect(trace).not.toContainText(PASSWORD);
-  await submitted.getByRole('button', { name: /^Xem ảnh sau bước/ }).click();
-  const shot = page.getByRole('dialog', { name: 'Bấm “Gửi”' });
+  await submitted.getByRole('button', { name: tPattern('Xem ảnh sau bước: {{step}}', {}, { start: true }) }).click();
+  const shot = page.getByRole('dialog', { name: t('Bấm “{{target}}”', { target: 'Gửi' }) });
   await expect(shot.getByTestId('computer-screenshot')).toBeVisible({ timeout: 20_000 });
   await page.screenshot({ path: testInfo.outputPath('j8-4-trace-screenshot.png') });
-  await shot.getByRole('button', { name: 'Đóng' }).first().click();
+  await shot.getByRole('button', { name: t('Đóng') }).first().click();
 
   // Model không bao giờ thấy chữ người gõ: không có trong hội thoại, trace hay transcript mà API trả.
   const api = await apiAs(OWNER);
@@ -432,7 +440,7 @@ test.describe('điện thoại', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
   test('J8 trên điện thoại: xem, tiếp quản bằng chạm và bàn phím ảo, duyệt bước gửi', {
-    tag: ['@goal:J8', '@goal:E2', '@ns:MO-3', '@ns:PC-2'],
+    tag: ['@goal:J8', '@goal:E2', '@ns:MO-3', '@ns:PC-2', '@phone-only'],
   }, async ({ page }, testInfo) => {
     needsComputer();
     test.setTimeout(240_000);
@@ -443,7 +451,7 @@ test.describe('điện thoại', () => {
 
     // Thẻ nhờ đăng nhập trên điện thoại: tiếp quản, chạm vào trang, gõ bằng bàn phím của máy tính agent.
     const signInStep = await openStep(page, 'sign_in');
-    await signInStep.step.getByRole('button', { name: 'Tiếp quản để đăng nhập' }).tap();
+    await signInStep.step.getByRole('button', { name: t('Tiếp quản để đăng nhập') }).tap();
     const live = signInStep.step.getByTestId('computer-live');
     await expectFrames(live);
     await live.getByTestId('computer-take').tap();
@@ -460,7 +468,7 @@ test.describe('điện thoại', () => {
     await page.screenshot({ path: testInfo.outputPath('phone-1-take-over.png') });
     await live.getByTestId('computer-return').tap();
     await expect(live).toHaveAttribute('data-controller', 'agent');
-    await decide(signInStep.dialog, 'Xong, tiếp tục', 'Xong, tiếp tục');
+    await decide(signInStep.dialog, t('Xong, tiếp tục'), t('Xong, tiếp tục'));
 
     // Xem trực tiếp trên điện thoại: khung Máy tính phủ toàn màn hình (không có nút phóng to); bước gửi đang chờ mở thẳng
     // từ nhãn "Cần bạn" của khung, không phải đóng khung để tới nút "Xem & duyệt" của hội thoại.
@@ -469,14 +477,14 @@ test.describe('điện thoại', () => {
     await expectFrames(panel.getByTestId('computer-live'));
     const box = await panel.boundingBox();
     expect(box?.width).toBeGreaterThan(380);
-    await expect(panel.getByRole('button', { name: 'Phóng to' })).toBeHidden();
+    await expect(panel.getByRole('button', { name: t('Phóng to') })).toBeHidden();
     await page.screenshot({ path: testInfo.outputPath('phone-2-watch.png') });
     const submitStep = await openStep(page, 'action',
-      () => panel.getByRole('button', { name: 'Cần bạn: mở yêu cầu đang chờ' }).tap({ timeout: 5_000 }));
+      () => panel.getByRole('button', { name: t('Cần bạn: mở yêu cầu đang chờ') }).tap({ timeout: 5_000 }));
     await expect(submitStep.step.getByTestId('computer-highlight')).toBeVisible({ timeout: 20_000 });
     await page.screenshot({ path: testInfo.outputPath('phone-3-approve.png') });
-    await decide(submitStep.dialog, 'Cho phép', 'Cho phép bước này');
-    await panel.getByRole('button', { name: 'Đóng' }).tap();
+    await decide(submitStep.dialog, tKey('computer.choice.action.approve.label'), t('Cho phép bước này'));
+    await panel.getByRole('button', { name: t('Đóng') }).tap();
     await expect(answer(page, 'Đã gửi form liên hệ trên cửa hàng mẫu (J8).')).toBeVisible({ timeout: 60_000 });
     const posts = await siteCalls(mark, 'POST', '/contact');
     expect(posts).toHaveLength(1);

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test, type Page } from '@playwright/test';
-import { apiAs, approveFromConversation, loginAs, openConnections, startConversation } from './support/workspace';
+import type { Page } from '@playwright/test';
+import { expect, money, t, test, tKey, tPattern } from './support/journey';
+import { apiAs, approveFromConversation, loginAs, openConnections, startConversation, toasts } from './support/workspace';
 
 /**
  * Spec 134 (north star AP-2, AP-3, AP-11; hành trình J2; luật B3) trên server Google marketing chế độ fake (Google giả,
@@ -12,6 +13,7 @@ import { apiAs, approveFromConversation, loginAs, openConnections, startConversa
  * 3. Agent đề xuất tải video → thẻ duyệt nêu ai xem được (riêng tư), link video, khai báo trẻ em và nội dung AI → duyệt →
  *    video được tải lên.
  * Model scripted: tests/e2e/model-scripts/connector-google-marketing.json (xếp trước luật kb-researcher của sample-b.json).
+ * Tên connector, tài khoản, tài sản và câu xem trước của server Google marketing là dữ liệu (chỉ tiếng Việt): không dịch.
  */
 const ADMIN = 'user-b-admin';
 const REQUESTER = 'user-b-desk-head';
@@ -19,17 +21,16 @@ const RESEARCHER = 'Tra cứu sổ tay dịch vụ';
 const ADS = 'Google Ads';
 const YOUTUBE = 'YouTube';
 const OWNER = 'lan@hoamai.example';
-/** Thông báo đẩy (toast) ở góc trên: vùng live "Thông báo trạng thái". */
-const toasts = (page: Page) => page.getByRole('region', { name: 'Thông báo trạng thái' });
 
-/** Qua cảnh báo, chọn danh tính trên màn đồng ý giả của connector kit rồi chờ quay về Cài đặt › Kết nối. */
+/** Qua cảnh báo, chọn danh tính trên màn đồng ý giả của connector kit (trang của server, chỉ tiếng Việt) rồi chờ quay
+ * về Cài đặt › Kết nối. */
 async function signIn(page: Page, identity: string): Promise<void> {
   const warning = page.getByRole('dialog');
-  await expect(warning.getByRole('note')).toContainText('tài khoản riêng cho agent');
-  await warning.getByRole('button', { name: 'Tiếp tục đăng nhập' }).click();
+  await expect(warning.getByRole('note')).toContainText(t('Nên dùng một tài khoản riêng cho agent (ví dụ tài khoản Google hoặc trang dành riêng cho agent). Agent thấy toàn bộ những gì tài khoản này thấy, và mọi người dùng được agent có tool này đều thấy như vậy. Chỉ share cho tài khoản đó tài liệu dành cho agent.'));
+  await warning.getByRole('button', { name: t('Tiếp tục đăng nhập') }).click();
   await page.getByRole('link', { name: `Cho phép bằng ${identity}`, exact: true }).click();
   await page.waitForURL(/127\.0\.0\.1:\d+\/settings\/connectors/);
-  await expect(toasts(page).getByText('Đã kết nối tài khoản.')).toBeVisible();
+  await expect(toasts(page).getByText(t('Đã kết nối tài khoản.'))).toBeVisible();
 }
 
 /** Gắn thêm một tool (đã bật cho org) vào kb-researcher qua API. Template không khai effect riêng (Spec 091). */
@@ -65,27 +66,29 @@ async function fullPreview(page: Page, tool: ReturnType<Page['getByRole']>, name
 
 /** Mở chi tiết một mục ở tab Khám phá, kết nối bằng `identity`; trả hộp chọn tool. */
 async function connect(page: Page, name: string, identity: string) {
-  await page.getByRole('tab', { name: 'Khám phá' }).click();
+  await page.getByRole('tab', { name: t('Khám phá') }).click();
   const details = page.getByRole('dialog', { name, exact: true });
-  await page.getByRole('region', { name, exact: true }).getByRole('button', { name: `Xem chi tiết ${name}`, exact: true }).click();
-  await expect(details).toContainText('Chưa kết nối tài khoản');
-  await details.getByRole('button', { name: 'Kết nối', exact: true }).click();
+  await page.getByRole('region', { name, exact: true })
+    .getByRole('button', { name: t('Xem chi tiết {{name}}', { name }), exact: true }).click();
+  await expect(details).toContainText(t('Chưa kết nối tài khoản'));
+  await details.getByRole('button', { name: tKey('connections.connect'), exact: true }).click();
   await signIn(page, identity);
   const picker = page.getByRole('dialog');
-  await expect(picker).toContainText(`Đã kết nối với ${identity}`);
+  await expect(picker).toContainText(t('Đã kết nối với {{email}}', { email: identity }));
   return picker;
 }
 
 /** Mở chi tiết một mục ở tab Của org và danh sách tài sản của tài khoản `identity`. */
 async function assetsOf(page: Page, name: string, identity: string, count: number) {
-  await page.getByRole('tab', { name: 'Của org' }).click();
-  await page.getByRole('region', { name, exact: true }).getByRole('button', { name: `Xem chi tiết ${name}`, exact: true }).click();
+  await page.getByRole('tab', { name: t('Của org') }).click();
+  await page.getByRole('region', { name, exact: true })
+    .getByRole('button', { name: t('Xem chi tiết {{name}}', { name }), exact: true }).click();
   const details = page.getByRole('dialog', { name, exact: true });
-  const account = details.getByRole('list', { name: `Tài khoản đã kết nối của ${name}` })
+  const account = details.getByRole('list', { name: t('Tài khoản đã kết nối của {{name}}', { name }) })
     .getByRole('listitem', { name: identity, exact: true });
-  await expect(account).toContainText('Đã kết nối');
-  await account.getByRole('button', { name: `Xem ${count} tài sản` }).click();
-  const assets = account.getByRole('list', { name: `Tài sản của ${identity}` });
+  await expect(account).toContainText(t('Đã kết nối'));
+  await account.getByRole('button', { name: t('Xem {{count}} tài sản', { count }) }).click();
+  const assets = account.getByRole('list', { name: t('Tài sản của {{label}}', { label: identity }) });
   await expect(assets.getByRole('listitem')).toHaveCount(count);
   return { details, assets };
 }
@@ -110,31 +113,31 @@ test.describe.serial('connector Google marketing', () => {
     }
     await expect(picker.getByRole('checkbox', { name: 'google_analytics_report', exact: true })).toHaveCount(0);
     await expect(picker.getByRole('checkbox', { name: 'youtube_upload_video', exact: true })).toHaveCount(0);
-    await expect(picker.getByText('luôn chờ người duyệt').first()).toBeVisible();
-    await expect(picker.getByText('bộ duyệt tự động')).toHaveCount(0);
+    await expect(picker.getByText(t('luôn chờ người duyệt')).first()).toBeVisible();
+    await expect(picker.getByText(t('bộ duyệt tự động'))).toHaveCount(0);
     await picker.getByRole('checkbox', { name: 'google_ads_create_search_campaign', exact: true }).check();
     await page.screenshot({ path: test.info().outputPath('01-google-ads-tools.png'), fullPage: true });
-    await picker.getByRole('button', { name: 'Xác nhận kết nối' }).click();
-    await expect(toasts(page).getByText('Đã lưu Template version')).toBeVisible();
+    await picker.getByRole('button', { name: t('Xác nhận kết nối') }).click();
+    await expect(toasts(page).getByText(tPattern('Đã lưu Template version {{version}}.'))).toBeVisible();
 
     // Tài sản: tài khoản Google Ads của shop, tiền tệ VND, đang hoạt động.
     const ads = await assetsOf(page, ADS, OWNER, 1);
     await expect(ads.assets).toContainText('Hoa Mai Ads');
-    await expect(ads.assets).toContainText('Tài khoản Google Ads');
+    await expect(ads.assets).toContainText(t('Tài khoản Google Ads'));
     await expect(ads.assets).toContainText('VND');
-    await expect(ads.assets).toContainText('Đang hoạt động');
+    await expect(ads.assets).toContainText(tKey('connections.accounts.assets.status.active'));
     await page.screenshot({ path: test.info().outputPath('02-google-ads-account.png'), fullPage: true });
-    await ads.details.getByRole('button', { name: 'Đóng' }).first().click();
+    await ads.details.getByRole('button', { name: t('Đóng') }).first().click();
 
     // YouTube: cùng người Google nhưng đăng nhập riêng (scope riêng của product); tài sản là kênh, link mở YouTube.
     const ytPicker = await connect(page, YOUTUBE, OWNER);
     await expect(ytPicker.getByRole('checkbox', { name: 'youtube_channel', exact: true })).toBeChecked();
     await expect(ytPicker.getByRole('checkbox', { name: 'google_ads_report', exact: true })).toHaveCount(0);
     await ytPicker.getByRole('checkbox', { name: 'youtube_upload_video', exact: true }).check();
-    await ytPicker.getByRole('button', { name: 'Xác nhận kết nối' }).click();
-    await expect(toasts(page).getByText('Đã lưu Template version')).toBeVisible();
+    await ytPicker.getByRole('button', { name: t('Xác nhận kết nối') }).click();
+    await expect(toasts(page).getByText(tPattern('Đã lưu Template version {{version}}.'))).toBeVisible();
     const channel = await assetsOf(page, YOUTUBE, OWNER, 1);
-    await expect(channel.assets).toContainText('Kênh YouTube');
+    await expect(channel.assets).toContainText(t('Kênh YouTube'));
     await expect(channel.assets.getByRole('link', { name: 'Hoa Mai Shop' })).toHaveAttribute('href',
       /^https:\/\/www\.youtube\.com\//);
     await page.screenshot({ path: test.info().outputPath('03-youtube-channel.png'), fullPage: true });
@@ -163,17 +166,17 @@ test.describe.serial('connector Google marketing', () => {
 
     const dialog = await approveFromConversation(page);
     await expect(dialog).toContainText('Tạo chiến dịch Google Ads Hoa Tết 2027 (tạm dừng)');
-    const tool = dialog.getByRole('region', { name: 'Gọi tool ghi ra hệ thống ngoài' });
+    const tool = dialog.getByRole('region', { name: t('Gọi tool ghi ra hệ thống ngoài') });
     await expect(tool).toContainText('google-ads');
     await expect(tool).toContainText('google_ads_create_search_campaign');
     await expect(tool.getByTestId('tool-preview-visibility')).toContainText('chiến dịch tạo ở trạng thái tạm dừng');
     await expect(tool.getByTestId('tool-preview-link')).toHaveAttribute('href', 'https://hoamai.vn/hoa-tet');
-    const spend = tool.getByRole('group', { name: 'Khoản chi nếu duyệt' });
+    const spend = tool.getByRole('group', { name: t('Khoản chi nếu duyệt') });
     await expect(spend).toContainText('1234567890');
-    await expect(spend).toContainText(/300\.000\s₫ mỗi ngày/);
-    await expect(spend).toContainText(/Tối đa khoảng 9\.120\.000\s₫ mỗi tháng/);
+    await expect(spend).toContainText(tPattern('{{amount}} mỗi ngày', { amount: money(300_000, 'VND') }));
+    await expect(spend).toContainText(tPattern('Tối đa khoảng {{amount}} mỗi tháng', { amount: money(9_120_000, 'VND') }));
     await expect(spend).toContainText('Không chi tiền cho tới khi chiến dịch được bật');
-    const changes = tool.getByRole('table', { name: 'Xem trước thay đổi' });
+    const changes = tool.getByRole('table', { name: t('Xem trước thay đổi') });
     await expect(changes.getByRole('row', { name: /^trạng thái/ })).toContainText('PAUSED (tạm dừng)');
     await expect(changes.getByRole('row', { name: /^ngân sách ngày/ })).toContainText('300.000 VND');
     await expect(changes.getByRole('row', { name: /^tiêu đề 1/ })).toContainText('Hoa Tết giao trong ngày');
@@ -182,11 +185,11 @@ test.describe.serial('connector Google marketing', () => {
     await page.screenshot({ path: test.info().outputPath('05-campaign-approval.png'), fullPage: true });
     await fullPreview(page, tool, '05b-campaign-preview.png');
 
-    await dialog.getByRole('radio', { name: /^Duyệt/ }).check();
-    await dialog.getByRole('button', { name: 'Duyệt và cho chạy' }).click();
-    await expect(dialog.getByText('Tool đã chạy xong', { exact: true })).toBeVisible({ timeout: 30_000 });
-    await dialog.getByRole('button', { name: 'Đóng' }).first().click();
-    await expect(page.getByRole('article', { name: `Tin nhắn từ ${RESEARCHER}` })
+    await dialog.getByRole('radio', { name: new RegExp(`^${tKey('approval.choice.approve.label')}`) }).check();
+    await dialog.getByRole('button', { name: t('Duyệt và cho chạy') }).click();
+    await expect(dialog.getByText(t('Tool đã chạy xong'), { exact: true })).toBeVisible({ timeout: 30_000 });
+    await dialog.getByRole('button', { name: t('Đóng') }).first().click();
+    await expect(page.getByRole('article', { name: t('Tin nhắn từ {{name}}', { name: RESEARCHER }) })
       .filter({ hasText: 'Đã tạo chiến dịch Google Ads Hoa Tết 2027 ở trạng thái tạm dừng' })).toBeVisible();
     await expectOneWrite('google_ads_create_search_campaign');
   });
@@ -200,12 +203,12 @@ test.describe.serial('connector Google marketing', () => {
 
     const dialog = await approveFromConversation(page);
     await expect(dialog).toContainText('Tải video cắm hoa Tết lên YouTube (riêng tư)');
-    const tool = dialog.getByRole('region', { name: 'Gọi tool ghi ra hệ thống ngoài' });
+    const tool = dialog.getByRole('region', { name: t('Gọi tool ghi ra hệ thống ngoài') });
     await expect(tool).toContainText('youtube_upload_video');
     await expect(tool.getByTestId('tool-preview-visibility')).toContainText('Riêng tư: chỉ chủ kênh và người được mời');
     await expect(tool.getByTestId('tool-preview-link')).toHaveAttribute('href',
       'https://cdn.hoamai.example/video/cam-hoa-tet.mp4');
-    const changes = tool.getByRole('table', { name: 'Xem trước thay đổi' });
+    const changes = tool.getByRole('table', { name: t('Xem trước thay đổi') });
     await expect(changes.getByRole('row', { name: /^kênh/ })).toContainText('Hoa Mai Shop');
     await expect(changes.getByRole('row', { name: /^dành cho trẻ em/ })).toContainText('không');
     await expect(changes.getByRole('row', { name: /^nội dung tổng hợp\/AI/ })).toContainText('không');
@@ -213,12 +216,12 @@ test.describe.serial('connector Google marketing', () => {
     await page.screenshot({ path: test.info().outputPath('06-upload-approval.png'), fullPage: true });
     await fullPreview(page, tool, '06b-upload-preview.png');
 
-    await dialog.getByRole('radio', { name: /^Duyệt/ }).check();
-    await dialog.getByRole('button', { name: 'Duyệt và cho chạy' }).click();
-    await expect(dialog.getByText('Tool đã chạy xong', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await dialog.getByRole('radio', { name: new RegExp(`^${tKey('approval.choice.approve.label')}`) }).check();
+    await dialog.getByRole('button', { name: t('Duyệt và cho chạy') }).click();
+    await expect(dialog.getByText(t('Tool đã chạy xong'), { exact: true })).toBeVisible({ timeout: 30_000 });
     await page.screenshot({ path: test.info().outputPath('07-upload-approved.png'), fullPage: true });
-    await dialog.getByRole('button', { name: 'Đóng' }).first().click();
-    await expect(page.getByRole('article', { name: `Tin nhắn từ ${RESEARCHER}` })
+    await dialog.getByRole('button', { name: t('Đóng') }).first().click();
+    await expect(page.getByRole('article', { name: t('Tin nhắn từ {{name}}', { name: RESEARCHER }) })
       .filter({ hasText: 'Đã tải video cắm hoa Tết lên YouTube Hoa Mai Shop' })).toBeVisible();
     await expectOneWrite('youtube_upload_video');
   });
