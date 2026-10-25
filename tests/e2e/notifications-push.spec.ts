@@ -1,7 +1,7 @@
 import { createDecipheriv, createECDH, createHmac, randomBytes, type ECDH } from 'node:crypto';
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { expect, test, type APIRequestContext } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Request } from '@playwright/test';
 import { signIn } from './support/ux';
 import { apiAs } from './support/workspace';
 
@@ -63,13 +63,21 @@ function decrypt(body: Buffer, device: ECDH, auth: Buffer): { title: string; bod
 
 const idem = () => ({ 'Idempotency-Key': crypto.randomUUID() });
 
-async function send(api: APIRequestContext, text: string): Promise<string> {
+async function createConversation(api: APIRequestContext): Promise<string> {
   const created = await api.post('conversations', { headers: idem(), data: { target_agent_id: AGENT_ID } });
   expect(created.status(), await created.text()).toBe(201);
-  const conversationId = (await created.json()).conversation_id as string;
+  return (await created.json()).conversation_id as string;
+}
+
+async function postMessage(api: APIRequestContext, conversationId: string, text: string): Promise<void> {
   const posted = await api.post(`conversations/${conversationId}/messages`, {
     headers: idem(), data: { target_agent_id: AGENT_ID, text } });
   expect(posted.status(), await posted.text()).toBe(202);
+}
+
+async function send(api: APIRequestContext, text: string): Promise<string> {
+  const conversationId = await createConversation(api);
+  await postMessage(api, conversationId, text);
   return conversationId;
 }
 
@@ -114,20 +122,38 @@ test('thông báo ngoài app: không báo điều đang xem; rời cAI thì câu
     expect(subscribed.status(), await subscribed.text()).toBe(201);
     subscriptionId = (await subscribed.json()).subscription_id;
 
-    // AC-6: đang dùng cAI và mở hội thoại khi agent trả lời → thông báo tự đóng, không có push.
+    // AC-6: đang mở hội thoại khi agent trả lời → thông báo tự đóng, không có push. Mở hội thoại và đợi lần báo hiện
+    // diện cuối của tab là `active: true` và đã có trả lời rồi mới gửi tin: lúc đổi trang, tab cũ báo rời (pagehide); run
+    // xong trước khi trang mới báo lại thì người dùng đang vắng mặt nên push đi ngay (Spec 168 §2).
     const context = await browser.newContext();
     const page = await context.newPage();
     await signIn(page, USER);
-    const doneId = await send(api, `PUSH-E2E-DONE ${stamp}: tồn kho kho-a`);
+    const doneId = await createConversation(api);
+    const reports: { request: Request; active: boolean; answered: boolean }[] = [];
+    const onRequest = (request: Request) => {
+      if (request.url().endsWith('/api/v1/presence') && request.method() === 'PUT') {
+        reports.push({ request, active: request.postDataJSON()?.active === true, answered: false });
+      }
+    };
+    const onFinished = (request: Request) => {
+      const report = reports.find((item) => item.request === request);
+      if (report) report.answered = true;
+    };
+    page.on('request', onRequest);
+    page.on('requestfinished', onFinished);
     await page.goto(`/conversations/${doneId}`);
+    await expect.poll(() => { const last = reports.at(-1); return Boolean(last?.active && last.answered); }).toBe(true);
+    page.off('request', onRequest);
+    page.off('requestfinished', onFinished);
+    await postMessage(api, doneId, `PUSH-E2E-DONE ${stamp}: tồn kho kho-a`);
     await expect(page.getByText('PUSH-E2E-DONE: kho-a còn 12 thùng').first()).toBeVisible({ timeout: 60_000 });
     await expect.poll(async () => (await notices(api, doneId, 'request.finished')).map((item) => Boolean(item.read_at)),
       { timeout: 30_000 }).toEqual([true]);
-    // Quá thời gian chờ push (20 giây ở E2E) và hơn một vòng điều phối (15 giây): vẫn không có push nào.
-    await page.waitForTimeout(40_000);
+    // Quá thời gian chờ push (20 giây ở E2E) và hơn hai vòng gửi thông báo (2 giây ở E2E): vẫn không có push nào.
+    await page.waitForTimeout(26_000);
     expect(push.received).toHaveLength(0);
 
-    // AC-5: rời cAI (đóng tab: báo hết hiện diện) rồi agent hỏi bạn → push ngay vòng điều phối kế tiếp.
+    // AC-5: rời cAI (đóng tab: báo hết hiện diện) rồi agent hỏi bạn → push ngay vòng gửi thông báo kế tiếp.
     await page.close();
     const askId = await send(api, `PUSH-E2E-ASK ${stamp}: kiểm tồn kho trước khi giao`);
     await expect.poll(() => push.received.length, { timeout: 60_000 }).toBe(1);
@@ -177,7 +203,8 @@ test('thông báo ngoài app: không báo điều đang xem; rời cAI thì câu
     // Agent đã tắt: câu hỏi mới vẫn ở chuông, nhưng không có push.
     const mutedId = await send(api, `PUSH-E2E-ASK ${stamp}-2: kiểm lại`);
     await expect.poll(async () => (await notices(api, mutedId, 'request.question')).length, { timeout: 60_000 }).toBe(1);
-    await new Promise((resolve) => { setTimeout(resolve, 35_000); });
+    // Quá thời gian chờ push và hai vòng gửi (kể cả khi hiện diện của tab vừa đóng chưa kịp hết): vẫn chỉ một push.
+    await new Promise((resolve) => { setTimeout(resolve, 25_000); });
     expect(push.received).toHaveLength(1);
     await context.close();
   } finally {

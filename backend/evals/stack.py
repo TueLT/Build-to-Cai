@@ -58,11 +58,15 @@ class EvalStack:
                "CAI_E2E_API_PORT": str(self.api_port),
                "CAI_E2E_MCP_PORT": str(self._mcp_port),
                "CAI_E2E_GOOGLE_PORT": str(self._google_port),
-               # Các server phụ còn lại cũng lệch 100 so với E2E (8768, 8770, 8767) để hai stack chạy cùng lúc.
+               # Các server phụ còn lại cũng lệch 100 so với E2E (8768, 8770, 8767, 8771, 8772, 8779) để hai stack chạy
+               # cùng lúc.
                "CAI_E2E_SIGNIN_PORT": str(self._google_port + 2),
                "CAI_E2E_META_PORT": str(self._google_port + 4),
                "CAI_E2E_PROVIDER_PORT": str(self._google_port + 1),
                "CAI_E2E_WEB_MCP_PORT": str(self._google_port + 7),
+               "CAI_E2E_TIKTOK_PORT": str(self._google_port + 5),
+               "CAI_E2E_GOOGLE_MARKETING_PORT": str(self._google_port + 6),
+               "CAI_E2E_COMPUTER_SITE_PORT": str(self._google_port + 13),
                "CAI_E2E_MODEL_SCRIPT": str(script_dir),
                "CAI_E2E_STATE_DIR": str(self._state_dir / "stack"),
                "CAI_E2E_LIVE_MODELS": "1" if self._live else "0"}

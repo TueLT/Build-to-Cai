@@ -188,6 +188,7 @@ const WORKSPACE_PATH = '/workspace';
 /** Đường dẫn người có quyền Quản trị được vào (`/template`, `/connections` tự chuyển hướng sang Quản trị, Cài đặt). */
 const ADMIN_ALLOWED_PATHS = ['/overview', '/admin', '/template', '/library', '/tickets', '/settings', '/connections', '/conversations',
   '/help'];
+const isAdminPath = (path: string) => ADMIN_ALLOWED_PATHS.some((prefix) => path.startsWith(prefix));
 
 /** Đích sau đăng nhập từ `?next=`; chỉ nhận đường dẫn nội bộ (không "//", không quay lại /login). */
 function safeNextPath(search: string): string {
@@ -1089,7 +1090,10 @@ function WorkspaceApp({
                         {/* Spec 140 §2: lỗi khi vẽ trang chỉ hỏng vùng nội dung (thử lại, về Trang chính); đổi URL thì tự thử lại. */}
                         <ErrorBoundary resetKey={location.pathname}>
                         <React.Suspense fallback={<PageFallback />}>
-                          {canViewAdmin && !ADMIN_ALLOWED_PATHS.some((prefix) => location.pathname.startsWith(prefix)) ? (
+                          {/* Admin ở đường ngoài vỏ quản trị → Tổng quan. Kiểm cả URL thật: điều hướng chạy trong transition (trang tải
+                muộn) thì `location` của lần vẽ còn là trang cũ, chuyển hướng theo nó đè lên trang vừa mở (quyền admin đọc xong
+                lúc người dùng vừa bấm Cài đặt hay một thông báo). */}
+                          {canViewAdmin && !isAdminPath(location.pathname) && !isAdminPath(window.location.pathname) ? (
                             <Navigate to={pathForPage('overview')} replace />
                           ) : (
                             <Routes>

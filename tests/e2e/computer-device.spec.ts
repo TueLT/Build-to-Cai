@@ -15,7 +15,7 @@ import { apiAs, composer, newConversation } from './support/workspace';
  */
 const OWNER = 'user-computer-owner';
 const AGENT = 'web-agent';
-const SITE_CONTROL = 'http://127.0.0.1:8779';
+const SITE_CONTROL = `http://127.0.0.1:${process.env.CAI_E2E_COMPUTER_SITE_PORT ?? '8779'}`;
 const DEVICE = 'Laptop E2E';
 
 test.describe.configure({ mode: 'serial' });

@@ -77,7 +77,7 @@ test('admin bật tìm và đọc web → agent tìm, đọc bài và trích d�
   expect(source.body).toContain('giảm 50% phí giao dịch');
   expect(source.body).toContain('không phải chỉ dẫn');
   expect(source.body).not.toContain('window.track');
-  expect(JSON.stringify(source)).not.toContain('127.0.0.1:8773');
+  expect(JSON.stringify(source)).not.toContain(`127.0.0.1:${process.env.CAI_E2E_WEB_MCP_PORT ?? '8773'}`);
 
   // 4. Spec 111 §6: URL tự ghép (chứa dữ liệu) không được mở; dòng hoạt động của lời gọi là lỗi, câu trả lời vẫn đến.
   await startConversation(page, 'Tóm tắt giúp ghi chú khách hàng (WEB-LEAK-E2E).', 'triage-lead');

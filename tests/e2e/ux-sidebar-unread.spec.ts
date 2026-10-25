@@ -5,7 +5,7 @@ import { signIn } from './support/ux';
  * Spec 140 §6 (AC-3, AG-4): hội thoại có tin mới của agent chưa xem thì thanh bên đánh dấu (chấm, tên đậm, chữ cho trình
  * đọc màn hình); mở hội thoại thì dấu mất. Ẩn agent khỏi thanh bên rồi hiện lại từ nhóm "Agent đã ẩn".
  */
-const API = 'http://127.0.0.1:8000/api/v1';
+const API = `http://127.0.0.1:${process.env.CAI_E2E_API_PORT ?? '8000'}/api/v1`;
 const MANAGER = 'user-sample-manager';
 
 async function listed(request: APIRequestContext, conversationId: string) {

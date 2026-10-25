@@ -1,4 +1,5 @@
 import { renderHook } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stubFetch } from '../test/apiStub';
 import { AWAY_GRACE_MS, HEARTBEAT_MS, presenceDeviceId, usePresence } from './presence';
@@ -58,6 +59,23 @@ describe('hiện diện của tab (Spec 168 §2)', () => {
     expect(sent()).toEqual([true, false]);
     const last = stub.mock.mock.calls.at(-1)?.[1] as RequestInit;
     expect(last.keepalive).toBe(true);
+  });
+
+  it('StrictMode gắn hook hai lần: lần báo hiện diện sau đợi lần báo rời trước đó có trả lời', async () => {
+    const sent: boolean[] = [];
+    let answerLeave: (() => void) | undefined;
+    vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => {
+      const { active } = JSON.parse(String(init?.body)) as { active: boolean };
+      sent.push(active);
+      const answered = new Response(null, { status: 204 });
+      return active ? Promise.resolve(answered) : new Promise<Response>((done) => { answerLeave = () => done(answered); });
+    }));
+    renderHook(() => usePresence('user-a'), { wrapper: StrictMode });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent).toEqual([true, false]);
+    answerLeave?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent).toEqual([true, false, true]);
   });
 
   it('đóng trang hoặc unmount: báo đã rời một lần', () => {

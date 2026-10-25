@@ -17,6 +17,7 @@ from runtime_config import (
     WebPushSettings,
     app_base_url,
     notify_email_delay_seconds,
+    notify_interval_seconds,
     notify_push_delay_seconds,
     push_allowed_hosts,
     web_push_settings,
@@ -274,6 +275,17 @@ def test_notify_delays_have_defaults_and_ceilings(monkeypatch):
     monkeypatch.setenv("CAI_NOTIFY_PUSH_DELAY_SECONDS", "3601")
     with pytest.raises(ConfigurationError, match="CAI_NOTIFY_PUSH_DELAY_SECONDS"):
         notify_push_delay_seconds()
+
+
+def test_notify_interval_has_a_default_and_a_ceiling(monkeypatch):
+    monkeypatch.delenv("CAI_NOTIFY_INTERVAL_SECONDS", raising=False)
+    assert notify_interval_seconds() == 15
+    monkeypatch.setenv("CAI_NOTIFY_INTERVAL_SECONDS", "2")
+    assert notify_interval_seconds() == 2
+    for raw in ("0", "301"):
+        monkeypatch.setenv("CAI_NOTIFY_INTERVAL_SECONDS", raw)
+        with pytest.raises(ConfigurationError, match="CAI_NOTIFY_INTERVAL_SECONDS"):
+            notify_interval_seconds()
 
 
 def test_app_base_url_falls_back_to_signin_origin_and_needs_https_outside_local(monkeypatch):

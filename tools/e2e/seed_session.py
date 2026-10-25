@@ -2,7 +2,7 @@
 gốc rồi in token cookie `cai_session` ra stdout.
 
 Chỉ dùng trên DB E2E (tên kết thúc bằng `_e2e`) và khóa phiên ngẫu nhiên của lần chạy mà `tools/e2e/start-backend.mjs`
-ghi ở `.local/e2e/session-secret`. Gọi từ test Playwright:
+ghi ở `<thư mục trạng thái>/session-secret` (`CAI_E2E_STATE_DIR`, mặc định `.local/e2e`). Gọi từ test Playwright:
 `uv run --directory backend python ../tools/e2e/seed_session.py <org_id> <principal_id> <user_agent> [ip_hint]`.
 """
 
@@ -27,7 +27,8 @@ from task_services.auth import session_token_hash  # noqa: E402
 from task_services.platform import utcnow  # noqa: E402
 
 DEFAULT_DATABASE_URL = "postgresql://cai:cai-local-only@127.0.0.1:5433/cai_e2e"
-SECRET_FILE = REPO_ROOT / ".local" / "e2e" / "session-secret"
+STATE_DIR = Path(os.environ["CAI_E2E_STATE_DIR"]) if os.environ.get("CAI_E2E_STATE_DIR") else REPO_ROOT / ".local" / "e2e"
+SECRET_FILE = STATE_DIR / "session-secret"
 
 
 def main(argv: list[str]) -> int:

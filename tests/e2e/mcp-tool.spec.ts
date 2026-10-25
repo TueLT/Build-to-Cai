@@ -33,7 +33,7 @@ test('agent gọi tool MCP qua gate → trích dẫn và xem kết quả tool', 
   expect(source.kind).toBe('tool');
   expect(source.body).toContain('ticket_id: TCK-1001');
   expect(source.body).toContain('Máy in mạng tầng 3 mất kết nối lặp lại');
-  expect(JSON.stringify(source)).not.toContain('127.0.0.1:8765');
+  expect(JSON.stringify(source)).not.toContain(`127.0.0.1:${process.env.CAI_E2E_MCP_PORT ?? '8765'}`);
 
   // Template: tool MCP kèm risk tier và tên tool phía server.
   const template = await (await api.get('templates/current')).json();

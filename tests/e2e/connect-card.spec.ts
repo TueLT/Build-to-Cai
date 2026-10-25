@@ -47,6 +47,18 @@ test('thẻ Kết nối dưới câu trả lời → đăng nhập ở cửa s�
   await expect(card).toBeVisible();
   await expect(card).toContainText(t('Agent dùng tài khoản {{name}} của chính bạn cho việc này; người khác không dùng được tài khoản của bạn.', { name: PERSONAL_NAME }));
   await page.screenshot({ path: test.info().outputPath('01-connect-card.png') });
+  // Màn hình điện thoại, giao diện tối: thẻ không tràn ngang. Kiểm thẻ lúc còn nút Kết nối (dựng từ hoạt động của lượt):
+  // "Đã kết nối" chỉ hiện ở chính thẻ vừa bấm (trạng thái trong component), thẻ vẽ lại sau lượt tiếp theo thì không còn,
+  // nên chờ nó ở cuối test làm test treo tới hết 120 giây.
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await card.scrollIntoViewIfNeeded();
+  const box = await card.boundingBox();
+  expect(box && box.x + box.width).toBeLessThanOrEqual(390);
+  await page.screenshot({ path: test.info().outputPath('02-phone-dark.png') });
+  if (viewport) await page.setViewportSize(viewport);
+  await page.emulateMedia({ colorScheme: 'light' });
 
   // Đăng nhập ở cửa sổ con; trang Kết nối trong cửa sổ đó gửi kết quả về rồi tự đóng.
   const [popup] = await Promise.all([page.waitForEvent('popup'), card.getByRole('button', { name: tKey('connections.card.connect') }).click()]);
@@ -56,7 +68,7 @@ test('thẻ Kết nối dưới câu trả lời → đăng nhập ở cửa s�
   await popup.waitForEvent('close');
   const connected = answer.getByRole('region', { name: t('Đã kết nối {{name}}', { name: PERSONAL_NAME }) });
   await expect(connected).toContainText(tPattern('Agent dùng {{label}} từ lần nhắn tới.'));
-  await page.screenshot({ path: test.info().outputPath('02-connected.png') });
+  await page.screenshot({ path: test.info().outputPath('03-connected.png') });
 
   // Làm tiếp: tin mới gửi agent; lượt mới gọi tool bằng tài khoản vừa kết nối và cite kết quả.
   await connected.getByRole('button', { name: t('Làm tiếp') }).click();
@@ -79,13 +91,6 @@ test('thẻ Kết nối dưới câu trả lời → đăng nhập ở cửa s�
   expect(await toolSteps(requests[0].run_id)).toMatchObject([{ status: 'error', connection_needed: {
     connector_id: PERSONAL, account: 'user', reason: 'not_connected' } }]);
   expect(await toolSteps(requests[1].run_id)).toMatchObject([{ status: 'ok', connection_needed: null }]);
-  await page.screenshot({ path: test.info().outputPath('03-continued.png'), fullPage: true });
-  // Màn hình điện thoại, giao diện tối: thẻ không tràn ngang.
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await connected.scrollIntoViewIfNeeded();
-  const box = await connected.boundingBox();
-  expect(box && box.x + box.width).toBeLessThanOrEqual(390);
-  await page.screenshot({ path: test.info().outputPath('04-phone-dark.png') });
+  await page.screenshot({ path: test.info().outputPath('04-continued.png'), fullPage: true });
   expect((await requester.delete('connectors/my/consents')).status()).toBe(200);
 });

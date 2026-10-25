@@ -46,6 +46,8 @@ def main() -> int:
     with admin.connect() as conn:
         if conn.execute(text("SELECT 1 FROM pg_database WHERE datname = :name"), {"name": name}).first() is None:
             conn.execute(text(f'CREATE DATABASE "{name}"'))
+        # DB E2E dựng lại mỗi lần chạy, không cần bền khi máy sập: commit không chờ ghi WAL xuống đĩa.
+        conn.execute(text(f'ALTER DATABASE "{name}" SET synchronous_commit = off'))
     admin.dispose()
 
     engine = create_engine(url)

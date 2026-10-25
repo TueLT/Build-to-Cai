@@ -7,7 +7,7 @@ import { accountButton, signIn } from './support/ux';
  * (người mẫu `user-sample-manager`, agent `sample-orchestrator`); nội dung có mã ngẫu nhiên để không trùng lần chạy khác.
  */
 const MANAGER = 'user-sample-manager';
-const API = 'http://127.0.0.1:8000/api/v1';
+const API = `http://127.0.0.1:${process.env.CAI_E2E_API_PORT ?? '8000'}/api/v1`;
 
 async function seedConversation(request: APIRequestContext, text: string): Promise<string> {
   const headers = { 'X-Dev-User': MANAGER, 'Idempotency-Key': crypto.randomUUID() };

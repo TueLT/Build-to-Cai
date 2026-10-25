@@ -24,6 +24,8 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react()],
     envDir: repoRoot,
+    // E2E song song (tools/e2e/pool.mjs): mỗi stack một cache dependency riêng để các dev server không ghi đè lẫn nhau.
+    cacheDir: process.env.CAI_VITE_CACHE_DIR || 'node_modules/.vite',
     define: {
       __CAI_BUILD_SHA__: JSON.stringify(buildSha()),
       __CAI_BUILD_TIME__: JSON.stringify(new Date().toISOString()),
