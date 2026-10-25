@@ -10,6 +10,9 @@ Hai vai trò (Spec 110, ADR 020):
 """
 
 import os
+import time
+from collections.abc import Callable
+from typing import Any
 
 from sqlalchemy import Engine, create_engine
 
@@ -76,3 +79,14 @@ def require_rls_role(engine: Engine, environment: str) -> None:
     import logging
 
     logging.getLogger(__name__).warning(message)
+
+
+def wait_advisory_lock(conn: Any, key: int, *, poll_seconds: float = 1.0,
+                       sleep: Callable[[float], None] = time.sleep) -> None:
+    """Lấy advisory lock phiên trên `conn` (psycopg, autocommit) bằng `pg_try_advisory_lock` lặp lại.
+
+    Không chờ trong `pg_advisory_lock`: phiên chờ trong một câu lệnh giữ snapshot, mà `setup()` của bảng checkpoint
+    LangGraph dựng index `CONCURRENTLY` (chờ mọi snapshot cũ hơn trong database), nên phiên giữ khóa sẽ chờ ngược phiên
+    đang chờ khóa và cả hai treo (Spec 105 §3)."""
+    while not conn.execute("SELECT pg_try_advisory_lock(%s)", (key,)).fetchone()[0]:
+        sleep(poll_seconds)
