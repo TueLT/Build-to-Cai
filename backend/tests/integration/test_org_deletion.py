@@ -178,6 +178,10 @@ def test_root_owner_schedules_cancels_and_every_member_is_told(two_spaces, engin
         assert client.post(URL, headers=h(principal, org), json={"confirm_org_name": name}).status_code == 403
     from_space = client.post(URL, headers=h(TEACHER_A, space_ids[0]), json={"confirm_org_name": name})
     assert from_space.status_code == 403 and from_space.json()["code"] == "root_org_only"
+    # Spec 140 §8e (E2): giảng viên A chọn tiếng Anh ở org gốc (ở các space vẫn chưa chọn).
+    english = client.put("/api/v1/me/preferences", headers=h(TEACHER_A, org) | {"Idempotency-Key": "j6-locale"},
+                         json={"expected_version": 0, "locale": "en"})
+    assert english.status_code == 200, english.text
 
     # Sai tên (kể cả khác hoa thường) → 422; khoảng trắng hai đầu được bỏ.
     for wrong in ("tên khác", name.upper() if name.upper() != name else name.lower()):
@@ -198,7 +202,8 @@ def test_root_owner_schedules_cancels_and_every_member_is_told(two_spaces, engin
     row = deletion_row(engine, org)
     assert row["org_ids"] == [org, *sorted(space_ids)]
     with engine.connect() as conn:
-        told = conn.execute(select(notifications.c.org_id, notifications.c.recipient_id, notifications.c.target_ref)
+        told = conn.execute(select(notifications.c.org_id, notifications.c.recipient_id, notifications.c.target_ref,
+                                   notifications.c.summary)
                             .where(notifications.c.kind == "org.deletion_scheduled",
                                    notifications.c.org_id.in_([org, *space_ids]))).all()
         members = conn.execute(select(principals.c.org_id, principals.c.principal_id).where(
@@ -208,6 +213,14 @@ def test_root_owner_schedules_cancels_and_every_member_is_told(two_spaces, engin
     assert {n.target_ref for n in told} == {org}
     # Giảng viên A ở org gốc và cả hai space: một thông báo ở mỗi org.
     assert sorted(n.org_id for n in told if n.recipient_id == TEACHER_A) == sorted([org, *space_ids])
+    # Mỗi người đọc theo ngôn ngữ tài khoản của mình ở org đó; ngày tiếng Anh viết năm-tháng-ngày.
+    when = datetime.fromisoformat(body["scheduled_for"])
+    summaries = {(n.org_id, n.recipient_id): n.summary for n in told}
+    assert summaries[(org, TEACHER_A)] == (
+        f"Your organization will be permanently deleted on {when:%Y-%m-%d %H:%M} UTC, with every space, conversation "
+        "and file. Save the data you need before then. An administrator can cancel the deletion in Settings › Data.")
+    assert summaries[(org, ADMIN)].startswith(f"Tổ chức sẽ bị xóa vĩnh viễn vào {when:%d/%m/%Y %H:%M} UTC,")
+    assert summaries[(space_ids[0], TEACHER_A)].startswith("Tổ chức sẽ bị xóa vĩnh viễn vào ")
 
     cancelled = client.delete(URL, headers=h(ADMIN, org))
     assert cancelled.status_code == 204, cancelled.text
@@ -217,12 +230,17 @@ def test_root_owner_schedules_cancels_and_every_member_is_told(two_spaces, engin
     row = deletion_row(engine, org)
     assert (row["status"], row["cancelled_by"]) == ("cancelled", ADMIN)
     with engine.connect() as conn:
-        cancelled_notes = conn.execute(select(notifications.c.recipient_id).where(
+        cancelled_notes = conn.execute(select(notifications.c.org_id, notifications.c.recipient_id,
+                                              notifications.c.summary).where(
             notifications.c.kind == "org.deletion_cancelled", notifications.c.org_id.in_([org, *space_ids]))).all()
         events = conn.execute(select(audit_events.c.event).where(
             audit_events.c.org_id == org, audit_events.c.event.like("org.deletion_%"))
             .order_by(audit_events.c.created_seq)).scalars().all()
     assert len(cancelled_notes) == len(members)
+    cancelled_texts = {(n.org_id, n.recipient_id): n.summary for n in cancelled_notes}
+    assert cancelled_texts[(org, TEACHER_A)] == ("The organization's deletion was cancelled. The organization and its "
+                                                 "data are kept.")
+    assert cancelled_texts[(org, ADMIN)] == "Lịch xóa tổ chức đã được hủy. Tổ chức và dữ liệu được giữ nguyên."
     assert events == ["org.deletion_scheduled", "org.deletion_cancelled"]
     # Hủy xong lên lịch lại được.
     assert client.post(URL, headers=h(ADMIN, org), json={"confirm_org_name": name}).status_code == 202

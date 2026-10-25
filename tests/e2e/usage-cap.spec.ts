@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, t, tKey, tPattern, test } from './support/journey';
 import { signIn, signOut } from './support/ux';
 import { composer, newConversation, openNotifications } from './support/workspace';
 
@@ -33,11 +34,12 @@ test('hết hạn mức tháng: tin nhắn mới bị dừng có giải thích, 
   { tag: ['@goal:C4', '@goal:J5', '@ns:ST-6', '@ns:ST-7'] }, async ({ page }) => {
     await signIn(page, 'user-sample-admin');
     await page.goto('/settings/usage');
-    const limit = page.getByRole('region', { name: 'Sử dụng' });
-    await expect(limit.getByText('Trong hạn mức')).toBeVisible();
-    await expect(limit.getByRole('progressbar', { name: 'Hạn mức tháng đã dùng' })).toBeVisible();
-    await expect(limit.getByText(/Hạn mức .*10.* mỗi tháng trên khóa của nền tảng/)).toBeVisible();
-    await expect(page.getByRole('region', { name: 'Theo model' })).toBeVisible();
+    const limit = page.getByRole('region', { name: t('Sử dụng') });
+    await expect(limit.getByText(t('Trong hạn mức'))).toBeVisible();
+    await expect(limit.getByRole('progressbar', { name: t('Hạn mức tháng đã dùng') })).toBeVisible();
+    await expect(limit.getByText(tPattern('Hạn mức {{cap}} mỗi tháng trên khóa của nền tảng; quản trị viên nhận thông báo khi dùng tới {{percent}}% và 100%.',
+      { cap: /.*10.*/ }))).toBeVisible();
+    await expect(page.getByRole('region', { name: tKey('settings.usage.byModel') })).toBeVisible();
     await page.screenshot({ path: 'test-results/usage-1-ok.png', fullPage: true });
 
     expect(ownerSetsCap('--usd', '0')).toContain('reached');
@@ -45,30 +47,30 @@ test('hết hạn mức tháng: tin nhắn mới bị dừng có giải thích, 
     await signOut(page);
     await signIn(page, 'user-sample-manager');
     await managerAsks(page, 'Tóm tắt tồn kho tuần này (USAGE-CAP-E2E)');
-    await expect(page.getByText(/đã dùng hết hạn mức sử dụng của tháng này/).first()).toBeVisible();
-    await expect(page.getByText(/Cài đặt › Nhà cung cấp model/).first()).toBeVisible();
+    // Câu giải thích kèm lối thoát (khóa API riêng ở Cài đặt › Nhà cung cấp model).
+    await expect(page.getByText(tKey('apiError.usage_cap_reached')).first()).toBeVisible();
     await page.screenshot({ path: 'test-results/usage-2-rejected.png', fullPage: true });
 
     await signOut(page);
     await signIn(page, 'user-sample-admin');
     const panel = await openNotifications(page);
-    const alert = panel.getByRole('button').filter({ hasText: 'Đã hết hạn mức sử dụng' }).first();
+    const alert = panel.getByRole('button').filter({ hasText: t('Đã hết hạn mức sử dụng') }).first();
     await expect(alert).toBeVisible();
     await page.screenshot({ path: 'test-results/usage-3-notified.png', fullPage: true });
     await alert.click();
     await expect(page).toHaveURL(/\/settings\/usage$/);
-    await expect(limit.getByText('Đã hết hạn mức', { exact: true })).toBeVisible();
-    await expect(limit.getByText(/yêu cầu mới tạm dừng/)).toBeVisible();
-    await expect(limit.getByRole('progressbar', { name: 'Hạn mức tháng đã dùng' })).toHaveAttribute('aria-valuenow', '100');
-    await expect(limit.getByRole('link', { name: 'Thêm khóa API' })).toHaveAttribute('href', '/settings/providers');
+    await expect(limit.getByText(t('Đã hết hạn mức'), { exact: true })).toBeVisible();
+    await expect(limit.getByText(tPattern('Đã hết hạn mức tháng này: yêu cầu mới tạm dừng. Việc đang chạy được làm tiếp thêm tối đa {{grace}} rồi dừng. Thêm khóa API riêng để tiếp tục ngay.'))).toBeVisible();
+    await expect(limit.getByRole('progressbar', { name: t('Hạn mức tháng đã dùng') })).toHaveAttribute('aria-valuenow', '100');
+    await expect(limit.getByRole('link', { name: t('Thêm khóa API') })).toHaveAttribute('href', '/settings/providers');
     await page.screenshot({ path: 'test-results/usage-4-reached.png', fullPage: true });
 
     ownerSetsCap('--default');
     await page.reload();
-    await expect(page.getByRole('region', { name: 'Sử dụng' }).getByText('Trong hạn mức')).toBeVisible();
+    await expect(page.getByRole('region', { name: t('Sử dụng') }).getByText(t('Trong hạn mức'))).toBeVisible();
     await signOut(page);
     await signIn(page, 'user-sample-manager');
     await managerAsks(page, 'Tóm tắt tồn kho tuần này (USAGE-CAP-E2E-2)');
     await expect(page).toHaveURL(/\/conversations\/(?!new)[^/]+$/);
-    await expect(page.getByText(/đã dùng hết hạn mức sử dụng/)).toHaveCount(0);
+    await expect(page.getByText(tKey('apiError.usage_cap_reached'))).toHaveCount(0);
   });

@@ -193,6 +193,7 @@ PLATFORM_MESSAGES: dict[str, str] = {
     "step.computer_action": "{description} trên {domain}",
     "step.computer_action_bare": "{description}",
     "step.computer_sign_in": "Đăng nhập vào {site} trong trình duyệt của agent",
+    "step.computer_open_page": "trang đang mở",
     "step.computer_handoff": "Làm giúp một bước trong máy tính của agent: {reason}",
     "step.computer_reason.sign_in": "Agent không thấy và không gõ mật khẩu; bạn tự đăng nhập rồi bấm Xong.",
     "step.computer_reason.handoff": "Agent không được tự làm bước này ({kind}); bạn làm rồi bấm Xong, hoặc Bỏ qua.",

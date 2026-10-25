@@ -63,6 +63,7 @@
     "test:db": "uv run --directory backend pytest tests/integration -n auto --dist loadfile",
     "test:e2e": "playwright test",
     "test:e2e:failover": "playwright test -c playwright.failover.config.ts",
+    "test:e2e:journeys": "node tools/e2e/journeys.mjs",
     "test:e2e:perf": "playwright test -c playwright.perf.config.ts",
     "test:load": "uv run --directory backend python ../tools/load/run.py",
     "eval": "uv run --directory backend python -m evals",

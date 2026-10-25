@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1.7
-# Image `backend` cho AWS (Spec 100 §3.2, ADR 018): một image cho api, worker, MCP connector và task một lần (migrate,
-# db-bootstrap); ECS chọn process bằng `command`. Base và uv ghim theo digest; build cho linux/arm64 (Graviton).
+# Image `backend` cho AWS (Spec 100 §3.2, ADR 018) và Railway (Spec 105): một image cho api, worker, MCP connector và
+# task một lần (migrate, db-bootstrap); ECS chọn process bằng `command`, Railway bằng start command của service. Base và
+# uv ghim theo digest của index đa kiến trúc: AWS build linux/arm64 (Graviton), Railway build linux/amd64.
 # Không dùng cho VPS cũ (Dockerfile.api).
 
 ARG PYTHON_IMAGE=python:3.12.15-slim-bookworm@sha256:6a0e06f5ba0b373d051aabd3fffb9b873f27f9a2a3a14bcbe37dee6f0e3bbc70
@@ -14,7 +15,9 @@ ENV UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=never
 WORKDIR /app/backend
 COPY backend/pyproject.toml backend/uv.lock ./
-RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev
+# Không dùng cache mount: builder của Railway đòi id cache mang id của từng service (Spec 105 §4); layer này vẫn được
+# cache theo pyproject.toml/uv.lock.
+RUN uv sync --locked --no-dev --no-cache
 # CA của RDS cho sslmode=verify-full; checksum ghim — AWS đổi bundle thì cập nhật cả hai cùng lúc.
 ADD --checksum=sha256:90a6f1a7978a1b1b096dca6c57511ca48d3b8cf052f8e704baf358f34ea2f21b \
     https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /rds-global-bundle.pem

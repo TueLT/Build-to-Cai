@@ -120,6 +120,42 @@ def test_iter_blobs_ignores_foreign_keys(store, s3):
     assert store.sweep_temp(datetime.now(UTC)) == 0
 
 
+def test_basic_mode_sends_no_conditions_or_checksums(s3):
+    """Spec 105 §6: kho tương thích S3 không bảo đảm điều kiện/checksum (Railway) vẫn dùng được, cùng bố cục khóa."""
+    store = S3BlobStore(BUCKET, prefix="blobs", client=s3, compat="basic")
+    sent: list[tuple[str, dict]] = []
+    for operation in ("PutObject", "DeleteObject"):
+        s3.meta.events.register(f"provide-client-params.s3.{operation}",
+                                lambda params, operation=operation, **_: sent.append((operation, dict(params))))
+    digest = store.put(ORG, b"plain")
+    assert sent[-1][0] == "PutObject" and "IfNoneMatch" not in sent[-1][1] and "ChecksumSHA256" not in sent[-1][1]
+    assert store.get(ORG, digest) == b"plain" and store.put(ORG, b"plain") == digest
+    assert store.delete(ORG, digest, older_than=datetime.now(UTC) + timedelta(seconds=5)) is True
+    assert sent[-1][0] == "DeleteObject" and "IfMatch" not in sent[-1][1]
+    assert not store.exists(ORG, digest)
+    with pytest.raises(ConfigurationError, match="CAI_BLOB_S3_COMPAT"):
+        S3BlobStore(BUCKET, client=s3, compat="r2")
+    with pytest.raises(ConfigurationError, match="CAI_BLOB_S3_ADDRESSING"):
+        S3BlobStore(BUCKET, client=s3, addressing="dns")
+
+
+def test_default_store_reads_compat_and_addressing(s3, monkeypatch):
+    blobs._s3_store.cache_clear()
+    monkeypatch.setenv("CAI_BLOB_STORE", "s3")
+    monkeypatch.setenv("CAI_BLOB_S3_BUCKET", BUCKET)
+    monkeypatch.setenv("CAI_BLOB_S3_COMPAT", "basic")
+    monkeypatch.setenv("CAI_BLOB_S3_ADDRESSING", "path")
+    store = default_blob_store()
+    assert store._conditional is False and store.client.meta.config.s3["addressing_style"] == "path"
+    assert store.client.meta.config.request_checksum_calculation == "when_required"
+    digest = store.put(ORG, b"via basic config")
+    assert s3.get_object(Bucket=BUCKET, Key=store.key(ORG, digest))["Body"].read() == b"via basic config"
+    monkeypatch.setenv("CAI_BLOB_S3_COMPAT", "nope")
+    with pytest.raises(ConfigurationError):
+        default_blob_store()
+    blobs._s3_store.cache_clear()
+
+
 def test_default_store_follows_configuration(s3, monkeypatch, tmp_path):
     blobs._s3_store.cache_clear()
     monkeypatch.setenv("CAI_DATA_DIR", str(tmp_path))

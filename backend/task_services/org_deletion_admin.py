@@ -19,14 +19,14 @@ Chạy bằng engine quản trị trong phạm vi hệ thống (đọc mọi ten
 import argparse
 import json
 import sys
+from functools import partial
 from typing import Any
 
 from sqlalchemy import or_, select, text, update
 
-from harness.runtime.messages import platform_message
 from persistence.org_deletion import (
     MAX_ATTEMPTS, DeletionInProgress, DeletionScheduled, NoDeletionScheduled, active_deletion, cancel_deletion,
-    notify_members, record_audit, schedule_deletion, scheduled_message,
+    cancelled_message, notify_members, record_audit, schedule_deletion, scheduled_message,
 )
 from persistence.org_export import tenant_orgs
 from persistence.schema import org_deletions, orgs
@@ -69,7 +69,7 @@ def _schedule(conn, root: str, confirm: str) -> int:
     record_audit(conn, root=root, actor=CLI_ACTOR, event="org.deletion_scheduled", deletion_id=row["deletion_id"],
                  digest=None, reason=f"orgs={','.join(row['org_ids'])};scheduled_for={row['scheduled_for'].isoformat()}")
     sent = notify_members(conn, root=root, tenant=row["org_ids"], kind="org.deletion_scheduled",
-                          ref=row["deletion_id"], summary=scheduled_message(row["scheduled_for"]))
+                          ref=row["deletion_id"], summary=partial(scheduled_message, row["scheduled_for"]))
     print(f"{root}: sẽ xóa lúc {row['scheduled_for']:%Y-%m-%d %H:%M} UTC ({row['deletion_id']}); đã báo {sent} người")
     return 0
 
@@ -86,8 +86,7 @@ def _cancel(conn, root: str) -> int:
     record_audit(conn, root=root, actor=CLI_ACTOR, event="org.deletion_cancelled", deletion_id=row["deletion_id"],
                  digest=None, reason=f"orgs={','.join(row['org_ids'])}")
     sent = notify_members(conn, root=root, tenant=[item["org_id"] for item in tenant_orgs(conn, root)],
-                          kind="org.deletion_cancelled", ref=row["deletion_id"],
-                          summary=platform_message("org.deletion_cancelled"))
+                          kind="org.deletion_cancelled", ref=row["deletion_id"], summary=cancelled_message)
     print(f"{root}: đã hủy lịch xóa {row['deletion_id']}; đã báo {sent} người")
     return 0
 
