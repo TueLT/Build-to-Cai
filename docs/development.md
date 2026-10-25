@@ -325,7 +325,9 @@ thành `--shards N` phần (mặc định bằng số stack) theo thời gian t�
 theo số test; `-- --write-durations` ghi lại từ lần chạy vừa xong, `-- --dry-run` in cách chia), rồi chạy các phần đó
 trước, bốn project hành trình sau, cùng một hàng chờ. Report ở `.local/e2e-all/`: `playwright-e2e-<n>.json` và
 `playwright-journeys-<project>.json`; cuối lần chạy in kết quả và test hỏng của từng phần. Một stack dùng chừng 2–3
-luồng CPU và 15 kết nối Postgres khi chạy.
+luồng CPU và 15 kết nối Postgres khi chạy. Spec gọi API hay server fake phải lấy cổng từ biến `CAI_E2E_*_PORT`: cổng
+viết cứng (`'http://127.0.0.1:8000…'`) trên pool sẽ trúng app dev local thay vì stack, nên pool dừng trước khi chạy nếu
+thấy URL loopback có cổng viết cứng trong `tests/e2e`.
 
 Yêu cầu: PostgreSQL compose local đang chạy (`npm run db:up`), cổng 8000/5173/8765/8766/8768 (thêm 8767 khi chạy `test:e2e:failover`; hoặc cổng đã đổi) trống (dừng cả `mcp:fixture`/`mcp:google` nếu đang chạy) (dừng các terminal `dev:api`/`dev:worker`/`dev:web` trước), Chromium của Playwright (`npx playwright install chromium`). Không cần `.env` hay `OPENAI_API_KEY`.
 

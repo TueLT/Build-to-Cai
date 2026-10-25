@@ -7,7 +7,7 @@
 // Số stack chạy cùng lúc (`--jobs`): mặc định theo số CPU (một stack ăn chừng 3 luồng CPU khi chạy test), tối đa 4;
 // `--jobs 1` chạy lần lượt như trước. Postgres dùng chung (compose local), mỗi stack một database.
 import { spawn } from 'node:child_process';
-import { createWriteStream, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { availableParallelism } from 'node:os';
 import { dirname, relative, resolve } from 'node:path';
@@ -62,6 +62,30 @@ function stackEnv(slot, job, out) {
     CAI_E2E_STATE_DIR: resolve(out, `stack-${job.name}`),
     CAI_VITE_CACHE_DIR: resolve(repoRoot, '.local', 'e2e-pool', `vite-s${slot}`),
   };
+}
+
+// URL loopback có cổng viết cứng trong spec (`'http://127.0.0.1:8000…'`): trên stack của pool, cổng đó không phải của
+// stack, có thể là app dev local (DB của bạn). Spec phải đọc cổng từ biến CAI_E2E_*_PORT.
+const FIXED_PORT = /(https?:\/\/|['"`])(127\.0\.0\.1|localhost):\d/;
+
+/** Dừng trước khi chạy nếu spec nào trong tests/e2e còn URL loopback có cổng viết cứng. */
+function assertNoFixedPorts() {
+  const found = [];
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = resolve(dir, entry.name);
+      if (entry.isDirectory()) walk(path);
+      else if (entry.name.endsWith('.ts')) {
+        readFileSync(path, 'utf8').split('\n').forEach((line, index) => {
+          if (FIXED_PORT.test(line)) found.push(`${relative(repoRoot, path)}:${index + 1}`);
+        });
+      }
+    }
+  };
+  walk(resolve(repoRoot, 'tests', 'e2e'));
+  if (found.length) {
+    throw new Error(`Spec có cổng viết cứng, đổi sang biến CAI_E2E_*_PORT (tools/e2e/pool.mjs): ${found.join(', ')}`);
+  }
 }
 
 /** Số test theo kết quả trong report JSON của Playwright, cùng danh sách test hỏng (file:dòng tên test). */
@@ -121,6 +145,7 @@ function runJob(job, slot, ports, out) {
  * thứ tự trong danh sách (đặt job dài trước). Trả kết quả theo thứ tự của danh sách.
  */
 export async function runPool(list, { jobs, out }) {
+  assertNoFixedPorts();
   mkdirSync(out, { recursive: true });
   for (const job of list) rmSync(job.report, { force: true });
   const results = new Array(list.length);

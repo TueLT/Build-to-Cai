@@ -11,6 +11,7 @@ import { expect, test, type Page } from '@playwright/test';
 const repoRoot = resolve(__dirname, '..', '..');
 const ORG = 'org-sample';
 const MANAGER = 'user-sample-manager';
+const WEB_URL = `http://127.0.0.1:${process.env.CAI_E2E_WEB_PORT ?? '5173'}`;
 const WINDOWS = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1';
 const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_6) Gecko/20100101 Firefox/131.0';
@@ -22,7 +23,7 @@ function seedSession(userAgent: string, ipHint?: string): string {
 }
 
 async function openAsGoogleSession(page: Page, token: string): Promise<void> {
-  await page.context().addCookies([{ name: 'cai_session', value: token, url: 'http://127.0.0.1:5173', httpOnly: true }]);
+  await page.context().addCookies([{ name: 'cai_session', value: token, url: WEB_URL, httpOnly: true }]);
   await page.addInitScript(() => {
     if (!window.localStorage.getItem('cai-language')) window.localStorage.setItem('cai-language', 'vi');
   });
