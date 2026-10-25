@@ -165,17 +165,23 @@ export async function runPool(list, { jobs, out }) {
   return results;
 }
 
-/** Bảng kết quả theo job và exit code chung: 0 khi mọi job có report và không test nào hỏng. */
+/**
+ * Bảng kết quả theo job và exit code chung: 0 khi mọi job thoát 0 và có report (Playwright thoát khác 0 cả khi stack
+ * không dựng được hay không tìm thấy test, lúc đó report rỗng).
+ */
 export function summarize(title, results, started) {
   console.log(`\n${title}:`);
   for (const row of results) {
-    console.log(row.report
-      ? `  ${row.name}: ${row.report.passed} pass, ${row.report.failed} hỏng, ${row.report.flaky} flaky, ${row.report.skipped} bỏ qua (${row.seconds} s)`
-      : `  ${row.name}: không chạy được (exit ${row.status}, ${row.seconds} s)`);
-    for (const test of row.report?.failedTests ?? []) console.log(`      hỏng: ${test}`);
+    const report = row.report;
+    const ran = report && report.passed + report.failed + report.flaky + report.skipped > 0;
+    console.log(ran
+      ? `  ${row.name}: ${report.passed} pass, ${report.failed} hỏng, ${report.flaky} flaky, ${report.skipped} bỏ qua (${row.seconds} s)${
+        row.status !== 0 && report.failed === 0 ? `, exit ${row.status}` : ''}`
+      : `  ${row.name}: không chạy được (exit ${row.status}, ${row.seconds} s; xem log của job)`);
+    for (const test of report?.failedTests ?? []) console.log(`      hỏng: ${test}`);
   }
   console.log(`Tổng thời gian: ${Math.round((Date.now() - started) / 1000)} s`);
-  return results.every((row) => row.report && row.report.failed === 0) ? 0 : 1;
+  return results.every((row) => row.status === 0 && row.report && row.report.failed === 0) ? 0 : 1;
 }
 
 export function parseJobs(value) {
