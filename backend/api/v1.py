@@ -978,6 +978,8 @@ def post_decision(
         choice=body.choice.value,
         comment=body.comment,
         plan=body.plan.model_dump(mode="json") if body.plan is not None else None,
+        edits=body.edits,
+        always_allow=body.always_allow.model_dump() if body.always_allow is not None else None,
     )
     return DecisionReceipt(
         decision_id=receipt["decision_id"],

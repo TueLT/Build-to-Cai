@@ -463,6 +463,51 @@ export interface paths {
      */
     post: operations["set_agent_status"];
   };
+  "/api/v1/approval-rules": {
+    /**
+     * Get Approval Rules
+     * @description Quy tắc của mình, quy tắc của tổ chức (chỉ đọc với thành viên), ứng dụng có tool ghi kèm mức của mình và của tổ
+     * chức, `members_can_allow`, `can_manage_org`.
+     */
+    get: operations["get_approval_rules"];
+    /**
+     * Create Approval Rule
+     * @description Thêm quy tắc (Hỏi trước / Tự cho phép). Thành viên thêm Tự cho phép khi tổ chức tắt → 403 `members_cannot_allow`;
+     * quá 50 quy tắc của mình (100 của tổ chức) → 422 `too_many_approval_rules`. Audit `approval_rule.created`.
+     */
+    post: operations["create_approval_rule"];
+  };
+  "/api/v1/approval-rules/apps/{connector_id}": {
+    /**
+     * Set Approval App Level
+     * @description Mức duyệt của một ứng dụng: `ask` (luôn hỏi trước), `default`, `allow_all` (bộ duyệt tự động duyệt mọi thao tác
+     * ghi được hạ). Ứng dụng `human_only` không đặt được `allow_all` (422 `app_always_human`). Gọi lại cùng mức không đổi
+     * gì.
+     */
+    put: operations["set_approval_app_level"];
+  };
+  "/api/v1/approval-rules/org-settings": {
+    /**
+     * Update Approval Settings
+     * @description Người quản trị bật/tắt "Thành viên được thêm quy tắc Tự cho phép"; lệch `expected_version` → 409. Header
+     * `Idempotency-Key` theo quy ước mọi mutation; gửi lại cùng giá trị sau khi đã lưu → 409 (version đã tăng). Audit
+     * `approval_settings.updated`.
+     */
+    put: operations["update_approval_settings"];
+  };
+  "/api/v1/approval-rules/{rule_id}": {
+    /**
+     * Update Approval Rule
+     * @description Sửa hành vi và câu của quy tắc (của mình, hoặc của tổ chức với người quản trị); lệch `expected_version` → 409; quy
+     * tắc của người khác → 404. Audit `approval_rule.updated`.
+     */
+    put: operations["update_approval_rule"];
+    /**
+     * Delete Approval Rule
+     * @description Xóa quy tắc; quy tắc của người khác → 404. Audit `approval_rule.deleted`.
+     */
+    delete: operations["delete_approval_rule"];
+  };
   "/api/v1/approvals/{proposal_id}": {
     /**
      * Get Approval
@@ -3387,10 +3432,115 @@ export interface components {
        */
       with_state: "working" | "delegating" | "answer" | "approval" | "synthesizing" | "done" | "stopped" | "parent_answer";
     };
+    /**
+     * AlwaysAllowCommand
+     * @description Câu của quy tắc (không gửi = câu mặc định của thẻ).
+     */
+    AlwaysAllowCommand: {
+      /** Text */
+      text?: string | null;
+    };
     /** ApplyConfigurationCommand */
     ApplyConfigurationCommand: {
       /** Expected Version */
       expected_version: number;
+    };
+    /**
+     * ApprovalAppView
+     * @description Ứng dụng có tool ghi trong Template hiện hành. `human_only`: mục danh mục khai `human_approval` (đăng bài, chi tiền,
+     * nhắn khách hàng): không đặt được `allow_all`. `level` của viewer, `org_level` của tổ chức.
+     */
+    ApprovalAppView: {
+      /** Connector Id */
+      connector_id: string;
+      /** Human Only */
+      human_only: boolean;
+      /**
+       * Level
+       * @enum {string}
+       */
+      level: "ask" | "default" | "allow_all";
+      /** Name */
+      name: string;
+      /**
+       * Org Level
+       * @enum {string}
+       */
+      org_level: "ask" | "default" | "allow_all";
+    };
+    /**
+     * ApprovalRuleView
+     * @description Một quy tắc. `owner`: `me` (của viewer) hoặc `org` (của tổ chức, chỉ người quản trị sửa). `applies` = false khi tổ
+     * chức tắt "Thành viên được thêm quy tắc Tự cho phép" (quy tắc vẫn lưu, không áp). Không khai `agent_id`/`action`/
+     * `connector_id` = quy tắc chỉ có câu chữ, bộ duyệt tự động đọc.
+     */
+    ApprovalRuleView: {
+      /** Action */
+      action?: string | null;
+      /** Agent Id */
+      agent_id?: string | null;
+      /**
+       * Applies
+       * @default true
+       */
+      applies?: boolean;
+      /**
+       * Behavior
+       * @enum {string}
+       */
+      behavior: "ask_first" | "allow_auto";
+      /** Connector Id */
+      connector_id?: string | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /**
+       * Origin
+       * @enum {string}
+       */
+      origin: "settings" | "card" | "app_level";
+      /**
+       * Owner
+       * @enum {string}
+       */
+      owner: "me" | "org";
+      /** Rule Id */
+      rule_id: string;
+      /** Text */
+      text: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+      /** Version */
+      version: number;
+    };
+    /** ApprovalRulesView */
+    ApprovalRulesView: {
+      /** Apps */
+      apps: components["schemas"]["ApprovalAppView"][];
+      /** Can Manage Org */
+      can_manage_org: boolean;
+      /** Max Rules */
+      max_rules: number;
+      /** Members Can Allow */
+      members_can_allow: boolean;
+      /** Org Rules */
+      org_rules: components["schemas"]["ApprovalRuleView"][];
+      /** Rules */
+      rules: components["schemas"]["ApprovalRuleView"][];
+      /** Settings Version */
+      settings_version: number;
+    };
+    /** ApprovalSettingsView */
+    ApprovalSettingsView: {
+      /** Members Can Allow */
+      members_can_allow: boolean;
+      /** Settings Version */
+      settings_version: number;
     };
     /**
      * ApprovalView
@@ -3417,6 +3567,12 @@ export interface components {
       };
       /** Content Digest */
       content_digest: string;
+      /**
+       * Editable Fields
+       * @default []
+       */
+      editable_fields?: components["schemas"]["EditableFieldView"][];
+      edited?: components["schemas"]["EditedApprovalView"] | null;
       /** Effect Ref */
       effect_ref?: string | null;
       /**
@@ -3437,6 +3593,9 @@ export interface components {
       recipient_ref: string;
       /** Revision */
       revision: number;
+      rule_offer?: components["schemas"]["RuleOfferView"] | null;
+      /** Rule Offer Blocked */
+      rule_offer_blocked?: ("permission_change" | "connector_floor" | "template_always_human" | "deletion" | "outside_org" | "unknown_tool" | "template_human" | "members_cannot_allow" | "auto_disabled" | "not_requester") | null;
       /** Run Id */
       run_id: string;
       /** Source Refs */
@@ -3649,7 +3808,8 @@ export interface components {
     /**
      * AutoReviewView
      * @description Kết luận của bộ duyệt tự động cho phiếu (Spec 054 §7): `approve` = đã duyệt thay requester; `block` = chặn, về
-     * requester; `none` = không có kết luận; `limit` = request đã chạm ngưỡng chặn (3 liên tiếp / 20 tổng).
+     * requester; `none` = không có kết luận; `limit` = request đã chạm ngưỡng chặn (3 liên tiếp / 20 tổng); `ask` (Spec 167
+     * §4) = quy tắc Hỏi trước hoặc bộ duyệt thấy quy tắc của người dùng muốn hỏi — về requester, không tính là chặn.
      */
     AutoReviewView: {
       /** Reason */
@@ -3658,7 +3818,7 @@ export interface components {
        * Verdict
        * @enum {string}
        */
-      verdict: "approve" | "block" | "none" | "limit";
+      verdict: "approve" | "block" | "none" | "limit" | "ask";
     };
     /** BlockedHostView */
     BlockedHostView: {
@@ -5067,6 +5227,31 @@ export interface components {
       tools?: string[];
     };
     /**
+     * CreateApprovalRuleCommand
+     * @description `scope: org` cần quyền quản trị. Phạm vi tùy chọn: khai trường nào thì effect phải bằng trường đó mới khớp.
+     */
+    CreateApprovalRuleCommand: {
+      /** Action */
+      action?: string | null;
+      /** Agent Id */
+      agent_id?: string | null;
+      /**
+       * Behavior
+       * @enum {string}
+       */
+      behavior: "ask_first" | "allow_auto";
+      /** Connector Id */
+      connector_id?: string | null;
+      /**
+       * Scope
+       * @default own
+       * @enum {string}
+       */
+      scope?: "own" | "org";
+      /** Text */
+      text: string;
+    };
+    /**
      * CreateArtifactCommand
      * @description Lưu artifact từ file `.artifact.html` của hội thoại (`artifact_render`). `prompt`: câu người dùng gõ để tạo
      * artifact (nếu có).
@@ -5494,9 +5679,14 @@ export interface components {
      * người duyệt sửa kế hoạch rồi duyệt.
      */
     DecisionCommand: {
+      always_allow?: components["schemas"]["AlwaysAllowCommand"] | null;
       choice: components["schemas"]["DecisionChoice"];
       /** Comment */
       comment?: string | null;
+      /** Edits */
+      edits?: {
+        [key: string]: string;
+      } | null;
       /** Expected Version */
       expected_version: number;
       plan?: components["schemas"]["PlanEditCommand"] | null;
@@ -5618,6 +5808,40 @@ export interface components {
     DisableConnectorCommand: {
       /** Expected Template Version */
       expected_template_version: number;
+    };
+    /**
+     * EditableFieldView
+     * @description Spec 167 §6: một trường chữ người duyệt sửa được trước khi duyệt (`path`: `title`, `summary`,
+     * `requested_followup` hoặc `fields.<tên>`).
+     */
+    EditableFieldView: {
+      /** Label */
+      label: string;
+      /** Multiline */
+      multiline: boolean;
+      /** Path */
+      path: string;
+      /** Value */
+      value: string;
+    };
+    /**
+     * EditedApprovalView
+     * @description Spec 167 §6: phiếu đã duyệt bản sửa — từng trường trước → sau, digest của bản đã sửa.
+     */
+    EditedApprovalView: {
+      /** Digest */
+      digest?: string | null;
+      /** Fields */
+      fields: components["schemas"]["EditedFieldView"][];
+    };
+    /** EditedFieldView */
+    EditedFieldView: {
+      /** After */
+      after?: unknown;
+      /** Before */
+      before?: unknown;
+      /** Path */
+      path: string;
     };
     /** EffectOptionView */
     EffectOptionView: {
@@ -8283,6 +8507,20 @@ export interface components {
       key_hint: string;
     };
     /**
+     * RuleOfferView
+     * @description Spec 167 §5: quy tắc "Luôn cho phép" thẻ đề nghị (câu sửa được; phạm vi agent + hành động do server đặt).
+     */
+    RuleOfferView: {
+      /** Action */
+      action: string;
+      /** Agent Id */
+      agent_id: string;
+      /** Connector Id */
+      connector_id?: string | null;
+      /** Text */
+      text: string;
+    };
+    /**
      * RunActivityItemView
      * @description Một bước trong dòng hoạt động của run (Spec 025): lượt model, lời gọi tool, lần chạy code, việc giao cho agent con.
      *
@@ -8773,6 +9011,20 @@ export interface components {
       disabled: boolean;
       /** Expected Template Version */
       expected_template_version: number;
+    };
+    /** SetAppLevelCommand */
+    SetAppLevelCommand: {
+      /**
+       * Level
+       * @enum {string}
+       */
+      level: "ask" | "default" | "allow_all";
+      /**
+       * Scope
+       * @default own
+       * @enum {string}
+       */
+      scope?: "own" | "org";
     };
     /**
      * SetGoogleIdentityCommand
@@ -10482,6 +10734,25 @@ export interface components {
     UpdateAgentPinsCommand: {
       /** Agent Ids */
       agent_ids: string[];
+    };
+    /** UpdateApprovalRuleCommand */
+    UpdateApprovalRuleCommand: {
+      /**
+       * Behavior
+       * @enum {string}
+       */
+      behavior: "ask_first" | "allow_auto";
+      /** Expected Version */
+      expected_version: number;
+      /** Text */
+      text: string;
+    };
+    /** UpdateApprovalSettingsCommand */
+    UpdateApprovalSettingsCommand: {
+      /** Expected Version */
+      expected_version: number;
+      /** Members Can Allow */
+      members_can_allow: boolean;
     };
     /**
      * UpdateHiddenAgentsCommand
@@ -14950,6 +15221,327 @@ export interface operations {
       };
       /** @description Not Implemented */
       501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Approval Rules
+   * @description Quy tắc của mình, quy tắc của tổ chức (chỉ đọc với thành viên), ứng dụng có tool ghi kèm mức của mình và của tổ
+   * chức, `members_can_allow`, `can_manage_org`.
+   */
+  get_approval_rules: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ApprovalRulesView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  /**
+   * Create Approval Rule
+   * @description Thêm quy tắc (Hỏi trước / Tự cho phép). Thành viên thêm Tự cho phép khi tổ chức tắt → 403 `members_cannot_allow`;
+   * quá 50 quy tắc của mình (100 của tổ chức) → 422 `too_many_approval_rules`. Audit `approval_rule.created`.
+   */
+  create_approval_rule: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateApprovalRuleCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        content: {
+          "application/json": components["schemas"]["ApprovalRuleView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Set Approval App Level
+   * @description Mức duyệt của một ứng dụng: `ask` (luôn hỏi trước), `default`, `allow_all` (bộ duyệt tự động duyệt mọi thao tác
+   * ghi được hạ). Ứng dụng `human_only` không đặt được `allow_all` (422 `app_always_human`). Gọi lại cùng mức không đổi
+   * gì.
+   */
+  set_approval_app_level: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        connector_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SetAppLevelCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ApprovalAppView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Update Approval Settings
+   * @description Người quản trị bật/tắt "Thành viên được thêm quy tắc Tự cho phép"; lệch `expected_version` → 409. Header
+   * `Idempotency-Key` theo quy ước mọi mutation; gửi lại cùng giá trị sau khi đã lưu → 409 (version đã tăng). Audit
+   * `approval_settings.updated`.
+   */
+  update_approval_settings: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateApprovalSettingsCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ApprovalSettingsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Update Approval Rule
+   * @description Sửa hành vi và câu của quy tắc (của mình, hoặc của tổ chức với người quản trị); lệch `expected_version` → 409; quy
+   * tắc của người khác → 404. Audit `approval_rule.updated`.
+   */
+  update_approval_rule: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        rule_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateApprovalRuleCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ApprovalRuleView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Delete Approval Rule
+   * @description Xóa quy tắc; quy tắc của người khác → 404. Audit `approval_rule.deleted`.
+   */
+  delete_approval_rule: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        rule_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        content: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };

@@ -429,6 +429,9 @@ class DecisionInput(_Model):
     # Spec 042: người duyệt sửa kế hoạch rồi duyệt — bản sửa là kế hoạch được duyệt. Chỉ đi với `approve` của proposal
     # `plan.approval`.
     plan: PlanContent | None = None
+    # Spec 167 §6: người duyệt sửa chữ của effect rồi duyệt — bản sửa (đã kiểm ở API) là payload effect chạy. Chỉ với
+    # `approve`.
+    effect_payload: EffectPayload | None = None
 
     @model_validator(mode="after")
     def _revise_needs_feedback(self) -> "DecisionInput":
@@ -436,6 +439,8 @@ class DecisionInput(_Model):
             raise ValueError("revise cần feedback trong comment")
         if self.plan is not None and self.choice != "approve":
             raise ValueError("kế hoạch sửa chỉ đi với approve")
+        if self.effect_payload is not None and self.choice != "approve":
+            raise ValueError("bản sửa của effect chỉ đi với approve")
         return self
 
 

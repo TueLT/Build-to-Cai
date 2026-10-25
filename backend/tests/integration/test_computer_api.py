@@ -322,7 +322,8 @@ def test_private_sign_in_fills_the_page_and_values_stay_out_of_trace_audit_and_l
 
     # Giá trị không nằm ở đâu ngoài bản mã: trace, audit, response liệt kê, log.
     with world.engine.connect() as conn:
-        trace = conn.execute(select(computer_actions).where(computer_actions.c.session_id == session_id)).all()
+        trace = conn.execute(select(computer_actions).where(computer_actions.c.session_id == session_id)
+                             .order_by(computer_actions.c.created_seq)).all()
         audit = conn.execute(select(audit_events).where(audit_events.c.org_id == ORG)).all()
         sealed = conn.execute(select(computer_saved_logins.c.sealed).where(
             computer_saved_logins.c.login_id == login_id)).scalar_one()

@@ -157,7 +157,8 @@ describe('ApprovalPanel step on your computer', () => {
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:shot'), revokeObjectURL: vi.fn() }));
     render(<WithDirectory><ApprovalPanel proposalId={view.proposal_id} devUser={MANAGER} onClose={vi.fn()} /></WithDirectory>);
     expect(await screen.findByTestId('computer-step-reason')).toHaveTextContent('chưa mở site này trên máy tính của bạn');
-    expect(await screen.findByTestId('computer-step-device')).toHaveTextContent('Laptop của An');
+    // Tên máy tới sau thẻ (danh sách máy tải riêng): chờ tên, không chỉ chờ ô.
+    await waitFor(() => expect(screen.getByTestId('computer-step-device')).toHaveTextContent('Laptop của An'));
     // Phiên vừa mở chưa có trang: không hiện dòng "Trang about:blank" và ảnh trắng, chỉ site sắp mở.
     expect(screen.queryByText('about:blank')).toBeNull();
     expect(api.callsTo('/screenshot')).toHaveLength(0);

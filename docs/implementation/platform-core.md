@@ -3882,3 +3882,54 @@ flowchart LR
   kết nối tài khoản đó.
 - Không gỡ bớt tool của connector đã bật (connector không có tài khoản: ngắt rồi bật lại).
 - Thẻ duyệt `drive_create_file` không có bản xem trước của server (`preview_not_supported`), duyệt theo đối số.
+
+## 69. Duyệt v2: quy tắc, "Luôn cho phép", quy tắc của tổ chức, sửa bản nháp (Spec 167, migration 0099)
+
+[Spec 167](../specs/167-approvals-v2.md). North-star AV-2, AV-3, AP-6, AD-6, CV-10. Ranh giới cứng: đăng bài, chi tiền, nhắn
+khách hàng, xóa, đổi quyền không bao giờ tự duyệt (`rule_block` của bước 3 + Template `approval: human`).
+
+```mermaid
+flowchart TD
+  eff["Effect agent đề xuất"] --> base["Đường gốc: approval_mode + effect_routing"]
+  base --> route["rule_route(base, rule_limit, quy tắc liên quan)"]
+  rules[("approval_rules: của mình + của tổ chức, RLS")] --> route
+  route -->|"Hỏi trước có phạm vi khớp"| card["Thẻ duyệt, verdict ask"]
+  route -->|"gốc human, không Tự cho phép hoặc bị rule_limit"| card
+  route -->|"gốc human, có Tự cho phép"| ro["Bộ duyệt tự động, mode rules_only"]
+  route -->|"gốc auto"| cls["Bộ duyệt tự động, kèm quy tắc"]
+  ro -->|"ask hoặc block"| card
+  cls -->|"ask hoặc block"| card
+  ro -->|approve| gate["Gate binding: digest nội dung đã duyệt"]
+  cls -->|approve| gate
+  card -->|"Duyệt, có thể kèm edits và always_allow"| dec[("decisions.payload: bản đã sửa")]
+  card -->|"always_allow"| rules
+  dec --> gate
+  gate --> run["Effect chạy"]
+```
+
+- **Đường duyệt.** `template/approval_rules.py`: `relevant_rules` lọc theo agent/hành động/ứng dụng; `rule_limit` = mã
+  `rule_block` của bước 3 hoặc `template_human`; `rule_route` theo Spec 167 §2. Chỉ áp ở chế độ Tự động
+  (`effective_approval_mode`). `runner.py` đọc quy tắc qua `persistence/approval_rules.py` rồi gọi `rule_route`; bộ duyệt tự
+  động (`approval_classifier.input_document`) nhận `rules` + `mode` chỉ khi có quy tắc liên quan. Hỏi trước ghi
+  `auto_approvals` verdict `ask` + `rule_id`, không tính là lần chặn.
+- **Bộ duyệt giả.** `CAI_SCRIPTED_APPROVAL_REVIEWER=rules` (chỉ `local`/`test`, `tools/e2e/start-backend.mjs` bật cho E2E):
+  `RuleOnlyApprovalClassifier` duyệt khi có Tự cho phép khớp và không có Hỏi trước; không có quy tắc thì đứng ngoài.
+- **Thẻ duyệt.** `task_services/approval_rules.py`: `card_extras` thêm `rule_offer` / `rule_offer_blocked` (chỉ người duyệt là
+  người khởi tạo run) và `editable_fields` (`template/approval_edits.py`). `PlatformServices.decide` kiểm `check_offer` và
+  `prepare_edit` trước khi ghi decision; bản sửa nằm ở `decisions.payload`, audit `approval.edited`; worker đưa
+  `DecisionInput.effect_payload` vào graph; gate đọc `PgApprovalStore.approved_content`.
+- **API.** `api/approval_rules.py`: `GET/POST /approval-rules`, `PUT/DELETE /approval-rules/{rule_id}`,
+  `PUT /approval-rules/apps/{connector_id}`, `PUT /approval-rules/org-settings`. Quy tắc của mình: `preference.read/write`;
+  của tổ chức: quyền lưu thiết lập model của tổ chức (Spec 033). Tối đa 50 quy tắc mỗi chủ.
+- **Web.** `ApprovalRuleControls.tsx` (sửa bản nháp, "Luôn cho phép việc này", "Đã duyệt bản đã sửa", lý do bộ duyệt hỏi
+  lại) trong `ApprovalPanel.tsx`; `settings/ApprovalRulesSettings.tsx` dưới Cài đặt › Chế độ duyệt (quy tắc của mình, của tổ
+  chức chỉ đọc, theo ứng dụng; phần quản trị khi `can_manage_org`).
+- **Dữ liệu.** Migration 0099: `approval_rules`, `org_approval_settings` (cả hai `enable_org_rls`).
+- **Test.** `tests/unit/test_approval_rules.py`, `tests/integration/test_approval_rules_flow.py`, route coverage,
+  `ApprovalPanel.test.tsx`, `settings/approvalRules.test.tsx`, E2E `tests/e2e/approval-rules.spec.ts` (mã `RULE-E2E-REPEAT`
+  trong `model-scripts/sample.json` cho lần tự duyệt, để tiêu đề việc không trùng với `chat-approval-task.spec.ts`).
+
+### Hạn chế
+
+- Áp quy tắc bằng lời phụ thuộc bộ duyệt tự động thật; E2E chỉ kiểm đường đi.
+- Quy tắc theo hành động, không theo đối số; bản xem trước của tool ghi không tính lại sau khi sửa.

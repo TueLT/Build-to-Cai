@@ -12,6 +12,7 @@ from pydantic import BaseModel
 
 from api import v1
 from api.admin import router as admin_router
+from api.approval_rules import router as approval_rules_router
 from api.auth import router as auth_router
 from api.bundles import config_router as bundle_config_router
 from api.bundles import spaces_router as bundle_spaces_router
@@ -85,6 +86,7 @@ def build_app() -> FastAPI:
     app.include_router(spaces_router)
     app.include_router(bundle_spaces_router)
     app.include_router(data_rights_router)
+    app.include_router(approval_rules_router)
     app.include_router(library_router)
     app.include_router(connector_consents_router)  # Spec 164: trước router connector, đường dẫn /my/consents cố định
     app.include_router(connectors_router)

@@ -605,7 +605,10 @@ class Worker:
                     return Processed(request_id=proposal_id, run_id=run_id, status="failed", reason=exc.code)
                 # Spec 042: kế hoạch người duyệt sửa (chỉ đi với approve) đi cùng decision tới graph.
                 plan = (payload or {}).get("plan") if choice == "approve" else None
-                decision = DecisionInput(choice=choice, proposal_revision=revision, comment=comment, plan=plan)
+                # Spec 167 §6: bản người duyệt sửa (đã kiểm ở API) đi cùng decision tới graph.
+                edited = (payload or {}).get("effect_payload") if choice == "approve" else None
+                decision = DecisionInput(choice=choice, proposal_revision=revision, comment=comment, plan=plan,
+                                         effect_payload=edited)
                 try:
                     coordinator.decide(run_id, decision)
                 except InvalidRunState:

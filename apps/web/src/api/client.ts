@@ -1770,3 +1770,26 @@ export async function downloadComputerHelper(options: CallOptions): Promise<Blob
   if (!response.ok) throw await errorFromResponse(response);
   return response.blob();
 }
+
+// --- Quy tắc duyệt (Spec 167) ---
+
+export type ApprovalRulesView = Schemas['ApprovalRulesView'];
+export type ApprovalRuleView = Schemas['ApprovalRuleView'];
+export type ApprovalAppView = Schemas['ApprovalAppView'];
+export type ApprovalRuleBehavior = Schemas['ApprovalRuleView']['behavior'];
+export type ApprovalAppLevel = Schemas['ApprovalAppView']['level'];
+export type CreateApprovalRuleBody = Schemas['CreateApprovalRuleCommand'];
+export type RuleOfferBlocked = NonNullable<ApprovalView['rule_offer_blocked']>;
+
+export const getApprovalRules = (options: CallOptions) => request<ApprovalRulesView>('/approval-rules', options);
+/** Quy tắc của mình (`scope: own`) hoặc của tổ chức (`scope: org`, người quản trị). */
+export const createApprovalRule = (body: CreateApprovalRuleBody, options: CallOptions) =>
+  request<ApprovalRuleView>('/approval-rules', { ...options, method: 'POST', body });
+export const updateApprovalRule = (ruleId: string, body: Schemas['UpdateApprovalRuleCommand'], options: CallOptions) =>
+  request<ApprovalRuleView>(`/approval-rules/${encodeURIComponent(ruleId)}`, { ...options, method: 'PUT', body });
+export const deleteApprovalRule = (ruleId: string, options: CallOptions) =>
+  request<void>(`/approval-rules/${encodeURIComponent(ruleId)}`, { ...options, method: 'DELETE' });
+export const setApprovalAppLevel = (connectorId: string, body: Schemas['SetAppLevelCommand'], options: CallOptions) =>
+  request<ApprovalAppView>(`/approval-rules/apps/${encodeURIComponent(connectorId)}`, { ...options, method: 'PUT', body });
+export const updateApprovalSettings = (body: Schemas['UpdateApprovalSettingsCommand'], options: CallOptions) =>
+  request<Schemas['ApprovalSettingsView']>('/approval-rules/org-settings', { ...options, method: 'PUT', body });
