@@ -195,7 +195,7 @@ export function SpacesTab({ devUser, openFor }: {
                       </button>
                     )}
                   </td>
-                  <td className={TD}>
+                  <td className={`${TD} min-w-[10rem]`}>
                     {space.members.length === 0 ? '—' : space.members.map((member) => member.display_name).join(', ')}
                     {space.disabled_agents.length > 0 && (
                       <div className="text-xs text-[var(--amber)]">{t('admin.spaces.disabledAgents', { count: space.disabled_agents.length })}</div>
@@ -213,20 +213,23 @@ export function SpacesTab({ devUser, openFor }: {
                       {t(`admin.spaces.status.${space.status}`)}
                     </span>
                   </td>
-                  <td className={`${TD} whitespace-nowrap`}>
-                    <button type="button" className="btn ghost !px-2 !py-1 text-xs" disabled={busy === space.org_id}
-                      onClick={() => setForm({ kind: 'members', space })}>{t('admin.spaces.editMembers')}</button>
-                    <button type="button" className="btn ghost !px-2 !py-1 text-xs" disabled={busy === space.org_id}
-                      onClick={() => setExporting(space)}>{t('admin.bundles.export')}</button>
-                    <button type="button" className="btn ghost !px-2 !py-1 text-xs" disabled={busy === space.org_id || space.status !== 'active'}
-                      onClick={() => void refreshCorpora(space)}>{t('admin.spaces.refreshCorpora')}</button>
-                    <button type="button" className="btn ghost !px-2 !py-1 text-xs" disabled={busy === space.org_id}
-                      onClick={() => void patch(space, {
-                        status: space.status === 'active' ? 'disabled' : 'active',
-                        expected_template_version: space.template_version ?? 1,
-                      }, t(space.status === 'active' ? 'admin.spaces.disabled' : 'admin.spaces.enabled'))}>
-                      {t(space.status === 'active' ? 'admin.spaces.disable' : 'admin.spaces.enable')}
-                    </button>
+                  {/* Bốn nút xuống hai hàng thay vì một hàng dài: cột Người không bị ép còn một chữ mỗi dòng ở 1280 px. */}
+                  <td className={TD}>
+                    <div className="flex min-w-[8rem] max-w-[13rem] flex-wrap gap-x-1 whitespace-nowrap">
+                      <button type="button" className="btn ghost !px-2 !py-1 text-xs" disabled={busy === space.org_id}
+                        onClick={() => setForm({ kind: 'members', space })}>{t('admin.spaces.editMembers')}</button>
+                      <button type="button" className="btn ghost !px-2 !py-1 text-xs" disabled={busy === space.org_id}
+                        onClick={() => setExporting(space)}>{t('admin.bundles.export')}</button>
+                      <button type="button" className="btn ghost !px-2 !py-1 text-xs" disabled={busy === space.org_id || space.status !== 'active'}
+                        onClick={() => void refreshCorpora(space)}>{t('admin.spaces.refreshCorpora')}</button>
+                      <button type="button" className="btn ghost !px-2 !py-1 text-xs" disabled={busy === space.org_id}
+                        onClick={() => void patch(space, {
+                          status: space.status === 'active' ? 'disabled' : 'active',
+                          expected_template_version: space.template_version ?? 1,
+                        }, t(space.status === 'active' ? 'admin.spaces.disabled' : 'admin.spaces.enabled'))}>
+                        {t(space.status === 'active' ? 'admin.spaces.disable' : 'admin.spaces.enable')}
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}

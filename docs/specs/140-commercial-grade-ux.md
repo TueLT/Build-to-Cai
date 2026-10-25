@@ -616,6 +616,11 @@ Cập nhật theo từng PR.
   (`test_return_control_keeps_the_hold_only_while_a_run_waits_for_the_user`), `computer.test.tsx` (4), `ApprovalPanel.test.tsx`;
   browser test `tests/e2e/computer.spec.ts` thêm kiểm phóng to phủ thanh bên và nút Trả quyền không bị đè (desktop, điện
   thoại). Ảnh: `/mnt/project-files/reviews/step-8/g26-computer-polish/`.
+- PR 12 (E1, G17/G18; từ lượt soát hình của bước 9): dòng "đang dùng máy tính" thành hai cụm xuống hàng được, nên trên
+  điện thoại tiếng Anh nhãn trạng thái và "Xem" xuống hàng dưới thay vì bị cắt ngoài mép phải (tên trang co trước); thẻ việc
+  ghim: trạng thái co ("Waiting …") thay vì tràn xuống dưới nút việc; Quản trị › Spaces: bốn nút của một dòng xuống hai hàng
+  để cột Người không còn một chữ mỗi dòng ở 1280 px; gợi ý "Ctrl K" ẩn trên màn hình cảm ứng. Test: `computer.spec.ts`
+  (điện thoại: "Xem" của dòng máy tính không bị cắt). Ảnh: `/mnt/project-files/reviews/step-8/strip-line-polish/`.
 - Sửa lỗi (23/10, thấy ở browser pass của Spec 114): người mới vào space thấy bước "Giao việc đầu tiên" đã tích và số "1"
   dưới agent điều phối, vì routine của Template mở sẵn hội thoại cho người giám sát đầu tiên. Thêm `awaiting_routine` vào
   `ConversationView` (§1); web bỏ các hội thoại này khỏi danh sách hiển thị. Test: `test_template_platform.py`

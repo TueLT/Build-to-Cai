@@ -472,6 +472,8 @@ test.describe('điện thoại', () => {
 
     // Xem trực tiếp trên điện thoại: khung Máy tính phủ toàn màn hình (không có nút phóng to); bước gửi đang chờ mở thẳng
     // từ nhãn "Cần bạn" của khung, không phải đóng khung để tới nút "Xem & duyệt" của hội thoại.
+    // Dòng "đang dùng máy tính" trên màn hẹp: nhãn và "Xem" xuống hàng thay vì bị cắt ngoài mép phải.
+    await expectUncovered(page.getByTestId('live-computer').getByText('Xem', { exact: true }));
     await page.getByTestId('live-computer').tap();
     const panel = page.getByTestId('computer-panel');
     await expectFrames(panel.getByTestId('computer-live'));
