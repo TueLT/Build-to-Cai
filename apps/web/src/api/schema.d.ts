@@ -87,6 +87,27 @@ export interface paths {
      */
     get: operations["get_admin_feedback_metrics"];
   };
+  "/api/v1/admin/invites": {
+    /**
+     * List Invites
+     * @description Lời mời đang chờ và lời mời đã nhận/thu hồi trong 30 ngày, kèm lựa chọn cho form mời (role, space).
+     */
+    get: operations["list_invites"];
+    /**
+     * Create Invite
+     * @description Lời mời mới (một lần, 7 ngày); có email thì gửi email. 409 `google_email_taken` khi email đã thuộc một người;
+     * 409 `invite_limit_reached` khi đã đủ lời mời đang chờ. Link trong email dựng từ `app_base_url()` (Spec 168). Audit
+     * `invite.created`.
+     */
+    post: operations["create_invite"];
+  };
+  "/api/v1/admin/invites/{invite_id}": {
+    /**
+     * Revoke Invite
+     * @description Thu hồi lời mời đang chờ (link không còn dùng được); đã nhận/đã thu hồi → không đổi gì. Audit `invite.revoked`.
+     */
+    delete: operations["revoke_invite"];
+  };
   "/api/v1/admin/library": {
     /**
      * Get Library
@@ -540,6 +561,24 @@ export interface paths {
      * (của cả deployment và của IP rút gọn này, Spec 112 §7).
      */
     get: operations["get_signup"];
+  };
+  "/api/v1/auth/signup/invites/accept": {
+    /**
+     * Accept Invite
+     * @description Công khai (cookie `cai_signup`): nhận lời mời bằng tài khoản Google vừa đăng nhập; vào org gốc (và space) với role
+     * của lời mời, đặt phiên `cai_session`. 401 `signup_ticket_invalid` khi chưa/hết phiên Google; 404 `invite_invalid`;
+     * 409 `invite_email_mismatch` (lời mời qua email, tài khoản khác email), `google_email_taken` (tài khoản đã thuộc
+     * một người), `invite_outdated` (role/space trong lời mời không còn). Audit `invite.accepted`.
+     */
+    post: operations["accept_invite"];
+  };
+  "/api/v1/auth/signup/invites/preview": {
+    /**
+     * Preview Invite
+     * @description Công khai: nội dung lời mời cho trang `/invite` (không cần đăng nhập) và tài khoản Google trong cookie
+     * `cai_signup` nếu có. Không còn dùng được → 404 `invite_invalid`.
+     */
+    post: operations["preview_invite"];
   };
   "/api/v1/auth/signup/orgs": {
     /**
@@ -4966,6 +5005,25 @@ export interface components {
       target_agent_id: string;
     };
     /**
+     * CreateInviteCommand
+     * @description Lời mời mới. `email` có → gửi email (lời mời chỉ dùng được với tài khoản Google có đúng email đó); không có → lời
+     * mời bằng link (ai mở link và đăng nhập Google bằng tài khoản chưa thuộc tổ chức nào cũng nhận được, một lần).
+     * `role_ids`: role ở org gốc (có thể rỗng khi có space). `space_org_id` + `space_role_ids`: vào một space với các role
+     * đó. `locale`: ngôn ngữ email (mặc định ngôn ngữ của người mời).
+     */
+    CreateInviteCommand: {
+      /** Email */
+      email?: string | null;
+      /** Locale */
+      locale?: ("vi" | "en") | null;
+      /** Role Ids */
+      role_ids?: string[];
+      /** Space Org Id */
+      space_org_id?: string | null;
+      /** Space Role Ids */
+      space_role_ids?: string[];
+    };
+    /**
      * CreateMemberCommand
      * @description Thêm người vào org; `member_id` là định danh toàn cục, bất biến.
      */
@@ -5768,6 +5826,160 @@ export interface components {
       source_refs?: string[];
       /** Statement */
       statement: string;
+    };
+    /**
+     * InviteAcceptedView
+     * @description Đã vào tổ chức; phiên `cai_session` đặt bằng cookie. `next`: đường dẫn web.
+     */
+    InviteAcceptedView: {
+      /** Member Id */
+      member_id: string;
+      /** Next */
+      next: string;
+      /** Org Id */
+      org_id: string;
+    };
+    /**
+     * InviteCreated
+     * @description `accept_path`: `/invite#<token>`, chỉ trả một lần (web ghép origin của mình để admin sao chép); gửi lại cùng
+     * `Idempotency-Key` thì null. Server chỉ giữ hash của token.
+     */
+    InviteCreated: {
+      /** Accept Path */
+      accept_path: string | null;
+      invite: components["schemas"]["InviteView"];
+    };
+    /** InviteOptions */
+    InviteOptions: {
+      /** Roles */
+      roles: components["schemas"]["InviteRoleOption"][];
+      /** Spaces */
+      spaces: components["schemas"]["InviteSpaceOption"][];
+    };
+    /**
+     * InvitePage
+     * @description Lời mời đang chờ và lời mời đã nhận/thu hồi trong 30 ngày, mới nhất trước; lựa chọn cho form mời.
+     */
+    InvitePage: {
+      /** Items */
+      items: components["schemas"]["InviteView"][];
+      options: components["schemas"]["InviteOptions"];
+      /** Pending Limit */
+      pending_limit: number;
+    };
+    /**
+     * InvitePreview
+     * @description Trang `/invite` trước khi nhận: tổ chức, người mời, role, space, email được mời đã che một phần, hạn dùng.
+     * `google_email`: tài khoản Google vừa đăng nhập (cookie `cai_signup`) hoặc null; `email_matches`: khớp email được mời
+     * (null khi chưa đăng nhập hoặc lời mời bằng link).
+     */
+    InvitePreview: {
+      /** Email Hint */
+      email_hint: string | null;
+      /** Email Matches */
+      email_matches: boolean | null;
+      /**
+       * Expires At
+       * Format: date-time
+       */
+      expires_at: string;
+      /** Google Email */
+      google_email: string | null;
+      /** Inviter Name */
+      inviter_name: string;
+      /** Org Name */
+      org_name: string;
+      /** Roles */
+      roles: string[];
+      /** Space Name */
+      space_name: string | null;
+      /** Space Roles */
+      space_roles: string[];
+    };
+    /** InviteRoleOption */
+    InviteRoleOption: {
+      /**
+       * Manages Spaces
+       * @default false
+       */
+      manages_spaces?: boolean;
+      /** Role Id */
+      role_id: string;
+      /** Title */
+      title: string;
+    };
+    /** InviteSpaceOption */
+    InviteSpaceOption: {
+      /** Name */
+      name: string;
+      /** Org Id */
+      org_id: string;
+      /** Roles */
+      roles: components["schemas"]["InviteRoleOption"][];
+    };
+    /**
+     * InviteTokenCommand
+     * @description Token lấy từ phần `#` của link (không bao giờ nằm trong URL gửi lên server).
+     */
+    InviteTokenCommand: {
+      /** Token */
+      token: string;
+    };
+    /**
+     * InviteView
+     * @description Một lời mời của org gốc. `status`: `expired` = đang chờ nhưng quá `expires_at`. `email_sent`: đã đưa email vào
+     * hàng gửi (trạng thái gửi ở outbox email).
+     */
+    InviteView: {
+      /** Accepted At */
+      accepted_at: string | null;
+      /** Accepted Member Id */
+      accepted_member_id: string | null;
+      /** Accepted Member Name */
+      accepted_member_name: string | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Created By */
+      created_by: string;
+      /** Created By Name */
+      created_by_name: string;
+      /** Email */
+      email: string | null;
+      /** Email Sent */
+      email_sent: boolean;
+      /**
+       * Expires At
+       * Format: date-time
+       */
+      expires_at: string;
+      /** Invite Id */
+      invite_id: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "email" | "link";
+      /**
+       * Locale
+       * @enum {string}
+       */
+      locale: "vi" | "en";
+      /** Role Ids */
+      role_ids: string[];
+      /** Space Name */
+      space_name: string | null;
+      /** Space Org Id */
+      space_org_id: string | null;
+      /** Space Role Ids */
+      space_role_ids: string[];
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "pending" | "accepted" | "revoked" | "expired";
     };
     /**
      * LayoutConflictBody
@@ -11126,6 +11338,183 @@ export interface operations {
     };
   };
   /**
+   * List Invites
+   * @description Lời mời đang chờ và lời mời đã nhận/thu hồi trong 30 ngày, kèm lựa chọn cho form mời (role, space).
+   */
+  list_invites: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["InvitePage"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Create Invite
+   * @description Lời mời mới (một lần, 7 ngày); có email thì gửi email. 409 `google_email_taken` khi email đã thuộc một người;
+   * 409 `invite_limit_reached` khi đã đủ lời mời đang chờ. Link trong email dựng từ `app_base_url()` (Spec 168). Audit
+   * `invite.created`.
+   */
+  create_invite: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateInviteCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        content: {
+          "application/json": components["schemas"]["InviteCreated"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Revoke Invite
+   * @description Thu hồi lời mời đang chờ (link không còn dùng được); đã nhận/đã thu hồi → không đổi gì. Audit `invite.revoked`.
+   */
+  revoke_invite: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        invite_id: string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["InviteView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
    * Get Library
    * @description Danh mục của deployment và Template org gốc đang giữ (không gọi mạng).
    */
@@ -14875,6 +15264,101 @@ export interface operations {
       };
       /** @description Service Unavailable */
       503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Accept Invite
+   * @description Công khai (cookie `cai_signup`): nhận lời mời bằng tài khoản Google vừa đăng nhập; vào org gốc (và space) với role
+   * của lời mời, đặt phiên `cai_session`. 401 `signup_ticket_invalid` khi chưa/hết phiên Google; 404 `invite_invalid`;
+   * 409 `invite_email_mismatch` (lời mời qua email, tài khoản khác email), `google_email_taken` (tài khoản đã thuộc
+   * một người), `invite_outdated` (role/space trong lời mời không còn). Audit `invite.accepted`.
+   */
+  accept_invite: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["InviteTokenCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["InviteAcceptedView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Preview Invite
+   * @description Công khai: nội dung lời mời cho trang `/invite` (không cần đăng nhập) và tài khoản Google trong cookie
+   * `cai_signup` nếu có. Không còn dùng được → 404 `invite_invalid`.
+   */
+  preview_invite: {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["InviteTokenCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["InvitePreview"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };
