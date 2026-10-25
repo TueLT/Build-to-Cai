@@ -18,14 +18,21 @@ GOOGLE_PRODUCTS: dict[str, str] = {
     "drive": "Google Drive", "sheets": "Google Sheets", "docs": "Google Docs", "slides": "Google Slides",
     "forms": "Google Forms", "calendar": "Google Calendar", "gmail": "Gmail", "meet": "Google Meet",
     "chat": "Google Chat", "tasks": "Google Tasks", "contacts": "Google Contacts", "keep": "Google Keep",
+    "ads": "Google Ads", "analytics": "Google Analytics", "youtube": "YouTube", "searchconsole": "Google Search Console",
 }
+# Tool của connector Google marketing (Spec 134) có tiền tố nhiều đoạn: gom về một namespace (namespace không có `_`).
+_MULTIPART_NAMESPACES = {"google_ads": "ads", "google_analytics": "analytics", "search_console": "searchconsole"}
 GOOGLE_PREFIX = "google:"
 UNIT_PATTERN = r"^(google:[a-z][a-z0-9]{0,30}|env:[A-Z][A-Z0-9_]*|directory:[a-z][a-z0-9-]{0,62})$"
 _WRITE_TIERS = frozenset({"W", "X"})
 
 
 def _namespace(name: str) -> str:
-    return name.removeprefix("personal_").split("_", 1)[0]
+    bare = name.removeprefix("personal_")
+    for prefix, namespace in _MULTIPART_NAMESPACES.items():
+        if bare.startswith(prefix + "_"):
+            return namespace
+    return bare.split("_", 1)[0]
 
 
 def unit_of(tool_id: str, params: Mapping[str, Any]) -> str:
