@@ -187,3 +187,16 @@ def test_module_helpers_use_the_environment_envelope(monkeypatch):
     monkeypatch.delenv("CAI_LOCAL_ENVELOPE_KEY")
     with pytest.raises(CryptoUnavailable):
         crypto.seal("org-a", "computer.login", b"x")
+
+
+def test_module_helpers_read_the_data_key_provider(monkeypatch):
+    """Railway (Spec 105 §4): production không có KMS, `CAI_DATA_KEY_PROVIDER=env` phải tới được `default_envelope()`."""
+    monkeypatch.delenv("CAI_KMS_KEY_ID", raising=False)
+    monkeypatch.setenv("CAI_ENV", "production")
+    monkeypatch.setenv("CAI_LOCAL_ENVELOPE_KEY", base64.b64encode(os.urandom(32)).decode())
+    monkeypatch.delenv("CAI_DATA_KEY_PROVIDER", raising=False)
+    with pytest.raises(CryptoUnavailable):
+        crypto.seal("org-a", "computer.login", b"x")
+    monkeypatch.setenv("CAI_DATA_KEY_PROVIDER", "env")
+    stored = crypto.seal_text("org-a", "computer.login", "mật khẩu")
+    assert crypto.open_text("org-a", "computer.login", stored) == "mật khẩu"

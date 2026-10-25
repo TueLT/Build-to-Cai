@@ -49,6 +49,11 @@
 			import upstream_headers
 		}
 	}
+	handle /oauth/google-marketing/* {
+		reverse_proxy mcp-google-marketing.railway.internal:8772 {
+			import upstream_headers
+		}
+	}
 
 	handle {
 		root * /srv

@@ -10,7 +10,7 @@ flowchart LR
   OW -->|railway_secrets| RW
   OW -->|git push nhánh production| GH["GitHub"]
   GH -->|build Dockerfile| RW
-  RW --> S["web, api, worker,<br/>db-admin, 4 connector"]
+  RW --> S["web, api, worker,<br/>db-admin, 5 connector"]
   RW --> D[("postgres + bucket")]
 ```
 
@@ -57,7 +57,7 @@ flowchart LR
    ```bash
    npm ci --prefix .railway
    npm test --prefix .railway
-   railway config plan       # xem: 1 database, 1 bucket, 8 service; không có dòng xóa
+   railway config plan       # xem: 1 database, 1 bucket, 9 service; không có dòng xóa
    railway config apply
    ```
 
@@ -72,7 +72,7 @@ flowchart LR
 
    Script sinh mật khẩu database, khóa phiên, khóa dữ liệu, khóa kho token và token giữa các service; hỏi những giá trị
    owner phải có (gõ không hiện): `OPENAI_API_KEY`, OAuth client đăng nhập Google, OAuth client connector Google; các khóa
-   khác (Anthropic, Meta, TikTok, Brave, Google Picker) Enter để bỏ qua, thêm sau bằng cách chạy lại script. Script chỉ
+   khác (Anthropic, Meta, TikTok, Google marketing, Brave, Google Picker, khóa web push) Enter để bỏ qua, thêm sau bằng cách chạy lại script. Script chỉ
    đặt biến còn thiếu và chỉ in tên biến. Danh sách: `.railway/secrets.json`.
 
    `railway.ts` khai các secret bằng `preserve()` (giữ giá trị đang có). Nếu `railway config apply` ở bước 4 báo lỗi vì
@@ -85,6 +85,8 @@ flowchart LR
    - Google Cloud, OAuth client đăng nhập: redirect `https://<domain>/api/v1/auth/google/callback`.
    - OAuth client connector Google: redirect `https://<domain>/oauth/callback`, JavaScript origin `https://<domain>`.
    - Meta: `https://<domain>/oauth/meta/callback`; TikTok: `https://<domain>/oauth/tiktok/callback`.
+   - OAuth client connector Google marketing (Ads, Analytics, YouTube, Search Console):
+     `https://<domain>/oauth/google-marketing/callback`.
 
 8. **Sao lưu**: service `postgres` → Backups → **Enable PITR** (hoặc `railway postgres pitr`). Railway tự tạo bucket
    `Postgres-PITR` và biến `WAL_ARCHIVE_*` rồi redeploy database. Sau đó `railway config plan` phải không có thay đổi nào
@@ -160,7 +162,12 @@ scripts.db_migrate`. Log: dashboard → service → Logs (JSON).
 - Gói Pro tính theo dùng thực (CPU, RAM, ổ, egress) cộng phí gói; bucket 0,015 USD/GB-tháng, egress bucket miễn phí;
   PITR tính như dung lượng bucket. Ở tải hiện tại ước 30–50 USD/tháng (ADR 019).
 - Mỗi service một bản sao. Tăng: `replicas` trong `railway.ts` (api, connector), `CAI_WORKER_PROCESSES` (worker).
-- Không có trên Railway: email (chưa có SMTP), sandbox chạy code, agent computer, trace qua OTel (Spec 105 §Ngoài phạm vi).
+  Máy tính của người dùng (Spec 173) cần api một bản sao: helper nối vào relay trong process api
+  (`CAI_COMPUTER_RELAY_URL`), worker gọi relay qua `api.railway.internal`.
+- Web push (Spec 168): đặt cả ba `CAI_VAPID_*` của `api` (cặp khóa từ `python -m notify vapid-keys` trong
+  `railway ssh --service db-admin`) rồi redeploy api và worker; để trống thì push tắt.
+- Không có trên Railway: email (chưa có SMTP), sandbox chạy code, máy tính cloud của agent, trace qua OTel (Spec 105
+  §Ngoài phạm vi).
 
 ## 9. Chuyển dữ liệu từ VPS (khi owner quyết)
 

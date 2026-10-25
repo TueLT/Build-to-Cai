@@ -13,7 +13,7 @@
 Owner (23/10/2026): không đụng production hiện tại (VPS), không dùng AWS lúc này; chạy cAI trên một dịch vụ nhỏ trước,
 lên AWS đầy đủ sau. Spec này giao:
 
-1. Toàn bộ môi trường Railway là code (`.railway/railway.ts`): database, bucket, 8 service; dựng bằng `railway config
+1. Toàn bộ môi trường Railway là code (`.railway/railway.ts`): database, bucket, 9 service; dựng bằng `railway config
    apply`, kiểm offline bằng `npm test --prefix .railway`.
 2. Cùng image và cùng code với AWS; chỗ khác nhau chỉ là cấu hình (biến môi trường), để lên AWS sau không phải sửa code.
 3. Secret không nằm trong repo, file hay log: script đặt secret qua Railway CLI, chỉ in tên biến.
@@ -23,7 +23,9 @@ lên AWS đầy đủ sau. Spec này giao:
 
 - Deploy hay tạo project Railway (owner làm theo runbook), đổi DNS của `cai.hcao.site`, chuyển dữ liệu từ VPS.
 - Email: chưa có backend SMTP; Railway chạy `CAI_EMAIL_BACKEND=disabled` (mời thành viên bằng link vẫn chạy, Spec 114).
-- Code sandbox (`CAI_SANDBOX_BACKEND=off`) và agent computer (AgentCore) — chỉ có trên AWS.
+- Code sandbox (`CAI_SANDBOX_BACKEND=off`) và máy tính cloud của agent (AgentCore) — chỉ có trên AWS. Máy tính của
+  chính người dùng (Spec 173) đi qua relay của api: `CAI_COMPUTER_RELAY_URL=http://api.railway.internal:8000` vì worker
+  là service khác; relay nằm trong process nên api giữ một bản sao.
 - Trace/metric qua OTel collector: Railway không có sidecar; log JSON ở log của Railway.
 - Nhiều bản sao, autoscaling, nhiều region (ưu tiên sản phẩm chạy được trước, 22/10/2026).
 
@@ -37,6 +39,7 @@ flowchart LR
   W -->|/oauth/callback, /oauth/google/*| G["mcp-google"]
   W -->|/oauth/meta/*| M["mcp-meta"]
   W -->|/oauth/tiktok/*| T["mcp-tiktok"]
+  W -->|/oauth/google-marketing/*| GM["mcp-google-marketing"]
   A --> P[("postgres<br/>pgvector, PITR")]
   K["worker<br/>supervisor"] --> P
   A --> B[("bucket files<br/>S3 API")]
@@ -45,10 +48,12 @@ flowchart LR
   K -->|/mcp, bearer| G
   K --> M
   K --> T
+  K --> GM
   K --> WB["mcp-web"]
   G --> C[("database<br/>cai_connectors")]
   M --> C
   T --> C
+  GM --> C
   D["db-admin<br/>bootstrap + migrate"] --> P
   subgraph R["Mạng riêng: service.railway.internal"]
     W
@@ -57,6 +62,7 @@ flowchart LR
     G
     M
     T
+    GM
     WB
     D
     P
@@ -84,10 +90,10 @@ flowchart LR
 | `api` | `Dockerfile.backend`, uvicorn | 8000 | healthcheck `/api/health/ready` (chờ schema ở head) |
 | `worker` | `Dockerfile.backend`, `harness.coordination.supervisor` (2 runner) | | pre-deploy `db_migrate --await-head` |
 | `db-admin` | `Dockerfile.backend`, `scripts/railway_db_admin.sh` | | bootstrap + migrate mỗi deploy, rồi chờ (shell quản trị) |
-| `mcp-google`, `mcp-meta`, `mcp-tiktok`, `mcp-web` | `Dockerfile.backend`, `tools/<connector>/server.py` | 8766, 8770, 8771, 8773 | healthcheck `/healthz` |
+| `mcp-google`, `mcp-meta`, `mcp-tiktok`, `mcp-google-marketing`, `mcp-web` | `Dockerfile.backend`, `tools/<connector>/server.py` | 8766, 8770, 8771, 8772, 8773 | healthcheck `/healthz` |
 
 Danh mục connector của api/worker: `configs/environments/railway/mcp-directory.yaml` (bản sao danh mục AWS, host
-`<service>.railway.internal`; test so hai file). Connector Google marketing (cổng 8772) thêm khi server của nó vào main.
+`<service>.railway.internal`; test so hai file).
 
 Build: Railway build từng service từ repo, nhánh `production`, bằng Dockerfile (linux/amd64; base ghim theo digest của
 index đa kiến trúc). Builder của Railway đòi id cache mount mang id service, nên `Dockerfile.backend` bỏ cache mount

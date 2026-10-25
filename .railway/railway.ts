@@ -3,7 +3,7 @@
  * (CLI >= 5.42.1, chạy trong thư mục repo đã `railway link`). Hướng dẫn: docs/deployment/railway/README.md.
  *
  *   web (Caddy, domain công khai) ──/api/*──▶ api ──▶ postgres (pgvector)      bucket `files` (blob)
- *                                 ──/oauth/*─▶ mcp-google|meta|tiktok ──▶ database cai_connectors
+ *                                 ──/oauth/*─▶ mcp-google|meta|tiktok|google-marketing ──▶ database cai_connectors
  *   worker ──▶ postgres, bucket, connector (mạng riêng `<service>.railway.internal`)
  *   db-admin: mỗi deploy dựng role + migrate, rồi chờ (shell quản trị)
  *
@@ -26,13 +26,27 @@ export const BUCKET_REGION = "sin";
 /** Domain công khai của web (không có https://). Đặt ở đây khi đã chọn; `CAI_PUBLIC_HOST` ghi đè khi chạy lệnh. */
 export const PUBLIC_HOST: string | null = null;
 
-export const PORTS = { web: 8080, api: 8000, "mcp-google": 8766, "mcp-meta": 8770, "mcp-tiktok": 8771, "mcp-web": 8773 };
+export const PORTS = {
+  web: 8080,
+  api: 8000,
+  "mcp-google": 8766,
+  "mcp-meta": 8770,
+  "mcp-tiktok": 8771,
+  "mcp-google-marketing": 8772,
+  "mcp-web": 8773,
+};
 
 /** Tên và tiền tố env của connector, như connector_catalog của infra/terraform/modules/platform/connectors.tf. */
 export const CONNECTORS = {
   "mcp-google": { script: "mcp_google", prefix: "CAI_GOOGLE_MCP", redirect: "/oauth/callback", oauth: true },
   "mcp-meta": { script: "mcp_meta", prefix: "CAI_META_MCP", redirect: "/oauth/meta/callback", oauth: true },
   "mcp-tiktok": { script: "mcp_tiktok", prefix: "CAI_TIKTOK_MCP", redirect: "/oauth/tiktok/callback", oauth: true },
+  "mcp-google-marketing": {
+    script: "mcp_google_marketing",
+    prefix: "CAI_GOOGLE_MARKETING_MCP",
+    redirect: "/oauth/google-marketing/callback",
+    oauth: true,
+  },
   "mcp-web": { script: "mcp_web", prefix: "CAI_WEB_MCP", redirect: null, oauth: false },
 } as const;
 
@@ -147,6 +161,9 @@ export default defineRailway((_ctx, project) => {
       PORT: String(PORTS.api),
       FORWARDED_ALLOW_IPS: "*",
       CAI_TRUSTED_PROXY_HOPS: "1",
+      // Máy tính của người dùng (Spec 173): api ghi địa chỉ relay này cho máy đã nối; worker (service khác) gọi tới
+      // đó, nên phải là địa chỉ mạng riêng của api, không phải 127.0.0.1 mặc định. Relay nằm trong process: một bản sao.
+      CAI_COMPUTER_RELAY_URL: `http://api.railway.internal:${PORTS.api}`,
     },
   });
 

@@ -37,7 +37,19 @@ test("khai đủ tài nguyên, một partial có tên", () => {
   assert.equal(module.partial, "cai");
   assert.deepEqual(
     [...byName.keys()].sort(),
-    ["api", "db-admin", "files", "mcp-google", "mcp-meta", "mcp-tiktok", "mcp-web", "postgres", "web", "worker"],
+    [
+      "api",
+      "db-admin",
+      "files",
+      "mcp-google",
+      "mcp-google-marketing",
+      "mcp-meta",
+      "mcp-tiktok",
+      "mcp-web",
+      "postgres",
+      "web",
+      "worker",
+    ],
   );
   assert.equal((byName.get("postgres") as unknown as { image: string }).image, "ghcr.io/railwayapp-templates/postgres-ssl:17");
 });

@@ -42,7 +42,7 @@ GENERATORS: dict[str, Callable[[], str]] = {
 DATA_KEYS = ("CAI_LOCAL_ENVELOPE_KEY",)
 DATA_KEY_SUFFIX = "_STORE_KEY"
 # db-admin trước (đổi mật khẩu role và migrate), rồi các service dùng secret.
-REDEPLOY_ORDER = ("db-admin", "api", "worker", "mcp-google", "mcp-meta", "mcp-tiktok", "mcp-web")
+REDEPLOY_ORDER = ("db-admin", "api", "worker", "mcp-google", "mcp-meta", "mcp-tiktok", "mcp-google-marketing", "mcp-web")
 
 Runner = Callable[[list[str], str | None], str]
 

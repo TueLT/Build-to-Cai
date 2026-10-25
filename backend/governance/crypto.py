@@ -248,7 +248,7 @@ def envelope_from_env(env: Mapping[str, str] | None = None, *, kms_client: Any =
         raise CryptoUnavailable(str(exc)) from None
 
 
-_ENV_NAMES = (KMS_KEY_ENV, LOCAL_KEY_ENV, PREVIOUS_KEYS_ENV, KEY_FILE_ENV, "CAI_ENV")
+_ENV_NAMES = (PROVIDER_ENV, KMS_KEY_ENV, LOCAL_KEY_ENV, PREVIOUS_KEYS_ENV, KEY_FILE_ENV, "CAI_ENV")
 
 
 @lru_cache(maxsize=4)
