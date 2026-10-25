@@ -23,11 +23,15 @@
 //   3d. `mcp:tiktok` (cổng 8771): MCP server TikTok (đăng video/ảnh, quảng cáo; Spec 133). Như Meta: token chia sẻ
 //      `CAI_TIKTOK_MCP_SHARED_TOKEN` và app thật (`CAI_TIKTOK_CLIENT_KEY` hoặc `CAI_TIKTOK_ADS_APP_ID`) hoặc fake
 //      (`CAI_TIKTOK_MCP_FAKE=1`), file env riêng `.local/mcp_tiktok/server.env`. Bỏ hẳn bằng `--no-tiktok`.
+//   3e. `mcp:google-marketing` (cổng 8772): MCP server Google Ads, Analytics, YouTube, Search Console (Spec 134). Như
+//      Meta: token chia sẻ `CAI_GOOGLE_MARKETING_MCP_SHARED_TOKEN` và OAuth client thật
+//      (`CAI_GOOGLE_MARKETING_CLIENT_ID`) hoặc fake (`CAI_GOOGLE_MARKETING_MCP_FAKE=1`), file env riêng
+//      `.local/mcp_google_marketing/server.env`. Bỏ hẳn bằng `--no-google-marketing`.
 //   4. `dev:api` (cổng 8000), chờ cổng mở.
 //   5. `dev:worker` × `CAI_WORKER_COUNT` process (Spec 029 §1; mặc định 2 khi `CAI_ENV=local`, 1 ở môi trường khác;
 //      1..8, sai thì dừng). Log gắn nhãn [worker-1], [worker-2]…
 //   6. `dev:web` (cổng 5173).
-// Log của từng tiến trình được gắn tiền tố [mcp]/[google]/[fleet-db]/[meta]/[tiktok]/[api]/[worker-n]/[web]. Ctrl+C hoặc một tiến trình dừng
+// Log của từng tiến trình được gắn tiền tố [mcp]/[google]/[fleet-db]/[meta]/[tiktok]/[marketing]/[api]/[worker-n]/[web]. Ctrl+C hoặc một tiến trình dừng
 // bất thường sẽ dừng cả cây tiến trình (gồm tiến trình con của uvicorn --reload và Vite), không để sót.
 // Cấu hình API/worker/web vẫn đọc từ `.env` như khi chạy từng script riêng.
 //
@@ -138,6 +142,16 @@ const tiktokMode = ['1', 'true'].includes(tiktokVar('CAI_TIKTOK_MCP_FAKE').toLow
   || tiktokVar('CAI_TIKTOK_CLIENT_KEY') !== '' || tiktokVar('CAI_TIKTOK_ADS_APP_ID') !== '';
 const withTiktok = !process.argv.includes('--no-tiktok') && tiktokToken !== '' && tiktokMode;
 
+// Server Google marketing (Spec 134): như Meta.
+const marketingFile = readEnvFile(resolve(repoRoot, process.env.CAI_GOOGLE_MARKETING_MCP_ENV_FILE
+  || '.local/mcp_google_marketing/server.env'));
+const marketingVar = (name) => (process.env[name] ?? '').trim() || (marketingFile[name] ?? '').trim();
+const marketingToken = marketingVar('CAI_GOOGLE_MARKETING_MCP_SHARED_TOKEN')
+  || (caiEnv.CAI_GOOGLE_MARKETING_MCP_SHARED_TOKEN ?? '').trim();
+const marketingMode = ['1', 'true'].includes(marketingVar('CAI_GOOGLE_MARKETING_MCP_FAKE').toLowerCase())
+  || marketingVar('CAI_GOOGLE_MARKETING_CLIENT_ID') !== '';
+const withMarketing = !process.argv.includes('--no-google-marketing') && marketingToken !== '' && marketingMode;
+
 // Telegram gateway (Spec 027) là legacy từ 16/10/2026: không còn chạy cùng dev:all, kể cả khi `.env` có bot token.
 
 // Số process worker (Spec 029 §1, ADR 007): shell > `.env`; trần theo kết nối DB (mỗi worker một pool SQLAlchemy +
@@ -152,7 +166,8 @@ if (!/^\d+$/.test(String(workerCount)) || workerCount < 1 || workerCount > MAX_W
 }
 
 const COLORS = {
-  mcp: 35, google: 34, 'fleet-db': 95, meta: 94, tiktok: 91, 'web-mcp': 96, api: 36, worker: 33, web: 32,
+  mcp: 35, google: 34, 'fleet-db': 95, meta: 94, tiktok: 91, marketing: 93, 'web-mcp': 96, api: 36, worker: 33,
+  web: 32,
 };
 const SERVICES = [
   ...(withMcp ? [{ name: 'mcp', script: 'mcp:fixture', port: 8765 }] : []),
@@ -163,6 +178,8 @@ const SERVICES = [
   ...(withWebMcp ? [{ name: 'web-mcp', script: 'mcp:web', port: 8773, env: webMcpEnv }] : []),
   ...(withTiktok ? [{ name: 'tiktok', script: 'mcp:tiktok', port: 8771,
     env: { CAI_TIKTOK_MCP_SHARED_TOKEN: tiktokToken } }] : []),
+  ...(withMarketing ? [{ name: 'marketing', script: 'mcp:google-marketing', port: 8772,
+    env: { CAI_GOOGLE_MARKETING_MCP_SHARED_TOKEN: marketingToken } }] : []),
   { name: 'api', script: 'dev:api', port: 8000 },
   ...Array.from({ length: workerCount }, (_, index) => ({ name: `worker-${index + 1}`, color: 'worker', script: 'dev:worker' })),
   { name: 'web', script: 'dev:web', port: 5173 },

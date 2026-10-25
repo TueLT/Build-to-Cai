@@ -23,6 +23,23 @@ describe('logo connector', () => {
     expect(fills(render(<ConnectorLogo name="tiktok-ads" />).container)).toEqual(expected);
   });
 
+  it('Google marketing: Ads, Analytics, YouTube, Search Console có logo riêng trước logo "G"; cột ma trận theo product', () => {
+    const marks = (container: HTMLElement) => [...container.querySelectorAll('path, rect, circle')]
+      .map((node) => node.getAttribute('fill') === 'none' ? node.getAttribute('stroke') : node.getAttribute('fill'));
+    const ads = ['#FBBC04', '#4285F4', '#34A853'];
+    const analytics = ['#F9AB00', '#E37400', '#E37400'];
+    const youtube = ['#FF0000', '#FFFFFF'];
+    const searchConsole = ['#E8EAED', '#5F6368', '#4285F4', '#4285F4'];
+    expect(marks(render(<ConnectorTile id="google-ads" name="Google Ads" />).container)).toEqual(ads);
+    expect(marks(render(<ConnectorTile id="google-analytics" name="Google Analytics" />).container)).toEqual(analytics);
+    expect(marks(render(<ConnectorTile id="youtube" name="YouTube" />).container)).toEqual(youtube);
+    expect(marks(render(<ConnectorTile id="search-console" name="Google Search Console" />).container)).toEqual(searchConsole);
+    expect(marks(render(<ConnectorLogo product="ads" name="Google Ads" />).container)).toEqual(ads);
+    expect(marks(render(<ConnectorLogo product="searchconsole" name="Google Search Console" />).container)).toEqual(searchConsole);
+    // Connector Google khác vẫn dùng logo "G".
+    expect(marks(render(<ConnectorTile id="google-workspace" name="Google Workspace" />).container)[0]).toBe('#EA4335');
+  });
+
   it('hai logo Instagram cùng trang có id gradient riêng', () => {
     const { container } = render(<><ConnectorTile id="instagram" name="Instagram" /><ConnectorTile id="instagram" name="Instagram" /></>);
     const ids = [...container.querySelectorAll('radialGradient')].map((node) => node.id);

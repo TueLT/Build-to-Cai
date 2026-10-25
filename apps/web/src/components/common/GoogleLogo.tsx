@@ -103,3 +103,47 @@ export function GmailLogo({ size }: { size?: number }) {
     </svg>
   );
 }
+
+/** Logo Google Ads rút gọn: chữ "A" thanh vàng và thanh xanh dương, chấm xanh lá ở chân trái (inline, không tải ngoài). */
+export function GoogleAdsLogo({ size }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 48 48" width={size} height={size} aria-hidden="true" focusable="false">
+      <path stroke="#FBBC04" strokeWidth="11" strokeLinecap="round" fill="none" d="M24 10 13 31" />
+      <path stroke="#4285F4" strokeWidth="11" strokeLinecap="round" fill="none" d="M24 10l13 25" />
+      <circle fill="#34A853" cx="11" cy="36" r="6.5" />
+    </svg>
+  );
+}
+
+/** Logo Google Analytics rút gọn: ba cột cam tăng dần (chấm, cột vừa, cột cao). */
+export function GoogleAnalyticsLogo({ size }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 48 48" width={size} height={size} aria-hidden="true" focusable="false">
+      <rect fill="#F9AB00" x="32" y="4" width="12" height="40" rx="6" />
+      <rect fill="#E37400" x="18" y="18" width="12" height="26" rx="6" />
+      <circle fill="#E37400" cx="10" cy="38" r="6" />
+    </svg>
+  );
+}
+
+/** Logo YouTube: ô đỏ bo góc, tam giác phát trắng (inline, không tải ngoài). */
+export function YouTubeLogo({ size }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 48 34" width={size} height={size ? (size * 34) / 48 : undefined} aria-hidden="true" focusable="false">
+      <path fill="#FF0000" d="M47 5.3A6 6 0 0 0 42.8 1C39 0 24 0 24 0S9 0 5.2 1A6 6 0 0 0 1 5.3C0 9 0 17 0 17s0 8 1 11.7A6 6 0 0 0 5.2 33C9 34 24 34 24 34s15 0 18.8-1a6 6 0 0 0 4.2-4.3C48 25 48 17 48 17s0-8-1-11.7z" />
+      <path fill="#FFFFFF" d="M19.2 24.3 31.7 17 19.2 9.7z" />
+    </svg>
+  );
+}
+
+/** Logo Google Search Console rút gọn: cửa sổ trình duyệt xám, kính lúp xanh dương. */
+export function SearchConsoleLogo({ size }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 48 48" width={size} height={size} aria-hidden="true" focusable="false">
+      <rect fill="#E8EAED" x="3" y="5" width="42" height="32" rx="4" />
+      <path fill="#5F6368" d="M7 5h34a4 4 0 0 1 4 4v4H3V9a4 4 0 0 1 4-4z" />
+      <circle stroke="#4285F4" strokeWidth="4" fill="none" cx="23" cy="25" r="7" />
+      <path stroke="#4285F4" strokeWidth="5" strokeLinecap="round" fill="none" d="m29 31 9 9" />
+    </svg>
+  );
+}

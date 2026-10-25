@@ -38,6 +38,11 @@ READ_UNIT, WRITE_UNIT = "env:MCP_SERVICEDESK_URL", "directory:servicedesk"
     ("docs_read", {"server_ref": "env:SOME_URL"}, "google:docs"),
     ("classroom_list", {"server_ref": "directory:google-workspace"}, "google:classroom"),
     ("fleet_get_readiness", {"server_ref": "directory:fleet-db"}, "directory:fleet-db"),
+    # Google marketing (Spec 134): mỗi mục danh mục là một dịch vụ Google, kể cả mục không có chữ "google" trong id.
+    ("google_ads_update_budget", {"server_ref": "directory:google-ads"}, "google:ads"),
+    ("google_analytics_report", {"server_ref": "directory:google-analytics"}, "google:analytics"),
+    ("youtube_upload_video", {"server_ref": "directory:youtube"}, "google:youtube"),
+    ("search_console_inspect_url", {"server_ref": "directory:search-console"}, "google:searchconsole"),
 ])
 def test_unit_of_groups_google_by_service_and_others_by_server(tool_id, params, unit):
     assert unit_of(tool_id, params) == unit
@@ -48,6 +53,8 @@ def test_unit_label_and_order():
     assert sorted(units, key=unit_order) == ["google:drive", "google:gmail", "google:classroom", "directory:fleet-db"]
     assert [unit_label(u) for u in ["google:drive", "google:classroom", "directory:fleet-db"]] == [
         "Google Drive", "Google Classroom", "fleet-db"]
+    assert [unit_label(u) for u in ["google:ads", "google:youtube", "google:searchconsole"]] == [
+        "Google Ads", "YouTube", "Google Search Console"]
 
 
 def test_effective_level_is_union_and_unset_means_unlimited():

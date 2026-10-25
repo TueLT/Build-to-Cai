@@ -333,8 +333,11 @@ function AccountAssets({ scope, connectorId, accountId, label, count, devUser, p
   );
 }
 
-/** Trạng thái tài sản tốt (xanh): ad account đang chạy; thư mục Drive cAI đọc được cả bên trong. */
-const GOOD_STATUS = new Set(['active', 'listed']);
+/**
+ * Trạng thái tài sản tốt (xanh): ad account đang chạy; thư mục Drive cAI đọc được cả bên trong; site Search Console
+ * người dùng có quyền (chủ sở hữu, toàn quyền, hạn chế).
+ */
+const GOOD_STATUS = new Set(['active', 'listed', 'owner', 'full_user', 'restricted_user']);
 
 /** Link của tài sản do server connector trả: chỉ http(s), không `javascript:`. */
 function safeUrl(url?: string | null): string | undefined {
