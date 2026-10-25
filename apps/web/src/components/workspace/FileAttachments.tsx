@@ -13,6 +13,7 @@ import {
 import { isDocumentUpload, type ComposerAttachment } from '../../api/useConversation';
 import { MorphIcon } from '../common/MorphIcon';
 import { formatDateTime } from '../../lib/locale';
+import { saveBlob } from '../../lib/saveBlob';
 import { useRefDisplay } from './identityDisplay';
 import { LoadingRegion, SkeletonList } from '../common/Loading';
 import { HtmlPreview, isHtmlPreviewable } from './HtmlPreview';
@@ -106,17 +107,6 @@ export function ComposerAttachmentChips({
       ))}
     </ul>
   );
-}
-
-function saveBlob(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = name;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function ImageThumbnail({ attachment, devUser }: { attachment: MessageAttachment; devUser: string }) {

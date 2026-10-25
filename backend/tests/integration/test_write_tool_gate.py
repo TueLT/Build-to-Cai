@@ -25,6 +25,7 @@ from template.repository import load_template
 from tests.connector_support import TOOLS, load_tool_module
 from tests.mcp_support import link_fake_account, use_directory
 from test_connectors_meta import link, sim
+from test_connectors_google_marketing import link as link_marketing, marketing, sim as marketing_sim
 from test_connectors_tiktok import link as link_tiktok, sim as tiktok_sim, tiktok
 from test_effect_routing import KB_RESEARCHER, ORG_B, api, seed_template  # noqa: F401  (fixture `api`)
 
@@ -38,6 +39,7 @@ DIRECTORIES = (REPO / "configs" / "environments" / "local" / "mcp-directory.yaml
 ADMIN_B = "user-b-admin"
 META_TOKEN_ENV = "CAI_META_MCP_SHARED_TOKEN"
 TIKTOK_TOKEN_ENV = "CAI_TIKTOK_MCP_SHARED_TOKEN"
+MARKETING_TOKEN_ENV = "CAI_GOOGLE_MARKETING_MCP_SHARED_TOKEN"
 BASE = "/api/v1/connectors"
 SETTINGS = McpSettings(timeout_seconds=10, max_response_bytes=2_000_000, max_output_chars=20000)
 
@@ -59,6 +61,8 @@ WRITE_TOOLS: dict[str, str] = {
     "meta_ads_create_campaign": "spend", "meta_ads_set_status": "spend", "meta_ads_update_budget": "spend",
     "tiktok_publish_video": "publish", "tiktok_publish_photos": "publish", "tiktok_upload_draft": "in_org",
     "tiktok_ads_create_campaign": "spend", "tiktok_ads_set_status": "spend", "tiktok_ads_update_budget": "spend",
+    "google_ads_create_search_campaign": "spend", "google_ads_set_status": "spend", "google_ads_update_budget": "spend",
+    "youtube_upload_video": "publish",
     "update_ticket_status": "in_org", "slow_update_ticket": "in_org", "close_ticket": "in_org",
 }
 
@@ -87,9 +91,12 @@ def deployment(api, engine, monkeypatch, tmp_path, mcp_fixture_server, google_fa
     monkeypatch.setenv(META_TOKEN_ENV, running.token)
     running_tiktok = tiktok.start_fake(return_url="http://127.0.0.1:5999/connections")
     monkeypatch.setenv(TIKTOK_TOKEN_ENV, running_tiktok.token)
+    running_marketing = marketing.start_fake(return_url="http://127.0.0.1:5999/connections")
+    monkeypatch.setenv(MARKETING_TOKEN_ENV, running_marketing.token)
     servers = {"servicedesk": mcp_fixture_server.url, "google-workspace": google_fake_server.url,
                "google-personal": google_fake_server.url, "meta-pages": running.url, "meta-ads": running.url,
-               "tiktok-content": running_tiktok.url, "tiktok-ads": running_tiktok.url}
+               "tiktok-content": running_tiktok.url, "tiktok-ads": running_tiktok.url,
+               "google-ads": running_marketing.url, "youtube": running_marketing.url}
     entries = write_entries()
     assert set(entries) <= set(servers), f"mục cho ghi chưa có server trong test: {sorted(set(entries) - set(servers))}"
     extra = {key: {k: v for k, v in entry.items() if k not in {"connector_id", "name", "description", "url"}}
@@ -104,10 +111,13 @@ def deployment(api, engine, monkeypatch, tmp_path, mcp_fixture_server, google_fa
     assert link(client, headers, running, "meta-ads", sim.OWNER_LABEL)["oauth"] == "connected"
     assert link_tiktok(client, headers, running_tiktok, "tiktok-content", tiktok_sim.SHOP_LABEL)["oauth"] == "connected"
     assert link_tiktok(client, headers, running_tiktok, "tiktok-ads", tiktok_sim.ADS_OWNER_LABEL)["oauth"] == "connected"
+    for connector_id in ("google-ads", "youtube"):
+        assert link_marketing(client, headers, running_marketing, connector_id, marketing_sim.OWNER_EMAIL)["oauth"] == "connected"
     yield client, headers, entries
     google_fake_server.manager.disconnect(ORG_B)
     running.stop()
     running_tiktok.stop()
+    running_marketing.stop()
     connectors_module.DEFAULT_PROBE.clear()
     seed_template(engine, "_sample_b", ORG_B)
 

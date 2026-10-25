@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test, type Page } from '@playwright/test';
-import { apiAs, approveFromConversation, loginAs, openConnections, startConversation } from './support/workspace';
+import type { Page } from '@playwright/test';
+import { expect, money, t, test, tKey, tPattern } from './support/journey';
+import { apiAs, approveFromConversation, loginAs, openConnections, startConversation, toasts } from './support/workspace';
 
 /**
  * Spec 132 (north star AP-2, AP-3, AP-11; hành trình J2; luật B3) trên server Meta chế độ fake (Graph giả, OAuth giả,
@@ -15,20 +16,19 @@ import { apiAs, approveFromConversation, loginAs, openConnections, startConversa
 const ADMIN = 'user-b-admin';
 const REQUESTER = 'user-b-desk-head';
 const RESEARCHER = 'Tra cứu sổ tay dịch vụ';
+/** Tên connector lấy từ danh mục connector của deployment (dữ liệu, không dịch). */
 const PAGES = 'Facebook Page và Instagram';
 const ADS = 'Quảng cáo Meta';
-/** Thông báo đẩy (toast) ở góc trên: vùng live "Thông báo trạng thái". */
-const toasts = (page: Page) => page.getByRole('region', { name: 'Thông báo trạng thái' });
 
 /** Từ tab Khám phá hoặc Của org: mở chi tiết connector, bấm Kết nối (hoặc Thêm tài khoản), qua cảnh báo, chọn danh
- * tính trên màn đồng ý giả của connector kit rồi chờ quay về Cài đặt › Kết nối. */
+ * tính trên màn đồng ý giả của connector kit (trang của server, chỉ tiếng Việt) rồi chờ quay về Cài đặt › Kết nối. */
 async function signIn(page: Page, identity: string): Promise<void> {
   const warning = page.getByRole('dialog');
-  await expect(warning.getByRole('note')).toContainText('tài khoản riêng cho agent');
-  await warning.getByRole('button', { name: 'Tiếp tục đăng nhập' }).click();
+  await expect(warning.getByRole('note')).toContainText(t('Nên dùng một tài khoản riêng cho agent (ví dụ tài khoản Google hoặc trang dành riêng cho agent). Agent thấy toàn bộ những gì tài khoản này thấy, và mọi người dùng được agent có tool này đều thấy như vậy. Chỉ share cho tài khoản đó tài liệu dành cho agent.'));
+  await warning.getByRole('button', { name: t('Tiếp tục đăng nhập') }).click();
   await page.getByRole('link', { name: `Cho phép bằng ${identity}`, exact: true }).click();
   await page.waitForURL(/127\.0\.0\.1:\d+\/settings\/connectors/);
-  await expect(toasts(page).getByText('Đã kết nối tài khoản.')).toBeVisible();
+  await expect(toasts(page).getByText(t('Đã kết nối tài khoản.'))).toBeVisible();
 }
 
 test.describe.serial('connector Meta', () => {
@@ -37,18 +37,18 @@ test.describe.serial('connector Meta', () => {
   }, async ({ page }) => {
     await loginAs(page, ADMIN);
     await openConnections(page);
-    await page.getByRole('tab', { name: 'Khám phá' }).click();
+    await page.getByRole('tab', { name: t('Khám phá') }).click();
     const pagesTile = page.getByRole('region', { name: PAGES });
     const details = page.getByRole('dialog', { name: PAGES, exact: true });
-    await pagesTile.getByRole('button', { name: `Xem chi tiết ${PAGES}` }).click();
-    await expect(details).toContainText('Chưa kết nối tài khoản');
-    await details.getByRole('button', { name: 'Kết nối', exact: true }).click();
+    await pagesTile.getByRole('button', { name: t('Xem chi tiết {{name}}', { name: PAGES }) }).click();
+    await expect(details).toContainText(t('Chưa kết nối tài khoản'));
+    await details.getByRole('button', { name: tKey('connections.connect'), exact: true }).click();
     await signIn(page, 'Hoa Mai Shop');
 
     // Chọn tool: chỉ tool của họ Page/Instagram (tool quảng cáo cùng server không lọt vào mục này), tool đọc chọn sẵn,
     // tool ghi nằm trong nhóm "Cho phép thay đổi", không chọn sẵn, luôn chờ người duyệt (human_approval của mục).
     const picker = page.getByRole('dialog');
-    await expect(picker).toContainText('Đã kết nối với Hoa Mai Shop');
+    await expect(picker).toContainText(t('Đã kết nối với {{email}}', { email: 'Hoa Mai Shop' }));
     for (const tool of ['facebook_list_pages', 'facebook_list_posts', 'instagram_list_media', 'meta_pages_list_accounts']) {
       await expect(picker.getByRole('checkbox', { name: tool, exact: true })).toBeChecked();
     }
@@ -58,68 +58,68 @@ test.describe.serial('connector Meta', () => {
       await expect(box).not.toBeChecked();
     }
     await expect(picker.getByRole('checkbox', { name: 'meta_ads_create_campaign', exact: true })).toHaveCount(0);
-    await expect(picker.getByText('luôn chờ người duyệt').first()).toBeVisible();
-    await expect(picker.getByText('bộ duyệt tự động')).toHaveCount(0);
+    await expect(picker.getByText(t('luôn chờ người duyệt')).first()).toBeVisible();
+    await expect(picker.getByText(t('bộ duyệt tự động'))).toHaveCount(0);
     await picker.getByRole('checkbox', { name: 'facebook_publish_post', exact: true }).check();
     await page.screenshot({ path: test.info().outputPath('01-pages-tools.png'), fullPage: true });
-    await picker.getByRole('button', { name: 'Xác nhận kết nối' }).click();
-    await expect(toasts(page).getByText('Đã lưu Template version')).toBeVisible();
+    await picker.getByRole('button', { name: t('Xác nhận kết nối') }).click();
+    await expect(toasts(page).getByText(tPattern('Đã lưu Template version {{version}}.'))).toBeVisible();
 
     // Chi tiết ở tab Của org: tài khoản có nhãn là tên doanh nghiệp, mặc định, khỏe, không hết hạn; tài sản mở tại chỗ.
-    await page.getByRole('tab', { name: 'Của org' }).click();
-    await pagesTile.getByRole('button', { name: `Xem chi tiết ${PAGES}` }).click();
-    const accounts = details.getByRole('list', { name: `Tài khoản đã kết nối của ${PAGES}` });
+    await page.getByRole('tab', { name: t('Của org') }).click();
+    await pagesTile.getByRole('button', { name: t('Xem chi tiết {{name}}', { name: PAGES }) }).click();
+    const accounts = details.getByRole('list', { name: t('Tài khoản đã kết nối của {{name}}', { name: PAGES }) });
     const shop = accounts.getByRole('listitem', { name: 'Hoa Mai Shop', exact: true });
     // Một tài khoản: không có huy hiệu Mặc định (chỉ hiện khi có từ hai tài khoản).
-    await expect(shop).toContainText('Đã kết nối');
+    await expect(shop).toContainText(t('Đã kết nối'));
     await expect(accounts.getByRole('listitem', { name: 'Trần Minh Anh', exact: true })).toHaveCount(0);
-    await shop.getByRole('button', { name: 'Xem 2 tài sản' }).click();
-    const assets = shop.getByRole('list', { name: 'Tài sản của Hoa Mai Shop' });
+    await shop.getByRole('button', { name: t('Xem {{count}} tài sản', { count: 2 }) }).click();
+    const assets = shop.getByRole('list', { name: t('Tài sản của {{label}}', { label: 'Hoa Mai Shop' }) });
     await expect(assets.getByRole('listitem')).toHaveCount(2);
-    await expect(assets).toContainText('Page Facebook');
-    await expect(assets).toContainText('Instagram');
+    await expect(assets).toContainText(t('Page Facebook'));
+    await expect(assets).toContainText(t('Instagram'));
     await expect(assets).toContainText('hoamai.shop');
     await page.screenshot({ path: test.info().outputPath('02-pages-account-assets.png'), fullPage: true });
 
     // AP-3: thêm tài khoản thứ hai (token người dùng của chủ shop) rồi đặt làm mặc định.
-    await details.getByRole('button', { name: 'Thêm tài khoản' }).click();
+    await details.getByRole('button', { name: t('Thêm tài khoản') }).click();
     await signIn(page, 'Trần Minh Anh');
-    await page.getByRole('tab', { name: 'Của org' }).click();
-    if (!(await details.isVisible())) await pagesTile.getByRole('button', { name: `Xem chi tiết ${PAGES}` }).click();
+    await page.getByRole('tab', { name: t('Của org') }).click();
+    if (!(await details.isVisible())) await pagesTile.getByRole('button', { name: t('Xem chi tiết {{name}}', { name: PAGES }) }).click();
     const owner = accounts.getByRole('listitem', { name: 'Trần Minh Anh', exact: true });
     await expect(owner).toBeVisible();
     await expect(shop).toBeVisible();
-    await details.getByRole('button', { name: 'Đặt Trần Minh Anh làm tài khoản mặc định' }).click();
-    await expect(toasts(page).getByText('Đã đặt Trần Minh Anh làm tài khoản mặc định.')).toBeVisible();
-    await expect(owner).toContainText('Mặc định');
-    await expect(shop.getByRole('button', { name: 'Đặt Hoa Mai Shop làm tài khoản mặc định' })).toBeVisible();
+    await details.getByRole('button', { name: t('Đặt {{label}} làm tài khoản mặc định', { label: 'Trần Minh Anh' }) }).click();
+    await expect(toasts(page).getByText(t('Đã đặt {{label}} làm tài khoản mặc định.', { label: 'Trần Minh Anh' }))).toBeVisible();
+    await expect(owner).toContainText(t('Mặc định'));
+    await expect(shop.getByRole('button', { name: t('Đặt {{label}} làm tài khoản mặc định', { label: 'Hoa Mai Shop' }) })).toBeVisible();
     await page.screenshot({ path: test.info().outputPath('03-pages-two-accounts.png'), fullPage: true });
-    await details.getByRole('button', { name: 'Đóng' }).first().click();
+    await details.getByRole('button', { name: t('Đóng') }).first().click();
 
     // Quảng cáo Meta: kết nối riêng (tài khoản Page không kết nối quảng cáo); tài sản là tài khoản quảng cáo kèm tiền tệ.
-    await page.getByRole('tab', { name: 'Khám phá' }).click();
+    await page.getByRole('tab', { name: t('Khám phá') }).click();
     const adsTile = page.getByRole('region', { name: ADS });
     const adsDetails = page.getByRole('dialog', { name: ADS, exact: true });
-    await adsTile.getByRole('button', { name: `Xem chi tiết ${ADS}` }).click();
-    await expect(adsDetails).toContainText('Chưa kết nối tài khoản');
-    await adsDetails.getByRole('button', { name: 'Kết nối', exact: true }).click();
+    await adsTile.getByRole('button', { name: t('Xem chi tiết {{name}}', { name: ADS }) }).click();
+    await expect(adsDetails).toContainText(t('Chưa kết nối tài khoản'));
+    await adsDetails.getByRole('button', { name: tKey('connections.connect'), exact: true }).click();
     await signIn(page, 'Trần Minh Anh');
     const adsPicker = page.getByRole('dialog');
-    await expect(adsPicker).toContainText('Đã kết nối với Trần Minh Anh');
+    await expect(adsPicker).toContainText(t('Đã kết nối với {{email}}', { email: 'Trần Minh Anh' }));
     await expect(adsPicker.getByRole('checkbox', { name: 'meta_ads_list_ad_accounts', exact: true })).toBeChecked();
     await expect(adsPicker.getByRole('checkbox', { name: 'facebook_publish_post', exact: true })).toHaveCount(0);
     await adsPicker.getByRole('checkbox', { name: 'meta_ads_create_campaign', exact: true }).check();
-    await adsPicker.getByRole('button', { name: 'Xác nhận kết nối' }).click();
-    await expect(toasts(page).getByText('Đã lưu Template version')).toBeVisible();
-    await page.getByRole('tab', { name: 'Của org' }).click();
-    await adsTile.getByRole('button', { name: `Xem chi tiết ${ADS}` }).click();
-    await adsDetails.getByRole('button', { name: 'Xem 2 tài sản' }).click();
-    const adAccounts = adsDetails.getByRole('list', { name: 'Tài sản của Trần Minh Anh' });
+    await adsPicker.getByRole('button', { name: t('Xác nhận kết nối') }).click();
+    await expect(toasts(page).getByText(tPattern('Đã lưu Template version {{version}}.'))).toBeVisible();
+    await page.getByRole('tab', { name: t('Của org') }).click();
+    await adsTile.getByRole('button', { name: t('Xem chi tiết {{name}}', { name: ADS }) }).click();
+    await adsDetails.getByRole('button', { name: t('Xem {{count}} tài sản', { count: 2 }) }).click();
+    const adAccounts = adsDetails.getByRole('list', { name: t('Tài sản của {{label}}', { label: 'Trần Minh Anh' }) });
     await expect(adAccounts.getByRole('listitem')).toHaveCount(2);
-    await expect(adAccounts).toContainText('Tài khoản quảng cáo');
+    await expect(adAccounts).toContainText(tKey('connections.accounts.assets.kind.ad_account'));
     await expect(adAccounts).toContainText('VND');
     await expect(adAccounts).toContainText('USD');
-    await expect(adAccounts).toContainText('Đang hoạt động');
+    await expect(adAccounts).toContainText(tKey('connections.accounts.assets.status.active'));
     await page.screenshot({ path: test.info().outputPath('04-ads-assets.png'), fullPage: true });
     // Hẹp như điện thoại: danh sách tài sản không tràn ngang.
     await page.setViewportSize({ width: 390, height: 844 });
@@ -154,25 +154,26 @@ test.describe.serial('connector Meta', () => {
 
     const dialog = await approveFromConversation(page);
     await expect(dialog).toContainText('Tạo chiến dịch Thu 2026 (tạm dừng)');
-    const tool = dialog.getByRole('region', { name: 'Gọi tool ghi ra hệ thống ngoài' });
+    const tool = dialog.getByRole('region', { name: t('Gọi tool ghi ra hệ thống ngoài') });
     await expect(tool).toContainText('meta-ads');
     await expect(tool).toContainText('meta_ads_create_campaign');
-    // Bản xem trước của server: ai nhìn thấy, khoản chi theo VND của tài khoản, trần chi và số đã chi.
+    // Bản xem trước của server: ai nhìn thấy, khoản chi theo VND của tài khoản, trần chi và số đã chi. Câu của server
+    // connector (ai nhìn thấy, ghi chú khoản chi) chỉ có tiếng Việt; số tiền định dạng theo ngôn ngữ giao diện.
     await expect(tool.getByTestId('tool-preview-visibility')).toContainText('chưa chạy và chưa chi tiền');
-    const spend = tool.getByRole('group', { name: 'Khoản chi nếu duyệt' });
+    const spend = tool.getByRole('group', { name: t('Khoản chi nếu duyệt') });
     await expect(spend).toContainText('act_1001');
-    await expect(spend).toContainText(/200\.000\s₫ mỗi ngày/);
-    await expect(spend).toContainText(/Tối đa khoảng 6\.080\.000\s₫ mỗi tháng/);
-    await expect(spend).toContainText(/Trần chi của tài khoản: 50\.000\.000\s₫/);
+    await expect(spend).toContainText(tPattern('{{amount}} mỗi ngày', { amount: money(200_000, 'VND') }));
+    await expect(spend).toContainText(tPattern('Tối đa khoảng {{amount}} mỗi tháng', { amount: money(6_080_000, 'VND') }));
+    await expect(spend).toContainText(tPattern('Trần chi của tài khoản: {{amount}}', { amount: money(50_000_000, 'VND') }));
     await expect(spend).toContainText('Không chi cho tới khi chiến dịch được bật');
     await page.screenshot({ path: test.info().outputPath('06-campaign-approval.png'), fullPage: true });
 
-    await dialog.getByRole('radio', { name: /^Duyệt/ }).check();
-    await dialog.getByRole('button', { name: 'Duyệt và cho chạy' }).click();
-    await expect(dialog.getByText('Tool đã chạy xong', { exact: true })).toBeVisible();
+    await dialog.getByRole('radio', { name: new RegExp(`^${tKey('approval.choice.approve.label')}`) }).check();
+    await dialog.getByRole('button', { name: t('Duyệt và cho chạy') }).click();
+    await expect(dialog.getByText(t('Tool đã chạy xong'), { exact: true })).toBeVisible();
     await page.screenshot({ path: test.info().outputPath('07-campaign-approved.png'), fullPage: true });
-    await dialog.getByRole('button', { name: 'Đóng' }).first().click();
-    await expect(page.getByRole('article', { name: `Tin nhắn từ ${RESEARCHER}` })
+    await dialog.getByRole('button', { name: t('Đóng') }).first().click();
+    await expect(page.getByRole('article', { name: t('Tin nhắn từ {{name}}', { name: RESEARCHER }) })
       .filter({ hasText: 'Đã tạo chiến dịch Thu 2026 ở trạng thái tạm dừng' })).toBeVisible();
 
     // Audit `tool_call`: bản xem trước cho thẻ duyệt (`preview_ok`) và đúng một lần ghi (allow/ok) sau khi duyệt.

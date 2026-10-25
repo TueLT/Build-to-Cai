@@ -17,6 +17,7 @@ from api.auth import router as auth_router
 from api.bundles import config_router as bundle_config_router
 from api.bundles import spaces_router as bundle_spaces_router
 from api.computer import router as computer_router
+from api.computer_devices import router as computer_devices_router
 from api.library import router as library_router
 from api.connector_consents import router as connector_consents_router
 from api.connectors import router as connectors_router
@@ -90,6 +91,7 @@ def build_app() -> FastAPI:
     app.include_router(connector_consents_router)  # Spec 164: trước router connector, đường dẫn /my/consents cố định
     app.include_router(connectors_router)
     app.include_router(computer_router)
+    app.include_router(computer_devices_router)
     app.include_router(corpora_router)
     # Spec 165 §3: webhook công khai của routine (xác thực bằng khóa riêng của routine, không phiên đăng nhập).
     app.include_router(hooks_router)

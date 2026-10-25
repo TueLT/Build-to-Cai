@@ -127,6 +127,8 @@ class MemberAdminServices:
             conn.execute(update(user_sessions).where(
                 user_sessions.c.org_id == org, user_sessions.c.principal_id == member_id,
                 user_sessions.c.revoked_at.is_(None)).values(revoked_at=func.now()))
+        # Spec 173 §2: máy đã ghép của người rời org bị thu hồi ngay (helper đóng kết nối và xoá hồ sơ local).
+        revoke_member_devices(self.engine, org, member_id, actor_id=caller)
         return response
 
     # --- Nội bộ ---
@@ -151,6 +153,16 @@ class MemberAdminServices:
 
 
 # --- Helper ---
+
+
+def revoke_member_devices(engine, org: str, member_id: str, *, actor_id: str) -> None:
+    from computer.devices import ComputerDevices
+    from task_services.computer_devices import kick_device
+
+    devices = ComputerDevices(engine)
+    for device in devices.devices(org, principal_id=member_id):
+        if devices.revoke(org, device.device_id, actor_id=actor_id, reason="member_removed"):
+            kick_device(device.device_id)
 
 
 def load_people_state(conn, org: str, version: int) -> tuple[Template, dict[str, Person], dict[str, str]]:

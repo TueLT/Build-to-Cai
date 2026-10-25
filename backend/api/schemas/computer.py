@@ -58,6 +58,8 @@ class ComputerSessionView(ContractModel):
     ended_at: UtcDatetime | None = None
     end_reason: str | None = None
     waiting_for_user: bool
+    # Phiên trên máy của chính người dùng (Spec 173); None = máy cloud.
+    device_id: OpaqueId | None = None
 
 
 class ComputerSessionsView(ContractModel):

@@ -30,6 +30,7 @@ from computer.executor import (
     ComputerFiles,
     ComputerOutcome,
 )
+from computer.devices import ComputerDevices
 from computer.members import validate_args
 from computer.service import IMAGE_REF_PREFIX, SessionKey
 from domain.sources import computer_source_id
@@ -109,8 +110,15 @@ class ComputerToolPort:
 
     def _run_row(self, scope_ref: str):
         with self._engine.connect() as conn:
-            return conn.execute(select(runs.c.org_id, runs.c.initiator_id)
+            return conn.execute(select(runs.c.org_id, runs.c.initiator_id, runs.c.conversation_id)
                                 .where(runs.c.execution_scope_ref == scope_ref)).first()
+
+    def _device(self, row, kind: str) -> str | None:
+        """Máy của chính người dùng mà họ chọn cho hội thoại của run (Spec 173 §5); chỉ phiên trình duyệt."""
+        if kind != "browser" or not row.conversation_id:
+            return None
+        device = ComputerDevices(self._engine).conversation_device(row.org_id, row.conversation_id, row.initiator_id)
+        return device.device_id if device is not None else None
 
     def run(self, request: ToolRequestOutcome, *, run_id: str, agent_id: str, scope_ref: str, call_id: str,
             approval: dict[str, Any] | None = None) -> ToolCallResult | ComputerGate:
@@ -129,7 +137,7 @@ class ComputerToolPort:
             approval = None  # proposal của lời gọi khác: chạy như lời gọi mới (executor xin duyệt lại nếu cần)
         kind = "browser" if tool == "browser" else "desktop"
         call = ComputerCall(tool=tool, member=member, args=args, call_id=call_id, run_id=run_id,
-                            key=SessionKey(row.org_id, agent_id, row.initiator_id, kind),
+                            key=SessionKey(row.org_id, agent_id, row.initiator_id, kind, self._device(row, kind)),
                             provider_checks=list(request.computer_query.provider_checks))
         executor = ComputerExecutor(self.sessions, files=_RunFiles(self._files, scope_ref=scope_ref))
         outcome = executor.run(call, approval=approval)
@@ -158,7 +166,7 @@ class ComputerToolPort:
         kind = str(approval.get("kind") or "action")
         if kind == "sign_in":
             description = platform_message("step.computer_sign_in", site=approval.get("domain") or approval.get("url")
-                                           or "trang đang mở")
+                                           or platform_message("step.computer_open_page"))
             reason = approval.get("reason_detail") or platform_message("step.computer_reason.sign_in")
         elif kind == "handoff":
             description = platform_message("step.computer_handoff", reason=approval.get("reason_detail") or "")

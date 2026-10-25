@@ -719,14 +719,15 @@ def sealer_from_env() -> StateSealer:
 
 def check_runtime(*, fake: bool) -> None:
     """Chặn cấu hình chỉ dành cho máy dev khi `CAI_ENV=production`: chế độ fake, kho token file/bộ nhớ (mất khi task
-    ECS thay), khóa state riêng từng process (state ký ở replica này không mở được ở replica khác)."""
+    ECS thay), khóa state riêng từng process (state ký ở replica này không mở được ở replica khác). Kho token production:
+    `aws` (Secrets Manager) hoặc `postgres` (database của connector, deployment không có AWS)."""
     if os.environ.get(ENVIRONMENT_ENV, "").strip() != "production":
         return
     problems = []
     if fake:
         problems.append("chế độ fake")
-    if os.environ.get(VAULT_ENV, "file").strip().lower() != "aws":
-        problems.append(f"{VAULT_ENV} phải là aws")
+    if os.environ.get(VAULT_ENV, "file").strip().lower() not in {"aws", "postgres"}:
+        problems.append(f"{VAULT_ENV} phải là aws hoặc postgres")
     if not os.environ.get(STATE_KEY_ENV, "").strip():
         problems.append(f"thiếu {STATE_KEY_ENV}")
     if problems:

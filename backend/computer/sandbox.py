@@ -67,6 +67,9 @@ def find_chromium() -> str:
         path = shutil.which(name)
         if path:
             return path
+    for candidate in _installed_browsers():  # máy của chính người dùng (helper, Spec 173 §4): Chrome/Edge đã cài
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
     roots = [os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ""), "/opt/pw-browsers",
              os.path.expanduser("~/.cache/ms-playwright")]
     for root in filter(None, roots):
@@ -80,6 +83,17 @@ def find_chromium() -> str:
                 if os.access(candidate, os.X_OK):
                     return candidate
     raise SandboxUnavailable("Không tìm thấy Chromium; đặt CAI_COMPUTER_CHROMIUM")
+
+
+def _installed_browsers() -> list[str]:
+    if os.name == "nt":
+        roots = [os.environ.get(name, "") for name in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA")]
+        relative = (r"Google\Chrome\Application\chrome.exe", r"Chromium\Application\chrome.exe",
+                    r"Microsoft\Edge\Application\msedge.exe")
+        return [os.path.join(root, rel) for root in filter(None, roots) for rel in relative]
+    apps = ("Google Chrome.app/Contents/MacOS/Google Chrome", "Chromium.app/Contents/MacOS/Chromium",
+            "Microsoft Edge.app/Contents/MacOS/Microsoft Edge")
+    return [os.path.join(root, app) for root in ("/Applications", os.path.expanduser("~/Applications")) for app in apps]
 
 
 @functools.lru_cache(maxsize=1)

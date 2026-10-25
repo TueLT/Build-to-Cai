@@ -51,7 +51,7 @@ export function describeAction(t: Translate, member: string, args: Record<string
 const REASONS = new Set(['form_submit', 'verb', 'submit_detected', 'enter_submit', 'enter_composer', 'dialog_confirm',
   'domain_ask', 'file_upload', 'safety_check', 'provider_safety_check', 'password_field', 'payment_field',
   'one_time_code_field', 'captcha', 'agent_request', 'invalid_host', 'private_network', 'deployment_deny', 'org_deny',
-  'not_in_allowlist', 'navigation_blocked']);
+  'not_in_allowlist', 'navigation_blocked', 'device_site']);
 
 export function reasonLabel(t: Translate, reason: string | null | undefined, detail = ''): string {
   if (reason && REASONS.has(reason)) return t(`computer.reason.${reason}`);

@@ -1,0 +1,739 @@
+{
+  "source": "hình dạng theo tài liệu chính thức của Google (OAuth 2.0 cho web server và thu hồi: https://developers.google.com/identity/protocols/oauth2/web-server; Google Ads API REST: https://developers.google.com/google-ads/api/rest/overview, https://developers.google.com/google-ads/api/docs/rest/requests, https://developers.google.com/google-ads/api/docs/best-practices/understand-api-errors, https://developers.google.com/google-ads/api/docs/mutating/overview; GA4: https://developers.google.com/analytics/devguides/config/admin/v1/rest/v1beta/accountSummaries/list, https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport; YouTube: https://developers.google.com/youtube/v3/docs/channels/list, https://developers.google.com/youtube/v3/guides/using_resumable_upload_protocol, https://developers.google.com/youtube/v3/docs/errors; Search Console: https://developers.google.com/webmaster-tools/v1/searchanalytics/query, https://developers.google.com/webmaster-tools/v1/sites/list); giá trị tổng hợp. Round 2 thay bằng response thật đã lọc secret (RecordingTransport).",
+  "interactions": [
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://oauth2.googleapis.com/token",
+        "form": {
+          "grant_type": "authorization_code",
+          "code": "<redacted>",
+          "client_id": "contract-client.apps.googleusercontent.com",
+          "client_secret": "<redacted>",
+          "redirect_uri": "http://127.0.0.1:8772/oauth/google-marketing/callback",
+          "code_verifier": "<redacted>"
+        }
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "access_token": "ya29.contract-ads-0001",
+          "expires_in": 3599,
+          "refresh_token": "1//contract-ads-refresh-0001",
+          "scope": "https://www.googleapis.com/auth/adwords openid https://www.googleapis.com/auth/userinfo.email",
+          "token_type": "Bearer",
+          "id_token": "eyJhbGciOiAiUlMyNTYiLCAia2lkIjogImNvbnRyYWN0LWtleSIsICJ0eXAiOiAiSldUIn0.eyJpc3MiOiAiaHR0cHM6Ly9hY2NvdW50cy5nb29nbGUuY29tIiwgImF1ZCI6ICJjb250cmFjdC1jbGllbnQuYXBwcy5nb29nbGV1c2VyY29udGVudC5jb20iLCAic3ViIjogIjExMDE2OTQ4NDQ3NDM4NjI3NjMzNCIsICJlbWFpbCI6ICJsYW5AaG9hbWFpLmV4YW1wbGUiLCAiZW1haWxfdmVyaWZpZWQiOiB0cnVlLCAiaWF0IjogMTc5MjU0MDgwMCwgImV4cCI6IDE3OTI1NDQ0MDB9.c2lnbmF0dXJl"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://googleads.googleapis.com/v26/customers:listAccessibleCustomers"
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "resourceNames": [
+            "customers/1234567890"
+          ]
+        }
+      },
+      "repeat": true
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://googleads.googleapis.com/v26/customers/1234567890/googleAds:search",
+        "json": {
+          "query": "SELECT customer.id, customer.descriptive_name, customer.currency_code, customer.time_zone, customer.manager, customer.test_account, customer.status FROM customer LIMIT 1"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "request-id": "Hn3xUu1mS2ca1yyF9d3Q0w"
+        },
+        "json": {
+          "results": [
+            {
+              "customer": {
+                "resourceName": "customers/1234567890",
+                "id": "1234567890",
+                "descriptiveName": "Hoa Mai Ads",
+                "currencyCode": "VND",
+                "timeZone": "Asia/Ho_Chi_Minh",
+                "manager": false,
+                "testAccount": false,
+                "status": "ENABLED"
+              }
+            }
+          ],
+          "fieldMask": "customer.id,customer.descriptiveName,customer.currencyCode,customer.timeZone,customer.manager,customer.testAccount,customer.status",
+          "requestId": "Hn3xUu1mS2ca1yyF9d3Q0w"
+        }
+      },
+      "repeat": true
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://googleads.googleapis.com/v26/customers/1234567890/googleAds:search",
+        "json": {
+          "query": "SELECT geo_target_constant.resource_name, geo_target_constant.country_code, geo_target_constant.target_type, geo_target_constant.status FROM geo_target_constant WHERE geo_target_constant.country_code IN ('VN') AND geo_target_constant.target_type = 'Country'"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "request-id": "Hn3xUu1mS2ca1yyF9d3Q0w"
+        },
+        "json": {
+          "results": [
+            {
+              "geoTargetConstant": {
+                "resourceName": "geoTargetConstants/2704",
+                "status": "ENABLED",
+                "countryCode": "VN",
+                "targetType": "Country"
+              }
+            }
+          ],
+          "fieldMask": "geoTargetConstant.resourceName,geoTargetConstant.countryCode,geoTargetConstant.targetType,geoTargetConstant.status",
+          "requestId": "Hn3xUu1mS2ca1yyF9d3Q0w"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://googleads.googleapis.com/v26/customers/1234567890/googleAds:search",
+        "json": {
+          "query": "SELECT language_constant.resource_name, language_constant.code FROM language_constant WHERE language_constant.code IN ('vi')"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "request-id": "Hn3xUu1mS2ca1yyF9d3Q0w"
+        },
+        "json": {
+          "results": [
+            {
+              "languageConstant": {
+                "resourceName": "languageConstants/1040",
+                "code": "vi"
+              }
+            }
+          ],
+          "fieldMask": "languageConstant.resourceName,languageConstant.code",
+          "requestId": "Hn3xUu1mS2ca1yyF9d3Q0w"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://googleads.googleapis.com/v26/customers/1234567890/googleAds:mutate",
+        "json": {
+          "mutateOperations": [
+            {
+              "campaignBudgetOperation": {
+                "create": {
+                  "resourceName": "customers/1234567890/campaignBudgets/-1",
+                  "amountMicros": "300000000000",
+                  "deliveryMethod": "STANDARD",
+                  "explicitlyShared": false
+                }
+              }
+            },
+            {
+              "campaignOperation": {
+                "create": {
+                  "resourceName": "customers/1234567890/campaigns/-2",
+                  "status": "PAUSED",
+                  "advertisingChannelType": "SEARCH",
+                  "campaignBudget": "customers/1234567890/campaignBudgets/-1",
+                  "targetSpend": {}
+                }
+              }
+            },
+            {
+              "campaignCriterionOperation": {
+                "create": {
+                  "campaign": "customers/1234567890/campaigns/-2",
+                  "location": {
+                    "geoTargetConstant": "geoTargetConstants/2704"
+                  }
+                }
+              }
+            },
+            {
+              "campaignCriterionOperation": {
+                "create": {
+                  "campaign": "customers/1234567890/campaigns/-2",
+                  "language": {
+                    "languageConstant": "languageConstants/1040"
+                  }
+                }
+              }
+            },
+            {
+              "adGroupOperation": {
+                "create": {
+                  "resourceName": "customers/1234567890/adGroups/-3",
+                  "campaign": "customers/1234567890/campaigns/-2",
+                  "type": "SEARCH_STANDARD"
+                }
+              }
+            },
+            {
+              "adGroupCriterionOperation": {
+                "create": {
+                  "adGroup": "customers/1234567890/adGroups/-3",
+                  "keyword": {
+                    "text": "hoa tết",
+                    "matchType": "PHRASE"
+                  }
+                }
+              }
+            },
+            {
+              "adGroupCriterionOperation": {
+                "create": {
+                  "adGroup": "customers/1234567890/adGroups/-3",
+                  "keyword": {
+                    "text": "đặt hoa online",
+                    "matchType": "PHRASE"
+                  }
+                }
+              }
+            },
+            {
+              "adGroupAdOperation": {
+                "create": {
+                  "adGroup": "customers/1234567890/adGroups/-3",
+                  "ad": {
+                    "finalUrls": [
+                      "https://hoamai.vn/hoa-tet"
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "mutateOperationResponses": [
+            {
+              "campaignBudgetResult": {
+                "resourceName": "customers/1234567890/campaignBudgets/13000000001"
+              }
+            },
+            {
+              "campaignResult": {
+                "resourceName": "customers/1234567890/campaigns/21000000001"
+              }
+            },
+            {
+              "campaignCriterionResult": {
+                "resourceName": "customers/1234567890/campaignCriteria/21000000001~2704"
+              }
+            },
+            {
+              "campaignCriterionResult": {
+                "resourceName": "customers/1234567890/campaignCriteria/21000000001~1040"
+              }
+            },
+            {
+              "adGroupResult": {
+                "resourceName": "customers/1234567890/adGroups/14000000001"
+              }
+            },
+            {
+              "adGroupCriterionResult": {
+                "resourceName": "customers/1234567890/adGroupCriteria/14000000001~300000000001"
+              }
+            },
+            {
+              "adGroupCriterionResult": {
+                "resourceName": "customers/1234567890/adGroupCriteria/14000000001~300000000002"
+              }
+            },
+            {
+              "adGroupAdResult": {
+                "resourceName": "customers/1234567890/adGroupAds/14000000001~700000000001"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://googleads.googleapis.com/v26/customers/1234567890/googleAds:search",
+        "json": {
+          "query": "SELECT foo.bar FROM campaign"
+        }
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "request-id": "q0Hn2mFv7ePa0x1Rk2rS3w"
+        },
+        "json": {
+          "error": {
+            "code": 400,
+            "message": "Request contains an invalid argument.",
+            "status": "INVALID_ARGUMENT",
+            "details": [
+              {
+                "@type": "type.googleapis.com/google.ads.googleads.v26.errors.GoogleAdsFailure",
+                "errors": [
+                  {
+                    "errorCode": {
+                      "queryError": "UNRECOGNIZED_FIELD"
+                    },
+                    "message": "Unrecognized field in the query: 'foo.bar'."
+                  }
+                ],
+                "requestId": "q0Hn2mFv7ePa0x1Rk2rS3w"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://oauth2.googleapis.com/token",
+        "form": {
+          "grant_type": "authorization_code",
+          "code": "<redacted>",
+          "client_id": "contract-client.apps.googleusercontent.com",
+          "client_secret": "<redacted>",
+          "redirect_uri": "http://127.0.0.1:8772/oauth/google-marketing/callback",
+          "code_verifier": "<redacted>"
+        }
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "access_token": "ya29.contract-ga-0001",
+          "expires_in": 3599,
+          "refresh_token": "1//contract-ga-refresh-0001",
+          "scope": "https://www.googleapis.com/auth/analytics.readonly openid https://www.googleapis.com/auth/userinfo.email",
+          "token_type": "Bearer",
+          "id_token": "eyJhbGciOiAiUlMyNTYiLCAia2lkIjogImNvbnRyYWN0LWtleSIsICJ0eXAiOiAiSldUIn0.eyJpc3MiOiAiaHR0cHM6Ly9hY2NvdW50cy5nb29nbGUuY29tIiwgImF1ZCI6ICJjb250cmFjdC1jbGllbnQuYXBwcy5nb29nbGV1c2VyY29udGVudC5jb20iLCAic3ViIjogIjExMDE2OTQ4NDQ3NDM4NjI3NjMzNCIsICJlbWFpbCI6ICJsYW5AaG9hbWFpLmV4YW1wbGUiLCAiZW1haWxfdmVyaWZpZWQiOiB0cnVlLCAiaWF0IjogMTc5MjU0MDgwMCwgImV4cCI6IDE3OTI1NDQ0MDB9.c2lnbmF0dXJl"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://analyticsadmin.googleapis.com/v1beta/accountSummaries",
+        "query": {
+          "pageSize": "200"
+        }
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "accountSummaries": [
+            {
+              "name": "accountSummaries/212345678",
+              "account": "accounts/212345678",
+              "displayName": "Hoa Mai Shop",
+              "propertySummaries": [
+                {
+                  "property": "properties/312345678",
+                  "displayName": "hoamai.vn",
+                  "propertyType": "PROPERTY_TYPE_ORDINARY",
+                  "parent": "accounts/212345678"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "repeat": true
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://analyticsdata.googleapis.com/v1beta/properties/312345678:runReport",
+        "json": {
+          "dateRanges": [
+            {
+              "startDate": "7daysAgo",
+              "endDate": "yesterday"
+            }
+          ],
+          "dimensions": [
+            {
+              "name": "sessionDefaultChannelGroup"
+            }
+          ],
+          "metrics": [
+            {
+              "name": "sessions"
+            },
+            {
+              "name": "conversions"
+            }
+          ],
+          "returnPropertyQuota": true
+        }
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "dimensionHeaders": [
+            {
+              "name": "sessionDefaultChannelGroup"
+            }
+          ],
+          "metricHeaders": [
+            {
+              "name": "sessions",
+              "type": "TYPE_INTEGER"
+            },
+            {
+              "name": "conversions",
+              "type": "TYPE_FLOAT"
+            }
+          ],
+          "rows": [
+            {
+              "dimensionValues": [
+                {
+                  "value": "Organic Search"
+                }
+              ],
+              "metricValues": [
+                {
+                  "value": "1540"
+                },
+                {
+                  "value": "37"
+                }
+              ]
+            },
+            {
+              "dimensionValues": [
+                {
+                  "value": "Paid Search"
+                }
+              ],
+              "metricValues": [
+                {
+                  "value": "820"
+                },
+                {
+                  "value": "41"
+                }
+              ]
+            }
+          ],
+          "rowCount": 2,
+          "metadata": {
+            "currencyCode": "VND",
+            "timeZone": "Asia/Ho_Chi_Minh"
+          },
+          "propertyQuota": {
+            "tokensPerDay": {
+              "consumed": 5,
+              "remaining": 199995
+            },
+            "tokensPerHour": {
+              "consumed": 5,
+              "remaining": 39995
+            },
+            "concurrentRequests": {
+              "consumed": 0,
+              "remaining": 10
+            },
+            "serverErrorsPerProjectPerHour": {
+              "consumed": 0,
+              "remaining": 10
+            },
+            "potentiallyThresholdedRequestsPerHour": {
+              "consumed": 0,
+              "remaining": 120
+            },
+            "tokensPerProjectPerHour": {
+              "consumed": 5,
+              "remaining": 13995
+            }
+          },
+          "kind": "analyticsData#runReport"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://oauth2.googleapis.com/token",
+        "form": {
+          "grant_type": "authorization_code",
+          "code": "<redacted>",
+          "client_id": "contract-client.apps.googleusercontent.com",
+          "client_secret": "<redacted>",
+          "redirect_uri": "http://127.0.0.1:8772/oauth/google-marketing/callback",
+          "code_verifier": "<redacted>"
+        }
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "access_token": "ya29.contract-yt-0001",
+          "expires_in": 3599,
+          "refresh_token": "1//contract-yt-refresh-0001",
+          "scope": "https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/youtube.upload openid https://www.googleapis.com/auth/userinfo.email",
+          "token_type": "Bearer",
+          "id_token": "eyJhbGciOiAiUlMyNTYiLCAia2lkIjogImNvbnRyYWN0LWtleSIsICJ0eXAiOiAiSldUIn0.eyJpc3MiOiAiaHR0cHM6Ly9hY2NvdW50cy5nb29nbGUuY29tIiwgImF1ZCI6ICJjb250cmFjdC1jbGllbnQuYXBwcy5nb29nbGV1c2VyY29udGVudC5jb20iLCAic3ViIjogIjExMDE2OTQ4NDQ3NDM4NjI3NjMzNCIsICJlbWFpbCI6ICJsYW5AaG9hbWFpLmV4YW1wbGUiLCAiZW1haWxfdmVyaWZpZWQiOiB0cnVlLCAiaWF0IjogMTc5MjU0MDgwMCwgImV4cCI6IDE3OTI1NDQ0MDB9.c2lnbmF0dXJl"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://www.googleapis.com/youtube/v3/channels",
+        "query": {
+          "part": "snippet,statistics,contentDetails",
+          "mine": "true"
+        }
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "kind": "youtube#channelListResponse",
+          "etag": "contract-etag-1",
+          "pageInfo": {
+            "totalResults": 1,
+            "resultsPerPage": 5
+          },
+          "items": [
+            {
+              "kind": "youtube#channel",
+              "etag": "contract-etag-2",
+              "id": "UCq0hoamaiShopContract01",
+              "snippet": {
+                "title": "Hoa Mai Shop",
+                "description": "Hoa tươi giao trong ngày",
+                "customUrl": "@hoamaishop",
+                "publishedAt": "2021-03-04T05:06:07Z"
+              },
+              "contentDetails": {
+                "relatedPlaylists": {
+                  "likes": "",
+                  "uploads": "UUq0hoamaiShopContract01"
+                }
+              },
+              "statistics": {
+                "viewCount": "52000",
+                "subscriberCount": "1840",
+                "hiddenSubscriberCount": false,
+                "videoCount": "37"
+              }
+            }
+          ]
+        }
+      },
+      "repeat": true
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://www.googleapis.com/upload/youtube/v3/videos",
+        "query": {
+          "uploadType": "resumable",
+          "part": "snippet,status"
+        },
+        "json": {
+          "snippet": {
+            "title": "Cách cắm hoa Tết",
+            "categoryId": "22"
+          },
+          "status": {
+            "privacyStatus": "private",
+            "selfDeclaredMadeForKids": false,
+            "containsSyntheticMedia": false
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "location": "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status&upload_id=contract-upload-0001"
+        },
+        "body": ""
+      }
+    },
+    {
+      "request": {
+        "method": "PUT",
+        "url": "https://www.googleapis.com/upload/youtube/v3/videos",
+        "query": {
+          "upload_id": "contract-upload-0001"
+        }
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "kind": "youtube#video",
+          "etag": "contract-etag-3",
+          "id": "Kq0hoaTet01",
+          "snippet": {
+            "publishedAt": "2026-10-22T03:00:00Z",
+            "channelId": "UCq0hoamaiShopContract01",
+            "title": "Cách cắm hoa Tết",
+            "description": "",
+            "categoryId": "22"
+          },
+          "status": {
+            "uploadStatus": "uploaded",
+            "privacyStatus": "private",
+            "license": "youtube",
+            "embeddable": true,
+            "publicStatsViewable": true,
+            "selfDeclaredMadeForKids": false,
+            "madeForKids": false,
+            "containsSyntheticMedia": false
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://www.googleapis.com/upload/youtube/v3/videos",
+        "query": {
+          "uploadType": "resumable"
+        },
+        "json": {
+          "snippet": {
+            "title": "Video thứ hai"
+          }
+        }
+      },
+      "response": {
+        "status": 403,
+        "json": {
+          "error": {
+            "code": 403,
+            "message": "The request cannot be completed because you have exceeded your <a href=\"/youtube/v3/getting-started#quota\">quota</a>.",
+            "errors": [
+              {
+                "message": "The request cannot be completed because you have exceeded your <a href=\"/youtube/v3/getting-started#quota\">quota</a>.",
+                "domain": "youtube.quota",
+                "reason": "quotaExceeded"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://oauth2.googleapis.com/token",
+        "form": {
+          "grant_type": "authorization_code",
+          "code": "<redacted>",
+          "client_id": "contract-client.apps.googleusercontent.com",
+          "client_secret": "<redacted>",
+          "redirect_uri": "http://127.0.0.1:8772/oauth/google-marketing/callback",
+          "code_verifier": "<redacted>"
+        }
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "access_token": "ya29.contract-sc-0001",
+          "expires_in": 3599,
+          "refresh_token": "1//contract-sc-refresh-0001",
+          "scope": "https://www.googleapis.com/auth/webmasters.readonly openid https://www.googleapis.com/auth/userinfo.email",
+          "token_type": "Bearer",
+          "id_token": "eyJhbGciOiAiUlMyNTYiLCAia2lkIjogImNvbnRyYWN0LWtleSIsICJ0eXAiOiAiSldUIn0.eyJpc3MiOiAiaHR0cHM6Ly9hY2NvdW50cy5nb29nbGUuY29tIiwgImF1ZCI6ICJjb250cmFjdC1jbGllbnQuYXBwcy5nb29nbGV1c2VyY29udGVudC5jb20iLCAic3ViIjogIjExMDE2OTQ4NDQ3NDM4NjI3NjMzNCIsICJlbWFpbCI6ICJsYW5AaG9hbWFpLmV4YW1wbGUiLCAiZW1haWxfdmVyaWZpZWQiOiB0cnVlLCAiaWF0IjogMTc5MjU0MDgwMCwgImV4cCI6IDE3OTI1NDQ0MDB9.c2lnbmF0dXJl"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://www.googleapis.com/webmasters/v3/sites"
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "siteEntry": [
+            {
+              "siteUrl": "sc-domain:hoamai.vn",
+              "permissionLevel": "siteOwner"
+            }
+          ]
+        }
+      },
+      "repeat": true
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://www.googleapis.com/webmasters/v3/sites/sc-domain%3Ahoamai.vn/searchAnalytics/query",
+        "json": {
+          "startDate": "2026-10-01",
+          "endDate": "2026-10-14",
+          "dimensions": [
+            "query"
+          ],
+          "type": "web"
+        }
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "rows": [
+            {
+              "keys": [
+                "hoa tết"
+              ],
+              "clicks": 210,
+              "impressions": 4800,
+              "ctr": 0.04375,
+              "position": 4.6
+            },
+            {
+              "keys": [
+                "hoa tươi quận 1"
+              ],
+              "clicks": 95,
+              "impressions": 1320,
+              "ctr": 0.0719696969,
+              "position": 2.9
+            }
+          ],
+          "responseAggregationType": "byProperty"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://oauth2.googleapis.com/revoke",
+        "form": {
+          "token": "<redacted>"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": ""
+      }
+    }
+  ]
+}

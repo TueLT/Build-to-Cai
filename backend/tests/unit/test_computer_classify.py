@@ -15,7 +15,9 @@ from computer.classify import (
     classify_safety_checks,
     consequential_verb,
 )
+from computer.executor import _describe
 from computer.netpolicy import HostDecision
+from harness.runtime.messages import reading_in
 
 
 def el(**kwargs) -> ElementInfo:
@@ -176,3 +178,18 @@ def test_human_members_and_safety_checks():
 def test_desktop_apps_are_interaction():
     assert classify_desktop_app("type").level == INTERACT
     assert classify_desktop_app("screenshot").level == READ
+
+
+def test_reasons_and_step_text_follow_the_readers_language():
+    """Spec 140 §8e: lý do và bước người duyệt đọc theo ngôn ngữ của requester (lượt worker chạy trong `reading_in`)."""
+    button = el(tag="button", name="Đặt hàng", in_form=True, form_method="", is_default_submit=False)
+    password = el(tag="input", name="Mật khẩu", autocomplete="current-password", editable=True)
+    assert classify_browser("left_click", CLICK, at(button)).detail == "động từ “đặt hàng”"
+    assert _describe("left_click", CLICK, "Đặt hàng") == "bấm “Đặt hàng”"
+    with reading_in("en"):
+        assert classify_browser("left_click", CLICK, at(button)).detail == "the word “đặt hàng”"
+        assert classify_browser("type", {"text": "x"}, at(focused=password)).detail == "password field: the user signs in"
+        assert _describe("left_click", CLICK, "Đặt hàng") == "click “Đặt hàng”"
+        assert _describe("navigate", {"url": "https://shop.example/"}, "") == "open https://shop.example/"
+        assert _describe("type", {"text": "x"}, "") == "type into the selected field"
+        assert _describe("key", {"text": "Enter"}, "Tìm kiếm") == "press Enter in “Tìm kiếm”"

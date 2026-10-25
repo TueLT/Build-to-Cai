@@ -151,6 +151,65 @@ connectors:
     human_approval: true
     timeout_seconds: 60
 
+  - connector_id: google-ads
+    name: Google Ads
+    description: >-
+      Đọc tài khoản Google Ads (kể cả tài khoản con của tài khoản người quản lý), chiến dịch, báo cáo và GAQL chỉ đọc
+      của org (tools/mcp_google_marketing, `npm run mcp:google-marketing`). Tạo chiến dịch tìm kiếm (luôn tạm dừng), bật/tạm dừng và đổi
+      ngân sách ngày chỉ chạy qua effect đã được con người duyệt; thẻ duyệt hiện khoản chi theo tiền tệ của tài khoản.
+    url: http://127.0.0.1:8772/mcp
+    # Token chia sẻ giữa cAI và server (đặt cùng giá trị ở `.env` của cAI và ở server); không commit giá trị.
+    auth_ref: env:CAI_GOOGLE_MARKETING_MCP_SHARED_TOKEN
+    org_oauth: true
+    risk_tier: RX
+    allow_write: true
+    preview_tool: google_ads_preview_write
+    # Spec 134 §1: một server Google marketing, bốn mục; mỗi mục chỉ có tool của họ mình.
+    tool_prefixes: [google_ads_]
+    # Plan B3: tạo chiến dịch, bật/tạm dừng và đổi ngân sách luôn chờ người duyệt.
+    human_approval: true
+    timeout_seconds: 60
+
+  - connector_id: google-analytics
+    name: Google Analytics
+    description: >-
+      Đọc property GA4, báo cáo, số liệu thời gian thực và danh sách dimension/metric của org. Chỉ đọc.
+    url: http://127.0.0.1:8772/mcp
+    auth_ref: env:CAI_GOOGLE_MARKETING_MCP_SHARED_TOKEN
+    org_oauth: true
+    risk_tier: R
+    tool_prefixes: [google_analytics_]
+    timeout_seconds: 60
+
+  - connector_id: youtube
+    name: YouTube
+    description: >-
+      Đọc kênh và video đã tải lên của org. Tải video lên chỉ chạy qua effect đã được con người duyệt; thẻ duyệt hiện
+      kênh, ai xem được, lịch công khai, khai báo nội dung cho trẻ em và nội dung tổng hợp.
+    url: http://127.0.0.1:8772/mcp
+    auth_ref: env:CAI_GOOGLE_MARKETING_MCP_SHARED_TOKEN
+    org_oauth: true
+    risk_tier: RX
+    allow_write: true
+    preview_tool: youtube_preview_write
+    tool_prefixes: [youtube_]
+    # Plan B3: tải video lên kênh luôn chờ người duyệt.
+    human_approval: true
+    # Tải file về rồi đẩy lên YouTube theo đoạn.
+    timeout_seconds: 120
+
+  - connector_id: search-console
+    name: Search Console
+    description: >-
+      Đọc site Search Console, hiệu quả trên Google Tìm kiếm (từ khóa, trang, quốc gia, thiết bị), sitemap và kiểm tra URL
+      của org. Chỉ đọc.
+    url: http://127.0.0.1:8772/mcp
+    auth_ref: env:CAI_GOOGLE_MARKETING_MCP_SHARED_TOKEN
+    org_oauth: true
+    risk_tier: R
+    tool_prefixes: [search_console_]
+    timeout_seconds: 60
+
   - connector_id: fleet-db
     name: DB mock đội xe Green SM
     description: >-

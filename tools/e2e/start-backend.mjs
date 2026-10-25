@@ -11,7 +11,9 @@
 //    Server tìm và đọc web chế độ fake (tools/mcp_web, Spec 124, trang và kết quả tìm tổng hợp, không gọi mạng) ở cổng
 //    CAI_E2E_WEB_MCP_PORT (mặc định 8773) cho mục `web`.
 //    Server TikTok chế độ fake (tools/mcp_tiktok, Spec 133, TikTok giả) ở cổng CAI_E2E_TIKTOK_PORT (mặc định 8771) cho
-//    mục `tiktok-content` và `tiktok-ads`, token chia sẻ riêng.
+//    mục `tiktok-content` và `tiktok-ads`, token chia sẻ riêng. Server Google marketing chế độ fake
+//    (tools/mcp_google_marketing, Spec 134, Google giả) ở cổng CAI_E2E_GOOGLE_MARKETING_PORT (mặc định 8772) cho mục
+//    `google-ads`, `google-analytics`, `youtube`, `search-console`, token chia sẻ riêng.
 //    Google giả cho đăng nhập (tools/e2e/fake_google_signin.py, hành trình J1) ở cổng CAI_E2E_SIGNIN_PORT (mặc định
 //    8768): API đặt CAI_GOOGLE_SIGNIN_FAKE_URL (chỉ nhận khi CAI_ENV=test) nên nút "Đăng nhập bằng Google" chạy đúng
 //    luồng Spec 057/098 (PKCE, state, nonce, ID token ký RS256) mà không gọi Google. Client secret và session secret sinh
@@ -58,6 +60,8 @@ const webMcpPort = process.env.CAI_E2E_WEB_MCP_PORT ?? '8773';
 const webMcpOrigin = `http://127.0.0.1:${webMcpPort}`;
 const tiktokPort = process.env.CAI_E2E_TIKTOK_PORT ?? '8771';
 const tiktokOrigin = `http://127.0.0.1:${tiktokPort}`;
+const marketingPort = process.env.CAI_E2E_GOOGLE_MARKETING_PORT ?? '8772';
+const marketingOrigin = `http://127.0.0.1:${marketingPort}`;
 const webPort = process.env.CAI_E2E_WEB_PORT ?? '5173';
 const computerSitePort = '8779';
 const signinPort = process.env.CAI_E2E_SIGNIN_PORT ?? '8768';
@@ -131,12 +135,17 @@ const env = {
   CAI_TIKTOK_MCP_FAKE: '1',
   CAI_TIKTOK_MCP_SHARED_TOKEN: `e2e-${randomBytes(16).toString('hex')}`,
   CAI_TIKTOK_MCP_RETURN_URL: `http://127.0.0.1:${webPort}/connections`,
+  CAI_GOOGLE_MARKETING_MCP_FAKE: '1',
+  CAI_GOOGLE_MARKETING_MCP_SHARED_TOKEN: `e2e-${randomBytes(16).toString('hex')}`,
+  CAI_GOOGLE_MARKETING_MCP_RETURN_URL: `http://127.0.0.1:${webPort}/connections`,
   // Spec 121, Spec 170 §4: khóa chủ mã hóa phong bì (khóa API riêng của org, hồ sơ trình duyệt, mật khẩu đã lưu của
   // máy tính agent); local, mỗi lần chạy một khóa mới.
   CAI_LOCAL_ENVELOPE_KEY: randomBytes(32).toString('base64'),
   // Spec 170 §6: trình duyệt của agent vào được site fixture trên loopback (chỉ CAI_ENV=local/test).
   CAI_COMPUTER_ALLOW_LOOPBACK: '1',
   CAI_COMPUTER_ALLOWED_PORTS: `80,443,${computerSitePort}`,
+  // Spec 173 §3: worker tới phiên trên máy người dùng (cai-helper) qua relay của chính API E2E.
+  CAI_COMPUTER_RELAY_URL: `http://127.0.0.1:${apiPort}`,
   // Spec 112 §4: khóa ký phiên cookie, mỗi lần chạy một khóa mới; test phiên Google (ST-5) chèn phiên bằng
   // tools/e2e/seed_session.py đọc khóa này ở .local/e2e/session-secret (không có đăng nhập Google thật trong E2E).
   CAI_SESSION_SECRET: sessionSecret,
@@ -168,6 +177,9 @@ delete env.CAI_TIKTOK_CLIENT_SECRET;
 delete env.CAI_TIKTOK_ADS_APP_ID;
 delete env.CAI_TIKTOK_ADS_SECRET;
 delete env.CAI_TIKTOK_MCP_STORE_KEY;
+delete env.CAI_GOOGLE_MARKETING_CLIENT_ID;
+delete env.CAI_GOOGLE_MARKETING_CLIENT_SECRET;
+delete env.CAI_GOOGLE_MARKETING_MCP_STORE_KEY;
 
 const uv = (args) => ['uv', ['run', '--directory', 'backend', ...args]];
 
@@ -275,6 +287,49 @@ writeFileSync(directoryPath, [
   '    tool_prefixes: [tiktok_ads_]',
   '    human_approval: true',
   '    timeout_seconds: 60',
+  // Spec 134: một server Google marketing fake, bốn mục tách bằng tool_prefixes.
+  '  - connector_id: google-ads',
+  '    name: Google Ads',
+  '    description: Google Ads trên server Google marketing fake (E2E, Google giả, OAuth giả, không gọi Google).',
+  `    url: ${marketingOrigin}/mcp`,
+  '    risk_tier: RX',
+  '    auth_ref: env:CAI_GOOGLE_MARKETING_MCP_SHARED_TOKEN',
+  '    org_oauth: true',
+  '    allow_write: true',
+  '    preview_tool: google_ads_preview_write',
+  '    tool_prefixes: [google_ads_]',
+  '    human_approval: true',
+  '    timeout_seconds: 60',
+  '  - connector_id: google-analytics',
+  '    name: Google Analytics',
+  '    description: GA4 trên server Google marketing fake (E2E, property tổng hợp).',
+  `    url: ${marketingOrigin}/mcp`,
+  '    risk_tier: R',
+  '    auth_ref: env:CAI_GOOGLE_MARKETING_MCP_SHARED_TOKEN',
+  '    org_oauth: true',
+  '    tool_prefixes: [google_analytics_]',
+  '    timeout_seconds: 60',
+  '  - connector_id: youtube',
+  '    name: YouTube',
+  '    description: YouTube trên server Google marketing fake (E2E, kênh tổng hợp).',
+  `    url: ${marketingOrigin}/mcp`,
+  '    risk_tier: RX',
+  '    auth_ref: env:CAI_GOOGLE_MARKETING_MCP_SHARED_TOKEN',
+  '    org_oauth: true',
+  '    allow_write: true',
+  '    preview_tool: youtube_preview_write',
+  '    tool_prefixes: [youtube_]',
+  '    human_approval: true',
+  '    timeout_seconds: 120',
+  '  - connector_id: search-console',
+  '    name: Search Console',
+  '    description: Search Console trên server Google marketing fake (E2E, site tổng hợp).',
+  `    url: ${marketingOrigin}/mcp`,
+  '    risk_tier: R',
+  '    auth_ref: env:CAI_GOOGLE_MARKETING_MCP_SHARED_TOKEN',
+  '    org_oauth: true',
+  '    tool_prefixes: [search_console_]',
+  '    timeout_seconds: 60',
   '',
 ].join('\n'), 'utf8');
 env.CAI_MCP_DIRECTORY_FILE = directoryPath;
@@ -345,6 +400,7 @@ start('site', ['python', '../tools/e2e/computer_site.py', '--port', computerSite
 start('meta', ['python', '../tools/mcp_meta/server.py', '--port', metaPort, '--fake']);
 start('web', ['python', '../tools/mcp_web/server.py', '--port', webMcpPort, '--fake']);
 start('tiktok', ['python', '../tools/mcp_tiktok/server.py', '--port', tiktokPort, '--fake']);
+start('marketing', ['python', '../tools/mcp_google_marketing/server.py', '--port', marketingPort, '--fake']);
 const fakeProviders = process.env.CAI_E2E_FAKE_PROVIDERS === '1';
 const providerPort = process.env.CAI_E2E_PROVIDER_PORT ?? '8767';
 if (fakeProviders) {
@@ -359,6 +415,7 @@ try {
   await waitForPort(metaPort, 30_000, 'MCP server Meta (fake)');
   await waitForPort(webMcpPort, 30_000, 'MCP server web (fake)');
   await waitForPort(tiktokPort, 30_000, 'MCP server TikTok (fake)');
+  await waitForPort(marketingPort, 30_000, 'MCP server Google marketing (fake)');
   if (fakeProviders) await waitForPort(providerPort, 30_000, 'provider giả');
 } catch (error) {
   console.error(`[e2e] ${error.message} (log: ${logPath})`);

@@ -1,4 +1,5 @@
 import { expect, request, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { closeNav, isPhone, openNav, t, tKey, tPattern } from './journey';
 
 /**
  * Thao tác chung cho E2E Spec 011 §5. Người mẫu lấy từ people file fixture backend/tests/fixtures/people/people.yaml; backend
@@ -7,35 +8,50 @@ import { expect, request, type APIRequestContext, type Locator, type Page } from
 
 export const API_URL = `http://127.0.0.1:${process.env.CAI_E2E_API_PORT ?? '8000'}/api/v1`;
 
-/** Đăng nhập bằng người mẫu (chọn trong danh sách demo) và chờ workspace mount (nút tài khoản ở chân thanh bên). */
+/**
+ * Đăng nhập bằng người mẫu (chọn trong danh sách demo) và chờ workspace mount (nút tài khoản ở chân thanh bên; điện thoại:
+ * thanh bên là drawer đang đóng nên chỉ chờ vùng nội dung và nút có trong trang). Chữ theo ngôn ngữ của project (journey.ts).
+ */
 export async function loginAs(page: Page, principalId: string): Promise<void> {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Chọn người dùng mẫu' }).click();
+  await page.getByRole('button', { name: tKey('auth.demoAccount') }).click();
   await page.locator(`[role="option"][data-value="${principalId}"]`).click();
-  await page.getByRole('button', { name: 'Vào bằng người mẫu' }).click();
-  await expect(personaButton(page)).toBeVisible();
+  await page.getByRole('button', { name: t('Vào bằng người mẫu') }).click();
+  if (!isPhone(page)) {
+    await expect(personaButton(page)).toBeVisible();
+    return;
+  }
+  await expect(page.locator('main#main')).toBeVisible();
+  await expect(page.locator(`aside.sidebar [aria-label^="${t('Tài khoản: {{name}}').split('{{')[0]}"]`)).toHaveCount(1);
 }
 
-/** Thẻ tài khoản ở chân sidebar ("Tài khoản: <tên>"): mở menu Cài đặt / Đăng xuất. */
+/** Thẻ tài khoản ở chân sidebar ("Tài khoản: <tên>"): mở menu Cài đặt / Đăng xuất. Điện thoại: `openNav` trước. */
 export function personaButton(page: Page): Locator {
-  return page.getByRole('button', { name: /^Tài khoản:/ });
+  return page.getByRole('button', { name: tPattern('Tài khoản: {{name}}', {}, { start: true }) });
 }
 
 /** Đổi người mẫu: đăng xuất qua menu tài khoản rồi vào lại bằng người khác (menu không còn đổi danh tính tại chỗ). */
 export async function switchPersona(page: Page, principalId: string, displayName: string): Promise<void> {
+  await openNav(page);
   await personaButton(page).click();
-  await page.getByRole('menuitem', { name: 'Đăng xuất' }).click();
+  await page.getByRole('menuitem', { name: t('Đăng xuất') }).click();
   await expect(page).toHaveURL(/\/login/);
   await loginAs(page, principalId);
+  await openNav(page);
   await expect(personaButton(page)).toContainText(displayName);
+  await closeNav(page);
 }
 
 export function composer(page: Page): Locator {
-  return page.getByRole('combobox', { name: 'Nhập yêu cầu gửi cho agent…' });
+  return page.getByRole('combobox', { name: t('Nhập yêu cầu gửi cho agent…') });
 }
 
-/** Mở nhóm của agent trong sidebar (danh sách hoặc thẻ ghim) nếu đang đóng; trả về vùng hội thoại của agent đó. */
+/**
+ * Mở nhóm của agent trong sidebar (danh sách hoặc thẻ ghim) nếu đang đóng; trả về vùng hội thoại của agent đó. Điện
+ * thoại: mở drawer trước.
+ */
 export async function openAgentThreads(page: Page, agentId: string): Promise<Locator> {
+  await openNav(page);
   const row = sidebarAgent(page, agentId);
   if ((await row.getAttribute('aria-expanded')) !== 'true') await row.click();
   const threads = page.locator(`[data-agent-threads="${agentId}"]`);
@@ -46,7 +62,7 @@ export async function openAgentThreads(page: Page, agentId: string): Promise<Loc
 /** "Cuộc trò chuyện mới" của agent trong sidebar: mở hội thoại trống với agent đó. */
 export async function newConversation(page: Page, agentId: string): Promise<void> {
   const threads = await openAgentThreads(page, agentId);
-  await threads.getByRole('button', { name: 'Cuộc trò chuyện mới', exact: true }).click();
+  await threads.getByRole('button', { name: t('Cuộc trò chuyện mới'), exact: true }).click();
   await expect(composer(page)).toBeVisible();
 }
 
@@ -61,33 +77,33 @@ export async function startConversation(page: Page, text: string, agentId: strin
 
 /** Mở yêu cầu duyệt từ khối hoạt động của hội thoại; trả về dialog "Yêu cầu duyệt". */
 export async function approveFromConversation(page: Page): Promise<Locator> {
-  await page.getByRole('button', { name: 'Mở yêu cầu duyệt', exact: true }).click();
+  await page.getByRole('button', { name: t('Mở yêu cầu duyệt'), exact: true }).click();
   const dialog = approvalDialog(page);
   await expect(dialog.getByTestId('approval-kind')).toBeVisible();
   return dialog;
 }
 
 export function approvalDialog(page: Page): Locator {
-  return page.getByRole('dialog', { name: 'Yêu cầu duyệt' });
+  return page.getByRole('dialog', { name: tKey('approval.panel.title') });
 }
 
 export async function submitApproval(dialog: Locator): Promise<void> {
-  await dialog.getByRole('radio', { name: /^Duyệt/ }).check();
-  await dialog.getByRole('button', { name: 'Duyệt và cho chạy' }).click();
-  await expect(dialog.getByText('Đã chuyển việc', { exact: true })).toBeVisible();
-  await dialog.getByRole('button', { name: 'Đóng' }).first().click();
+  await dialog.getByRole('radio', { name: new RegExp(`^${tKey('approval.choice.approve.label')}`) }).check();
+  await dialog.getByRole('button', { name: t('Duyệt và cho chạy') }).click();
+  await expect(dialog.getByText(t('Đã chuyển việc'), { exact: true })).toBeVisible();
+  await dialog.getByRole('button', { name: t('Đóng') }).first().click();
   await expect(dialog).toBeHidden();
 }
 
 /** Vùng thông báo đẩy (toast) góc trên phải: vùng live `polite`, toast lỗi dùng role="alert" bên trong. */
 export function toasts(page: Page): Locator {
-  return page.getByRole('region', { name: 'Thông báo trạng thái' });
+  return page.getByRole('region', { name: t('Thông báo trạng thái') });
 }
 
 /** Mở popover thông báo ở viên nang góc trên phải và trả về dialog. */
 export async function openNotifications(page: Page): Promise<Locator> {
-  await page.getByRole('button', { name: 'Thông báo', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Thông báo' });
+  await page.getByRole('button', { name: tKey('common.notifications'), exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: tKey('common.notifications') });
   await expect(dialog).toBeVisible();
   return dialog;
 }
@@ -99,7 +115,7 @@ export async function apiAs(principalId: string): Promise<APIRequestContext> {
 
 /** Mục agent trong sidebar (agent đích lấy từ API); neo theo agent_id (`data-agent-id`), không theo tên hiển thị. */
 export function sidebarAgent(page: Page, agentId: string): Locator {
-  return page.getByRole('region', { name: 'Agent & cuộc trò chuyện' }).locator(`[data-agent-id="${agentId}"]`);
+  return page.getByRole('region', { name: t('Agent & cuộc trò chuyện') }).locator(`[data-agent-id="${agentId}"]`);
 }
 
 /** Trang Thành viên → chọn agent trong danh bạ (theo tên hiển thị) → hồ sơ agent; trả về hồ sơ (article). */
@@ -201,13 +217,14 @@ export async function setApprovalMode(principalId: string, mode: 'auto' | 'plan_
 /** Mở mục Kết nối trong Cài đặt (Spec 016 §5): menu tài khoản ở chân sidebar → "Cài đặt" → menu con "Kết nối". Ngay sau
  * khi đăng nhập, workspace còn đang tải và vẽ lại có thể nuốt cú bấm vào menu: thử lại tới khi trang Cài đặt mở. */
 export async function openConnections(page: Page) {
-  const settings = page.getByRole('navigation', { name: 'Mục cài đặt' });
+  const settings = page.getByRole('navigation', { name: t('Mục cài đặt') });
   await expect(async () => {
     if (!(await settings.isVisible())) {
-      await page.getByRole('button', { name: /^Tài khoản:/ }).click();
-      await page.getByRole('menuitem', { name: 'Cài đặt', exact: true }).click({ timeout: 3_000 });
+      await openNav(page);
+      await personaButton(page).click();
+      await page.getByRole('menuitem', { name: t('Cài đặt'), exact: true }).click({ timeout: 3_000 });
     }
     await expect(settings).toBeVisible({ timeout: 3_000 });
   }).toPass({ timeout: 30_000 });
-  await settings.getByRole('link', { name: 'Kết nối', exact: true }).click();
+  await settings.getByRole('link', { name: tKey('settings.nav.connectors'), exact: true }).click();
 }

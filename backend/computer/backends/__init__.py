@@ -5,6 +5,7 @@
 | `local` | browser, desktop | `sessiond` spawn trên cùng máy (`backends.local`) |
 | `agentcore` | browser | AWS Bedrock AgentCore Browser, automation stream ký SigV4 (`backends.agentcore`) |
 | `ecs` | desktop | task Fargate chạy `sessiond` (`backends.ecs`) |
+| `device` | browser | `sessiond` trên máy của chính người dùng, qua relay của API (`backends.device`, Spec 173) |
 
 Backend chỉ lo vòng đời và địa chỉ; driver (`computer.browser`, `computer.desktop`) nói CDP/RPC giống nhau trên mọi
 backend. `Handle` được lưu trong `computer_sessions` (token mã hoá) để process khác (worker khác, API live view) nối lại.
@@ -34,6 +35,8 @@ class StartRequest:
     profile_archive: bytes | None = None  # local/ecs: tar.gz đã giải mã
     external_profile_id: str | None = None  # agentcore: browser profile resource
     profile_key: str = ""  # khóa phiên ổn định (org, agent, người, loại) để đặt tên hồ sơ ở backend ngoài
+    device: tuple[str, str] | None = None  # device: (device_id, relay_url của instance API giữ kết nối helper)
+    device_profile_id: str = ""  # device: tên thư mục hồ sơ trên máy người (Spec 173 §4)
 
 
 @dataclass
@@ -45,6 +48,7 @@ class Handle:
     endpoint: str  # http://host:port của sessiond, hoặc wss:// automation stream
     token: str = ""  # bearer token của sessiond; agentcore dùng SigV4
     external_profile_id: str | None = None
+    org_id: str = ""  # device: org của phiên (vé relay mã hoá theo org)
 
 
 @dataclass(frozen=True)
@@ -107,4 +111,7 @@ def backend_for(name: str) -> ComputerBackend:
     if name == "ecs":
         from computer.backends.ecs import EcsBackend
         return EcsBackend.from_env()
+    if name == "device":
+        from computer.backends.device import DeviceBackend
+        return DeviceBackend()
     raise BackendUnavailable(f"backend không hỗ trợ: {name}")

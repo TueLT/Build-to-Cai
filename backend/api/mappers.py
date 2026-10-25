@@ -325,7 +325,7 @@ _APPROVAL_KINDS = {"assignment.human_task": "assignment", "step.approval": "step
 
 
 _COMPUTER_STEP_FIELDS = ("kind", "action_id", "session_id", "tool", "member", "url", "title", "domain", "origin",
-                         "target_name", "reason", "reason_detail", "handoff_kind", "description")
+                         "target_name", "reason", "reason_detail", "handoff_kind", "description", "device_id")
 
 
 def _computer_step(data: Any) -> ComputerStepView | None:

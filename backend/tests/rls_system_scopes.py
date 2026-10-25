@@ -92,6 +92,12 @@ SYSTEM_SCOPES: dict[str, tuple[str, ...]] = {
         "computer: phiên rảnh, quá tuổi hoặc kẹt của mọi org",
         "computer: trace quá hạn giữ của mọi org",
     ),
+    # Máy của người dùng (Spec 173 §2–§3): helper chỉ mang mã ghép hoặc token máy, chưa biết org; tra một dòng theo hash
+    # (unique), phần ghi sau đó trong tenant của máy.
+    "computer/devices.py": (
+        "computer device: tra mã ghép theo hash trước khi biết org",
+        "computer device: tra máy theo hash token trước khi biết org",
+    ),
     # Số đo của deployment cho CloudWatch (Spec 103 §4): chỉ đếm, không trả dòng của org nào.
     "observability/worker_vitals.py": ("worker vitals: đếm hàng đợi của mọi org",),
     "persistence/tool_memos.py": ("dọn memo tool của run đã xong ở mọi org",),
