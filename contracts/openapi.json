@@ -7435,6 +7435,17 @@
             ],
             "title": "Kind"
           },
+          "monthly_cap": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monthly Cap"
+          },
           "name": {
             "anyOf": [
               {
@@ -8074,6 +8085,48 @@
           }
         },
         "title": "ConnectorScopeView",
+        "type": "object"
+      },
+      "ConnectorSpendCapView": {
+        "additionalProperties": false,
+        "properties": {
+          "ad_account_id": {
+            "title": "Ad Account Id",
+            "type": "string"
+          },
+          "connector_id": {
+            "minLength": 1,
+            "title": "Connector Id",
+            "type": "string"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "monthly_cap": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monthly Cap"
+          }
+        },
+        "required": [
+          "connector_id",
+          "ad_account_id"
+        ],
+        "title": "ConnectorSpendCapView",
         "type": "object"
       },
       "ConnectorToolView": {
@@ -20838,6 +20891,30 @@
         "title": "SpacesView",
         "type": "object"
       },
+      "SpendCapCommand": {
+        "additionalProperties": false,
+        "description": "Trần chi tiêu tháng của một tài khoản quảng cáo (Spec 135), đơn vị chính của tiền tệ tài khoản (200000 VND,\n25.5 USD); `null` = bỏ trần. Áp cho mỗi thay đổi agent đề xuất (một chiến dịch, một nhóm, một lần đổi ngân sách).",
+        "properties": {
+          "monthly_cap": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1000000000000.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monthly Cap"
+          }
+        },
+        "required": [
+          "monthly_cap"
+        ],
+        "title": "SpendCapCommand",
+        "type": "object"
+      },
       "StateConflictBody": {
         "additionalProperties": false,
         "description": "409 `version_conflict` / `artifact_version_conflict`: state hiện hành của server.",
@@ -23759,7 +23836,7 @@
       },
       "ToolWriteSpendView": {
         "additionalProperties": false,
-        "description": "Khoản chi cam kết nếu lời gọi được duyệt (Spec 132 §4, Spec 135): theo tiền tệ của tài khoản quảng cáo, đơn vị\nchính (25.5 USD, 200000 VND). `monthly_max` = trần một tháng (ngân sách ngày × 30,4, hoặc ngân sách trọn đời).",
+        "description": "Khoản chi cam kết nếu lời gọi được duyệt (Spec 132 §4, Spec 135): theo tiền tệ của tài khoản quảng cáo, đơn vị\nchính (25.5 USD, 200000 VND). `monthly_max` = trần một tháng (ngân sách ngày × 30,4, hoặc ngân sách trọn đời).\n`cai_monthly_cap` = trần tháng admin đặt cho tài khoản quảng cáo ở trang Kết nối; vượt trần thì bản xem trước có\n`blocked` (`spend_cap_exceeded`) và server từ chối lệnh ghi.",
         "properties": {
           "account_spend_cap": {
             "anyOf": [
@@ -23793,6 +23870,17 @@
               }
             ],
             "title": "Amount Spent"
+          },
+          "cai_monthly_cap": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cai Monthly Cap"
           },
           "currency": {
             "anyOf": [
@@ -41237,6 +41325,138 @@
           }
         },
         "summary": "Enable Connector",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
+    "/api/v1/connectors/{connector_id}/spend-caps/{ad_account_id}": {
+      "put": {
+        "description": "Trần chi tiêu tháng của một tài khoản quảng cáo (Spec 135): tài khoản phải có trong tài sản của một tài khoản\norg (`GET …/assets`), tiền tệ theo tài sản; `monthly_cap: null` = bỏ trần. Connector server chặn lệnh ghi có khoản\nchi cam kết vượt trần; thẻ duyệt hiện trần. Audit `connector.spend_cap_set`.",
+        "operationId": "set_connector_spend_cap",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector_id",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "minLength": 1,
+              "pattern": "^[a-z][a-z0-9-]{0,62}$",
+              "title": "Connector Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "ad_account_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_.:-]{1,64}$",
+              "title": "Ad Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpendCapCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorSpendCapView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Set Connector Spend Cap",
         "tags": [
           "connectors"
         ]

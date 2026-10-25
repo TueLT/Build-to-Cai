@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Page } from '@playwright/test';
-import { expect, money, t, test, tKey, tPattern } from './support/journey';
+import { expect, inLanguage, money, t, test, tKey, tPattern } from './support/journey';
 import { apiAs, approveFromConversation, loginAs, openConnections, startConversation, toasts } from './support/workspace';
 
 /**
@@ -12,6 +12,8 @@ import { apiAs, approveFromConversation, loginAs, openConnections, startConversa
  *    dừng → duyệt → chiến dịch tạo ở trạng thái tạm dừng.
  * 3. Agent đề xuất tải video → thẻ duyệt nêu ai xem được (riêng tư), link video, khai báo trẻ em và nội dung AI → duyệt →
  *    video được tải lên.
+ * 4. Spec 135: admin đặt trần chi tiêu tháng cho tài khoản quảng cáo ngay trên dòng tài sản → agent đề xuất chiến dịch vượt
+ *    trần → thẻ duyệt hiện trần và câu "vượt trần" → duyệt → server từ chối, không tạo chiến dịch nào.
  * Model scripted: tests/e2e/model-scripts/connector-google-marketing.json (xếp trước luật kb-researcher của sample-b.json).
  * Tên connector, tài khoản, tài sản và câu xem trước của server Google marketing là dữ liệu (chỉ tiếng Việt): không dịch.
  */
@@ -46,12 +48,17 @@ async function giveResearcher(tool: string): Promise<void> {
   expect(revision.ok(), await revision.text()).toBe(true);
 }
 
-/** Audit `tool_call` của một tool: bản xem trước cho thẻ duyệt (`preview_ok`) và đúng một lần ghi (allow/ok). */
-async function expectOneWrite(tool: string): Promise<void> {
+/** Audit `tool_call` gần đây của một tool, dạng `quyết định/kết quả`. */
+async function toolCalls(tool: string): Promise<string[]> {
   const admin = await apiAs(ADMIN);
   const connectors = await (await admin.get('admin/connectors')).json();
-  const calls = (connectors.recent_calls as { tool_id: string; decision: string; result: string }[])
+  return (connectors.recent_calls as { tool_id: string; decision: string; result: string }[])
     .filter((call) => call.tool_id === tool).map((call) => `${call.decision}/${call.result}`);
+}
+
+/** Audit `tool_call` của một tool: bản xem trước cho thẻ duyệt (`preview_ok`) và đúng một lần ghi (allow/ok). */
+async function expectOneWrite(tool: string): Promise<void> {
+  const calls = await toolCalls(tool);
   expect(calls.filter((call) => call === 'allow/ok')).toHaveLength(1);
   expect(calls.every((call) => call === 'allow/ok' || call === 'allow/preview_ok')).toBe(true);
 }
@@ -224,5 +231,76 @@ test.describe.serial('connector Google marketing', () => {
     await expect(page.getByRole('article', { name: t('Tin nhắn từ {{name}}', { name: RESEARCHER }) })
       .filter({ hasText: 'Đã tải video cắm hoa Tết lên YouTube Hoa Mai Shop' })).toBeVisible();
     await expectOneWrite('youtube_upload_video');
+  });
+
+  test('trần chi tiêu: admin đặt trần tháng cho tài khoản quảng cáo ngay trên dòng tài sản', {
+    tag: ['@goal:J2', '@ns:AP-11'],
+  }, async ({ page }) => {
+    await loginAs(page, ADMIN);
+    await openConnections(page);
+    let ads = await assetsOf(page, ADS, OWNER, 1);
+    const row = ads.assets.getByRole('listitem').first();
+    const cap = money(5_000_000, 'VND');
+    const capLabel = t('Trần chi tiêu một tháng ({{currency}})', { currency: 'VND' });
+    await expect(row.getByTestId('spend-cap')).toHaveText(tKey('connections.accounts.spendCap.none'));
+    await row.getByRole('button', { name: t('Đặt trần chi tiêu cho {{name}}', { name: 'Hoa Mai Ads' }) }).click();
+    // Ô nhận số kiểu Việt hay Anh (dấu nhóm nghìn là chấm hoặc phẩy).
+    await row.getByLabel(capLabel).fill('5.000.000');
+    await expect(row).toContainText(tPattern('= {{amount}} một tháng', { amount: cap }));
+    await expect(row).toContainText(tKey('connections.accounts.spendCap.hint'));
+    await page.screenshot({ path: test.info().outputPath('08-spend-cap-editor.png'), fullPage: true });
+    await row.getByRole('button', { name: t('Lưu trần') }).click();
+    await expect(toasts(page).getByText(tPattern('Đã lưu trần chi tiêu: {{amount}} một tháng', { amount: cap })))
+      .toBeVisible();
+    // Tải lại trang: trần nằm ở connector server, danh sách tài sản đọc lại từ đó.
+    await page.reload();
+    ads = await assetsOf(page, ADS, OWNER, 1);
+    await expect(ads.assets.getByTestId('spend-cap')).toHaveText(
+      tPattern('Trần chi tiêu: {{amount}} một tháng', { amount: cap }));
+    await page.screenshot({ path: test.info().outputPath('09-spend-cap-saved.png'), fullPage: true });
+    // Hẹp như điện thoại, giao diện tối: ô sửa trần và các nút xuống dòng, không tràn ngang.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await ads.assets.getByRole('button', { name: t('Đổi trần chi tiêu của {{name}}', { name: 'Hoa Mai Ads' }) }).click();
+    const editor = ads.assets.getByRole('listitem').first();
+    // Trần hiện tại điền theo cách nhóm nghìn của ngôn ngữ giao diện.
+    await expect(editor.getByLabel(capLabel)).toHaveValue(inLanguage({ vi: '5.000.000', en: '5,000,000' }));
+    const box = await editor.boundingBox();
+    expect(box && box.x + box.width).toBeLessThanOrEqual(390);
+    await page.screenshot({ path: test.info().outputPath('09b-spend-cap-phone-dark.png') });
+    await editor.getByRole('button', { name: tKey('connections.accounts.spendCap.cancel') }).click();
+  });
+
+  test('chiến dịch vượt trần chi tiêu: thẻ duyệt hiện trần, duyệt xong server từ chối và không tạo chiến dịch', {
+    tag: ['@goal:J2', '@ns:AP-11'],
+  }, async ({ page }) => {
+    await giveResearcher('google_ads_create_search_campaign');
+    await loginAs(page, REQUESTER);
+    await startConversation(page, 'Tạo thêm chiến dịch Google Ads 300.000 ₫/ngày cho hoa Tết (GADS-E2E-CAP).', 'kb-researcher');
+    const dialog = await approveFromConversation(page);
+    const cap = money(5_000_000, 'VND');
+    const tool = dialog.getByRole('region', { name: t('Gọi tool ghi ra hệ thống ngoài') });
+    const spend = tool.getByRole('group', { name: t('Khoản chi nếu duyệt') });
+    await expect(spend).toContainText(tPattern('Tối đa khoảng {{amount}} mỗi tháng', { amount: money(9_120_000, 'VND') }));
+    await expect(spend).toContainText(tPattern('Trần chi tiêu admin đặt: {{amount}} một tháng', { amount: cap }));
+    await expect(tool.getByTestId('tool-preview-blocked')).toContainText(
+      tPattern('Vượt trần chi tiêu admin đặt ({{amount}} một tháng): duyệt sẽ không chạy được. Giảm ngân sách, hoặc nhờ '
+        + 'admin nâng trần ở Kết nối.', { amount: cap }));
+    await page.screenshot({ path: test.info().outputPath('10-over-cap-approval.png'), fullPage: true });
+    await fullPreview(page, tool, '10b-over-cap-preview.png');
+
+    // Người duyệt vẫn duyệt: connector server từ chối trước khi gọi Google, không có chiến dịch mới.
+    await dialog.getByRole('radio', { name: new RegExp(`^${tKey('approval.choice.approve.label')}`) }).check();
+    await dialog.getByRole('button', { name: t('Duyệt và cho chạy') }).click();
+    await expect(dialog.getByText(t('Gọi tool thất bại'), { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(dialog.getByRole('alert').filter({ hasText: tKey('approval.toolEffect.spendCapRefused') })).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath('11-over-cap-refused.png'), fullPage: true });
+    await dialog.getByRole('button', { name: t('Đóng') }).first().click();
+    await expect(page.getByRole('article', { name: t('Tin nhắn từ {{name}}', { name: RESEARCHER }) })
+      .filter({ hasText: 'Không tạo được chiến dịch: khoản chi vượt trần chi tiêu' })).toBeVisible();
+    // Vẫn chỉ một lần ghi thành công (chiến dịch của bài trước); lần gọi vượt trần có trong audit với kết quả lỗi.
+    const calls = await toolCalls('google_ads_create_search_campaign');
+    expect(calls.filter((call) => call === 'allow/ok')).toHaveLength(1);
+    expect(calls.filter((call) => call !== 'allow/ok' && call !== 'allow/preview_ok')).toHaveLength(1);
   });
 });

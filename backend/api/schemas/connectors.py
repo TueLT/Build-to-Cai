@@ -114,6 +114,8 @@ class ConnectorAssetView(ContractModel):
     timezone: str | None = None
     status: str | None = None
     url: str | None = None
+    # Trần chi tiêu tháng admin đặt cho tài khoản quảng cáo (Spec 135), theo `currency`; None = chưa đặt.
+    monthly_cap: float | None = None
 
 
 class ConnectorAssetsView(ContractModel):
@@ -261,6 +263,20 @@ class ConnectorAccountLinkView(ContractModel):
 
     connector_id: OpaqueId
     authorization_url: str
+
+
+class SpendCapCommand(CommandModel):
+    """Trần chi tiêu tháng của một tài khoản quảng cáo (Spec 135), đơn vị chính của tiền tệ tài khoản (200000 VND,
+    25.5 USD); `null` = bỏ trần. Áp cho mỗi thay đổi agent đề xuất (một chiến dịch, một nhóm, một lần đổi ngân sách)."""
+
+    monthly_cap: Annotated[float, Field(gt=0, le=1e12)] | None
+
+
+class ConnectorSpendCapView(ContractModel):
+    connector_id: OpaqueId
+    ad_account_id: str
+    monthly_cap: float | None = None
+    currency: str | None = None
 
 
 class ConnectorPickerLinkView(ContractModel):

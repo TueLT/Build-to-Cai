@@ -26,11 +26,13 @@ from api.schemas.connectors import (
     ConnectorPickerLinkView,
     ConnectorPreviewView,
     ConnectorReceipt,
+    ConnectorSpendCapView,
     DisableConnectorCommand,
     EnableConnectorCommand,
     MyAccountLinkView,
     MyAccountUnlinkReceipt,
     MyConnectorsView,
+    SpendCapCommand,
 )
 from task_services.connectors import ConnectorServices
 
@@ -41,6 +43,7 @@ Services = Annotated[Any, Depends(get_services)]
 IdempotencyKey = Annotated[str, Header(alias="Idempotency-Key", min_length=1)]
 ConnectorId = Annotated[str, Path(min_length=1, max_length=63, pattern=r"^[a-z][a-z0-9-]{0,62}$")]
 AccountIdPath = Annotated[str, Path(pattern=r"^[a-f0-9]{16}$")]
+AdAccountPath = Annotated[str, Path(pattern=r"^[A-Za-z0-9_.:-]{1,64}$")]
 LinkBody = Annotated[AccountLinkCommand | None, Body()]
 ERRORS: dict[int | str, dict[str, Any]] = {code: {"model": ErrorBody} for code in (401, 403, 404, 409, 422, 503)}
 
@@ -163,6 +166,16 @@ def list_connector_assets(connector_id: ConnectorId, caller: Caller, services: S
     """Tài sản của một tài khoản org (Page, ad account kèm tiền tệ, kênh…); bỏ `account_id` = tài khoản mặc định."""
     return ConnectorAssetsView.model_validate(
         ConnectorServices(services).assets(caller, connector_id, account_id, kind))
+
+
+@router.put("/{connector_id}/spend-caps/{ad_account_id}", response_model=ConnectorSpendCapView, responses=ERRORS)
+def set_connector_spend_cap(connector_id: ConnectorId, ad_account_id: AdAccountPath, body: SpendCapCommand,
+                            caller: Caller, services: Services) -> ConnectorSpendCapView:
+    """Trần chi tiêu tháng của một tài khoản quảng cáo (Spec 135): tài khoản phải có trong tài sản của một tài khoản
+    org (`GET …/assets`), tiền tệ theo tài sản; `monthly_cap: null` = bỏ trần. Connector server chặn lệnh ghi có khoản
+    chi cam kết vượt trần; thẻ duyệt hiện trần. Audit `connector.spend_cap_set`."""
+    return ConnectorSpendCapView.model_validate(
+        ConnectorServices(services).set_spend_cap(caller, connector_id, ad_account_id, body.monthly_cap))
 
 
 @router.post("/{connector_id}/accounts/{account_id}/picker-link", response_model=ConnectorPickerLinkView,

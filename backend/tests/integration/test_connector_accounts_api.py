@@ -90,7 +90,7 @@ def test_org_accounts_default_assets_reconnect_and_unlink_one(notes, engine):
     assert assets.status_code == 200, assets.text
     assert assets.json() == {"connector_id": "notes", "account_id": first["account_id"], "assets": [
         {"id": "nb-1", "name": "Cửa hàng chính", "kind": "notebook", "currency": "VND", "timezone": None,
-         "status": None, "url": None}]}
+         "status": None, "url": None, "monthly_cap": None}]}
     assert client.get(f"{BASE}/notes/assets", headers=admin).json()["account_id"] == second["account_id"]
     # Connector không có danh sách tài sản (servicedesk không có luồng tài khoản) → 422.
     assert client.get(f"{BASE}/servicedesk/assets", headers=admin).status_code == 422

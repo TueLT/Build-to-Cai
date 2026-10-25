@@ -25,6 +25,9 @@ cAI. Một server, một OAuth client, bốn mục của trang Kết nối:
   sách, tải video luôn hiện thẻ duyệt (tài khoản đích, ai nhìn thấy, khoản chi theo tiền tệ của tài khoản, nội dung
   quảng cáo, khai báo video), kể cả khi Template khai `approval: auto`. Chiến dịch mới luôn ở trạng thái **tạm dừng**;
   bật là một lần duyệt riêng.
+- **Trần chi tiêu (Spec 135).** Ở Kết nối › tài sản của tài khoản, admin đặt trần một tháng cho từng tài khoản quảng
+  cáo: connector từ chối mọi thay đổi có khoản chi cam kết vượt trần (tạo, bật chiến dịch, đổi ngân sách), kể cả khi
+  đã duyệt; thẻ duyệt hiện trần. Mỗi thay đổi kiểm riêng; giới hạn tài khoản của chính nền tảng vẫn chặn tổng.
 - **Không còn developer token.** Từ 9/9/2026, cấp truy cập Google Ads API gắn với **Google Cloud project** của OAuth
   client. Project mới chỉ có **Test** (chỉ tài khoản test; gọi tài khoản thật bị
   `CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION`). **Explorer** duyệt tự động, 2 880 thao tác/ngày với tài khoản thật, đủ

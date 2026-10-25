@@ -106,7 +106,8 @@ class Conflict(Exception):
 
 _PREVIEW_TEXT = ("summary", "name", "link", "sheet", "target", "modified_time", "visibility")
 _CHANGE_TEXT = ("kind", "before_formula", "value_after")
-_SPEND_AMOUNTS = ("daily_budget", "lifetime_budget", "monthly_max", "account_spend_cap", "amount_spent")
+_SPEND_AMOUNTS = ("daily_budget", "lifetime_budget", "monthly_max", "account_spend_cap", "amount_spent",
+                  "cai_monthly_cap")
 _CURRENCY = re.compile(r"^[A-Z]{3}$")
 
 
