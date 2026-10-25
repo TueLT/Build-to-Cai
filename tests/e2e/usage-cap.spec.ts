@@ -43,29 +43,31 @@ test('hết hạn mức tháng: tin nhắn mới bị dừng có giải thích, 
     await page.screenshot({ path: 'test-results/usage-1-ok.png', fullPage: true });
 
     expect(ownerSetsCap('--usd', '0')).toContain('reached');
+    // Trả hạn mức về mặc định cả khi một bước hỏng: hạn mức 0 còn lại chặn mọi test sau trên cùng DB E2E.
+    try {
+      await signOut(page);
+      await signIn(page, 'user-sample-manager');
+      await managerAsks(page, 'Tóm tắt tồn kho tuần này (USAGE-CAP-E2E)');
+      // Câu giải thích kèm lối thoát (khóa API riêng ở Cài đặt › Nhà cung cấp model).
+      await expect(page.getByText(tKey('apiError.usage_cap_reached')).first()).toBeVisible();
+      await page.screenshot({ path: 'test-results/usage-2-rejected.png', fullPage: true });
 
-    await signOut(page);
-    await signIn(page, 'user-sample-manager');
-    await managerAsks(page, 'Tóm tắt tồn kho tuần này (USAGE-CAP-E2E)');
-    // Câu giải thích kèm lối thoát (khóa API riêng ở Cài đặt › Nhà cung cấp model).
-    await expect(page.getByText(tKey('apiError.usage_cap_reached')).first()).toBeVisible();
-    await page.screenshot({ path: 'test-results/usage-2-rejected.png', fullPage: true });
-
-    await signOut(page);
-    await signIn(page, 'user-sample-admin');
-    const panel = await openNotifications(page);
-    const alert = panel.getByRole('button').filter({ hasText: t('Đã hết hạn mức sử dụng') }).first();
-    await expect(alert).toBeVisible();
-    await page.screenshot({ path: 'test-results/usage-3-notified.png', fullPage: true });
-    await alert.click();
-    await expect(page).toHaveURL(/\/settings\/usage$/);
-    await expect(limit.getByText(t('Đã hết hạn mức'), { exact: true })).toBeVisible();
-    await expect(limit.getByText(tPattern('Đã hết hạn mức tháng này: yêu cầu mới tạm dừng. Việc đang chạy được làm tiếp thêm tối đa {{grace}} rồi dừng. Thêm khóa API riêng để tiếp tục ngay.'))).toBeVisible();
-    await expect(limit.getByRole('progressbar', { name: t('Hạn mức tháng đã dùng') })).toHaveAttribute('aria-valuenow', '100');
-    await expect(limit.getByRole('link', { name: t('Thêm khóa API') })).toHaveAttribute('href', '/settings/providers');
-    await page.screenshot({ path: 'test-results/usage-4-reached.png', fullPage: true });
-
-    ownerSetsCap('--default');
+      await signOut(page);
+      await signIn(page, 'user-sample-admin');
+      const panel = await openNotifications(page);
+      const alert = panel.getByRole('button').filter({ hasText: t('Đã hết hạn mức sử dụng') }).first();
+      await expect(alert).toBeVisible();
+      await page.screenshot({ path: 'test-results/usage-3-notified.png', fullPage: true });
+      await alert.click();
+      await expect(page).toHaveURL(/\/settings\/usage$/);
+      await expect(limit.getByText(t('Đã hết hạn mức'), { exact: true })).toBeVisible();
+      await expect(limit.getByText(tPattern('Đã hết hạn mức tháng này: yêu cầu mới tạm dừng. Việc đang chạy được làm tiếp thêm tối đa {{grace}} rồi dừng. Thêm khóa API riêng để tiếp tục ngay.'))).toBeVisible();
+      await expect(limit.getByRole('progressbar', { name: t('Hạn mức tháng đã dùng') })).toHaveAttribute('aria-valuenow', '100');
+      await expect(limit.getByRole('link', { name: t('Thêm khóa API') })).toHaveAttribute('href', '/settings/providers');
+      await page.screenshot({ path: 'test-results/usage-4-reached.png', fullPage: true });
+    } finally {
+      ownerSetsCap('--default');
+    }
     await page.reload();
     await expect(page.getByRole('region', { name: t('Sử dụng') }).getByText(t('Trong hạn mức'))).toBeVisible();
     await signOut(page);
