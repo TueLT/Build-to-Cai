@@ -6,7 +6,7 @@ import pytest
 from moto import mock_aws
 
 from persistence.blobs import LocalBlobStore, S3BlobStore
-from scripts.blob_tools import copy_to, missing, undelete
+from scripts.blob_tools import copy_to, missing, probe_s3, undelete
 
 BUCKET = "cai-test-files"
 
@@ -74,3 +74,12 @@ def test_put_file_streams_a_large_file_under_its_sha256(tmp_path, s3_store, kind
     assert store.get("org-a", digest) == content
     assert store.put_file("org-a", path) == digest  # đã có: chỉ làm mới
     assert list(store.iter_digests("org-a")) == [digest]
+
+
+def test_probe_s3_reports_capabilities_and_cleans_up(s3_store):
+    client = s3_store.client
+    results = probe_s3(client, BUCKET, "blobs/")
+    assert set(results) == {"conditional_put", "conditional_delete", "sha256_checksum"}
+    assert results["conditional_put"] is True  # S3 (moto) trả 412 cho If-None-Match trên object đã có
+    listed = client.list_objects_v2(Bucket=BUCKET, Prefix="blobs/_probe/")
+    assert listed.get("KeyCount", 0) == 0

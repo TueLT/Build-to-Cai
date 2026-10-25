@@ -8,9 +8,12 @@ Ba backend cùng giao diện `TokenVault` (`get`/`put`/`delete`/`keys(prefix)`),
 - `SecretsManagerVault`: AWS Secrets Manager, **một secret cho mỗi tài khoản** (`<prefix><namespace>/<key>`), mã hóa bằng
   KMS key của deployment (`kms_key_id`, mặc định key AWS-managed), gắn tag `cai:namespace`. Xóa = xóa ngay không chờ
   (token đã thu hồi; không giữ bản sao). Đọc có cache ngắn trong process để không gọi AWS mỗi lần làm mới token.
+- `PostgresVault`: bảng `connector_vault` trong database riêng của connector (cùng database với sổ chống ghi trùng),
+  mỗi dòng mã hóa Fernet bằng khóa của server, kèm key trong bản rõ nên chép dòng sang key khác không mở được. Dùng chung
+  giữa các replica, được sao lưu cùng database; cho deployment không có AWS (Railway, Spec 105).
 
 Key là chuỗi do `accounts.account_path` dựng (`<product>/<org>[/u/<subject>]/a/<account>`), chỉ gồm `[a-z0-9_.@/+=-]`
-nên hợp lệ làm tên secret. `vault_from_env` chọn backend theo env (`CAI_CONNECTOR_VAULT=memory|file|aws`).
+nên hợp lệ làm tên secret. `vault_from_env` chọn backend theo env (`CAI_CONNECTOR_VAULT=memory|file|aws|postgres`).
 """
 
 import json
@@ -29,7 +32,11 @@ VAULT_ENV = "CAI_CONNECTOR_VAULT"
 VAULT_PREFIX_ENV = "CAI_CONNECTOR_VAULT_PREFIX"
 VAULT_KMS_ENV = "CAI_CONNECTOR_VAULT_KMS_KEY_ID"
 VAULT_REGION_ENV = "AWS_REGION"
+# Database của PostgresVault; không đặt thì dùng database của sổ chống ghi trùng (`CAI_CONNECTOR_LEDGER_DSN`).
+VAULT_DSN_ENV = "CAI_CONNECTOR_VAULT_DSN"
+LEDGER_DSN_ENV = "CAI_CONNECTOR_LEDGER_DSN"
 DEFAULT_PREFIX = "cai/local/connectors/"
+NAMESPACE_RE = re.compile(r"^[a-z][a-z0-9-]{0,40}$")
 # Cache đọc của Secrets Manager (giây): token làm mới vài lần mỗi giờ; cache ngắn giữ chi phí API thấp mà vẫn thấy
 # thay đổi của replica khác nhanh.
 SECRETS_CACHE_SECONDS = 30.0
@@ -138,7 +145,7 @@ class SecretsManagerVault:
                  cache_seconds: float = SECRETS_CACHE_SECONDS, clock: Callable[[], float] = time.monotonic) -> None:
         if not prefix.endswith("/") or not KEY_RE.match(prefix.rstrip("/")):
             raise ValueError("prefix kho Secrets Manager phải kết thúc bằng '/' và chỉ gồm ký tự hợp lệ")
-        if not re.match(r"^[a-z][a-z0-9-]{0,40}$", namespace):
+        if not NAMESPACE_RE.match(namespace):
             raise ValueError("namespace kho Secrets Manager không hợp lệ")
         self._client = client
         self._base = f"{prefix}{namespace}/"
@@ -237,14 +244,100 @@ class SecretsManagerVault:
         return tuple(sorted(set(found) - hidden))
 
 
+class PostgresVault:
+    """Bảng `connector_vault` (namespace, key, bản mã Fernet). `connect` trả kết nối psycopg (autocommit); `key` là khóa
+    Fernet của server. Lỗi database → `OAuthFlowError("vault_unavailable")`; bản mã không mở được (sai khóa, dòng bị chép
+    sang key khác) → `OAuthFlowError("store_unreadable")`. Không bao giờ đưa nội dung bản ghi vào lỗi."""
+
+    def __init__(self, connect: Callable[[], Any], *, namespace: str, key: str) -> None:
+        from cryptography.fernet import Fernet, InvalidToken
+
+        if not NAMESPACE_RE.match(namespace):
+            raise ValueError("namespace kho Postgres không hợp lệ")
+        try:
+            self._fernet = Fernet(key.encode("ascii"))
+        except (ValueError, UnicodeEncodeError):
+            raise OAuthFlowError("store_key_invalid") from None
+        self._invalid = InvalidToken
+        self._connect = connect
+        self._namespace = namespace
+        self._run("""CREATE TABLE IF NOT EXISTS connector_vault (
+            namespace text NOT NULL, key text NOT NULL, sealed bytea NOT NULL,
+            updated_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (namespace, key))""", ())
+
+    def _database(self) -> Any:
+        import psycopg
+
+        try:
+            return self._connect()
+        except psycopg.Error:
+            raise OAuthFlowError("vault_unavailable") from None
+
+    def _run(self, statement: str, params: tuple[Any, ...]) -> list[tuple[Any, ...]]:
+        import psycopg
+
+        try:
+            with self._database() as conn:
+                cursor = conn.execute(statement, params)
+                return cursor.fetchall() if cursor.description else []
+        except psycopg.Error:
+            raise OAuthFlowError("vault_unavailable") from None
+
+    def get(self, key: str) -> dict[str, Any] | None:
+        rows = self._run("SELECT sealed FROM connector_vault WHERE namespace = %s AND key = %s",
+                         (self._namespace, check_key(key)))
+        if not rows:
+            return None
+        try:
+            envelope = json.loads(self._fernet.decrypt(bytes(rows[0][0])).decode("utf-8"))
+        except (self._invalid, ValueError):
+            raise OAuthFlowError("store_unreadable") from None
+        if not isinstance(envelope, dict) or envelope.get("key") != key or not isinstance(envelope.get("record"), dict):
+            raise OAuthFlowError("store_unreadable")
+        return envelope["record"]
+
+    def put(self, key: str, record: dict[str, Any]) -> None:
+        body = json.dumps({"key": check_key(key), "record": record}, sort_keys=True).encode("utf-8")
+        if len(body) > MAX_RECORD_BYTES:
+            raise OAuthFlowError("vault_record_too_large")
+        self._run("INSERT INTO connector_vault (namespace, key, sealed) VALUES (%s, %s, %s) ON CONFLICT (namespace, key) "
+                  "DO UPDATE SET sealed = excluded.sealed, updated_at = now()",
+                  (self._namespace, key, self._fernet.encrypt(body)))
+
+    def delete(self, key: str) -> None:
+        self._run("DELETE FROM connector_vault WHERE namespace = %s AND key = %s", (self._namespace, check_key(key)))
+
+    def keys(self, prefix: str = "") -> tuple[str, ...]:
+        rows = self._run("SELECT key FROM connector_vault WHERE namespace = %s AND starts_with(key, %s) ORDER BY key",
+                         (self._namespace, prefix))
+        return tuple(row[0] for row in rows)
+
+
 def vault_from_env(namespace: str, *, file_env: str, key_env: str, default_file: Path,
                    repo_root: Path) -> TokenVault:
     """Backend theo `CAI_CONNECTOR_VAULT` (mặc định `file`): `file` dùng `file_env` (đường dẫn, tương đối tính từ gốc
     repo) + `key_env` (khóa Fernet); `aws` dùng `CAI_CONNECTOR_VAULT_PREFIX`, `CAI_CONNECTOR_VAULT_KMS_KEY_ID`,
-    `AWS_REGION` và credential AWS chuẩn của task (IAM role); `memory` chỉ cho test."""
+    `AWS_REGION` và credential AWS chuẩn của task (IAM role); `postgres` dùng `CAI_CONNECTOR_VAULT_DSN` (không đặt thì
+    `CAI_CONNECTOR_LEDGER_DSN`) + `key_env`; `memory` chỉ cho test."""
     kind = os.environ.get(VAULT_ENV, "file").strip().lower() or "file"
     if kind == "memory":
         return MemoryVault()
+    if kind == "postgres":
+        dsn = os.environ.get(VAULT_DSN_ENV, "").strip() or os.environ.get(LEDGER_DSN_ENV, "").strip()
+        if not dsn:
+            raise SystemExit(f"{VAULT_ENV}=postgres cần {VAULT_DSN_ENV} hoặc {LEDGER_DSN_ENV}")
+        store_key = os.environ.get(key_env, "").strip()
+        if not store_key:
+            raise SystemExit(f"{VAULT_ENV}=postgres cần {key_env} (khóa Fernet mã hóa từng bản ghi)")
+        import psycopg
+
+        try:
+            return PostgresVault(lambda: psycopg.connect(dsn, autocommit=True, connect_timeout=5),
+                                 namespace=namespace, key=store_key)
+        except OAuthFlowError as error:
+            hint = {"store_key_invalid": f"{key_env} không phải khóa Fernet hợp lệ",
+                    "vault_unavailable": f"không kết nối được database của kho token ({VAULT_ENV}=postgres)"}
+            raise SystemExit(hint.get(error.code, error.code)) from None
     if kind == "aws":
         import boto3
 
@@ -254,7 +347,7 @@ def vault_from_env(namespace: str, *, file_env: str, key_env: str, default_file:
         return SecretsManagerVault(client, prefix=prefix, namespace=namespace,
                                    kms_key_id=os.environ.get(VAULT_KMS_ENV, "").strip() or None)
     if kind != "file":
-        raise SystemExit(f"{VAULT_ENV} phải là file, aws hoặc memory")
+        raise SystemExit(f"{VAULT_ENV} phải là file, aws, postgres hoặc memory")
     key = os.environ.get(key_env, "").strip()
     if not key:
         raise SystemExit(f"Thiếu {key_env} (khóa Fernet của kho token; tạo bằng `python -c \"from cryptography.fernet "
