@@ -21,6 +21,9 @@
   `CAI_SIGNUP_DAILY_LIMIT` > 0 → cookie `cai_signup` (ký HMAC bằng `CAI_SESSION_SECRET`, 30 phút, chỉ gửi tới
   `/api/v1/auth/signup`) rồi về `/signup` thay vì `google_not_linked`; chưa tạo phiên. Form tạo org ở
   `task_services.signup`.
+- **Nhận lời mời** (Spec 114): bắt đầu với `next=/invite` → tài khoản chưa liên kết luôn nhận cookie `cai_signup` và về
+  `/invite` (kể cả khi tự đăng ký tắt); tài khoản đã thuộc một tổ chức đăng nhập như thường rồi về
+  `/invite?account=member` (không nhận được lời mời, trang báo).
 
 Token, code, secret không bao giờ vào log/audit/response.
 """
@@ -78,6 +81,8 @@ CALENDAR_PARAM = "calendar"
 _CALENDAR_OUTCOMES = {"connected": "connected", "denied": "skipped"}
 # Spec 098 §1: tài khoản Google chưa thuộc org nào → form tạo tổ chức của web, kèm cookie ký chỉ gửi tới route signup.
 SIGNUP_PATH = "/signup"
+# Spec 114: trang nhận lời mời của web (token ở phần `#`, không gửi lên server).
+INVITE_PATH = "/invite"
 SIGNUP_COOKIE = "cai_signup"
 SIGNUP_COOKIE_PATH = "/api/v1/auth/signup"
 MAX_SIGNUP_TICKET_CHARS = 2048
@@ -359,17 +364,24 @@ class AuthServices:
                                                else ERROR_FAILED))
         with system_scope("auth: tìm người theo tài khoản Google trước khi biết org"):
             principal = self._match(profile.sub, profile.email)
+        invite = row.next_path == INVITE_PATH
         if isinstance(principal, str):
-            if principal == "google_account_not_linked" and signup_daily_limit() > 0:
+            if principal == "google_account_not_linked" and (invite or signup_daily_limit() > 0):
+                # Spec 114: đang nhận lời mời → quay lại trang `/invite` (kể cả khi tự đăng ký tắt); trang đó gửi
+                # token lời mời cùng cookie này để vào tổ chức đã mời.
                 # Spec 098 §1: chưa thuộc org nào → form tạo tổ chức; chưa tạo phiên, chưa mời kết nối Calendar.
                 ticket = issue_signup_ticket(settings.session_secret, sub=profile.sub, email=profile.email,
                                              name=profile.name, now=utcnow().timestamp())
-                return SigninResult(SIGNUP_PATH, signup_ticket=ticket)
+                return SigninResult(INVITE_PATH if invite else SIGNUP_PATH, signup_ticket=ticket)
             return SigninResult(login_redirect(ERROR_NOT_LINKED))
         org_id, principal_id = principal
         # Spec 110: danh tính đã xác minh → phần còn lại của request (phiên, mời kết nối Calendar) trong tenant của nó.
         bind_request_org(org_id)
         token = self.new_session(org_id, principal_id)
+        if invite:
+            # Spec 114: tài khoản đã thuộc một tổ chức không nhận được lời mời (email Google là duy nhất); vẫn đăng nhập
+            # vào tổ chức của mình, trang `/invite` báo và cho chọn tài khoản khác.
+            return SigninResult(redirect=f"{INVITE_PATH}?{urlencode({'account': 'member'})}", session_token=token)
         # Sửa 06/10/2026: mời kết nối Calendar bằng cùng tài khoản vừa đăng nhập; không đủ điều kiện → về `next`.
         chained = ConnectorServices(self.services).chain_link_after_signin(
             principal_id, expected_email=profile.email.lower(),

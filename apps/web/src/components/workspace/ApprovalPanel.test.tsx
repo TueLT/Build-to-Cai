@@ -291,6 +291,20 @@ describe('ApprovalPanel', () => {
     expect(screen.getByRole('table', { name: 'Đối số sẽ gửi' })).toBeInTheDocument();
   });
 
+  it('tool không có bản xem trước: câu thường, không có mã; id dài xuống dòng', async () => {
+    renderPanel(approval({
+      proposal_id: 'run-12:proposal', action: 'sheets_values_batch_update', recipient_ref: 'tool:sheets_values_batch_update',
+      canonical_payload: { title: 'Ghi ô', summary: 'Ghi nhiều ô', fields: { range: 'A1:B2' } },
+      tool_effect: { tool_id: 'google-workspace.sheets_values_batch_update', connector: 'mcp',
+        connector_id: 'google-workspace', remote_tool: 'sheets_values_batch_update', risk_tier: 'W',
+        input_schema: { type: 'object' }, preview: { status: 'unavailable', code: 'preview_not_supported' } },
+    }));
+    const line = await screen.findByTestId('tool-preview-unavailable');
+    expect(line).toHaveTextContent('Tool này không có bản xem trước; hãy duyệt theo đối số bên dưới.');
+    expect(line).not.toHaveTextContent('preview_not_supported');
+    expect(screen.getByText('google-workspace.sheets_values_batch_update')).toHaveClass('break-all');
+  });
+
   it('phiếu quá hạn không cho gửi quyết định', async () => {
     renderPanel(approval({ expires_at: new Date(Date.now() - 1000).toISOString() }));
     expect(await screen.findByText(/đã quá hạn/)).toBeInTheDocument();

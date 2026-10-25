@@ -82,7 +82,7 @@ import { changeLanguage } from './i18n';
 import {
   AdminOverviewPage, AdminTemplatePage, AdminView, AgentThreadView, ApprovalPanel, ConversationView, HelpView, InboxView,
   ActivityView, Inspector, IntelligentWorkspaceView, LibraryCatalogDetail, LibraryTemplateDetail, LibraryView, MembersView,
-  NewTaskModal, navPageFromPath, PageFallback, prefetchCommonPages, SettingsView, TasksView, TicketsView,
+  InviteView, NewTaskModal, navPageFromPath, PageFallback, prefetchCommonPages, SettingsView, TasksView, TicketsView,
 } from './lazyPages';
 import { PanelResizeHandle, usePanelWidth } from './components/common/PanelResizeHandle';
 import { TEMPLATE_CHANGE_REQUESTS_UI } from './lib/features';
@@ -181,6 +181,8 @@ function ConnectionsRedirect() {
 const LOGIN_PATH = '/login';
 /** Tạo tổ chức cho tài khoản Google chưa thuộc org nào (Spec 098); không cần phiên, theo cookie `cai_signup`. */
 const SIGNUP_PATH = '/signup';
+/** Nhận lời mời vào tổ chức (Spec 114); công khai, token ở phần `#` của link. */
+const INVITE_PATH = '/invite';
 /** Trang chủ sau đăng nhập; `/` chỉ là điểm vào: chưa đăng nhập → /login, đã đăng nhập → đây. */
 const WORKSPACE_PATH = '/workspace';
 /** Đường dẫn người có quyền Quản trị được vào (`/template`, `/connections` tự chuyển hướng sang Quản trị, Cài đặt). */
@@ -297,6 +299,7 @@ function AppRoutes() {
           : <Navigate to={safeNextPath(location.search)} replace />}
       />
       <Route path={SIGNUP_PATH} element={<SignupView />} />
+      <Route path={INVITE_PATH} element={<React.Suspense fallback={null}><InviteView /></React.Suspense>} />
       <Route
         path="*"
         element={principal === null || !persona

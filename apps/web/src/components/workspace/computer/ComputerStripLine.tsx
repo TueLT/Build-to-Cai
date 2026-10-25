@@ -38,8 +38,9 @@ export function ComputerStripLine({ session, onOpen }: { session: ComputerSessio
       <span className="flex-none font-semibold text-[var(--foreground)]">{refDisplay(session.agent_id).label}</span>
       <span className="flex-none">{t(session.status === 'starting' ? 'computer.strip.starting' : 'computer.strip.using')}</span>
       {page && <><span aria-hidden="true">·</span><span className="min-w-0 truncate">{page}</span></>}
-      {session.waiting_for_user ? <span className="badge amber flex-none">{t('computer.live.needsYou')}</span>
-        : session.controller === 'user' ? <span className="badge decide flex-none">{t('computer.live.youControl')}</span> : null}
+      {/* Đang điều khiển thì phiên cũng được giữ (`waiting_for_user`): "Bạn đang điều khiển" đứng trước "Cần bạn". */}
+      {session.controller === 'user' ? <span className="badge decide flex-none">{t('computer.live.youControl')}</span>
+        : session.waiting_for_user ? <span className="badge amber flex-none">{t('computer.live.needsYou')}</span> : null}
       <span className="flex-none font-medium link">{t('computer.strip.watch')}</span>
     </button>
   );

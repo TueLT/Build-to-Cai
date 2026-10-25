@@ -337,7 +337,8 @@ Quyết định (D21, theo phê duyệt thường trực):
   Usage và Khóa provider.
 - **Bước 7:** lịch chạy ở tab `/tasks/scheduled`, hoạt động theo agent ở hồ sơ agent; sender email/web push gọi
   `notification_preferences.allows`. Bước 8 làm giới thiệu agent + gợi ý (§1) và `/inbox` (§6).
-- **Bước 5:** live view, "Điều khiển" / "Trả quyền điều khiển" trong hội thoại; bước 8 làm lớp hoàn thiện cuối khi API có.
+- **Bước 5:** live view, "Điều khiển" / "Trả quyền điều khiển" trong hội thoại; bước 8 làm lớp hoàn thiện cuối khi API có
+  (G26, PR 11 ở §12). Trả quyền chỉ giữ `hold_until` khi run đang lái phiên còn `waiting_human`.
 
 ## 10. Accessibility, tốc độ, i18n (D15–D17)
 
@@ -511,7 +512,7 @@ Theo rule 8 và rule 18: test đích khi làm; trước merge chạy `npm run bu
 | G20–G23 | must | §10 |
 | G24 | should: review chữ cùng §10 | §10 |
 | G25 | should: giữ quyết định org gốc chỉ cho admin (19/10); xem lại sau usability test E3 | — |
-| G26 | must khi bước 5 có API | §9 |
+| G26 | must, làm sau khi bước 5 merge #272 (PR 11) | §9, §12 |
 | G27 | could | — |
 | G28 | must (preference) / bước 7 (gửi) | §5 |
 
@@ -600,6 +601,21 @@ Cập nhật theo từng PR.
 - Browser test cho ST-1 (PR 1 chưa có tag `@ns`): `tests/e2e/ux-settings.spec.ts` (`@goal:E1 @ns:ST-1`): người dùng thường chỉ
   thấy nhóm Cá nhân, admin thêm nhóm Tổ chức; đổi ngôn ngữ thì lưu ở tài khoản và trình duyệt mới mở đúng ngôn ngữ; điện
   thoại là danh sách mục, vào mục có nút quay lại, không cuộn ngang.
+- PR 11 (G26; E1): hoàn thiện máy tính agent sau khi bước 5 merge #272. Phóng to: khung chuyển host của nó ra `<body>`
+  (fixed, z-50) để phủ cả thanh bên (`<main>` có `isolate` nên z-40 bên trong không vượt được), không dựng lại live view
+  (canvas và websocket giữ nguyên), focus về nút Thu nhỏ. Màn hình có trần chiều cao (`min(100%, maxH × w / h)`, giữa): hộp
+  thoại duyệt `100dvh − 22rem`, khung phóng to `100dvh − 15rem`, để màn hình và nút cùng vừa ở 1280×720. Tiếp quản trong
+  hộp thoại: nút ngay dưới màn hình, lời nhắc bên dưới nút, chọn live thì cuộn tới khối live; nút chọn chế độ đăng nhập chia
+  đôi và xuống dòng trên điện thoại (`SegmentedSwitch fill`). "Cần bạn": server trả quyền chỉ giữ `hold_until` khi run đang
+  lái phiên còn `waiting_human` (trước giữ mãi sau một lần tiếp quản); web ẩn nhãn khi người dùng đang điều khiển, trừ khi
+  nhãn là nút mở yêu cầu đang chờ; dòng ở dải hội thoại ưu tiên "Bạn đang điều khiển". 20 key chữ người đọc của máy tính có
+  bản tiếng Anh (`messages_en.py`). Thẻ duyệt tool: không có bản xem trước thì một câu thường thay cho mã
+  `preview_not_supported`; id tool, connector dài xuống dòng. Còn lại cho bước 5: mô tả hành động và lý do của
+  `computer/executor.py` `_describe` và `computer/classify.py` là chữ tiếng Việt viết sẵn (model cũng đọc), nên tài khoản
+  tiếng Anh vẫn thấy "bấm “Gửi” on shop.localhost". Test: `test_computer_service.py`
+  (`test_return_control_keeps_the_hold_only_while_a_run_waits_for_the_user`), `computer.test.tsx` (4), `ApprovalPanel.test.tsx`;
+  browser test `tests/e2e/computer.spec.ts` thêm kiểm phóng to phủ thanh bên và nút Trả quyền không bị đè (desktop, điện
+  thoại). Ảnh: `/mnt/project-files/reviews/step-8/g26-computer-polish/`.
 - Sửa lỗi (23/10, thấy ở browser pass của Spec 114): người mới vào space thấy bước "Giao việc đầu tiên" đã tích và số "1"
   dưới agent điều phối, vì routine của Template mở sẵn hội thoại cho người giám sát đầu tiên. Thêm `awaiting_routine` vào
   `ConversationView` (§1); web bỏ các hội thoại này khỏi danh sách hiển thị. Test: `test_template_platform.py`

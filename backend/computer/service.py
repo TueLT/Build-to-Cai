@@ -219,6 +219,14 @@ def _run_stopped(conn, org_id: str, run_id: str) -> bool:
     return status is not None and status != "running"
 
 
+def _run_waits_for_user(conn, org_id: str, run_id: str | None) -> bool:
+    """Run lái phiên đang dừng ở thẻ duyệt/đăng nhập/giao bước của phiên (`hold`): agent thật sự đang chờ người."""
+    if run_id is None:
+        return False
+    status = conn.execute(select(runs.c.status).where(runs.c.org_id == org_id, runs.c.run_id == run_id)).scalar()
+    return status == "waiting_human"
+
+
 class ComputerSessions:
     def __init__(self, engine: Engine, *, settings: ComputerSettings | None = None, blobs: BlobStore | None = None,
                  backends: Callable[[str], ComputerBackend] = backend_for,
@@ -539,9 +547,12 @@ class ComputerSessions:
             since = row.control_since or now
             note = (f"Người dùng đã điều khiển máy tính từ {since.astimezone(UTC):%H:%M:%S} tới "
                     f"{now.astimezone(UTC):%H:%M:%S} UTC; trang có thể đã đổi. Chụp màn hình để xem trạng thái mới.")
+            # Tiếp quản giữ phiên (`hold_until`) để phiên không tắt lúc người đang làm. Trả quyền mà không run nào đang chờ người
+            # thì bỏ giữ: `waiting_for_user` không còn báo "Cần bạn" khi agent không chờ gì.
+            hold = row.hold_until if _run_waits_for_user(conn, row.org_id, row.driver_run_id) else None
             row = conn.execute(update(computer_sessions).where(computer_sessions.c.session_id == session_id)
                                .values(controller="agent", controller_principal_id=None, control_since=None,
-                                       agent_note=note, last_active_at=func.now())
+                                       agent_note=note, last_active_at=func.now(), hold_until=hold)
                                .returning(computer_sessions)).first()
             duration = int((now - since).total_seconds() * 1000)
             append_audit(conn, org_id=row.org_id, actor_id=principal_id, event=AUDIT_RETURN_CONTROL,

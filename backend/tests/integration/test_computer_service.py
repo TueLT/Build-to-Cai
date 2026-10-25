@@ -106,6 +106,31 @@ def test_lease_busy_and_user_control(engine, org, tmp_path):
     assert all(a["classification"] == "control" and a["actor"] == "user" and not a["has_screenshot"] for a in actions)
 
 
+@pytest.mark.goal("G3")
+def test_return_control_keeps_the_hold_only_while_a_run_waits_for_the_user(engine, org, tmp_path):
+    """Tiếp quản giữ phiên; trả quyền khi không run nào chờ người thì hết "Cần bạn" (`waiting_for_user`)."""
+    svc, _ = service(engine, tmp_path)
+    key = SessionKey(org, "agent-a", "u-an", "browser")
+    run_id = f"run-{uuid.uuid4().hex[:8]}"
+    with engine.begin() as conn:
+        conn.execute(insert(execution_scopes).values(scope_ref=f"scope-{run_id}", org_id=org, initiator_user_id="u-an"))
+        conn.execute(insert(runs).values(run_id=run_id, org_id=org, initiator_id="u-an", agent_id="agent-a",
+                                         execution_scope_ref=f"scope-{run_id}", objective="mở trang", status="running"))
+    lease = svc.acquire(key, run_id=run_id)
+    svc.release(lease.session_id, run_id)
+    with engine.begin() as conn:
+        conn.execute(update(runs).where(runs.c.run_id == run_id).values(status="succeeded"))
+    # Run đã xong: tiếp quản rồi trả quyền thì không còn gì chờ người.
+    assert svc.take_control(lease.session_id, principal_id="u-an").to_json()["waiting_for_user"]
+    assert not svc.return_control(lease.session_id, principal_id="u-an").to_json()["waiting_for_user"]
+    # Run dừng ở thẻ đăng nhập của phiên: trả quyền vẫn giữ (người còn phải bấm "Xong, tiếp tục").
+    with engine.begin() as conn:
+        conn.execute(update(runs).where(runs.c.run_id == run_id).values(status="waiting_human"))
+    svc.hold(lease.session_id)
+    svc.take_control(lease.session_id, principal_id="u-an")
+    assert svc.return_control(lease.session_id, principal_id="u-an").to_json()["waiting_for_user"]
+
+
 def test_capacity_and_start_failure(engine, org, tmp_path):
     svc, fake = service(engine, tmp_path, max_sessions_per_org=1)
     svc.acquire(SessionKey(org, "agent-a", "u-an", "browser"), run_id="r1")

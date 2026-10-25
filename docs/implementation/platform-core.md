@@ -3871,7 +3871,7 @@ flowchart LR
 - Không gỡ bớt tool của connector đã bật (connector không có tài khoản: ngắt rồi bật lại).
 - Thẻ duyệt `drive_create_file` không có bản xem trước của server (`preview_not_supported`), duyệt theo đối số.
 
-## 69. Duyệt v2: quy tắc, "Luôn cho phép", quy tắc của tổ chức, sửa bản nháp (Spec 167, migration 0098)
+## 69. Duyệt v2: quy tắc, "Luôn cho phép", quy tắc của tổ chức, sửa bản nháp (Spec 167, migration 0099)
 
 [Spec 167](../specs/167-approvals-v2.md). North-star AV-2, AV-3, AP-6, AD-6, CV-10. Ranh giới cứng: đăng bài, chi tiền, nhắn
 khách hàng, xóa, đổi quyền không bao giờ tự duyệt (`rule_block` của bước 3 + Template `approval: human`).
@@ -3912,7 +3912,7 @@ flowchart TD
 - **Web.** `ApprovalRuleControls.tsx` (sửa bản nháp, "Luôn cho phép việc này", "Đã duyệt bản đã sửa", lý do bộ duyệt hỏi
   lại) trong `ApprovalPanel.tsx`; `settings/ApprovalRulesSettings.tsx` dưới Cài đặt › Chế độ duyệt (quy tắc của mình, của tổ
   chức chỉ đọc, theo ứng dụng; phần quản trị khi `can_manage_org`).
-- **Dữ liệu.** Migration 0098: `approval_rules`, `org_approval_settings` (cả hai `enable_org_rls`).
+- **Dữ liệu.** Migration 0099: `approval_rules`, `org_approval_settings` (cả hai `enable_org_rls`).
 - **Test.** `tests/unit/test_approval_rules.py`, `tests/integration/test_approval_rules_flow.py`, route coverage,
   `ApprovalPanel.test.tsx`, `settings/approvalRules.test.tsx`, E2E `tests/e2e/approval-rules.spec.ts` (mã `RULE-E2E-REPEAT`
   trong `model-scripts/sample.json` cho lần tự duyệt, để tiêu đề việc không trùng với `chat-approval-task.spec.ts`).
