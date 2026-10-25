@@ -781,6 +781,14 @@ def signup_daily_limit() -> int:
     return value
 
 
+# --- Lời mời vào tổ chức (Spec 114, AD-2) ---
+
+# Gốc của link trong email mời: `app_base_url()` của mục thông báo ngoài app (Spec 168), cùng biến `CAI_APP_BASE_URL`.
+INVITE_TTL_SECONDS = 7 * 86400
+# Lời mời đang chờ tối đa của một org: chặn script lỗi gửi email hàng loạt, không phải hạn mức kinh doanh.
+INVITES_PENDING_LIMIT = 50
+
+
 # --- Phiên và lớp chặn request (Spec 112) ---
 
 SESSION_IDLE_ENV = "CAI_SESSION_IDLE_SECONDS"

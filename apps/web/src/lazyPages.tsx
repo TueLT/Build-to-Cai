@@ -25,6 +25,7 @@ const loaders = {
   thread: () => import('./components/workspace/AgentThreadView'),
   library: () => import('./components/workspace/library'),
   help: () => import('./components/workspace/HelpView'),
+  invite: () => import('./components/auth/InviteView'),
 };
 
 export const IntelligentWorkspaceView = lazy(() => loaders.workspace()
@@ -51,6 +52,8 @@ export const LibraryTemplateDetail = lazy(() => loaders.library().then((module) 
 // Trợ giúp (Spec 140 §7).
 export const HelpView = lazy(() => loaders.help().then((module) => ({ default: module.HelpView })));
 export const AgentThreadView = lazy(() => loaders.thread().then((module) => ({ default: module.AgentThreadView })));
+// Trang nhận lời mời (Spec 114): ngoài khung app, người mở link thường chưa đăng nhập.
+export const InviteView = lazy(() => loaders.invite().then((module) => ({ default: module.InviteView })));
 
 const PREFETCH: Partial<Record<NavPage, () => Promise<unknown>>> = {
   workspace: loaders.workspace, conversation: loaders.conversation, tasks: loaders.tasks, activity: loaders.activity,
@@ -89,9 +92,14 @@ export function navPageFromPath(pathname: string): NavPage {
 }
 
 /** Lúc khởi động: tải chunk của màn trong URL song song với lúc kiểm phiên, thay vì chờ phiên + membership xong mới tải
- *  (mở thẳng một hội thoại nhanh hơn ~0,2 s ở CPU chậm 4×). Màn đăng nhập/đăng ký không tải trước gì. */
+ *  (mở thẳng một hội thoại nhanh hơn ~0,2 s ở CPU chậm 4×). Màn đăng nhập/đăng ký không tải trước gì; trang lời mời chỉ
+ *  tải chunk của nó. */
 export function prefetchCurrentPage(pathname: string): void {
   if (pathname.startsWith('/login') || pathname.startsWith('/signup')) return;
+  if (pathname.startsWith('/invite')) {
+    loaders.invite().catch(() => {});
+    return;
+  }
   prefetchPage(navPageFromPath(pathname));
 }
 

@@ -100,6 +100,15 @@ async function expectFrames(live: Locator): Promise<void> {
     { timeout: 20_000 }).toBeGreaterThan(300);
 }
 
+/** Nút bấm được: điểm giữa của nó nằm trong màn hình và không bị phần khác (thanh bên, chân hộp thoại) đè lên. */
+async function expectUncovered(locator: Locator): Promise<void> {
+  await expect.poll(() => locator.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    return hit !== null && element.contains(hit);
+  })).toBe(true);
+}
+
 /** Phiên máy tính của người hiện tại (API, cùng quyền như UI). */
 async function mySessions(principal: string) {
   const api = await apiAs(principal);
@@ -138,6 +147,13 @@ test('J8: agent làm trên site, người xem trực tiếp, tiếp quản để
   await expect(watch).toHaveAttribute('data-controller', 'agent');
   await expect(watch.getByTestId('computer-controller')).toHaveText(t('{{agent}} đang điều khiển', { agent: 'Trợ lý web' }));
   await page.screenshot({ path: testInfo.outputPath('j8-1-watch.png') });
+  // Phóng to phủ cả thanh bên; live view không dựng lại (vẫn live, cùng khung hình).
+  await panel.getByRole('button', { name: t('Phóng to') }).click();
+  await expectUncovered(panel.getByRole('button', { name: t('Thu nhỏ') }));
+  expect(await page.evaluate(() => !!document.elementFromPoint(60, 360)?.closest('[data-testid="computer-panel"]')))
+    .toBe(true);
+  await expect(watch).toHaveAttribute('data-status', 'live');
+  await panel.getByRole('button', { name: t('Thu nhỏ') }).click();
 
   // Agent nhờ đăng nhập: thẻ "Cần bạn" với live view; tiếp quản và đăng nhập ngay trên màn hình của agent.
   const signInStep = await openStep(page, 'sign_in');
@@ -150,6 +166,7 @@ test('J8: agent làm trên site, người xem trực tiếp, tiếp quản để
   await live.getByTestId('computer-take').click();
   await expect(live).toHaveAttribute('data-controller', 'user');
   await expect(live.getByTestId('computer-controller')).toHaveText(t('Bạn đang điều khiển'));
+  await expectUncovered(live.getByTestId('computer-return'));
   // Chạm vào trang (vùng trống phía trên form) rồi Tab tới ô Email; chữ đi qua ô bàn phím, phím đặc biệt đi thẳng.
   await live.getByTestId('computer-screen').click({ position: { x: 300, y: 8 } });
   await page.keyboard.press('Tab');
@@ -439,6 +456,7 @@ test.describe('điện thoại', () => {
     await expectFrames(live);
     await live.getByTestId('computer-take').tap();
     await expect(live).toHaveAttribute('data-controller', 'user');
+    await expectUncovered(live.getByTestId('computer-return')); // trước nằm dưới chân hộp thoại
     await live.getByTestId('computer-screen').tap({ position: { x: 100, y: 3 } });
     await live.getByTestId('computer-keyboard-button').tap();
     await page.keyboard.press('Tab');

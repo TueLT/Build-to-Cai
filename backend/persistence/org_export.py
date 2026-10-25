@@ -93,6 +93,7 @@ SKIPPED_COLUMNS: dict[str, dict[str, str]] = {
         "p256dh": "Khóa công khai của thiết bị để mã hóa payload.",
         "auth": "Bí mật xác thực của thiết bị (RFC 8291).",
     },
+    "org_invites": {"token_hash": "Hash SHA-256 của token trong link mời (Spec 114)."},
 }
 # Blob không xuất (theo bảng trỏ tới nó): secret hoặc vô dụng ngoài platform.
 SKIPPED_FILES: dict[str, str] = {

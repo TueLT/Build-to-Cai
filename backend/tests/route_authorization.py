@@ -62,6 +62,13 @@ PUBLIC_ROUTES: dict[tuple[str, str], str] = {
     ("GET", "/api/v1/auth/signup"): "Email/tên của chính tài khoản Google trong cookie ký và cờ còn suất; không dữ liệu org.",
     ("POST", "/api/v1/auth/signup/orgs"): ("Tạo org mới cho chính tài khoản Google trong cookie ký (không vào org có "
                                            "sẵn), giới hạn mỗi ngày, có audit."),
+    # Spec 114: trang `/invite` gửi token lời mời (từ phần `#` của link, 32 byte ngẫu nhiên, server chỉ giữ hash) trong
+    # thân JSON. preview chỉ trả tên tổ chức/người mời/role/space và email được mời đã che; accept cần thêm cookie
+    # `cai_signup` (ID token Google đã xác minh, chưa liên kết) và chỉ vào đúng org của lời mời, một lần, có audit.
+    ("POST", "/api/v1/auth/signup/invites/preview"): ("Nội dung một lời mời theo token bí mật của nó (không liệt kê, "
+                                                      "không dữ liệu nghiệp vụ); token sai/hết hạn → 404."),
+    ("POST", "/api/v1/auth/signup/invites/accept"): ("Nhận lời mời theo token bằng tài khoản Google trong cookie ký "
+                                                     "(chưa thuộc ai): vào đúng org/space/role của lời mời, một lần, audit."),
     # Spec 165 §3: hệ thống bên ngoài gọi webhook của routine, không có phiên. Danh tính là khóa riêng của routine
     # (Bearer, so hash bằng compare_digest); khóa sai/thiếu → 401 như nhau. Khóa đúng thì lần chạy dùng quyền HIỆN HÀNH
     # của người tạo (authorize như lần chạy theo lịch), chờ duyệt mọi hành động ghi (`plan_first`), có audit.
@@ -79,6 +86,9 @@ PUBLIC_STATUS: dict[tuple[str, str], int] = {
     # tests/integration/test_self_signup.py).
     ("GET", "/api/v1/auth/signup"): 404,
     ("POST", "/api/v1/auth/signup/orgs"): 422,
+    # Thiếu body → 422 (luồng thật ở tests/integration/test_invites.py).
+    ("POST", "/api/v1/auth/signup/invites/preview"): 422,
+    ("POST", "/api/v1/auth/signup/invites/accept"): 422,
     # Không có khóa → 401 `invalid_webhook_key` (luồng thật ở tests/integration/test_routines.py).
     ("POST", "/api/v1/hooks/routines/{routine_id}"): 401,
 }
@@ -383,6 +393,11 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         403, f"{V1}/admin/members/{{member_id}}", {"display_name": "Tên sửa", "expected_template_version": 1}),
     ("DELETE", f"{V1}/admin/members/{{member_id}}"): Expectation(
         403, f"{V1}/admin/members/{{member_id}}", params={"expected_template_version": 1}),
+    # --- Lời mời (Spec 114): role.manage trên org gốc (thêm space.manage khi lời mời có space) ---
+    ("GET", f"{V1}/admin/invites"): Expectation(403, f"{V1}/admin/invites"),
+    ("POST", f"{V1}/admin/invites"): Expectation(403, f"{V1}/admin/invites", {"role_ids": ["sample-role"]}),
+    ("DELETE", f"{V1}/admin/invites/{{invite_id}}"): Expectation(
+        403, f"{V1}/admin/invites/inv_00000000000000000000000000000000"),
     # --- Spaces (Spec 087 §6): mọi route cần space.manage trên org gốc của caller ---
     ("GET", f"{V1}/admin/spaces"): Expectation(403, f"{V1}/admin/spaces"),
     ("POST", f"{V1}/admin/spaces"): Expectation(

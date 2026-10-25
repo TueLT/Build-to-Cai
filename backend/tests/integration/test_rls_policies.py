@@ -214,8 +214,12 @@ def test_system_scope_sees_every_tenant(engine, tenants):
 
 
 def test_policy_is_evaluated_once_per_statement(engine, tenants):
-    """Hàm tenant nằm trong InitPlan (tính một lần mỗi câu lệnh), không gọi theo từng dòng; vẫn dùng được index."""
+    """Hàm tenant nằm trong InitPlan (tính một lần mỗi câu lệnh), không gọi theo từng dòng; vẫn dùng được index.
+
+    Tắt seq scan cho câu EXPLAIN: bảng nhỏ thì planner có thể chọn seq scan tùy thống kê (chạy chung nhiều test thì đỏ ngẫu
+    nhiên); policy chặn index thì planner vẫn phải seq scan và test vẫn đỏ."""
     with no_scope(), tenant_scope(tenants["a"]), engine.connect() as conn:
+        conn.execute(text("SET LOCAL enable_seqscan = off"))
         plan = "\n".join(conn.execute(text(
             "EXPLAIN SELECT * FROM principals WHERE org_id = :a AND principal_id = 'u-x'"), {"a": tenants["a"]}).scalars())
     assert "InitPlan" in plan and "Index" in plan, plan
