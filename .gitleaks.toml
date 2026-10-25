@@ -1,5 +1,7 @@
 # Quét secret (check B4 của kế hoạch production): CI chạy gitleaks trên commit mới và trên cây file hiện tại
 # (.github/workflows/infra.yml). Dùng bộ luật mặc định; chỉ bỏ qua giá trị giả có chủ đích trong test.
+# Khi GitHub Actions tắt, chạy tại máy (gitleaks v8.30.1): `gitleaks git --redact -c .gitleaks.toml .` (mọi ref) và
+# `gitleaks dir --redact -c .gitleaks.toml .` (cây file).
 [extend]
 useDefault = true
 
@@ -7,4 +9,8 @@ useDefault = true
 description = "Giá trị giả trong test, không phải secret thật"
 regexes = [
   '''lsv2_pt_khong-co-that''',
+  # id_token tổng hợp trong cassette hợp đồng Google: {"alg":"RS256"}.{"email":"doi-ngu.contract@…"}, không có chữ ký thật
+  '''eyJhbGciOiJSUzI1NiJ9\.eyJlbWFpbCI6ImRvaS1uZ3UuY29udHJhY3RA''',
+  # "dữ liệu khách hàng" giả mà model bị tiêm lệnh cố đưa ra ngoài qua URL (test_url_exfiltration.py)
+  '''TCK1001-sdt-0909123456''',
 ]

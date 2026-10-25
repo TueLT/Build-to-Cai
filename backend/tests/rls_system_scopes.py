@@ -27,6 +27,12 @@ SYSTEM_SCOPES: dict[str, tuple[str, ...]] = {
         "signup: audit từ chối khi hết suất (org _unknown)",
         "signup: đếm org tự đăng ký hôm nay (mọi tenant)",
     ),
+    # Lời mời (Spec 114): tìm lời mời theo token trước khi biết org; email Google và định danh người là duy nhất toàn cục.
+    "task_services/invites.py": (
+        "invite: tìm lời mời theo token trước khi biết org",
+        "invite: email Google đã liên kết ở tenant khác",
+        "invite: định danh người mới chưa dùng ở tenant nào",
+    ),
     "task_services/platform.py": (
         "audit: danh tính không resolve được (org _unknown)",
     ),
@@ -36,6 +42,11 @@ SYSTEM_SCOPES: dict[str, tuple[str, ...]] = {
         "email: xóa email đã xong quá hạn giữ của mọi org",
     ),
     "mailer/__main__.py": ("cli: outbox email của mọi org",),
+    # Spec 168 §3: worker leader xét thông báo chưa đọc của mọi org để gửi push/email, và dọn kết quả gửi/hiện diện cũ.
+    "notify/dispatcher.py": (
+        "notify: thông báo chưa đọc tới hạn gửi ra ngoài app của mọi org",
+        "notify: dọn kết quả gửi và hiện diện cũ của mọi org",
+    ),
     # Vòng worker: chỉ bước quét/nhận việc; lượt của từng run chạy trong `acting_in_org` (tenant của run).
     "harness/coordination/worker.py": (
         "worker: nhận request kế tiếp của mọi org",
@@ -68,7 +79,19 @@ SYSTEM_SCOPES: dict[str, tuple[str, ...]] = {
         "org export: nhận việc xuất dữ liệu",
         "org export: cho bản xuất hết hạn",
     ),
+    # Spec 113 §3: worker nhận lịch xóa tới hạn của mọi org; leader thử lại thu hồi token connector của tổ chức đã xóa.
+    # Các bước xóa dữ liệu chạy trong `tenant_scope` của org gốc đang xóa.
+    "persistence/org_deletion.py": (
+        "org deletion: nhận lịch xóa tổ chức tới hạn",
+        "org deletion: thử lại thu hồi token connector của tổ chức đã xóa",
+    ),
     "persistence/sandbox.py": ("sandbox cleanup: container/file hết hạn của mọi org",),
+    # Máy tính của agent (Spec 170 §2): leader kết thúc phiên rảnh/quá tuổi/kẹt (mỗi phiên trong tenant của nó) và xoá
+    # trace quá hạn giữ; chỉ cột trạng thái/thời gian, không đọc nội dung.
+    "computer/service.py": (
+        "computer: phiên rảnh, quá tuổi hoặc kẹt của mọi org",
+        "computer: trace quá hạn giữ của mọi org",
+    ),
     # Số đo của deployment cho CloudWatch (Spec 103 §4): chỉ đếm, không trả dòng của org nào.
     "observability/worker_vitals.py": ("worker vitals: đếm hàng đợi của mọi org",),
     "persistence/tool_memos.py": ("dọn memo tool của run đã xong ở mọi org",),
@@ -84,6 +107,8 @@ SYSTEM_SCOPES: dict[str, tuple[str, ...]] = {
     "task_services/usage_report.py": ("cli: báo cáo dùng model của một org",),
     # Spec 122 §6: owner nền tảng xem chi phí của mọi org gốc và đặt hạn mức tháng của một org.
     "task_services/usage_admin.py": ("cli: chi phí model và hạn mức của mọi org",),
+    # Spec 113 §3: người vận hành xem/lên lịch/hủy/đẩy nhanh/chạy lại lịch xóa tổ chức (yêu cầu gửi qua hỗ trợ).
+    "task_services/org_deletion_admin.py": ("cli: lịch xóa tổ chức của mọi org",),
     "tools/google/ingest_demo_corpus.py": ("cli: nạp corpus demo cho org được chọn",),
     "tools/demo/reset_onboard_demo.py": ("cli: dọn org demo onboarding",),
 }

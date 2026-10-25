@@ -49,6 +49,12 @@ test('thẻ Kết nối dưới câu trả lời → đăng nhập ở cửa s�
     model_ref: config.model_ref, skill_ids: config.skill_ids, delegate_agent_ids: config.delegate_agent_ids,
     expected_version: config.version, tool_ids: [...config.tool_ids, 'personal_drive_search'] } });
   expect(revision.ok(), await revision.text()).toBe(true);
+  // Spec 164: người yêu cầu đã luôn cho kb-researcher dùng tài khoản riêng (thẻ "Cho phép" ở consent-card.spec.ts);
+  // thu hồi ở cuối để không lọt sang spec khác.
+  const requester = await apiAs(REQUESTER);
+  const consent = await requester.post(`connectors/my/${PERSONAL}/consents`, {
+    headers: { 'Idempotency-Key': randomUUID() }, data: { agent_id: 'kb-researcher', scope: 'always' } });
+  expect(consent.status(), await consent.text()).toBe(201);
 
   await loginAs(page, REQUESTER);
   await startConversation(page, 'Tìm quy trình máy in trong Drive của tôi (CONNECT-E2E).');
@@ -80,7 +86,6 @@ test('thẻ Kết nối dưới câu trả lời → đăng nhập ở cửa s�
   await expect(page.getByRole('button', { name: 'Kết nối', exact: true })).toHaveCount(0);
 
   // API: lượt đầu có `connection_needed` ở dòng hoạt động của lời gọi; lượt sau gọi tool thành công, không còn cần kết nối.
-  const requester = await apiAs(REQUESTER);
   const conversationId = new URL(page.url()).pathname.split('/').pop();
   const requests = (await (await requester.get(`conversations/${conversationId}/requests`)).json()).items
     .sort((a: { enqueue_sequence: number }, b: { enqueue_sequence: number }) => a.enqueue_sequence - b.enqueue_sequence);
@@ -99,4 +104,5 @@ test('thẻ Kết nối dưới câu trả lời → đăng nhập ở cửa s�
   const box = await connected.boundingBox();
   expect(box && box.x + box.width).toBeLessThanOrEqual(390);
   await page.screenshot({ path: test.info().outputPath('04-phone-dark.png') });
+  expect((await requester.delete('connectors/my/consents')).status()).toBe(200);
 });

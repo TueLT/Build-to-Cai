@@ -32,6 +32,7 @@ from persistence.outbox import append_event
 from persistence.queue import ConversationNotFound, TurnQueue
 from persistence.schema import notifications, principals, tasks
 from persistence.tenancy import system_entry
+from persistence.user_preferences import user_locale
 from task_services.platform import Denied, NotFound, PlatformServices
 from task_services.rooms import system_principal_id
 from task_services.org_context import acting_in_org
@@ -182,9 +183,11 @@ class TaskResultTurns:
 
     @classmethod
     def _line(cls, conn, task: dict[str, Any], result: dict[str, Any]) -> str:
-        """Câu cố định của platform (tin mở lượt, thông báo): người nhận + tiêu đề việc, không chép `summary`."""
+        """Câu cố định của platform (tin mở lượt, thông báo): người nhận + tiêu đề việc, không chép `summary`. Requester
+        đọc câu này nên viết theo ngôn ngữ tài khoản của requester (Spec 140 §8e)."""
         key = "task_result.done" if result.get("outcome") == "done" else "task_result.cannot_do"
-        return platform_message(key, assignee=cls._display_name(conn, task["org_id"], task["assignee_ref"]),
+        return platform_message(key, locale=user_locale(conn, task["org_id"], task["requester_id"]),
+                                assignee=cls._display_name(conn, task["org_id"], task["assignee_ref"]),
                                 title=task["objective"])
 
     @staticmethod

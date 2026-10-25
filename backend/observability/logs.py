@@ -3,8 +3,10 @@ dạng chữ như cũ khi không đặt (local).
 
 Mỗi dòng JSON có `time`, `level`, `logger`, `message`, `service`, `environment` (`CAI_DEPLOYMENT_NAME`), `trace_id`/
 `span_id` của span OpenTelemetry đang mở (nếu có) và `exception` khi có traceback. Cả hai dạng đều che secret trước khi
-ghi: giá trị thật của biến môi trường kiểu secret (kể cả biến nạp từ Secrets Manager) và mẫu quen thuộc (Bearer, key
-OpenAI/Anthropic/LangSmith/AWS, mật khẩu trong URL kết nối) → `[REDACTED]`. Log truy cập của health check bị bỏ.
+ghi: giá trị thật của biến môi trường kiểu secret (kể cả biến nạp từ Secrets Manager), mẫu quen thuộc (Bearer, key
+OpenAI/Anthropic/LangSmith/AWS, mật khẩu trong URL kết nối) và giá trị tham số URL mang mã dùng một lần hay chữ ký
+(`code`/`state` của OAuth trong log truy cập, token của link, chữ ký URL S3) → `[REDACTED]`. Log truy cập của health check
+bị bỏ.
 """
 
 from __future__ import annotations
@@ -34,6 +36,11 @@ _PATTERNS = (
     re.compile(r"\bya29\.[A-Za-z0-9._-]{20,}"),
     re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"),
 )
+# Plan B7: tham số URL mang mã/khóa (callback OAuth `?code=…&state=…` nằm nguyên trong log truy cập của uvicorn; token
+# của link mời; chữ ký URL S3 có hạn): giữ tên tham số, che giá trị.
+_QUERY_SECRET = re.compile(
+    r"(?i)([?&](?:code|state|token|access_token|id_token|refresh_token|client_secret|api_key|key|sig|signature"
+    r"|x-amz-signature|x-amz-credential|x-amz-security-token)=)[^&\s\"'#]+")
 # Mật khẩu trong URL kết nối (postgresql://user:pass@host): giữ user và host, che phần mật khẩu.
 _URL_PASSWORD = re.compile(r"(?P<scheme>[a-z][a-z0-9+.-]*://[^\s:/@]+:)[^\s@/]+@", re.IGNORECASE)
 
@@ -50,6 +57,7 @@ class Redactor:
                 text = text.replace(secret, REDACTED)
         for pattern in _PATTERNS:
             text = pattern.sub(REDACTED, text)
+        text = _QUERY_SECRET.sub(lambda match: f"{match.group(1)}{REDACTED}", text)
         return _URL_PASSWORD.sub(lambda match: f"{match.group('scheme')}{REDACTED}@", text)
 
 

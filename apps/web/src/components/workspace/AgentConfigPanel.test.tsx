@@ -99,17 +99,21 @@ describe('AgentConfigPanel', () => {
     expect(save.body).toMatchObject({ reasoning_effort: 'high', expected_version: 0 });
   });
 
-  it('trần số lượt gọi model kéo bằng thanh trượt, tối đa bằng trần chung; bỏ tích mới đặt được', async () => {
-    const stub = stubConfig({ ...CONFIG, budget: null, budget_ceilings: { max_model_steps: 16, max_tokens: 400000 } });
+  it('trần số lượt gọi model kéo bằng thanh trượt tới trần platform; mặc định của agent hiện khi chưa đặt riêng', async () => {
+    const stub = stubConfig({ ...CONFIG, budget: null, budget_ceilings: {
+      max_model_steps: 120, max_tokens: 3000000, default_max_model_steps: 16, default_max_tokens: 400000 } });
     renderPanel();
     const steps = await screen.findByRole('slider', { name: 'Số lượt gọi model tối đa' }, { timeout: 3000 });
     expect(steps).toBeDisabled();
-    expect(steps).toHaveAttribute('max', '16');
-    expect(steps).toHaveAttribute('aria-valuetext', 'Trần chung: 16 lượt');
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Dùng trần chung (16 lượt)' }));
+    expect(steps).toHaveAttribute('max', '120');
+    expect(steps).toHaveAttribute('aria-valuetext', 'Mặc định: 16 lượt');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Dùng mức mặc định (16 lượt)' }));
+    // Spec 170 §13: nâng được trên mức mặc định (agent dùng máy tính cần nhiều lượt), không vượt trần platform.
+    fireEvent.change(steps, { target: { value: '60' } });
+    expect(steps).toHaveAttribute('aria-valuetext', '60 lượt');
     fireEvent.change(steps, { target: { value: '8' } });
     expect(steps).toHaveAttribute('aria-valuetext', '8 lượt');
-    // Token: trần 400.000 → bước 10.000.
+    // Token: trần 3.000.000 → bước 10.000.
     expect(screen.getByRole('slider', { name: 'Token tối đa (vào + ra)' })).toHaveAttribute('step', '10000');
     fireEvent.click(screen.getByRole('button', { name: 'Lưu và áp dụng' }));
     expect(await toasts().findByText(/Đã áp dụng v1/)).toBeInTheDocument();
@@ -228,6 +232,54 @@ describe('AgentConfigPanel', () => {
     const [save] = stub.callsTo('/configuration-revisions');
     expect(save.body).toMatchObject({ connector_scopes: { 'google-workspace': {
       read: ['env:GSM_DRIVE_TRAM_SAC', 'env:GSM_DRIVE_QUY_DINH_CHUNG'], write: ['env:GSM_DRIVE_TRAM_SAC'] } } });
+  });
+
+  it('Spec 047: agent dùng phạm vi mặc định của Template; sửa chip thành phạm vi riêng, Dùng mặc định bỏ phạm vi riêng', async () => {
+    const fallback = { read: ['env:GSM_DRIVE_ROOT'], write: ['env:GSM_DRIVE_BAO_CAO'] };
+    const stub = stubConfig({ ...CONFIG, tool_ids: ['drive_read'], tool_catalog: ['drive_read'], connector_scopes: {},
+      scope_options: [{ connector_id: 'google-workspace', kind: 'folders', default: fallback, uses_default: true,
+        read_refs: ['env:GSM_DRIVE_TRAM_SAC', 'env:GSM_DRIVE_ROOT'], write_refs: ['env:GSM_DRIVE_BAO_CAO'] }] });
+    renderPanel();
+    const region = await screen.findByRole('region', { name: 'Phạm vi tài nguyên' }, { timeout: 3000 });
+    expect(region).toHaveTextContent('Đang dùng phạm vi mặc định của Template. Sửa ở đây thì agent có phạm vi riêng.');
+    const reads = () => screen.getByRole('list', { name: 'Đọc (folders) đã chọn' });
+    expect(within(reads()).getByText('env:GSM_DRIVE_ROOT')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Dùng phạm vi mặc định/ })).not.toBeInTheDocument();
+    // Bỏ chip mặc định = agent có phạm vi riêng (bản sao mặc định đã sửa), nút Dùng mặc định hiện ra.
+    fireEvent.click(within(reads()).getByRole('button', { name: 'Bỏ env:GSM_DRIVE_ROOT' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Đọc (folders)' }));
+    fireEvent.click(screen.getByRole('option', { name: /env:GSM_DRIVE_TRAM_SAC/ }));
+    expect(region).toHaveTextContent('Agent có phạm vi riêng');
+    const back = screen.getByRole('button', { name: 'Dùng phạm vi mặc định của Template cho connector google-workspace' });
+    fireEvent.click(back);
+    expect(region).toHaveTextContent('Đang dùng phạm vi mặc định của Template');
+    expect(screen.getByRole('button', { name: 'Lưu và áp dụng' })).toBeDisabled(); // về đúng bản đang áp dụng
+    // Sửa lại rồi lưu: body có phạm vi riêng (bỏ đọc, ghi giữ như mặc định).
+    fireEvent.click(within(reads()).getByRole('button', { name: 'Bỏ env:GSM_DRIVE_ROOT' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu và áp dụng' }));
+    expect(await toasts().findByText(/Đã áp dụng v1/)).toBeInTheDocument();
+    const [save] = stub.callsTo('/configuration-revisions');
+    expect(save.body).toMatchObject({ connector_scopes: { 'google-workspace': {
+      read: [], write: ['env:GSM_DRIVE_BAO_CAO'] } } });
+  });
+
+  it('Spec 163 §2: agent không giới hạn thư mục (khai trong Template) — nói rõ, lưu giữ nguyên, chọn thư mục là giới hạn lại', async () => {
+    const stub = stubConfig({ ...CONFIG, tool_ids: ['drive_read'], tool_catalog: ['drive_read'],
+      connector_scopes: { 'google-workspace': { read: [], write: [], unrestricted: true } },
+      scope_options: [{ connector_id: 'google-workspace', kind: 'folders', unrestricted: true,
+        read_refs: ['env:GSM_DRIVE_TRAM_SAC'], write_refs: [] }] });
+    renderPanel();
+    const region = await screen.findByRole('region', { name: 'Phạm vi tài nguyên' }, { timeout: 3000 });
+    expect(region).toHaveTextContent('Không giới hạn thư mục (khai trong Template)');
+    expect(region).toHaveTextContent('Chọn thư mục ở đây là giới hạn lại.');
+    fireEvent.change(screen.getByDisplayValue('Dùng tool để đọc số liệu.'), { target: { value: 'Dùng tool.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu và áp dụng' }));
+    expect(await toasts().findByText(/Đã áp dụng v1/)).toBeInTheDocument();
+    expect(stub.callsTo('/configuration-revisions')[0].body).toMatchObject({ connector_scopes: { 'google-workspace': {
+      unrestricted: true } } });
+    fireEvent.click(screen.getByRole('button', { name: 'Đọc (folders)' }));
+    fireEvent.click(screen.getByRole('option', { name: /env:GSM_DRIVE_TRAM_SAC/ }));
+    expect(region).not.toHaveTextContent('Không giới hạn thư mục');
   });
 
   it('Spec 039: Template không có phạm vi thì không hiện mục phạm vi và body không có connector_scopes', async () => {

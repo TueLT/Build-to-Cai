@@ -136,7 +136,8 @@ def test_approved_write_runs_once_with_receipt_audit_and_agent_result(flow, engi
     tool = view["tool_effect"]
     assert (tool["tool_id"], tool["connector"], tool["connector_id"], tool["remote_tool"], tool["risk_tier"]) == (
         TOOL, "mcp", "servicedesk", "update_ticket_status", "W")
-    assert tool["server_origin"] == mcp_fixture_server.origin and mcp_fixture_server.url not in str(view)
+    # Người duyệt không thấy địa chỉ máy chủ connector (chỉ trang quản trị thấy).
+    assert "server_origin" not in tool and mcp_fixture_server.origin not in str(view)
     # Người khác (không phải người duyệt/requester) không đọc được phiếu.
     assert client.get(f"/api/v1/approvals/{run['proposal_id']}", headers=headers(OPS_LEAD)).status_code in {403, 404}
 

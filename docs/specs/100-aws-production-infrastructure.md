@@ -190,7 +190,9 @@ lifecycle giữ 100 image gần nhất.
 
 Khi `agent_computer.enabled`: task definition `desktop` (image `cai/desktop`) chạy theo yêu cầu bằng RunTask từ worker,
 trong subnet riêng có NACL chặn mọi dải nội bộ (VPC, RFC 1918, metadata) trừ HTTPS tới VPC endpoint; quyền AgentCore
-Browser cho worker.
+Browser cho worker. api/worker nhận `CAI_COMPUTER_*`/`CAI_ECS_*` (cluster, task definition, subnet, security group của
+desktop); trình duyệt mặc định chạy trên cùng task (`agent_computer.browser_backend = "ecs"`), đổi sang `"agentcore"`
+khi có custom browser và proxy egress (Spec 170 §3).
 
 ## 4. Thứ tự dựng
 

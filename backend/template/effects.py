@@ -16,9 +16,13 @@ không có ứng viên người nhận. `tool_permits(run_id, tool_id)` (nếu c
 Spec 091 §2: tool ghi (W/X) bind trong `tools` của agent là effect `kind: tool` ngầm (`effect_type` = `tool_id`,
 `implicit_effect`); mục khai trong `effects.yaml` (Template cũ) thắng effect ngầm cùng `effect_type`. §3: đường duyệt
 (`approval_route`) suy ra từ annotation của tool / người nhận, Template ghi đè bằng `approval`.
+
+Spec 111 §3 (plan B3, north-star AV-5): `human_floor` là danh sách duy nhất các hành động luôn chờ người duyệt, không
+setting nào hạ được; `rule_block` là ranh giới cho luật duyệt của người dùng/tổ chức (Spec 167).
 """
 
 from collections.abc import Callable
+from typing import Literal
 
 from sqlalchemy import Connection, Engine, select
 
@@ -140,9 +144,7 @@ def approval_route(template: Template | None, effect: Effect, *, recipient_ref: 
     động. Thứ tự: `always_ask_human` (cũ) → sàn `human_approval` của mục danh mục (Spec 132 §5) → `approval` của effect →
     `approval` của binding tool ghi → effect tool theo `openWorldHint` (ra ngoài hoặc không khai → `human`) → effect
     task: người nhận là requester → `auto`, khác → `human`."""
-    if effect.always_ask_human:
-        return "human"
-    if effect.kind == "tool" and template is not None and human_only(template, effect.tool or ""):
+    if human_floor(template, effect) is not None:
         return "human"
     if effect.approval is not None:
         return effect.approval
@@ -155,6 +157,55 @@ def approval_route(template: Template | None, effect: Effect, *, recipient_ref: 
             return binding.approval
         return "human" if outward(manifest.annotations) else "auto"
     return "auto" if recipient_ref and recipient_ref == requester_id else "human"
+
+
+HumanFloor = Literal["permission_change", "connector_floor", "template_always_human"]
+
+
+def human_floor(template: Template | None, effect: Effect) -> HumanFloor | None:
+    """Sàn duyệt của platform (Spec 111 §3, plan B3, north-star AV-5): lý do effect luôn chờ người duyệt; None = ngoài
+    sàn. Không setting nào hạ được: `approval: auto` của effect/binding, chế độ Tự động (bộ duyệt tự động không bao giờ
+    được gọi) và luật duyệt (Spec 167). Danh sách duy nhất:
+
+    - `permission_change`: built-in `template_update` (role, người, quyền tool, agent của Template; Spec 065 §6).
+    - `connector_floor`: tool ghi của mục danh mục khai `human_approval: true` — đăng bài, trả lời khách hàng, chi tiền
+      quảng cáo (Meta Pages/Instagram, Meta Ads; connector đăng bài/quảng cáo/nhắn khách mới phải khai cờ này). Danh mục
+      không đọc được → coi như có (fail closed).
+    - `template_always_human`: effect Template khai `always_ask_human` (ADR 014, kiểu cũ).
+    """
+    if effect.kind == "tool" and effect.tool == TEMPLATE_UPDATE_TOOL_ID:
+        return "permission_change"
+    if effect.kind == "tool" and template is not None and human_only(template, effect.tool or ""):
+        return "connector_floor"
+    if effect.always_ask_human:
+        return "template_always_human"
+    return None
+
+
+RuleBlock = Literal["permission_change", "connector_floor", "template_always_human", "deletion", "outside_org",
+                    "unknown_tool"]
+
+
+def rule_block(template: Template | None, effect: Effect) -> RuleBlock | None:
+    """Lý do luật duyệt của người dùng/tổ chức ("luôn cho phép", luật bằng lời: Spec 167, AV-2, AV-3) không được tự duyệt
+    effect; None = luật áp được. Ngoài ba lý do của `human_floor`: `deletion` (tool tier X hoặc `destructiveHint`,
+    `routine_delete`), `outside_org` (`openWorldHint` true hoặc không khai: email mời, tin gửi người ngoài),
+    `unknown_tool` (không đọc được binding tool ghi; fail closed). Luật "hỏi trước" vẫn nâng được mọi effect. Bộ duyệt tự
+    động của chế độ Tự động không dùng hàm này mà theo `approval_route` (ADR 017 §3)."""
+    floor = human_floor(template, effect)
+    if floor is not None:
+        return floor
+    if effect.kind == "task":
+        return None
+    if effect.tool in PLATFORM_EFFECT_TOOL_IDS:
+        return "deletion" if effect.tool == "routine_delete" else None
+    tool = write_tool(template, effect.tool or "") if template is not None else None
+    if tool is None:
+        return "unknown_tool"
+    _, params, manifest = tool
+    if params.risk_tier == "X" or manifest.annotations.get("destructiveHint") is True:
+        return "deletion"
+    return "outside_org" if outward(manifest.annotations) else None
 
 
 def human_only(template: Template, tool_id: str) -> bool:

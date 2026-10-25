@@ -1,8 +1,9 @@
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { FileText, MessageSquareText, Search, X, type IconNode } from 'lucide';
 import { MorphIcon } from '../common/MorphIcon';
+import { StaticIcon } from '../common/StaticIcon';
 import { useDialogFocus } from '../common/useDialogFocus';
 import { searchWorkspace, type FileSearchHit, type MessageSearchHit } from '../../api/client';
 import { usePresence } from '../../lib/motion';
@@ -52,6 +53,9 @@ const MIN_SERVER_QUERY = 2;
 interface ServerState { query: string; loading: boolean; messages: MessageSearchHit[]; files: FileSearchHit[]; failed: boolean }
 const EMPTY_SERVER: ServerState = { query: '', loading: false, messages: [], files: [], failed: false };
 
+interface PaletteResults { groups: { kind: PaletteKind; items: PaletteItem[] }[]; terms: string[] }
+const NO_RESULTS: PaletteResults = { groups: [], terms: [] };
+
 function Highlighted({ text, terms }: { text: string; terms: string[] }) {
   const ranges = matchRanges(text, terms);
   if (ranges.length === 0) return <>{text}</>;
@@ -65,6 +69,54 @@ function Highlighted({ text, terms }: { text: string; terms: string[] }) {
   if (cursor < text.length) parts.push(text.slice(cursor));
   return <>{parts}</>;
 }
+
+interface ResultGroupsProps {
+  results: PaletteResults;
+  activeItem: PaletteItem | undefined;
+  baseId: string;
+  onHover: (item: PaletteItem) => void;
+  onRun: (item: PaletteItem) => void;
+}
+
+/** Các nhóm kết quả, tách riêng và memo để gõ phím, Esc (hiệu ứng đóng) không vẽ lại cả danh sách. */
+const ResultGroups = React.memo(function ResultGroups({ results, activeItem, baseId, onHover, onRun }: ResultGroupsProps) {
+  const { t } = useTranslation();
+  return results.groups.map((group) => {
+    const headingId = `${baseId}-group-${group.kind}`;
+    return (
+      <div key={group.kind} role="group" aria-labelledby={headingId} className="mb-1">
+        <div id={headingId} role="presentation" className="px-2 pb-1 pt-2 text-xs font-medium text-[var(--muted-foreground)]">
+          {t(`palette.groups.${group.kind}`)}
+        </div>
+        {group.items.map((item) => {
+          const selected = item === activeItem;
+          return (
+            <div
+              key={item.id}
+              id={`${baseId}-opt-${item.id}`}
+              role="option"
+              aria-selected={selected}
+              onMouseMove={() => { if (!selected) onHover(item); }}
+              onClick={() => onRun(item)}
+              className={`flex cursor-pointer items-center gap-3 rounded-md px-2 py-2 text-sm ${selected ? 'bg-[var(--secondary)]' : ''}`}
+            >
+              <StaticIcon icon={item.icon} size={15} className="flex-none text-[var(--muted-foreground)]" />
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate"><Highlighted text={item.label} terms={results.terms} /></span>
+                {item.hint && <span className="truncate text-xs text-[var(--muted-foreground)]">{item.hint}</span>}
+              </span>
+              {item.shortcut && (
+                <kbd className="hidden flex-none rounded border border-[var(--border)] px-1.5 text-[11px] text-[var(--muted-foreground)] sm:inline">
+                  {item.shortcut}
+                </kbd>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    );
+  });
+});
 
 export function CommandPalette({ open, onClose, devUser, items, suggested, onOpenMessage, onOpenFile }: CommandPaletteProps) {
   const { t } = useTranslation();
@@ -136,10 +188,23 @@ export function CommandPalette({ open, onClose, devUser, items, suggested, onOpe
       .filter((group) => group.items.length > 0);
   }, [items, suggested, serverItems, terms, filter]);
   const flat = useMemo(() => groups.flatMap((group) => group.items), [groups]);
+  // Danh sách vẽ sau khung hình đầu (`useDeferredValue`): Ctrl/⌘ K và mỗi phím gõ chỉ vẽ khung và ô tìm trước, kết quả
+  // vẽ ngay sau khi trình duyệt đã hiện khung (INP, Spec 140 D16). Đóng hẳn thì về rỗng, để lần mở sau cũng vẽ khung trước
+  // (component luôn mount, chỉ phần hiển thị bật tắt). Bàn phím vẫn đi theo kết quả mới nhất (`flat`), nên Enter ngay sau
+  // khi gõ mở đúng mục đầu của câu vừa gõ.
+  const results = useMemo<PaletteResults>(
+    () => (presence.mounted ? { groups, terms } : NO_RESULTS), [presence.mounted, groups, terms]
+  );
+  const shown = useDeferredValue(results, NO_RESULTS);
+  const pending = shown !== results;
+  const flatRef = useRef(flat);
+  flatRef.current = flat;
 
   useEffect(() => { setActive(0); }, [query, filter]);
   const activeIndex = Math.min(active, Math.max(flat.length - 1, 0));
   const activeItem = flat[activeIndex];
+  // Cùng lượt vẽ sau với danh sách: gõ phím đổi mục đầu nhưng không vẽ lại danh sách cũ chỉ để đổi mục được chọn.
+  const shownActive = useDeferredValue(activeItem);
   const optionId = (item: PaletteItem) => `${baseId}-opt-${item.id}`;
 
   useEffect(() => {
@@ -148,7 +213,11 @@ export function CommandPalette({ open, onClose, devUser, items, suggested, onOpe
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeItem]);
 
-  const runItem = (item: PaletteItem) => { onClose(); item.run(); };
+  const runItem = useCallback((item: PaletteItem) => { onClose(); item.run(); }, [onClose]);
+  const hoverItem = useCallback((item: PaletteItem) => {
+    const index = flatRef.current.indexOf(item);
+    if (index >= 0) setActive(index);
+  }, []);
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'ArrowDown') { event.preventDefault(); setActive((activeIndex + 1) % Math.max(flat.length, 1)); }
@@ -165,7 +234,7 @@ export function CommandPalette({ open, onClose, devUser, items, suggested, onOpe
   const closing = presence.closing;
   const listboxId = `${baseId}-listbox`;
   const searching = wantsServer && server.loading;
-  const nothing = flat.length === 0 && !searching;
+  const nothing = !pending && flat.length === 0 && !searching;
 
   const content = (
     <div
@@ -190,7 +259,7 @@ export function CommandPalette({ open, onClose, devUser, items, suggested, onOpe
             aria-expanded="true"
             aria-controls={listboxId}
             aria-autocomplete="list"
-            aria-activedescendant={activeItem ? optionId(activeItem) : undefined}
+            aria-activedescendant={activeItem && !pending ? optionId(activeItem) : undefined}
             aria-label={t('palette.inputLabel')}
             placeholder={t('palette.placeholder')}
             value={query}
@@ -221,41 +290,7 @@ export function CommandPalette({ open, onClose, devUser, items, suggested, onOpe
         {/* Cuộn được bằng bàn phím khi Tab tới (axe scrollable-region-focusable); chọn mục vẫn bằng mũi tên ở ô tìm. */}
         <div ref={listRef} tabIndex={0} className="min-h-0 flex-1 overflow-y-auto px-2 py-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ring)]">
           <div id={listboxId} role="listbox" aria-label={t('palette.resultsLabel')}>
-            {groups.map((group) => {
-              const headingId = `${baseId}-group-${group.kind}`;
-              return (
-                <div key={group.kind} role="group" aria-labelledby={headingId} className="mb-1">
-                  <div id={headingId} role="presentation" className="px-2 pb-1 pt-2 text-xs font-medium text-[var(--muted-foreground)]">
-                    {t(`palette.groups.${group.kind}`)}
-                  </div>
-                  {group.items.map((item) => {
-                    const selected = item === activeItem;
-                    return (
-                      <div
-                        key={item.id}
-                        id={optionId(item)}
-                        role="option"
-                        aria-selected={selected}
-                        onMouseMove={() => { if (!selected) setActive(flat.indexOf(item)); }}
-                        onClick={() => runItem(item)}
-                        className={`flex cursor-pointer items-center gap-3 rounded-md px-2 py-2 text-sm ${selected ? 'bg-[var(--secondary)]' : ''}`}
-                      >
-                        <MorphIcon icon={item.icon} size={15} className="flex-none text-[var(--muted-foreground)]" />
-                        <span className="flex min-w-0 flex-1 flex-col">
-                          <span className="truncate"><Highlighted text={item.label} terms={terms} /></span>
-                          {item.hint && <span className="truncate text-xs text-[var(--muted-foreground)]">{item.hint}</span>}
-                        </span>
-                        {item.shortcut && (
-                          <kbd className="hidden flex-none rounded border border-[var(--border)] px-1.5 text-[11px] text-[var(--muted-foreground)] sm:inline">
-                            {item.shortcut}
-                          </kbd>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              );
-            })}
+            <ResultGroups results={shown} activeItem={shownActive} baseId={baseId} onHover={hoverItem} onRun={runItem} />
           </div>
           <div role="status" className="px-2 py-2 text-xs text-[var(--muted-foreground)]">
             {searching ? t('palette.searching')

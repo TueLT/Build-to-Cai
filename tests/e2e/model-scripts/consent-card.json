@@ -1,0 +1,33 @@
+{
+  "format_version": 1,
+  "rules": [
+    {
+      "agent": "triage-lead",
+      "objective_contains": "CONSENT-E2E",
+      "unless": [
+        "child_results"
+      ],
+      "outcome": {
+        "outcome_kind": "delegate",
+        "assignments": [
+          {
+            "delegation_key": "drive",
+            "target_agent_id": "kb-researcher",
+            "objective": "Tìm quy trình máy in trong Drive riêng của người yêu cầu bằng personal_drive_search (CONNECT-E2E-CHILD, dữ liệu tổng hợp)"
+          }
+        ]
+      }
+    },
+    {
+      "agent": "triage-lead",
+      "objective_contains": "CONSENT-E2E",
+      "when": [
+        "child_results"
+      ],
+      "outcome": {
+        "outcome_kind": "final",
+        "summary": "Chưa tìm được: cần bạn cho phép trợ lý tra cứu dùng Google Drive của bạn (CONSENT-E2E)."
+      }
+    }
+  ]
+}

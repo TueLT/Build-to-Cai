@@ -22,7 +22,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import ValidationError
-from sqlalchemy import Engine, and_, func, or_, select, update
+from sqlalchemy import Engine, and_, exists, func, or_, select, update
 
 from domain.approval import TEMPLATE_CHANGE_ACTION
 from domain.canonical import proposal_content_digest
@@ -757,7 +757,16 @@ class PlatformServices:
             .scalar_subquery()
             .label("thread_count")
         )
-        statement = select(conversations, first_message_text, thread_count).where(
+        # Spec 140 §1: hội thoại mở sẵn cho routine (Template, lịch chạy) mà routine chưa chạy lần nào, nên chưa có tin
+        # nhắn. Routine từ Template bắt đầu tắt (Spec 165 RT-6): người được giao chưa giao việc gì, thanh bên và thẻ "Bắt
+        # đầu" không tính hội thoại này; vẫn trả trong danh sách để "Mở" ở Hoạt động mở được.
+        awaiting_routine = and_(
+            exists().where(routines.c.org_id == conversations.c.org_id,
+                           routines.c.conversation_id == conversations.c.conversation_id),
+            ~exists().where(messages.c.org_id == conversations.c.org_id,
+                            messages.c.conversation_id == conversations.c.conversation_id),
+        ).label("awaiting_routine")
+        statement = select(conversations, first_message_text, thread_count, awaiting_routine).where(
             conversations.c.org_id == context.org_id, conversations.c.created_by == verified_user_id,
             conversations.c.deleted_at.is_(None),
         )
@@ -1459,10 +1468,12 @@ class PlatformServices:
         if disabled:
             raise ApiError(409, "agent_disabled", "Agent đang bị tắt; không nhận yêu cầu mới.")
 
-    def is_conversation_member(self, org_id: str, conversation_id: str, verified_user_id: str) -> bool:
-        """Cùng điều kiện membership mà REST dùng; conversation không tồn tại → False."""
+    def is_conversation_member(self, org_id: str, conversation_id: str, verified_user_id: str, *,
+                               context: ExecutionContext | None = None) -> bool:
+        """Cùng điều kiện membership mà REST dùng; conversation không tồn tại → False. `context`: viewer vừa resolve trong
+        cùng lượt (lô event của stream), dùng lại thay vì resolve lần nữa."""
         try:
-            context = self.viewer(verified_user_id)
+            context = context if context is not None else self.viewer(verified_user_id)
             if context.org_id != org_id:
                 return False
             self._read_conversation(context, verified_user_id, conversation_id, audit_membership=False)
@@ -2416,7 +2427,7 @@ class PlatformServices:
         params, manifest = tool
         view = {"tool_id": definition.tool, "connector": "mcp", "connector_id": params.directory_id,
                 "remote_tool": params.remote_tool, "risk_tier": params.risk_tier,
-                "server_origin": manifest.server_origin, "input_schema": manifest.input_schema}
+                "input_schema": manifest.input_schema}
         if definition.attendee_field:
             fields = (payload or {}).get("fields") or {}
             try:

@@ -13,12 +13,6 @@ import { MorphIcon } from '../common/MorphIcon';
 import { sectionClass, sectionHeadingClass } from '../workspace/AgentFormParts';
 import { AreaChart, Legend, type ChartSeries } from '../workspace/AreaChart';
 
-export function useUsageAccess(devUser: string): boolean | null {
-  const probe = useApiResource((signal) => getUsageReport(null, { devUser, signal }).then(() => true), [devUser]);
-  if (probe.data === true) return true;
-  return probe.loading ? null : false;
-}
-
 const TONE: Record<UsageState, string> = { ok: 'green', warning: 'amber', reached: 'red', exhausted: 'red', unlimited: '' };
 const TH = 'text-left font-medium text-xs whitespace-nowrap text-[var(--muted-foreground)] py-2 px-3 border-b border-[var(--border)]';
 const TD = 'py-2 px-3 align-middle whitespace-nowrap tabular-nums';

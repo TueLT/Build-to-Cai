@@ -51,7 +51,7 @@ jobs:
       - name: Image đã có thì bỏ qua (tag bất biến)
         id: exists
         run: |
-          for repo in backend web; do
+          for repo in backend web desktop; do
             if aws ecr describe-images --repository-name "$PREFIX/$repo" --image-ids "imageTag=$GITHUB_SHA" >/dev/null 2>&1; then
               echo "$repo=true" >> "$GITHUB_OUTPUT"
             else
@@ -59,7 +59,7 @@ jobs:
             fi
           done
       - uses: docker/setup-qemu-action@v3
-        if: steps.exists.outputs.backend != 'true'
+        if: steps.exists.outputs.backend != 'true' || steps.exists.outputs.desktop != 'true'
         with:
           platforms: arm64
       - uses: docker/setup-buildx-action@v3
@@ -77,6 +77,20 @@ jobs:
           tags: ${{ steps.ecr.outputs.registry }}/${{ env.PREFIX }}/backend:${{ github.sha }}
           cache-from: type=gha,scope=backend-arm64
           cache-to: type=gha,mode=max,scope=backend-arm64
+      # Spec 170 §3: task máy tính của agent (desktop và trình duyệt) chạy theo yêu cầu khi `agent_computer.enabled`.
+      - name: Máy tính của agent (linux/arm64)
+        if: steps.exists.outputs.desktop != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/computer/Dockerfile.desktop
+          platforms: linux/arm64
+          push: true
+          provenance: false
+          sbom: false
+          tags: ${{ steps.ecr.outputs.registry }}/${{ env.PREFIX }}/desktop:${{ github.sha }}
+          cache-from: type=gha,scope=desktop-arm64
+          cache-to: type=gha,mode=max,scope=desktop-arm64
       - name: Bản build web
         if: steps.exists.outputs.web != 'true'
         uses: docker/build-push-action@v6

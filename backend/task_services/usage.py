@@ -36,6 +36,7 @@ from persistence.schema import model_usage_hourly, notifications, orgs, principa
 from persistence.usage_ledger import (
     WARNING_FRACTION, Allowance, grace_micros, micros_to_usd, month_bounds, read_allowance,
 )
+from persistence.user_preferences import user_locale
 
 logger = logging.getLogger(__name__)
 
@@ -150,15 +151,17 @@ class UsageAlerts:
             return
         month = allowance.period_start.strftime("%Y-%m")
         if threshold == "reached":
-            kind, summary = NOTIFY_REACHED, platform_message("usage.cap_reached", cap=_usd(allowance.cap_micros))
+            kind, message_key = NOTIFY_REACHED, "usage.cap_reached"
+            params = {"cap": _usd(allowance.cap_micros)}
         else:
             percent = round(100 * allowance.spent_micros / allowance.cap_micros) if allowance.cap_micros else 0
-            kind, summary = NOTIFY_WARNING, platform_message(
-                "usage.cap_warning", percent=str(percent), spent=_usd(allowance.spent_micros),
-                cap=_usd(allowance.cap_micros))
+            kind, message_key = NOTIFY_WARNING, "usage.cap_warning"
+            params = {"percent": str(percent), "spent": _usd(allowance.spent_micros), "cap": _usd(allowance.cap_micros)}
         key = f"usage-cap:{billing_org}:{month}:{threshold}"
         with self._services.engine.begin() as conn:
             for recipient in recipients:
+                # Spec 140 §8e: mỗi người nhận đọc theo ngôn ngữ tài khoản của mình.
+                summary = platform_message(message_key, locale=user_locale(conn, billing_org, recipient), **params)
                 notification_id = f"ntf:{key}:{recipient}"
                 sequence = next_notification_sequence(conn, billing_org, recipient)
                 inserted = conn.execute(pg_insert(notifications).values(

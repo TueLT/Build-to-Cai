@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { uiLocale } from '../../lib/locale';
+import { dateOptions, uiLocale } from '../../lib/locale';
 import {
   listTemplateChanges,
   postDecision,
@@ -21,7 +21,7 @@ const STATUS_TONE: Record<TemplateChangeStatus, string> = {
 };
 
 function formatTime(value: string | null | undefined): string {
-  return value ? new Date(value).toLocaleString(uiLocale(), { dateStyle: 'short', timeStyle: 'short' }) : '—';
+  return value ? new Date(value).toLocaleString(uiLocale(), dateOptions({ dateStyle: 'short', timeStyle: 'short' })) : '—';
 }
 
 /** Giá trị một trường cấu hình agent cho người đọc: null nghĩa là "theo model" (mức suy nghĩ) hoặc "trần chung" (budget). */

@@ -12,6 +12,7 @@ import { agentMascotColor } from '../../lib/agentMascotColor';
 import { useDirectory } from '../../api/useDirectory';
 import type { CaiMascotColor } from '../../lib/caiMascotSprite';
 import { ChipField, fieldClass, ModelSelect, sectionClass, sectionHeadingClass, SharedInstructions, StickyActionBar, toolChipOption, AutoGrowTextarea, InstructionsField } from './AgentFormParts';
+import { dateOptions } from '../../lib/locale';
 
 
 type ListField = 'tools' | 'corpora' | 'skills' | 'delegates' | 'effects';
@@ -178,7 +179,7 @@ export function AgentCreateForm({ devUser, options, onCreated, onCancel, draftKe
     </fieldset>
     <StickyActionBar>
       {draftKey && <span aria-live="polite" className="mr-auto text-xs text-[var(--muted-foreground)]">
-        {draftSavedAt ? t('agents.draftSavedAt', { time: draftSavedAt.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) })
+        {draftSavedAt ? t('agents.draftSavedAt', { time: draftSavedAt.toLocaleTimeString(undefined, dateOptions({ hour: '2-digit', minute: '2-digit' })) })
           : t('agents.draftAuto')}</span>}
       {draftKey && <button className="btn ghost" type="button" disabled={busy} onClick={saveDraft}>{t('agents.draftSave')}</button>}
       {draftKey && <button className="btn ghost" type="button" disabled={busy} onClick={discardDraft}>{t('agents.draftDiscard')}</button>}

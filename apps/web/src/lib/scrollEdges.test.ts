@@ -16,8 +16,9 @@ describe('useScrollEdges', () => {
     const { unmount } = renderHook(() => useScrollEdges({ current: scroller }, { current: top }, { current: bottom }));
     const edges = () => ({ top: top.hasAttribute('data-on'), bottom: bottom.hasAttribute('data-on') });
 
-    // Lần đầu tính đồng bộ khi gắn: chưa cần sự kiện scroll.
-    expect(edges()).toEqual({ top: false, bottom: true });
+    // Lần đầu tính ở khung hình kế sau khi gắn (không đo layout giữa lúc vẽ): chưa cần sự kiện scroll.
+    expect(edges()).toEqual({ top: false, bottom: false });
+    await waitFor(() => expect(edges()).toEqual({ top: false, bottom: true }));
 
     const scrollTo = async (scrollTop: number, scrollHeight = 500) => {
       setMetrics(scroller, { scrollHeight, clientHeight: 100, scrollTop });

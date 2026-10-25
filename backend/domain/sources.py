@@ -19,8 +19,12 @@ memory:<path>@<revision>` (vd `memory:/memories/MEMORY.md@3`). Quyền đọc ki
 (`source.read` trên `memory`, sinh từ binding như `sandbox_run`); nội dung do agent tự ghi, không phải dữ liệu
 nguồn thật của org.
 
-Tool ID chỉ gồm chữ thường/số/gạch dưới và corpus ID là slug, nên tiền tố `mcp:`/`sandbox:`/`file:`/`memory:` không
-trùng nguồn khác.
+Máy tính của agent (Spec 170 §5–§7) là nguồn theo từng **hành động**: `browser:<action_id>` (trang web agent đọc) và
+`computer:<action_id>` (màn hình desktop). Quyền đọc kiểm trên chính tool (`source.read` trên `browser`/`computer`, sinh
+từ binding); source viewer dựng lại từ trace hành động (URL, tiêu đề, ảnh chụp).
+
+Tool ID chỉ gồm chữ thường/số/gạch dưới và corpus ID là slug, nên tiền tố `mcp:`/`sandbox:`/`file:`/`memory:`/`browser:`/
+`computer:` không trùng nguồn khác.
 """
 
 import re
@@ -42,6 +46,21 @@ MEMORY_TOOL_ID = "memory"
 MEMORY_SOURCE_PREFIX = "memory:"
 # `<path>` giữ nguyên dạng chuẩn hóa (`/memories/…`, không ký tự `@`); revision do platform cấp phát triển đơn điệu.
 _MEMORY_SOURCE = re.compile(r"^memory:(/memories/.+)@([0-9]+)$")
+
+
+# Spec 170: tool built-in của máy tính agent; `action_id` do platform cấp (`ca_<hex>`).
+COMPUTER_SOURCE_TOOLS = ("browser", "computer")
+_COMPUTER_SOURCE = re.compile(r"^(browser|computer):(ca_[0-9a-f]{16,32})$")
+
+
+def computer_source_id(tool: str, action_id: str) -> str:
+    return f"{tool}:{action_id}"
+
+
+def parse_computer_source_id(source_id: str) -> tuple[str, str] | None:
+    """(tool, action_id) của nguồn máy tính; None nếu không phải ID nguồn máy tính hợp lệ."""
+    match = _COMPUTER_SOURCE.match(source_id)
+    return (match.group(1), match.group(2)) if match else None
 
 
 def memory_source_id(path: str, revision: int) -> str:
@@ -107,6 +126,9 @@ def source_resource_id(source_id: str) -> str:
         return parsed[0]
     if parse_memory_source_id(source_id):
         return MEMORY_TOOL_ID
+    computer = parse_computer_source_id(source_id)
+    if computer:
+        return computer[0]
     return SANDBOX_TOOL_ID if parse_sandbox_source_id(source_id) else source_id
 
 

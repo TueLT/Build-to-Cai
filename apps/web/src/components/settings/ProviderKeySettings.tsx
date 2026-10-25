@@ -18,12 +18,6 @@ const KEY_ERRORS = new Set([
   'provider_keys_unavailable',
 ]);
 
-export function useProviderKeysAccess(devUser: string): boolean | null {
-  const probe = useApiResource((signal) => listProviderKeys({ devUser, signal }).then(() => true), [devUser]);
-  if (probe.data === true) return true;
-  return probe.loading ? null : false;
-}
-
 /**
  * Mục "Nhà cung cấp model" (Spec 121 §6): khóa API riêng của tổ chức cho OpenAI và Anthropic. Khóa được kiểm với nhà
  * cung cấp trước khi lưu, lưu mã hóa và không bao giờ hiện lại (chỉ 4 ký tự cuối); ô nhập xóa ngay sau khi gửi. Chưa

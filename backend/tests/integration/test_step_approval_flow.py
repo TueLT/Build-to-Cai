@@ -156,3 +156,36 @@ def test_agent_step_revise_sends_comment_and_new_revision(flow, engine):
     assert worker.resume_decided_runs()[0].status == "succeeded"
     (assignment,) = _assignments(engine, run_id)
     assert assignment.objective == "Đọc đơn xuất trễ kho-a"
+
+
+def test_step_approval_text_follows_the_requesters_account_language(flow, engine, request):
+    """Spec 140 §8e (E2): requester chọn tiếng Anh thì tiêu đề phiếu và câu xin duyệt trong hội thoại là tiếng Anh, cả ở
+    lượt đầu (`poll_once`) lẫn lượt resume (`resume_decided_runs`); feedback cho model giữ tiếng Việt."""
+    from sqlalchemy import update
+
+    from persistence.schema import user_preferences
+    from persistence.user_preferences import load_preferences, save_preferences
+
+    client, headers, worker = flow
+    with engine.begin() as conn:
+        save_preferences(conn, ORG, MANAGER, current=load_preferences(conn, ORG, MANAGER), locale="en")
+
+    def reset():
+        with engine.begin() as conn:
+            conn.execute(update(user_preferences).where(user_preferences.c.org_id == ORG,
+                                                        user_preferences.c.principal_id == MANAGER).values(locale=None))
+    request.addfinalizer(reset)
+
+    run_id, run = _start(client, headers, worker)
+    view = client.get(f"/api/v1/approvals/{run['proposal_id']}", headers=headers(MANAGER)).json()
+    assert view["canonical_payload"]["title"] == f"Approve a step by {ORCH}"
+    _decide(client, headers, run["proposal_id"], "revise", "Chỉ kho-a thôi")
+    assert worker.resume_decided_runs()[0].status == "waiting_human"
+    decided = next(c for c in StepModel.contexts if c.phase == "step_decided")
+    assert "yêu cầu sửa" in decided.feedback
+    with engine.connect() as conn:
+        texts = conn.execute(select(messages.c.text).where(messages.c.run_id == run_id)
+                             .order_by(messages.c.sequence)).scalars().all()
+    questions = [text for text in texts if "asks for approval before this step" in text]
+    assert len(questions) == 2 and "Reason: Đã thu hẹp theo ghi chú" in questions[1]
+    assert not any("xin duyệt trước khi làm bước" in text for text in texts)

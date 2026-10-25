@@ -31,7 +31,9 @@ def test_builtin_definitions_are_source_of_tool_ids():
     # duyệt).
     # Spec 065 (sửa đổi 13/10/2026): admin_overview / run_list / approval_list / connector_status / audit_search — công cụ đọc
     # của trợ lý quản trị, cũng qua tool_request.
-    assert TOOL_IDS == ("admin_overview", "approval_list", "artifact_render", "audit_search", "calendar_find_free_slots",
+    # Spec 170: `browser`/`computer` là máy tính riêng của agent, chạy trong lượt model qua port máy tính.
+    assert TOOL_IDS == ("admin_overview", "approval_list", "artifact_render", "audit_search", "browser",
+                        "calendar_find_free_slots", "computer",
                         "connector_status", "files_list", "files_read", "files_save", "knowledge_read", "knowledge_search",
                         "memory", "metrics_query", "notify", "plan_update", "routine_create", "routine_delete",
                         "routine_list", "routine_update", "run_list", "sandbox_run", "template_read",
@@ -111,7 +113,9 @@ def test_builtin_required_actions_match_binding_grants():
                # `artifact_render` W như files_save: tạo file thẻ mới của hội thoại (bản thử Intelligent UI).
                if tool_id not in {"memory", "template_request_change", "files_save", "artifact_render", "plan_update",
                                   "routine_create",
-                                  "routine_update", "routine_delete", "notify", *ticket_writes})
+                                  "routine_update", "routine_delete", "notify", "browser", "computer", *ticket_writes})
+    # Spec 170: nội dung trang/màn hình là input bên ngoài (RX); hành động hệ quả dừng chờ người duyệt (Spec 172).
+    assert all(BUILTIN_TOOL_DEFINITIONS[tool].risk_tier is ToolRiskTier.RX for tool in ("browser", "computer"))
     assert all(BUILTIN_TOOL_DEFINITIONS[tool].risk_tier is ToolRiskTier.W for tool in ticket_writes)
     assert all(BUILTIN_TOOL_DEFINITIONS[tool].required_actions == ()
                for tool in ("routine_list", "routine_create", "routine_update", "routine_delete", "notify",

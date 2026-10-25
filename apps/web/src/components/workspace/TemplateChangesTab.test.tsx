@@ -64,7 +64,7 @@ describe('TemplateChangesTab', () => {
     const table = within(card).getByRole('table', { name: 'Các trường thay đổi' });
     const row = (name: string) => within(within(table).getByRole('rowheader', { name }).closest('tr') as HTMLElement);
     expect(row('Mức suy nghĩ').getAllByRole('cell').map(cell => cell.textContent)).toEqual(['Theo model', 'Cao']);
-    expect(row('Số lượt gọi model tối đa').getAllByRole('cell').map(cell => cell.textContent)).toEqual(['Trần chung', '8']);
+    expect(row('Số lượt gọi model tối đa').getAllByRole('cell').map(cell => cell.textContent)).toEqual(['Mặc định', '8']);
     expect(row('Token tối đa (vào + ra)').getAllByRole('cell').map(cell => cell.textContent))
       .toEqual(['400.000', '200.000']);
   });

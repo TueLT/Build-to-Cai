@@ -76,6 +76,56 @@ describe('useApiResource', () => {
     expect(third.result.current).toMatchObject({ data: null, loading: true });
   });
 
+  it('các view cùng key bắt đầu đọc cùng lượt dùng chung một request', async () => {
+    const loader = vi.fn().mockResolvedValue('shared');
+    const { result } = renderHook(() => [
+      useApiResource(loader, [], undefined, 'shared-key'),
+      useApiResource(loader, [], undefined, 'shared-key'),
+    ]);
+    await waitFor(() => expect(result.current[1].data).toBe('shared'));
+    expect(result.current[0].data).toBe('shared');
+    expect(loader).toHaveBeenCalledTimes(1);
+  });
+
+  it('view bắt đầu đọc ở lượt sau không nhận kết quả của request đã chạy trước', async () => {
+    const first = deferred<string>();
+    const second = deferred<string>();
+    const loader = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    renderHook(() => useApiResource(loader, [], undefined, 'later-key'));
+    await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+    const later = renderHook(() => useApiResource(loader, [], undefined, 'later-key'));
+    expect(loader).toHaveBeenCalledTimes(2);
+    await act(async () => { first.resolve('old'); second.resolve('new'); });
+    expect(later.result.current.data).toBe('new');
+  });
+
+  it('một view thôi đọc không hủy request chung của view còn lại', async () => {
+    const pending = deferred<string>();
+    let signal: AbortSignal | undefined;
+    const loader = vi.fn((given: AbortSignal) => { signal = given; return pending.promise; });
+    const { result, rerender } = renderHook(({ both }) => [
+      useApiResource(loader, [], undefined, 'keep-key'),
+      useApiResource(both ? loader : () => Promise.resolve('other'), [], undefined, both ? 'keep-key' : 'other-key'),
+    ], { initialProps: { both: true } });
+    expect(loader).toHaveBeenCalledTimes(1);
+    rerender({ both: false });
+    expect(signal?.aborted).toBe(false);
+    await act(async () => pending.resolve('kept'));
+    expect(result.current[0].data).toBe('kept');
+    await waitFor(() => expect(result.current[1].data).toBe('other'));
+  });
+
+  it('mọi view thôi đọc thì request chung bị hủy', () => {
+    let signal: AbortSignal | undefined;
+    const loader = vi.fn((given: AbortSignal) => { signal = given; return new Promise<string>(() => {}); });
+    const { unmount } = renderHook(() => [
+      useApiResource(loader, [], undefined, 'abort-key'), useApiResource(loader, [], undefined, 'abort-key'),
+    ]);
+    expect(signal?.aborted).toBe(false);
+    unmount();
+    expect(signal?.aborted).toBe(true);
+  });
+
   it('đọc lại trả dữ liệu giống hệt thì giữ nguyên reference (không render lại phía dưới)', async () => {
     const loader = vi.fn().mockImplementation(() => Promise.resolve({ items: [{ id: 'x', n: 1 }] }));
     const { result, rerender } = renderHook(
@@ -91,5 +141,22 @@ describe('useApiResource', () => {
     rerender({ rev: 2 });
     await waitFor(() => expect(result.current.data).not.toBe(first));
     expect(result.current.data).toEqual({ items: [{ id: 'x', n: 2 }] });
+  });
+
+  it('đã có dữ liệu: đọc lại mà dữ liệu không đổi thì không render lại lần nào (Spec 140 D16)', async () => {
+    const loader = vi.fn().mockImplementation(() => Promise.resolve({ items: [{ id: 'x' }] }));
+    let renders = 0;
+    const { result, rerender } = renderHook(({ rev }) => {
+      renders += 1;
+      return useApiResource(loader, [rev], undefined, 'no-render');
+    }, { initialProps: { rev: 0 } });
+    await waitFor(() => expect(result.current.data).not.toBeNull());
+    const next = deferred<{ items: { id: string }[] }>();
+    loader.mockReturnValueOnce(next.promise);
+    rerender({ rev: 1 });
+    const afterRerender = renders;
+    await act(async () => next.resolve({ items: [{ id: 'x' }] }));
+    expect(renders).toBe(afterRerender);
+    expect(result.current.loading).toBe(false);
   });
 });

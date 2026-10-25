@@ -134,6 +134,14 @@ class ModelSettingsServices:
         if env.reasoning_summary == "off" and body.reasoning_summary not in (None, "off"):
             raise _invalid("Deployment đã tắt tóm tắt suy nghĩ (CAI_REASONING_SUMMARY=off); org không bật lại được.")
 
+    def can_read(self, caller) -> bool:
+        """Probe có audit cho `GET /me/access` (Spec 140 PR 8b): cùng kiểm quyền với `get`."""
+        try:
+            self._authorize_read(self._context(caller), "model_settings.read")
+        except Denied:
+            return False
+        return True
+
     def get(self, caller):
         context = self._context(caller)
         self._authorize_read(context, "model_settings.read")

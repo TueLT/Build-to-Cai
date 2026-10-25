@@ -4,8 +4,9 @@
   `role.manage` cho việc quản người của org). Sửa một agent còn cần `agent.configure` trên agent đó (Spec 014 Q8a). Mọi
   thao tác qua `PlatformServices.authorize`, ở mọi môi trường (Spec 112 §3.8).
 - **Phạm vi:** `name`, `description`, `shared_instructions` (AGENTS.md), `agents`, `skills`, `corpora`, `tools`,
-  `effects`, `roles`, `rules`, `rooms`, `triggers` và `people` (người + người giám sát từng agent). Không đụng `eval/`,
-  `fixtures/`, `tool_manifests`.
+  `effects`, `roles`, `rules`, `rooms`, `triggers`, `default_scopes` (Spec 047) và `people` (người + người giám sát từng
+  agent). Không đụng `eval/`, `fixtures/`, `tool_manifests`. Đổi `default_scopes` của một connector là sửa phạm vi của mọi
+  agent dùng connector đó mà không tự khai, nên cần `agent.configure` trên từng agent ấy.
 - **Khóa:** không thêm/bớt agent và không đổi `disabled` (Spec 014); không thêm/bớt binding tool và không đổi
   `connector`/`params` (Spec 016, `connector.manage`). Chỉ `description`, `result`, `source` của tool sửa được.
 - **Lưu:** dựng lại Template từ version hiện hành thay các mục gửi lên, `check_template`, rồi ghi version mới trong một
@@ -50,7 +51,7 @@ from template.store import (
 
 SCALAR_SECTIONS = ("name", "description", "shared_instructions")
 LIST_SECTIONS = ("agents", "skills", "corpora", "tools", "effects", "roles", "rooms", "triggers")
-SECTIONS = (*SCALAR_SECTIONS, *LIST_SECTIONS, "rules", "people")
+SECTIONS = (*SCALAR_SECTIONS, *LIST_SECTIONS, "rules", "default_scopes", "people")
 
 
 @dataclass(frozen=True)
@@ -232,7 +233,7 @@ class TemplateConfigServices:
             if created:
                 self._check_creations(conn, context, base, created, grant, version, digest)
             changed_agents = _changed_agent_ids(base, updated)
-            for agent_id in changed_agents:
+            for agent_id in sorted(set(changed_agents) | set(_default_scope_agents(base, updated))):
                 self.services.authorize(context, Action.AGENT_CONFIGURE, ResourceType.AGENT, agent_id,
                                         payload_digest=digest)
             if people_changed or "roles" in changed:
@@ -420,6 +421,7 @@ def content_of(template: Template) -> dict[str, Any]:
     content: dict[str, Any] = {name: dump.get(name, "") for name in SCALAR_SECTIONS}
     content |= {name: dump.get(name, []) for name in LIST_SECTIONS}
     content["rules"] = dump["rules"]
+    content["default_scopes"] = dump.get("default_scopes", {})
     return content
 
 
@@ -530,6 +532,17 @@ def _changed_agent_ids(base: Template, updated: Template) -> list[str]:
     previous = {agent.member_id: agent for agent in base.agents}
     return sorted(agent.member_id for agent in updated.agents
                   if agent.member_id in previous and agent != previous[agent.member_id])
+
+
+def _default_scope_agents(base: Template, updated: Template) -> list[str]:
+    """Spec 047: agent mà phạm vi hiệu lực đổi theo `default_scopes` — dùng tool của connector có mặc định đổi và không
+    tự khai `connector_scopes` cho connector đó."""
+    from template.validate import agent_connectors
+
+    connectors = {connector for connector in set(base.default_scopes) | set(updated.default_scopes)
+                  if base.default_scopes.get(connector) != updated.default_scopes.get(connector)}
+    return sorted(agent.member_id for agent in updated.agents
+                  if (agent_connectors(updated, agent) & connectors) - set(agent.connector_scopes))
 
 
 def _check_supervisor_roles(conn, org: str, version: int, base: Template, updated: Template,

@@ -1,6 +1,10 @@
 # SPEC 039 — Danh mục tool khai một lần, phạm vi tài nguyên theo agent
 
 > Tên tool đổi theo [Spec 063](063-tools-skills-naming-and-capabilities.md): effect `sheet_*` → tên tool ghi (`sheets_update_cells`…), `drive_list_folder` → `drive_list`, `sheets_outline` → `sheets_describe`.
+>
+> [Spec 047](047-agent-resource-policy.md) sửa luật opt-in: Template khai `default_scopes` thì agent không tự khai dùng mặc
+> định thay vì bị `scope_required`. [Spec 163](163-admin-assistant-org-drive.md) thêm mục `unrestricted: true` (agent cố ý
+> không giới hạn thư mục; không làm agent khác bị `scope_required`).
 
 - Trạng thái: **Draft (đã hiện thực, chờ Project Lead duyệt)**.
 - Nhánh: chưa tạo.

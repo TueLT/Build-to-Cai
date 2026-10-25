@@ -47,27 +47,30 @@ export function ReasoningEffortField({ effort, modelDefault, onChange }: {
   </div>;
 }
 
-function LimitSlider({ label, ceiling, value, min, step, unit, onChange }: {
-  label: string; ceiling: number; value: number | undefined; min: number; step: number;
+function LimitSlider({ label, ceiling, fallback, value, min, step, unit, onChange }: {
+  /** `ceiling`: trần platform (đầu thanh trượt); `fallback`: trần mặc định của agent khi không đặt riêng. */
+  label: string; ceiling: number; fallback: number; value: number | undefined; min: number; step: number;
   unit: 'agents.limitSteps' | 'agents.limitTokens';
   onChange: (value: number | null) => void;
 }) {
   const { t } = useTranslation();
   const custom = value !== undefined;
+  const shown = Math.min(fallback, ceiling);
   const show = (amount: number) => t(unit, { count: amount, value: amount.toLocaleString(uiLocale()) });
   return <div className="space-y-2">
-    <Slider label={label} value={custom ? Math.min(value, ceiling) : ceiling} min={Math.min(min, ceiling)} max={ceiling}
-      step={step} disabled={!custom} format={amount => custom ? show(amount) : t('agents.limitShared', { value: show(ceiling) })}
+    <Slider label={label} value={Math.min(custom ? value : shown, ceiling)} min={Math.min(min, ceiling)} max={ceiling}
+      step={step} disabled={!custom} format={amount => custom ? show(amount) : t('agents.limitShared', { value: show(shown) })}
       onChange={onChange} />
     <label className="flex items-center gap-2 text-xs font-normal">
       <input type="checkbox" className="accent-[var(--selected)]" checked={!custom}
-        onChange={event => onChange(event.target.checked ? null : ceiling)} />
-      {t('agents.limitUseShared', { value: show(ceiling) })}
+        onChange={event => onChange(event.target.checked ? null : shown)} />
+      {t('agents.limitUseShared', { value: show(shown) })}
     </label>
   </div>;
 }
 
-/** Trần số lượt gọi model và token của một lần chạy: chỉ hạ được trần chung (env ∩ thiết lập org), thanh trượt dừng ở trần. */
+/** Trần số lượt gọi model và token của một lần chạy (Spec 170 §13): thay trần mặc định của agent (trần chung, hoặc trần máy
+ * tính khi agent có tool máy tính), nâng hoặc hạ tới trần platform. */
 export function RunLimitsSection({ budget, ceilings, onChange }: {
   budget: AgentBudget | null | undefined;
   ceilings: NonNullable<AgentConfigurationView['budget_ceilings']>;
@@ -82,11 +85,11 @@ export function RunLimitsSection({ budget, ceilings, onChange }: {
     <h3 className={sectionHeadingClass}>{t('agents.sectionLimits')}</h3>
     <div className="grid gap-6 md:grid-cols-2">
       <div className={fieldClass}>
-        <LimitSlider label={t('agents.maxModelSteps')} ceiling={ceilings.max_model_steps}
+        <LimitSlider label={t('agents.maxModelSteps')} ceiling={ceilings.max_model_steps} fallback={ceilings.default_max_model_steps}
           value={current.max_model_steps ?? undefined} min={1} step={1} unit="agents.limitSteps" onChange={change('max_model_steps')} />
       </div>
       <div className={fieldClass}>
-        <LimitSlider label={t('agents.maxTokens')} ceiling={ceilings.max_tokens}
+        <LimitSlider label={t('agents.maxTokens')} ceiling={ceilings.max_tokens} fallback={ceilings.default_max_tokens}
           value={current.max_tokens ?? undefined} min={step} step={step} unit="agents.limitTokens" onChange={change('max_tokens')} />
       </div>
     </div>

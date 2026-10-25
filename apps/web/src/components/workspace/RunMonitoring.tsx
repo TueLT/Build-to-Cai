@@ -12,6 +12,7 @@ import { AreaChart, Legend, SERIES_COLORS, type ChartSeries } from './AreaChart'
 import { useTablistKeys } from '../common/useTablistKeys';
 import { LoadingRegion } from '../common/Loading';
 import { errorHintKey } from './traceParts';
+import { dateOptions } from '../../lib/locale';
 
 type Range = '24h' | '7d' | '14d';
 type Group = 'none' | 'agent';
@@ -42,15 +43,15 @@ function Tile({ label, value }: { label: string; value: string }) {
   );
 }
 
-/** Nhãn trục x: các mốc cách đều; khoảng 24 giờ ghi giờ, dài hơn ghi ngày (theo múi giờ của trình duyệt). */
+/** Nhãn trục x: các mốc cách đều; khoảng 24 giờ ghi giờ, dài hơn ghi ngày (theo múi giờ hiển thị, Spec 140 §8c). */
 function axisLabels(buckets: string[], range: Range, locale: string): string[] {
   const wanted = 6;
   const last = buckets.length - 1;
   return Array.from({ length: wanted }, (_, i) => {
     const date = new Date(buckets[Math.round((i / (wanted - 1)) * last)]);
     return range === '24h'
-      ? date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
-      : date.toLocaleDateString(locale, { day: 'numeric', month: 'numeric' });
+      ? date.toLocaleTimeString(locale, dateOptions({ hour: '2-digit', minute: '2-digit' }))
+      : date.toLocaleDateString(locale, dateOptions({ day: 'numeric', month: 'numeric' }));
   });
 }
 

@@ -203,6 +203,7 @@ uv run --directory backend python -m api.export_contracts --check
 npx playwright install chromium
 npm run test:e2e
 npm run goal:check     # chỉ các test gắn mã check của plan production, rồi gộp scorecard
+npm run test:load      # kiểm tải A7 (Spec 150); cần PostgreSQL max_connections ≥ 300
 ```
 
 ### Goal check (plan production 21/10/2026)
@@ -210,6 +211,28 @@ npm run goal:check     # chỉ các test gắn mã check của plan production, 
 Test chứng minh một check của scorecard production gắn mã check: pytest `@pytest.mark.goal("B1")` (`backend/tests/goal_plugin.py`), Playwright tag `@goal:J1` trong tên test hoặc `{ tag: '@goal:J1' }`. Danh mục mã ở `tools/goal/checks.json`; mã lạ làm runner exit 1. Tính năng north star "this round" (check H2) gắn thêm tag `@ns:<ID>` vào test trình duyệt của nó (ví dụ `{ tag: ['@goal:H2', '@ns:RT-2'] }`); danh sách ID và quyết định ở `tools/goal/north-star.json` (bản sao của bản đồ north star), H2 xanh khi mọi tính năng "this round" có test pass, và scorecard có bảng riêng theo từng tính năng. `npm run goal:check` chạy các test đó (E2E gồm cả bộ failover `playwright.failover.config.ts`) rồi ghi `.local/goal/report.json` và `.local/goal/scorecard.md` (`-- --suites pytest` chỉ pytest, `-- --strict` exit 1 khi có check đỏ). CI không chạy lại test: các bước test ghi report (`--goal-report=<file>` cho pytest, reporter `json` cho Playwright) rồi `node tools/goal/run.mjs --from-reports --strict` gộp lại.
 
 `test:api`/`test:db` chạy `pytest -n auto --dist loadfile` (Spec 030): số worker theo số CPU, tối đa 8 cho unit và 4 cho integration (`backend/tests/conftest.py`); đặt `PYTEST_XDIST_AUTO_NUM_WORKERS` để đổi, thêm `-n 0` để chạy một process (ví dụ `npm run test:db -- -n 0`). Integration dùng một database riêng mỗi worker, tên `<database của CAI_TEST_DATABASE_URL>_gw0`, `_gw1`…, tự tạo nếu chưa có và dựng lại schema mỗi phiên; chạy một process thì dùng đúng database của URL. Chạy một file khi đang sửa: `uv run --directory backend pytest tests/integration/test_queue.py`. Tìm test chậm: thêm `--durations=30` (ví dụ `npm run test:db -- --durations=30`).
+
+### Kiểm tải A7 (Spec 150)
+
+`npm run test:load` dựng DB `cai_load` (migrate head, seed N org từ Template fixture `_sample`), chạy API (uvicorn
+`--api-processes` process) và worker như production (supervisor, `CAI_WORKER_PROCESSES`), rồi tạo tải như N org đang mở app
+cùng lúc với R yêu cầu agent đang chạy: lời gọi của mỗi trang ghi bằng trình duyệt trên bản build production, mỗi người
+một client HTTP như một trình duyệt, theo SSE như web app. Kết quả ở `.local/load/report.md` và `report.json`, log
+API/worker ở `.local/load/*.log`; exit 1 khi không đạt. Mặc định `--orgs 100 --runs 20 --duration 300 --warmup 60
+--api-processes 2`; model scripted giữ runner `--turn-seconds` giây mỗi lượt (không gọi model thật). DB qua
+`CAI_LOAD_DATABASE_URL` (tên DB phải kết thúc bằng `_load`, mặc định `cai_load` trên cổng 5433). 100 org với 20 run dùng
+khoảng 150–230 kết nối PostgreSQL nên cần `max_connections` ≥ 300 (PostgreSQL compose dev mặc định 100). Báo cáo có tiêu
+chí "số đo tin được" (độ trễ vòng sự kiện của chính bộ tạo tải): không đạt thì số đo không dùng được, không phải API chậm.
+Máy local chạy chung PostgreSQL, API, worker và bộ tạo tải nên kết quả bi quan hơn AWS; kết quả và cỡ AWS ở Spec 150 §7.
+
+Lời gọi của mỗi trang (`PAGES`, `WATCH`, `AFTER_RUN` trong `tools/load/run.py`) phải khớp web app: ghi lại sau mỗi thay đổi
+cách web gọi API, rồi sửa các bộ đó theo số in ra.
+
+```shell
+npm run test:load -- --orgs 3 --serve                # DB + API :8100 + worker, giữ tới Ctrl-C
+VITE_CAI_TEST_PERSONAS=1 npm run build && CAI_API_PROXY=http://127.0.0.1:8100 npm run preview -w apps/web
+node tools/load/record-pages.mjs                     # lời gọi theo trang → .local/load/pages.json
+```
 
 ### Eval agent (Spec 123)
 
@@ -254,6 +277,14 @@ model dự phòng. Cùng bộ chạy test khóa API riêng của org (Spec 121, 
 khóa `sk-fixture-good…`/`sk-ant-fixture-good…`, từ chối khóa khác và ghi 4 ký tự cuối của khóa mỗi request; API
 và worker dùng chung một `CAI_LOCAL_ENVELOPE_KEY` ngẫu nhiên. Chromium cài sẵn khác phiên bản Playwright (container cloud): đặt
 `PLAYWRIGHT_CHROMIUM_EXECUTABLE=/opt/pw-browsers/chromium`.
+
+`npm run test:e2e:perf` (Spec 140 D16, check E5, `playwright.perf.config.ts`, test trong `tests/e2e-perf/`): cùng backend,
+nhưng web là bản build production (`npm run build --workspace @cai/web` rồi `vite preview` ở cổng `CAI_E2E_PREVIEW_PORT`,
+mặc định **4173**, proxy `/api` như dev server). Kiểm ngân sách JS (ban đầu ≤ 300 KB gzip, mỗi chunk tải muộn ≤ 120 KB)
+và Core Web Vitals p75 (LCP ≤ 2,5 s, INP ≤ 200 ms, CLS ≤ 0,1) với CPU chậm như điện thoại tầm trung: hệ số tính theo
+máy chạy test (BenchmarkIndex của Lighthouse / 475, tối đa 4× như desktop mạnh, nhỏ hơn trên máy yếu hơn; Spec 140 §10),
+`CAI_PERF_CPU_SLOWDOWN` ghi đè; `CAI_PERF_RUNS` đổi số lần mở mỗi trang (mặc định 5). Bộ này chạy vài phút; số đo và
+hệ số đã dùng in ra log và nằm trong annotation của report. Chạy riêng, không song song với test khác.
 
 Yêu cầu: PostgreSQL compose local đang chạy (`npm run db:up`), cổng 8000/5173/8765/8766/8768 (thêm 8767 khi chạy `test:e2e:failover`; hoặc cổng đã đổi) trống (dừng cả `mcp:fixture`/`mcp:google` nếu đang chạy) (dừng các terminal `dev:api`/`dev:worker`/`dev:web` trước), Chromium của Playwright (`npx playwright install chromium`). Không cần `.env` hay `OPENAI_API_KEY`.
 

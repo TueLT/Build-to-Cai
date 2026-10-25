@@ -94,6 +94,9 @@ class ConversationView(ContractModel):
     # Spec 140 §6 (AC-3): có tin của người khác (agent, người được hỏi) ở luồng chính sau mốc đã đọc của người xem
     # (`POST /conversations/{id}/read`); chỉ có khi đọc qua danh sách.
     unread: bool = False
+    # Spec 140 §1: hội thoại mở sẵn cho routine chưa chạy lần nào (chưa có tin nhắn); chỉ có khi đọc qua danh sách. Web
+    # không hiện ở thanh bên, Trang chính, bảng lệnh và không tính là "đã giao việc"; "Mở" ở Hoạt động vẫn mở được.
+    awaiting_routine: bool = False
 
 
 class ConversationReadView(ContractModel):
@@ -908,6 +911,40 @@ class ConversationFileView(ContractModel):
     source_run_id: OpaqueId | None = None
 
 
+class FilePreviewTable(ContractModel):
+    """Bảng xem trước: tiêu đề cột và các dòng đầu (tối đa 20) của sheet đầu, lưu sẵn lúc tạo file."""
+
+    columns: list[str] = []
+    rows: list[list[str]] = []
+    row_count: int = Field(ge=0)
+    column_count: int = Field(ge=0)
+    sheets: list[FileSheetView] = []
+
+
+class FilePreviewText(ContractModel):
+    """Chữ xem trước: tối đa 20.000 ký tự đầu; `chars` là độ dài cả file; `format` để web chọn cách hiện."""
+
+    content: str
+    chars: int = Field(ge=0)
+    truncated: bool = False
+    format: Literal["markdown", "json", "plain"]
+    pages: int | None = Field(default=None, ge=0)
+
+
+class FilePreviewView(ContractModel):
+    """Xem trước file của hội thoại (Spec 140 §8b, CV-12), cùng quyền với `GET /files/{file_id}/content`. `preview`:
+    `table` / `text` có dữ liệu ở đây; `image`, `html` web hiện từ nội dung file; `none`: chỉ tải về."""
+
+    file_id: OpaqueId
+    name: str
+    mime_type: str
+    kind: FileKind
+    size_bytes: int = Field(ge=0)
+    preview: Literal["table", "text", "image", "html", "none"]
+    table: FilePreviewTable | None = None
+    text: FilePreviewText | None = None
+
+
 class ConversationFilePage(ContractModel):
     """File chưa xóa của hội thoại, mới nhất trước."""
 
@@ -952,12 +989,15 @@ class SandboxExecutionsView(ContractModel):
 class ConnectionNeededView(ContractModel):
     """Spec 137: tài khoản connector mà lời gọi tool cần nhưng chưa kết nối / cần kết nối lại / thiếu quyền. Web hiện thẻ
     "Kết nối" dưới câu trả lời của lượt: `account: user` = người yêu cầu tự kết nối tài khoản của mình; `account: org` =
-    admin kết nối tài khoản của tổ chức (người khác chỉ thấy câu nhờ admin)."""
+    admin kết nối tài khoản của tổ chức (người khác chỉ thấy câu nhờ admin). `reason: consent` (Spec 164): người yêu cầu
+    chưa cho phép agent `agent_id` dùng tài khoản riêng của họ; thẻ "Cho phép" chỉ hiện cho người yêu cầu."""
 
     connector_id: str
     connector_name: str | None = None
     account: Literal["org", "user"]
-    reason: Literal["not_connected", "reauth_required", "missing_scopes"]
+    reason: Literal["not_connected", "reauth_required", "missing_scopes", "consent"]
+    agent_id: str | None = None
+    agent_name: str | None = None
 
 
 class RunActivityItemView(ContractModel):
@@ -1016,6 +1056,39 @@ class RunActivityView(ContractModel):
     items: list[RunActivityItemView]
 
 
+class ComputerHighlightView(ContractModel):
+    """Khung của phần tử sẽ bị tác động, theo toạ độ của ảnh chụp (viewport của phiên)."""
+
+    x: int
+    y: int
+    width: int
+    height: int
+
+
+class ComputerStepView(ContractModel):
+    """Thẻ máy tính của bước đang chờ người (Spec 171 §3, Spec 172 §3): ảnh chụp của dòng trace `action_id`
+    (`GET /computer/actions/{action_id}/screenshot`), khung phần tử, trang và lý do. `kind`: `action` = hành động hệ quả
+    chờ duyệt; `sign_in` = agent nhờ đăng nhập (thẻ đăng nhập riêng); `handoff` = agent nhờ làm giúp một bước. `reason`
+    (chỉ `action`): mã ổn định (`submit_button`, `submit_detected`, `ask_list`, `provider_safety_check`…)."""
+
+    kind: Literal["action", "sign_in", "handoff"]
+    action_id: OpaqueId
+    session_id: OpaqueId
+    tool: Literal["browser", "computer"]
+    member: str
+    url: str = ""
+    title: str = ""
+    domain: str = ""
+    origin: str = ""
+    target_name: str = ""
+    highlight: ComputerHighlightView | None = None
+    reason: str | None = None
+    reason_detail: str = ""
+    handoff_kind: str | None = None
+    description: str = ""
+    viewport: list[int] = []
+
+
 class StepApprovalView(ContractModel):
     """Bước của run đang xin duyệt (`kind = step`, Phase H); lấy từ canonical payload đã bind digest.
 
@@ -1030,6 +1103,8 @@ class StepApprovalView(ContractModel):
     agent_ref: OpaqueId
     action: dict[str, Any] | None = None
     corpus_refs: list[str] = []
+    # Bước của máy tính agent (Spec 172 §3): ảnh, phần tử, trang; None với bước khác.
+    computer: ComputerStepView | None = None
 
 
 class ToolWriteChangeView(ContractModel):
@@ -1112,7 +1187,8 @@ class MeetingEffectView(ContractModel):
 class ToolEffectView(ContractModel):
     """Tool ghi mà effect `kind: tool` sẽ gọi sau khi duyệt (Spec 022): theo Template version run đã pin.
 
-    Không có URL hay credential; `server_origin` là origin đã pin trong manifest. Đối số tool là
+    Không có URL, địa chỉ máy chủ connector hay credential: người duyệt là người dùng nghiệp vụ, không cần địa chỉ máy chủ,
+    và địa chỉ nội bộ (vd. `http://10.0.x.x`) chỉ hiện ở trang quản trị (tab Kết nối). Đối số tool là
     `canonical_payload.fields` (đã validate theo `input_schema`).
     """
 
@@ -1122,7 +1198,6 @@ class ToolEffectView(ContractModel):
     connector_id: str | None = None
     remote_tool: str
     risk_tier: Literal["W", "X"]
-    server_origin: str
     input_schema: dict[str, Any]
     # Spec 032 §3: diff trước → sau lúc đề xuất; None khi connector không có bản xem trước.
     preview: ToolWritePreviewView | None = None
@@ -1256,6 +1331,8 @@ class DecisionReceipt(ContractModel):
     proposal_revision: Revision
     choice: DecisionChoice
     processing_status: str = Field(min_length=1)
+    # Trạng thái phiếu ngay sau quyết định (approved, rejected, superseded…): web cập nhật thẻ mà không đọc lại.
+    status: ProposalStatus
 
 
 class EffectView(ContractModel):

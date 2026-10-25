@@ -15,7 +15,8 @@ tool này; người giám sát agent quyết định việc đó (người giữ
 
 Spec 039: editor sửa được `connector_scopes` của agent nhưng không mở rộng quyền ngoài những gì Template đã khai — đọc
 chỉ chọn trong các tham chiếu Template đã dùng cho connector (như chọn tool trong `tools.yaml` trước đây), ghi chỉ thu
-hẹp được phạm vi ghi hiện có (editor không sửa effect); tham chiếu mới chỉ qua Template author (seed).
+hẹp được phạm vi ghi hiện có (editor không sửa effect); tham chiếu mới chỉ qua Template author (seed). Spec 047: phạm vi
+mặc định của Template (`default_scopes`) cũng chọn được; bỏ mục riêng của connector = agent dùng lại mặc định.
 """
 import hashlib
 import json
@@ -59,7 +60,7 @@ def agent_models(models: dict, keep: str | None = None) -> dict:
 
 
 def scope_views(member: AgentMember) -> dict:
-    return {connector: {"read": list(scope.read), "write": list(scope.write)}
+    return {connector: {"read": list(scope.read), "write": list(scope.write), "unrestricted": scope.unrestricted}
             for connector, scope in member.connector_scopes.items()}
 
 
@@ -68,7 +69,10 @@ def _unique(items) -> list[str]:
 
 
 def scope_options(template: Template, member: AgentMember) -> list[dict]:
-    """Connector agent dùng mà Template đã khai phạm vi (Spec 039): tham chiếu đọc chọn được và phạm vi ghi hiện có."""
+    """Connector agent dùng mà Template đã khai phạm vi (Spec 039): tham chiếu đọc chọn được và phạm vi ghi hiện có.
+
+    Spec 047: phạm vi mặc định của Template (`default_scopes`) thêm vào lựa chọn đọc và ghi; `uses_default` khi agent
+    chưa có mục riêng cho connector."""
     from integrations.mcp_directory import DirectoryError, load_directory
     from template.validate import binding_connector
 
@@ -85,10 +89,18 @@ def scope_options(template: Template, member: AgentMember) -> list[dict]:
         reads += [ref for binding in template.tools if binding_connector(binding) == connector
                   and binding.params.get("risk_tier") in ("R", "RX") for ref in binding.params.get("allowed_folders") or ()]
         own = member.connector_scopes.get(connector)
+        default = template.default_scopes.get(connector)
+        writes = list(own.write) if own else []
+        if default is not None:
+            reads += default.read
+            writes += default.write
         entry = directory.get(connector) if directory is not None else None
         kind = entry.resource_scope.kind if entry is not None and entry.resource_scope is not None else None
         options.append({"connector_id": connector, "kind": kind, "read_refs": _unique(reads),
-                        "write_refs": list(own.write) if own else []})
+                        "write_refs": _unique(writes),
+                        "default": {"read": list(default.read), "write": list(default.write)} if default else None,
+                        "uses_default": own is None and default is not None,
+                        "unrestricted": own is not None and own.unrestricted})
     return options
 
 
@@ -96,15 +108,24 @@ def check_scope_edit(template: Template, member: AgentMember, requested: dict) -
     """Phạm vi mới phải nằm trong lựa chọn của editor; vượt → ValueError (422 invalid_configuration)."""
     options = {option["connector_id"]: option for option in scope_options(template, member)}
     for connector, scope in requested.items():
+        current = member.connector_scopes.get(connector)
+        if current is not None and (tuple(scope.read), tuple(scope.write), scope.unrestricted) == (
+                current.read, current.write, current.unrestricted):
+            continue  # giữ nguyên mục hiện có (kể cả `unrestricted` khi connector chưa có phạm vi nào) không mở rộng gì
         option = options.get(connector)
         if option is None:
             raise ValueError(f"connector '{connector}' chưa có phạm vi nào trong Template; khai trong Template (seed)")
+        if scope.unrestricted and not option["unrestricted"]:
+            # Spec 163 §2: bỏ giới hạn thư mục là mở rộng quyền; chỉ Template author khai được.
+            raise ValueError(f"editor không bỏ được giới hạn thư mục của connector '{connector}' (unrestricted chỉ khai "
+                             "trong Template)")
         extra_read = [ref for ref in scope.read if ref not in option["read_refs"]]
         extra_write = [ref for ref in scope.write if ref not in option["write_refs"]]
         if extra_read:
             raise ValueError(f"phạm vi đọc {', '.join(extra_read)} không có trong Template cho connector '{connector}'")
         if extra_write:
-            raise ValueError(f"editor chỉ thu hẹp phạm vi ghi; {', '.join(extra_write)} chưa thuộc phạm vi ghi của agent")
+            raise ValueError(f"editor chỉ thu hẹp phạm vi ghi; {', '.join(extra_write)} chưa thuộc phạm vi ghi của agent "
+                             "hay phạm vi mặc định của Template")
 
 
 def config_directory():
@@ -131,10 +152,16 @@ class AgentConfigurationServices:
             delegate_agent_ids=list(agent.delegate_agent_ids), disabled=agent.disabled,
             reasoning_effort=agent.reasoning_effort, budget=agent.budget.model_dump() if agent.budget else None)
 
-    def _budget_ceilings(self, org):
-        """Trần chung hiệu lực của một run (env ∩ thiết lập org): giới hạn trên của thanh trượt budget trong editor."""
+    def _budget_ceilings(self, org, agent):
+        """Giới hạn của thanh trượt budget trong editor (Spec 170 §13): trần platform và trần một run mặc định của agent
+        (trần chung hiệu lực env ∩ thiết lập org; agent có tool máy tính dùng trần máy tính)."""
+        from agents.run_limits import default_run_limits
         from persistence.model_settings import EnvDefaults, current_model_settings
-        from runtime_config import run_budgets_from_env, token_time_budgets_from_env
+        from runtime_config import (
+            agent_limit_ceilings_from_env,
+            run_budgets_from_env,
+            token_time_budgets_from_env,
+        )
 
         per_run, per_tree = run_budgets_from_env()
         run_tokens, tree_tokens, tree_seconds = token_time_budgets_from_env()
@@ -144,7 +171,10 @@ class AgentConfigurationServices:
                           tree_max_seconds=tree_seconds)
         with self.engine.connect() as conn:
             effective = current_model_settings(conn, org).effective(env)
-        return dict(max_model_steps=effective.max_model_steps, max_tokens=effective.max_tokens)
+        ceilings = agent_limit_ceilings_from_env()
+        steps, tokens = default_run_limits(agent, effective.max_model_steps, effective.max_tokens, ceilings)
+        return dict(max_model_steps=ceilings.steps, max_tokens=ceilings.tokens, default_max_model_steps=steps,
+                    default_max_tokens=tokens)
 
     def _can_execute(self, context, agent_id: str) -> bool:
         """Viewer chạy được agent không (`agent.execute`, như ghim agent — Spec 040): web chỉ hiện agent này ở thanh bên và
@@ -176,6 +206,11 @@ class AgentConfigurationServices:
 
     def get(self, caller, agent_id):
         context = self._context(caller)
+        # Route đọc (Spec 059): agent.read và hai probe quyền sửa dùng chung một policy và một transaction audit.
+        with self.services.authorization_batch(context):
+            return self._view(context, agent_id)
+
+    def _view(self, context, agent_id):
         registry = self._registry(context.org_id)
         agent = registry.agents().get(agent_id)
         if agent is None:
@@ -198,16 +233,16 @@ class AgentConfigurationServices:
             tool_options=registry.tool_options,
             applied_revision=agent.config_revision, pending_revision=None, version=agent.config_revision,
             template_version=registry.template_pin.version, shared_instructions=registry.shared_instructions,
-            budget_ceilings=self._budget_ceilings(context.org_id), **self._edit_modes(context, caller, agent_id))
+            budget_ceilings=self._budget_ceilings(context.org_id, agent), **self._edit_modes(context, agent_id))
 
-    def _edit_modes(self, context, caller, agent_id):
+    def _edit_modes(self, context, agent_id):
         """Spec 058: probe `agent.configure` (có audit, digest probe); không có thì xét `template.propose`."""
         from task_services.template_changes import Gate, TemplateChangeServices
 
         changes = TemplateChangeServices(self.services)
         can_configure = changes.holds_gate(context, Gate(action=Action.AGENT_CONFIGURE,
                                                          resource_type=ResourceType.AGENT, resource_id=agent_id))
-        return dict(can_configure=can_configure, can_propose=not can_configure and changes.can_propose(caller))
+        return dict(can_configure=can_configure, can_propose=not can_configure and changes.can_propose_in(context))
 
     def save(self, caller, agent_id, body, idempotency_key):
         context = self._context(caller)
@@ -262,7 +297,7 @@ class AgentConfigurationServices:
                 tuning = ({"reasoning_effort": body.reasoning_effort}
                           if "reasoning_effort" in body.model_fields_set else {})
                 # Spec 058 §11: không gửi `budget` = giữ trần hiện có; null hoặc object rỗng = bỏ trần riêng. Trần không vượt
-                # trần env: validator Template báo 422 rõ thay vì để min() âm thầm hạ.
+                # trần platform (Spec 170 §13): validator Template báo 422 rõ thay vì để min() âm thầm hạ.
                 if "budget" in body.model_fields_set:
                     budget = body.budget.model_dump(exclude_none=True) if body.budget else {}
                     tuning |= {"budget": budget or None}

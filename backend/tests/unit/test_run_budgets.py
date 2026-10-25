@@ -17,7 +17,7 @@ import test_harness_topology as topo
 from agents.registry import AgentBudget, AgentConfig
 from harness.coordination.graphs import build_agent_graph, recursion_limit_for, thread_config
 from harness.coordination.orchestrator import Coordinator
-from harness.coordination.runner import agent_run_limits
+from agents.run_limits import agent_run_limits, default_run_limits, uses_computer, widened_tree
 from harness.runtime.budget import (
     InMemoryTreeBudget, RunLimits, RunUsage, TreeLimits, TreeUsage, budget_line, plan_run, plan_tree, report_usage,
     tool_error_key, usage_capture,
@@ -27,6 +27,7 @@ from harness.runtime.types import (
     ChildResult, FinalOutcome, HumanRequestOutcome, ModelContext, ToolCallError, ToolCallOutcome, ToolCallResult,
 )
 from persistence.model_settings import EnvDefaults, OrgModelSettings
+from runtime_config import AgentLimitCeilings, ConfigurationError, agent_limit_ceilings_from_env
 from task_services.usage_report import UsageRow, aggregate, percentile, render, suggest
 from tests.template_fixtures import load_template_dir
 from template.model import AgentBudget as TemplateAgentBudget
@@ -34,6 +35,7 @@ from template.runtime import agent_config
 from template.validate import validate_template
 from test_unified_graph import MemoryTreeBudget
 from tests.template_fixtures import FIXTURE_TEMPLATES
+from tests.stream_support import StreamViaCall
 
 REPO = Path(__file__).resolve().parents[3]
 AGENT = "FIXTURE_agent"
@@ -361,10 +363,89 @@ def test_effective_budget_is_min_of_env_org_and_template():
     assert (effective.max_tokens, effective.tree_max_tokens, effective.tree_max_seconds) == (300_000, 300_000, 600)
     config = AgentConfig(agent_id="a", display_name="A", role="r", model_ref="m", instructions="x",
                          budget=AgentBudget(max_model_steps=6))
-    assert agent_run_limits(config, 16, 400_000) == (6, 400_000)
-    assert agent_run_limits(config, 4, 400_000) == (4, 400_000)  # Template không nâng trần env/org
+    ceilings = AgentLimitCeilings()
+    assert agent_run_limits(config, 16, 400_000, ceilings) == (6, 400_000)
     plain = config.model_copy(update={"budget": None})
-    assert agent_run_limits(plain, 16, 1000) == (16, 1000)
+    assert agent_run_limits(plain, 16, 1000, ceilings) == (16, 1000)
+
+
+# --- Trần theo agent (Spec 170 §13): agent máy tính, Template nâng trần tới trần platform ---
+
+
+def agent(tools=(), budget=None) -> AgentConfig:
+    return AgentConfig(agent_id="a", display_name="A", role="r", model_ref="m", instructions="x", tool_ids=tuple(tools),
+                       budget=budget)
+
+
+def test_template_budget_raises_or_lowers_up_to_platform_ceiling():
+    ceilings = AgentLimitCeilings(steps=120, tokens=3_000_000)
+    raised = agent(budget=AgentBudget(max_model_steps=60, max_tokens=1_000_000))
+    assert agent_run_limits(raised, 16, 400_000, ceilings) == (60, 1_000_000)
+    too_high = agent(budget=AgentBudget(max_model_steps=500, max_tokens=9_000_000))
+    assert agent_run_limits(too_high, 16, 400_000, ceilings) == (120, 3_000_000)
+    lowered = agent(tools=["browser"], budget=AgentBudget(max_model_steps=10))
+    assert agent_run_limits(lowered, 16, 400_000, ceilings) == (10, 2_000_000)  # token: mặc định máy tính
+
+
+def test_computer_agents_default_to_computer_limits():
+    ceilings = AgentLimitCeilings()
+    for tools in (["browser"], ["computer"], ["fixture_lookup", "browser"]):
+        assert uses_computer(agent(tools))
+        assert default_run_limits(agent(tools), 16, 400_000, ceilings) == (80, 2_000_000)
+    assert not uses_computer(agent(["fixture_lookup"]))
+    assert default_run_limits(agent(["fixture_lookup"]), 16, 400_000, ceilings) == (16, 400_000)
+    # Trần chung đã cao hơn mặc định máy tính thì giữ trần chung.
+    assert default_run_limits(agent(["browser"]), 100, 2_500_000, ceilings) == (100, 2_500_000)
+
+
+def test_tree_widens_for_the_widest_agent_only_when_needed():
+    ceilings = AgentLimitCeilings()
+    common = dict(steps=48, tokens=1_200_000, seconds=900, run_steps=16, run_tokens=400_000, reserve_steps=2,
+                  reserve_tokens=50_000, ceilings=ceilings)
+    assert widened_tree([agent(["fixture_lookup"])], **common) == (48, 1_200_000, 900)
+    assert widened_tree([], **common) == (48, 1_200_000, 900)
+    # Run gốc 16 lượt giao cho agent máy tính 80 lượt + dự trữ; thời gian theo tỉ lệ lượt, tối đa trần platform.
+    assert widened_tree([agent(), agent(["browser"])], **common) == (16 + 80 + 2, 400_000 + 2_000_000 + 50_000, 3600)
+    small = agent(budget=AgentBudget(max_model_steps=24))
+    assert widened_tree([small], **common) == (48, 1_200_000, 1350)  # 48 ≥ 16 + 24 + 2; 900 × 24/16
+
+
+def test_recursion_limit_follows_the_widest_agent():
+    ceilings = AgentLimitCeilings()
+    widest = max(agent_run_limits(item, 16, 400_000, ceilings)[0] for item in (agent(), agent(["computer"])))
+    assert widest == 80 and recursion_limit_for(widest) > recursion_limit_for(16)
+
+
+CEILING_ENV = ("CAI_AGENT_MAX_MODEL_STEPS_CEILING", "CAI_AGENT_MAX_TOKENS_CEILING", "CAI_AGENT_MAX_SECONDS_CEILING",
+               "CAI_COMPUTER_RUN_MAX_MODEL_STEPS", "CAI_COMPUTER_RUN_MAX_TOKENS", "CAI_RUN_MAX_MODEL_STEPS",
+               "CAI_RUN_MAX_TOKENS", "CAI_RUN_TREE_MAX_SECONDS")
+
+
+@pytest.mark.parametrize("env", [
+    {"CAI_COMPUTER_RUN_MAX_MODEL_STEPS": "130"},  # mặc định máy tính vượt trần platform
+    {"CAI_COMPUTER_RUN_MAX_TOKENS": "3000001"},
+    {"CAI_AGENT_MAX_MODEL_STEPS_CEILING": "8"},  # trần platform thấp hơn trần chung một run
+    {"CAI_AGENT_MAX_TOKENS_CEILING": "100"},
+    {"CAI_AGENT_MAX_SECONDS_CEILING": "60"},  # thấp hơn thời gian cây
+    {"CAI_COMPUTER_RUN_MAX_TOKENS": "abc"},
+])
+def test_agent_limit_ceilings_from_env_are_checked(monkeypatch, env):
+    for name in CEILING_ENV:
+        monkeypatch.delenv(name, raising=False)
+    assert agent_limit_ceilings_from_env() == AgentLimitCeilings()
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    with pytest.raises(ConfigurationError):
+        agent_limit_ceilings_from_env()
+
+
+def test_agent_limit_ceilings_from_env_reads_overrides(monkeypatch):
+    for name in CEILING_ENV:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("CAI_AGENT_MAX_MODEL_STEPS_CEILING", "200")
+    monkeypatch.setenv("CAI_COMPUTER_RUN_MAX_MODEL_STEPS", "150")
+    limits = agent_limit_ceilings_from_env()
+    assert (limits.steps, limits.computer_steps, limits.tokens) == (200, 150, 3_000_000)
 
 
 def test_agent_budget_is_left_out_of_snapshot_when_not_declared():
@@ -385,16 +466,18 @@ def debate_template_with(budget: dict):
     return template.model_copy(update={"agents": (edited, *template.agents[1:])}), edited
 
 
-def test_template_budget_maps_to_agent_config_and_is_validated_against_env_ceiling():
+def test_template_budget_maps_to_agent_config_and_is_validated_against_platform_ceiling():
     template, agent = debate_template_with({"max_model_steps": 8, "max_tokens": 200_000})
     assert agent_config(agent, revision=0).budget == AgentBudget(max_model_steps=8, max_tokens=200_000)
     refs = {"model-coordinator", "model-specialist"}
     assert not [i for i in validate_template(template, model_refs=refs, full_context_max=50_000,
-                                             run_budget_ceilings=(16, 400_000)) if "budget" in i.path]
+                                             run_budget_ceilings=(120, 3_000_000)) if "budget" in i.path]
     issues = [f"{i.path}: {i.message}" for i in validate_template(template, model_refs=refs, full_context_max=50_000,
                                                                    run_budget_ceilings=(4, 100_000))]
-    assert any(item.startswith("budget.max_model_steps") and "CAI_RUN_MAX_MODEL_STEPS=4" in item for item in issues)
-    assert any(item.startswith("budget.max_tokens") and "CAI_RUN_MAX_TOKENS=100000" in item for item in issues)
+    assert any(item.startswith("budget.max_model_steps") and "CAI_AGENT_MAX_MODEL_STEPS_CEILING=4" in item
+               for item in issues)
+    assert any(item.startswith("budget.max_tokens") and "CAI_AGENT_MAX_TOKENS_CEILING=100000" in item
+               for item in issues)
 
 
 def test_template_budget_shape_is_checked():
@@ -421,7 +504,7 @@ def test_openai_final_step_uses_final_only_schema_and_reports_usage():
                                      REPO / "configs" / "models.json", revisions={},
                                      active_agent_ids={agent.member_id for agent in template.agents})
 
-    class Responses:
+    class Responses(StreamViaCall):
         def __init__(self):
             self.calls = []
 

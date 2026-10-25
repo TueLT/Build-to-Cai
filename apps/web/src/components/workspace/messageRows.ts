@@ -7,6 +7,7 @@
  *
  * Thuần, không phụ thuộc React: `ConversationView` dựng danh sách mục (tin, dòng lượt, thẻ việc, tin đang gửi…) rồi gom.
  */
+import { calendarDay } from '../../lib/locale';
 
 /** Một mục của luồng chính. `author` rỗng: mục hệ thống (lỗi của yêu cầu…) đứng riêng, không đầu hàng. `time` rỗng:
  * theo giờ của nhóm đang mở. `sequence`: thứ tự tin trong history (để biết đã đọc chưa). */
@@ -31,10 +32,9 @@ function parse(time: string | null | undefined): number {
   return Number.isNaN(value) ? NaN : value;
 }
 
-/** Ngày theo giờ máy (`yyyy-mm-dd`) để so đổi ngày. */
+/** Ngày theo múi giờ hiển thị (`yyyy-mm-dd`, Spec 140 §8c) để so đổi ngày. */
 export function localDay(time: string): string {
-  const date = new Date(time);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  return calendarDay(time);
 }
 
 /**
