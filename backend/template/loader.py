@@ -194,6 +194,21 @@ def _parse(model: type[BaseModel], data: Any, label: str) -> tuple[BaseModel | N
         return None, issues + pydantic_issues(label, exc)
 
 
+def parse_definition_meta(data: Any, label: str = TEMPLATE_FILE) -> tuple[DefinitionMeta | None, list[Issue]]:
+    """`template.yaml` → `DefinitionMeta` của bản dựng thử: `slot:NAME` trong `default_scopes` (Spec 047) đổi sang giá
+    trị giả theo `slots` của chính file, như file agent/section (chỗ dùng slot kiểm sau bằng `definition_issues`)."""
+    if not isinstance(data, dict) or "default_scopes" not in data:
+        return _parse(DefinitionMeta, data, label)
+    head = {key: value for key, value in data.items() if key != "default_scopes"}
+    meta, issues = _parse(DefinitionMeta, head, label)
+    if meta is None:
+        return None, issues
+    filled, probe_issues = fill_probes({"default_scopes": data["default_scopes"]}, meta.slots, label)
+    if probe_issues:
+        return None, issues + probe_issues
+    return _parse(DefinitionMeta, {**head, **filled}, label)
+
+
 def _read_data_files(directory: Path) -> tuple[dict[str, str], list[Issue]]:
     files, issues = {}, []
     for name in DATA_DIRS:
@@ -501,7 +516,7 @@ def load_definition_dir(
     if retired is not None:
         # Không parse tiếp: file agent của format cũ sẽ chỉ sinh lỗi trùng lặp (field `delegation`).
         raise TemplateError([retired])
-    meta, parse_issues = _parse(DefinitionMeta, data, TEMPLATE_FILE) if not read_issues else (None, [])
+    meta, parse_issues = parse_definition_meta(data) if not read_issues else (None, [])
     issues += parse_issues
     slots = meta.slots if meta is not None else {}
 
@@ -572,7 +587,8 @@ def load_definition_dir(
 
     template = Template(format_version=FORMAT_VERSION, org_id=PROBE_ORG, template_id=meta.template_id, name=meta.name,
                         description=meta.description, **sections, agents=tuple(agents), skills=tuple(skills),
-                        files=files, shared_instructions=shared_instructions, artifacts=tuple(artifacts))
+                        files=files, shared_instructions=shared_instructions, artifacts=tuple(artifacts),
+                        default_scopes=meta.default_scopes)
     if not check:
         template = template.with_skill_blobs(skill_blobs | artifact_blobs)
         return TemplateDefinition(definition_from_probe(template_content(template), slots), skill_blobs | artifact_blobs)
@@ -710,8 +726,9 @@ def definition_files(definition: TemplateDefinition) -> list[DefinitionFile]:
     # Slot ghi theo tên: định nghĩa đọc từ DB giữ thứ tự key của jsonb, bản dựng lại xếp theo tên; cùng định nghĩa thì
     # cùng template.yaml (thẻ template_update không có diff giả, export tất định).
     meta = DefinitionMeta(format_version=DEFINITION_FORMAT_VERSION, template_id=template.template_id, name=template.name,
-                          description=template.description, slots=dict(sorted(slots.items())))
-    text(TEMPLATE_FILE, _dump(meta.model_dump(mode="json", exclude_defaults=True)))
+                          description=template.description, slots=dict(sorted(slots.items())),
+                          default_scopes=template.default_scopes)
+    data(TEMPLATE_FILE, meta.model_dump(mode="json", exclude_defaults=True))
     for name, (model, field_name) in SECTION_FILES.items():
         if name in OMIT_WHEN_EMPTY and not getattr(template, field_name):
             continue

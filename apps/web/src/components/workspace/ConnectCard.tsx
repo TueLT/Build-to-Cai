@@ -6,6 +6,7 @@ import {
 } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
 import { ApiErrorBanner } from '../common/ApiStateBanner';
+import { ConsentCards } from './ConsentCard';
 import { ConnectorTile } from './connectorLogo';
 import { isOAuthReturnMessage, openConnectWindow } from './connectWindow';
 
@@ -18,14 +19,15 @@ import { isOAuthReturnMessage, openConnectWindow } from './connectWindow';
  * - Tài khoản của tổ chức (`account: org`): admin thấy nút như trên (kèm lời nhắc dùng tài khoản riêng cho agent); người
  *   khác chỉ thấy câu nhờ admin kết nối ở Cài đặt › Kết nối.
  * - Đã kết nối từ trước khi thẻ hiện (lượt cũ, hoặc người khác đã kết nối) → không vẽ gì.
+ * - Người hỏi chưa cho agent dùng tài khoản riêng (`reason: consent`, Spec 164) → thẻ "Cho phép" (`ConsentCard`).
  */
 
-/** Mỗi connector (theo loại tài khoản) một thẻ: lần cần gần nhất của lượt. */
+/** Mỗi connector (theo loại tài khoản) một thẻ: lần cần gần nhất của lượt; thiếu đồng ý (Spec 164) ở `consentNeeds`. */
 export function connectionNeeds(items: RunActivityItem[]): ConnectionNeeded[] {
   const needs = new Map<string, ConnectionNeeded>();
   for (const item of items) {
     const need = item.kind === 'tool_call' ? item.connection_needed : null;
-    if (!need) continue;
+    if (!need || need.reason === 'consent') continue;
     const key = `${need.account}:${need.connector_id}`;
     needs.delete(key);
     needs.set(key, need);
@@ -45,21 +47,28 @@ interface CardsProps {
   devUser: string;
   /** Người yêu cầu của lượt: thẻ tài khoản riêng chỉ dành cho họ. */
   requester?: string | null;
+  /** Hội thoại của lượt: thẻ "Cho phép" ghi đồng ý một lần cho hội thoại này. */
+  conversationId?: string | null;
   /** "Làm tiếp" sau khi kết nối: gửi câu nhờ agent của lượt làm tiếp; không có thì thẻ chỉ báo đã kết nối. */
   onContinue?: (prompt: string) => void;
   navigateExternal?: (url: string) => void;
 }
 
-export function ConnectCards({ items, devUser, requester, onContinue, navigateExternal }: CardsProps) {
+export function ConnectCards({ items, devUser, requester, conversationId, onContinue, navigateExternal }: CardsProps) {
   const needs = connectionNeeds(items).filter((need) => need.account === 'org' || requester === devUser);
-  if (needs.length === 0) return null;
+  const consent = <ConsentCards items={items} devUser={devUser} requester={requester} conversationId={conversationId}
+    onContinue={onContinue} navigateExternal={navigateExternal} />;
+  if (needs.length === 0) return consent;
   return (
-    <div className="mt-2 space-y-2" data-testid="connect-cards">
-      {needs.map((need) => (
-        <ConnectCard key={`${need.account}:${need.connector_id}`} need={need} devUser={devUser} onContinue={onContinue}
-          navigateExternal={navigateExternal} />
-      ))}
-    </div>
+    <>
+      <div className="mt-2 space-y-2" data-testid="connect-cards">
+        {needs.map((need) => (
+          <ConnectCard key={`${need.account}:${need.connector_id}`} need={need} devUser={devUser} onContinue={onContinue}
+            navigateExternal={navigateExternal} />
+        ))}
+      </div>
+      {consent}
+    </>
   );
 }
 

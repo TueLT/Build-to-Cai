@@ -198,6 +198,21 @@ describe('LibraryCatalogDetail', () => {
     expect(within(dialog).getByRole('button', { name: 'Thêm thành v1' })).toBeDisabled();
   });
 
+  it('quy ước TP-4: việc đầu tiên nên thử của agent; việc tự chạy ghi rõ bắt đầu tắt', async () => {
+    const team = [{ ...SECTIONS.team[0], starters: ['Viết nháp bài đăng giới thiệu sản phẩm mới'] }];
+    const routines = [{ routine_id: 'dau-ca', schedule: '06:05', timezone: 'Asia/Ho_Chi_Minh', target: 'writer',
+      target_name: 'Biên tập viên', task: 'Tổng hợp việc đầu ca.' }];
+    stubFetch((url) => url.endsWith('/admin/library/catalog/content_team')
+      ? jsonResponse({ ...CONTENT, ...SECTIONS, team, routines, counts: { ...COUNTS, routines: 1 } }) : undefined);
+    renderAt('/library/catalog/content_team');
+    const agents = await screen.findByRole('region', { name: 'Đội agent' });
+    expect(within(agents).getByRole('heading', { name: 'Việc đầu tiên nên thử' })).toBeInTheDocument();
+    expect(agents).toHaveTextContent('Viết nháp bài đăng giới thiệu sản phẩm mới');
+    const section = screen.getByRole('region', { name: 'Việc tự chạy' });
+    expect(section).toHaveTextContent('bắt đầu tắt khi thêm vào tổ chức; chỉ chạy khi bạn bật');
+    expect(section).toHaveTextContent('Hằng ngày 06:05 (Asia/Ho_Chi_Minh)Bắt đầu tắt');
+  });
+
   it('mục không có trong danh mục: báo không tìm thấy', async () => {
     stubFetch((url) => (url.includes('/admin/library/catalog/') ? errorResponse(404, 'not_found', 'Không có') : undefined));
     renderAt('/library/catalog/nope');

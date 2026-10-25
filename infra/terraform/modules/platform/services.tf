@@ -26,6 +26,9 @@ locals {
     CAI_APP_BASE_URL            = local.base_url
   }
 
+  # Biến của api, worker và task admin. Spec 125 §1: CAI_WORKER_POLL_SECONDS … CAI_OUTBOX_DISPATCH_BATCH bắt buộc (code
+  # không có mặc định; thiếu thì process không khởi động). Timeout model là thời gian im lặng tối đa của stream; trần
+  # output (tính cả token suy nghĩ) là mặc định và trần của org (Spec 033).
   app_environment = merge(local.common_environment, {
     CAI_SECRETS_SOURCE              = "aws-secretsmanager"
     CAI_SECRETS_IDS                 = aws_secretsmanager_secret.app.arn
@@ -36,7 +39,28 @@ locals {
     CAI_EMAIL_SES_CONFIGURATION_SET = local.email_on ? module.email[0].configuration_set_name : ""
     CAI_DATA_KEY_PROVIDER           = "kms"
     CAI_KMS_KEY_ID                  = aws_kms_key.envelope.arn
-  }, local.code_sandbox_environment, var.app_environment)
+    CAI_WORKER_POLL_SECONDS         = "1"
+    CAI_MODEL_TIMEOUT_SECONDS       = "120"
+    CAI_MODEL_MAX_OUTPUT_TOKENS     = "25000"
+    CAI_APPROVAL_TTL_HOURS          = "24"
+    CAI_OUTBOX_DISPATCH_BATCH       = "100"
+  }, local.computer_environment, local.code_sandbox_environment, var.app_environment)
+
+  # Spec 170 §3, §11: máy tính của agent khi bật. Desktop (và trình duyệt, mặc định) là task Fargate `desktop` chạy theo
+  # yêu cầu trong subnet riêng; api/worker gọi RunTask rồi nối tới sessiond qua IP private.
+  computer_environment = var.agent_computer.enabled ? merge({
+    CAI_COMPUTER_DESKTOP_BACKEND    = "ecs"
+    CAI_COMPUTER_BROWSER_BACKEND    = var.agent_computer.browser_backend
+    CAI_ECS_REGION                  = local.region
+    CAI_ECS_CLUSTER                 = module.cluster.cluster_name
+    CAI_ECS_DESKTOP_TASK_DEFINITION = module.desktop[0].task_definition_family
+    CAI_ECS_SUBNETS                 = join(",", aws_subnet.desktop[*].id)
+    CAI_ECS_SECURITY_GROUPS         = module.desktop[0].security_group_id
+    }, var.agent_computer.browser_backend == "agentcore" ? {
+    CAI_AGENTCORE_REGION      = local.region
+    CAI_AGENTCORE_BROWSER_ID  = var.agent_computer.agentcore_browser_id
+    CAI_COMPUTER_EGRESS_PROXY = var.agent_computer.egress_proxy
+  } : {}) : {}
 
   python_health = ["CMD", "python", "-c"]
 

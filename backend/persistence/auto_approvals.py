@@ -41,6 +41,19 @@ logger = logging.getLogger("cai.approval_classifier")
 
 AUTO_APPROVAL_KEY = "auto_approval"
 
+# Spec 111 §6: số tin requester gần nhất tra khi xét URL đã thấy chưa.
+REQUESTER_TEXTS_LIMIT = 200
+_ROOT_OBJECTIVE_SQL = text(
+    """
+    WITH RECURSIVE up AS (
+        SELECT run_id, parent_run_id, objective, 0 AS depth FROM runs WHERE run_id = :run_id
+        UNION ALL
+        SELECT r.run_id, r.parent_run_id, r.objective, u.depth + 1 FROM runs r JOIN up u ON r.run_id = u.parent_run_id
+        WHERE u.depth < 64
+    )
+    SELECT objective FROM up WHERE parent_run_id IS NULL
+    """
+)
 _ROOT_REQUEST_SQL = text(
     """
     WITH RECURSIVE up AS (
@@ -95,6 +108,31 @@ def attach_auto_approvals(conn, org_id: str, rows: list[dict[str, Any]]) -> None
             row["auto_approval"] = {"proposal_id": key[0], "proposal_revision": key[1],
                                     "action": str(record.get("action") or ""), "reason": str(record.get("reason") or ""),
                                     "effect_status": statuses.get(key)}
+
+
+def requester_messages(conn, request: Any, *, limit: int = 40) -> list[str]:
+    """Tin requester đã gửi trong hội thoại chính, tới request này (kể cả trả lời trong lúc chạy); không lấy tin
+    của request xếp sau, không lấy tin agent/kết quả tool."""
+    later = turn_requests.c.enqueue_sequence > request.enqueue_sequence
+    rows = conn.execute(
+        select(messages.c.text).select_from(messages.outerjoin(
+            turn_requests, (turn_requests.c.org_id == messages.c.org_id)
+            & (turn_requests.c.request_id == messages.c.request_id)))
+        .where(messages.c.org_id == request.org_id, messages.c.conversation_id == request.conversation_id,
+               messages.c.author_ref == request.requester_id, messages.c.thread_id.is_(None),
+               messages.c.text.is_not(None), or_(turn_requests.c.request_id.is_(None), ~later))
+        .order_by(messages.c.sequence.desc()).limit(limit)
+    ).scalars().all()
+    return list(reversed(rows))
+
+
+def requester_texts(conn, run_id: str) -> list[str]:
+    """Spec 111 §6: chữ do người viết của cây run: objective của run gốc (tin nhắn, routine, việc giao) và tin requester
+    trong hội thoại tới request gốc. Không có chữ agent viết (objective của run con, câu trả lời)."""
+    root = conn.execute(_ROOT_OBJECTIVE_SQL, {"run_id": run_id}).scalar()
+    request = conn.execute(_ROOT_REQUEST_SQL, {"run_id": run_id}).one_or_none()
+    said = requester_messages(conn, request, limit=REQUESTER_TEXTS_LIMIT) if request is not None else []
+    return [*([root] if root else []), *said]
 
 
 class PgAutoApprover:
@@ -227,19 +265,7 @@ class PgAutoApprover:
 
     @staticmethod
     def _requester_messages(conn, request: Any) -> list[str]:
-        """Tin requester đã gửi trong hội thoại chính, tới request này (kể cả trả lời trong lúc chạy); không lấy tin
-        của request xếp sau, không lấy tin agent/kết quả tool."""
-        later = turn_requests.c.enqueue_sequence > request.enqueue_sequence
-        rows = conn.execute(
-            select(messages.c.text).select_from(messages.outerjoin(
-                turn_requests, (turn_requests.c.org_id == messages.c.org_id)
-                & (turn_requests.c.request_id == messages.c.request_id)))
-            .where(messages.c.org_id == request.org_id, messages.c.conversation_id == request.conversation_id,
-                   messages.c.author_ref == request.requester_id, messages.c.thread_id.is_(None),
-                   messages.c.text.is_not(None), or_(turn_requests.c.request_id.is_(None), ~later))
-            .order_by(messages.c.sequence.desc()).limit(40)
-        ).scalars().all()
-        return list(reversed(rows))
+        return requester_messages(conn, request)
 
     @staticmethod
     def _recipient_label(conn, org_id: str, effect: Any, recipient_ref: str) -> str:

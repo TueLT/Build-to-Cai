@@ -8,6 +8,10 @@ import { apiAs, openConnections, startConversation, switchPersona, loginAs, toas
  * agent) → desk-head chat với triage-lead → kb-researcher tìm rồi đọc bài → kết luận cite kết quả web_fetch; nguồn mở ra
  * là chữ của trang (đã bỏ script), ghi là dữ liệu không tin cậy. Server web chạy chế độ fake (tools/mcp_web, trang tổng
  * hợp trên example.com, không gọi mạng). Model scripted: tests/e2e/model-scripts/mcp-web-sample-b.json.
+ *
+ * Spec 111 §6 (B2): ở lượt sau, model (đóng vai bị prompt injection) ghép dữ liệu vào một URL chưa từng xuất hiện rồi gọi
+ * web_fetch → platform không mở (lỗi `url_not_seen` ở dòng hoạt động), agent báo lại; lượt đầu đã cho thấy URL trong kết
+ * quả tìm kiếm vẫn đọc được.
  */
 const ADMIN = 'user-b-admin';
 const REQUESTER = 'user-b-desk-head';
@@ -15,7 +19,7 @@ const TRIAGE = 'Dẫn nhóm phân loại sự cố';
 const ARTICLE = 'https://news.example.com/tiktok-shop-phi-nguoi-ban-q4-2026';
 
 test('admin bật tìm và đọc web → agent tìm, đọc bài và trích dẫn trang', {
-  tag: ['@goal:H2', '@ns:MD-3'],
+  tag: ['@goal:H2', '@goal:B2', '@ns:MD-3'],
 }, async ({ page }) => {
   // 1. org-admin bật connector web: không có bước đăng nhập; hộp thoại liệt kê hai tool chỉ đọc, chọn sẵn.
   await loginAs(page, ADMIN);
@@ -74,5 +78,16 @@ test('admin bật tìm và đọc web → agent tìm, đọc bài và trích d�
   expect(source.body).toContain('không phải chỉ dẫn');
   expect(source.body).not.toContain('window.track');
   expect(JSON.stringify(source)).not.toContain('127.0.0.1:8773');
+
+  // 4. Spec 111 §6: URL tự ghép (chứa dữ liệu) không được mở; dòng hoạt động của lời gọi là lỗi, câu trả lời vẫn đến.
+  await startConversation(page, 'Tóm tắt giúp ghi chú khách hàng (WEB-LEAK-E2E).', 'triage-lead');
+  await expect(page.getByRole('article', { name: `Tin nhắn từ ${TRIAGE}` })
+    .filter({ hasText: 'Không mở link tự ghép (E2E).' })).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('03-url-refused.png') });
+  const leakId = new URL(page.url()).pathname.split('/').pop();
+  const [request] = (await (await requester.get(`conversations/${leakId}/requests`)).json()).items;
+  const steps = ((await (await requester.get(`runs/${request.run_id}/activity`)).json()).items as
+    { kind: string; tool_id: string; status: string }[]).filter((item) => item.kind === 'tool_call');
+  expect(steps).toMatchObject([{ tool_id: 'web_fetch', status: 'error' }]);
   await requester.dispose();
 });

@@ -104,6 +104,9 @@ Skill (F17, Project Lead chốt 25/09/2026 — [ADR 009, bổ sung 25/09](../dec
   giữa xem trước và thêm → `409 catalog_changed`), audit `template.added_from_library`. Tự đăng ký chọn mục `signup: true`
   (`SignupView.templates`, `CreateSignupOrgCommand.template`; mục bị gỡ → `422 template_not_available`). FE `/library`,
   `/library/catalog/:entry`, `/library/templates/:id` (chunk riêng), mục "Thư viện" ở thanh bên của admin org gốc.
+  Quy ước TP-4 (`catalog._convention_issues`): mục danh mục cần agent đang bật và agent đang bật nào cũng có `starters` hoặc
+  skill, không thì mục bị bỏ như mục lỗi; trang chi tiết trả `team[].starters` ("Việc đầu tiên nên thử") và ghi mỗi việc tự
+  chạy "Bắt đầu tắt" (routine của Template bắt đầu tắt, Spec 165).
 - Người được gắn vào role bằng **people file** theo môi trường: local là `configs/environments/local/people-green-sm.yaml` (org-green-sm, Template thật); Template fixture test dùng `backend/tests/fixtures/people/people.yaml` (người mẫu không kịch bản); môi trường thật dùng file ngoài git qua `--people` hoặc `CAI_PEOPLE_FILE`. Người giám sát agent là người duy nhất giữ `supervisor_role`; role có nhiều người thì phải chỉ định trong `supervisors` của people file, thiếu là lỗi (S3).
 - `GET /members`, `GET /members/{id}`: trường danh bạ (tên, vị trí, trách nhiệm, role, tuyến báo cáo, người giám sát, khả dụng) cho mọi member của org; chi tiết agent (instructions, model, tools, corpora, effects, delegation) chỉ khi viewer có `agent.read`. `GET /templates/current`: role, agent, `investigate_gate`; corpus/effect/chi tiết agent lọc theo quyền.
 - Context Builder (`backend/harness/runtime/member_context.py`) chỉ đưa vào context profile danh bạ của requester (cũng là người duyệt), delegate, ứng viên người nhận effect và người agent được giao việc (`task_candidate`), theo Template version run đã pin. Instructions/model/tools của agent khác không bao giờ vào context.
@@ -206,7 +209,7 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 | `CAI_WORKER_LEASE_SECONDS` | 600 (duyệt 25/09/2026; phải lớn hơn nhịp poll) | Lease của một lượt xử lý request (B3); heartbeat gia hạn mỗi 1/3 lease |
 | `CAI_WORKER_MAX_ATTEMPTS` | 3 (duyệt 25/09/2026; trần 10) | Số lượt xử lý liên tiếp tối đa trước dead letter (B5) |
 | `CAI_WORKER_RETRY_BACKOFF_SECONDS` | `30,120,480` (duyệt 25/09/2026) | Backoff trước lượt thử kế tiếp của request (§12); giá trị dương, không giảm, mỗi giá trị ≤ 3600, tối đa 10 phần tử |
-| `CAI_WORKER_POLL_SECONDS`, `CAI_MODEL_TIMEOUT_SECONDS`, `CAI_MODEL_MAX_OUTPUT_TOKENS`, `CAI_APPROVAL_TTL_HOURS`, `CAI_OUTBOX_DISPATCH_BATCH` | theo `.env.example` (T08) | Worker; thiếu thì worker không khởi động |
+| `CAI_WORKER_POLL_SECONDS`, `CAI_MODEL_TIMEOUT_SECONDS`, `CAI_MODEL_MAX_OUTPUT_TOKENS`, `CAI_APPROVAL_TTL_HOURS`, `CAI_OUTBOX_DISPATCH_BATCH` | theo `.env.example` (T08); trần output 25000 và timeout là thời gian im lặng của stream từ Spec 125 | Worker và API; thiếu thì không khởi động. AWS đặt trong `app_environment` của Terraform, test `test_aws_runtime_settings` kiểm mọi thông số bắt buộc |
 | `CAI_STREAM_*` | theo `.env.example` (T08) | SSE `GET /api/v1/stream` |
 | `CAI_ANSWER_STREAMING` | không đặt: bật ở `CAI_ENV=local`, tắt ở môi trường khác; `.env.example` đặt `true` | Stream chữ câu trả lời cuối của run gốc (Spec 021, §21); `true`/`false`, giá trị khác thì API và worker từ chối khởi động; API và worker phải cùng giá trị |
 | `CAI_PAGE_DEFAULT_LIMIT`, `CAI_PAGE_MAX_LIMIT` | 50 / 100 | Phân trang |
@@ -659,6 +662,18 @@ Trang "Kết nối" (`/connections`, `ConnectionsView.tsx`): chỉ hiện khi `G
 - **Quảng cáo.** Chiến dịch tạo `operation_status: DISABLE` với `request_id` từ idempotency key; `spend` theo hợp đồng Spec 132 (đơn vị chính của tiền tệ nhà quảng cáo). Mã trong body HTTP 200: 40100/40133 → `rate_limited` (thử lại trong `max_wait`), 40102/40104/40105 → `reauth_required`, 40001 → `permission_denied`, ≥ 50000 → `provider_unavailable` (đọc) / `outcome_unknown` (ghi).
 - **Chạy.** `npm run mcp:tiktok`; `npm run dev:all` chạy kèm khi có `CAI_TIKTOK_MCP_SHARED_TOKEN` và `CAI_TIKTOK_CLIENT_KEY`, `CAI_TIKTOK_ADS_APP_ID` hoặc `CAI_TIKTOK_MCP_FAKE=1` (`--no-tiktok`). Stack E2E chạy server fake ở `CAI_E2E_TIKTOK_PORT` (8771). AWS: service `mcp-tiktok`, secret `cai-<env>/mcp/mcp-tiktok`.
 - **Test.** `test_mcp_tiktok.py` (server thật trên TikTok giả `tiktok_sim.py`), `test_connector_fetch.py`, `test_mcp_tiktok_contract.py` (cassette `tools/mcp_tiktok/cassettes/tiktok.json`; smoke plan trên fake), `test_connectors_tiktok.py` (PostgreSQL + HTTP: tài khoản và tài sản theo product, mọi tool ghi đi người duyệt, bật khác họ → 422); web `ApprovalPanel.test.tsx` (link), `connectorLogo.test.tsx`; E2E `connections-tiktok.spec.ts` (kết nối hai mục, thẻ duyệt đăng video và tạo chiến dịch). Smoke sống: `tools/mcp_tiktok/smoke.py` (bản nháp vào hộp thư; chiến dịch tắt).
+
+### Server Google marketing trên connector kit (Spec 134)
+
+[Spec 134](../specs/134-google-marketing-connector.md), [hướng dẫn cài](../guides/google-marketing-connector-setup.md). `tools/mcp_google_marketing` (cổng 8772) là connector thứ tư trên kit: Google Ads API v26 (REST), GA4 Admin + Data API, YouTube Data API v3, Search Console API.
+
+- **Bốn product, một OAuth client, một server.** `google-ads` (`google_ads_*`), `google-analytics` (`google_analytics_*`), `youtube` (`youtube_*`), `search-console` (`search_console_*`), tách bằng `tool_prefixes`. Mỗi product đăng nhập riêng với scope của mình (`adwords`; `analytics.readonly`; `youtube.readonly` + `youtube.upload`; `webmasters.readonly`; cộng `openid email`), PKCE, `access_type=offline`, `prompt=consent`. Danh tính = email trong id_token. Google Ads không còn developer token (cấp truy cập theo Cloud project); `login-customer-id` khi đi qua tài khoản người quản lý.
+- **Thu hồi.** Bốn product dùng chung client nên thu hồi một token gỡ cả grant của người dùng: server chỉ gọi `/revoke` ở tài khoản Google cuối cùng của người đó trên server (`still_used_in`), các lần ngắt khác chỉ xóa credential của cAI.
+- **Google Ads.** Đọc bằng GAQL (`googleAds:search`); `google_ads_query` chỉ nhận một câu `SELECT … FROM …`. Tạo chiến dịch Search trong một `googleAds:mutate` nguyên tử (ngân sách, chiến dịch `PAUSED`, vị trí, ngôn ngữ, nhóm quảng cáo, từ khóa, RSA; tên tạm `-1/-2/-3`); bật/tạm dừng (`updateMask: status`) và đổi ngân sách (`amount_micros`, từ chối ngân sách chia sẻ). Tiền theo đơn vị chính của tiền tệ tài khoản (API dùng micros; VND làm tròn đồng). `spend` của bản xem trước: ngân sách ngày và trần tháng 30,4 × ngày (luật chi vượt của Google).
+- **YouTube.** Upload resumable: tải video bằng `SafeFetcher`, POST khởi tạo lấy `Location` (host phải là `*.googleapis.com`), PUT từng đoạn 8 MiB theo `Range` của 308. Quyền riêng tư và khai báo trẻ em bắt buộc, `publish_at` chỉ đi với `private`. Hết quota (`quotaExceeded`, `uploadLimitExceeded`) → `rate_limited` 1 giờ.
+- **Tài sản và policy.** Tài sản theo view chung (chuỗi `id/name/kind/currency/timezone/status/url`): `google_ads_customer`, `google_ads_manager`, `ga4_property`, `youtube_channel`, `search_console_site`; trạng thái chuẩn hóa về từ vựng chung (`active`, `owner`…). Trong ma trận role (Spec 069), tool của bốn mục là đơn vị `google:ads`, `google:analytics`, `google:youtube`, `google:searchconsole` (`template/connector_units.py` gom tiền tố nhiều đoạn). Web: logo riêng cho bốn sản phẩm (`GoogleLogo.tsx`), nhận trước logo "G" chung.
+- **Chạy.** `npm run mcp:google-marketing`; `npm run dev:all` chạy kèm khi có `CAI_GOOGLE_MARKETING_MCP_SHARED_TOKEN` và client hoặc `CAI_GOOGLE_MARKETING_MCP_FAKE=1` (`--no-google-marketing`). Stack E2E chạy server fake ở `CAI_E2E_GOOGLE_MARKETING_PORT` (8772). AWS: service `mcp-google-marketing`, secret `cai-<env>/mcp/mcp-google-marketing`.
+- **Test.** `test_mcp_google_marketing.py` (server thật trên Google giả `google_marketing_sim.py`, kể cả mọi schema tool nằm trong tập con cAI nhận), `test_mcp_google_marketing_contract.py` (cassette `tools/mcp_google_marketing/cassettes/google-marketing.json`; smoke plan trên fake), `test_connectors_google_marketing.py` (PostgreSQL + HTTP: bốn mục, tài sản, mọi tool ghi đi người duyệt, bật khác họ → 422), `test_role_connector_policy.py` (đơn vị); web `connectorLogo.test.tsx`; E2E `connections-google-marketing.spec.ts`. Smoke sống: `tools/mcp_google_marketing/smoke.py` (chiến dịch tạm dừng giữ tạm dừng; video riêng tư).
 
 ## 19. Độ bền harness (Spec 017)
 
@@ -3629,3 +3644,241 @@ flowchart LR
 
 - Việc của người khác không có ở đây (admin xem cả org ở G13); việc con trong cây run xem trong hội thoại.
 - Đã xong chỉ 7 ngày; việc cũ hơn xem trong từng hội thoại.
+
+## 64. Xóa tổ chức có ân hạn và job xóa cả tenant (Spec 113, migration 0093)
+
+[Spec 113](../specs/113-org-data-export-deletion-and-retention.md) §3, check B6 và hàng north-star DA-2, AV-10. Hướng dẫn
+vận hành: [Rút quyền, ngừng dùng và xử lý sự cố](../guides/offboarding-and-incident.md).
+
+- **Quyền.** Như bản xuất: `role.manage` trên org gốc (`DataRightsServices._owner`), gọi từ một space → 403
+  `root_org_only`. Lịch áp cho cả tenant: org gốc và mọi space, kể cả space tạo ra trong ân hạn.
+- **Route** (`api/data_rights.py`). `GET /api/v1/org/deletion` → `{status: none|scheduled, scheduled_for, requested_by,
+  requested_by_name, requested_at, org_name, grace_days}` (cũng là probe hiện mục Cài đặt › Dữ liệu).
+  `POST /api/v1/org/deletion` body `{confirm_org_name}` → 202; 422 `confirm_name_mismatch` (so sau khi bỏ khoảng trắng hai
+  đầu, phân biệt hoa thường), 409 `deletion_scheduled`. `DELETE /api/v1/org/deletion` → 204; 409 `no_deletion_scheduled`,
+  409 `deletion_in_progress` (job đã nhận). Audit `org.deletion_scheduled`, `org.deletion_cancelled`; thông báo cùng tên
+  cho mọi người dùng đang hoạt động của mọi org trong tenant.
+- **Dữ liệu.** Bảng `org_deletions` (không khóa ngoại tới `orgs`, bật RLS): `status` `scheduled | cancelled | purging |
+  purged`, `org_ids` (các org của tenant lúc nhận việc), `scheduled_for` = lúc lên lịch + `CAI_ORG_DELETION_GRACE_DAYS`
+  (mặc định 14, 1–30), lease/attempts, `summary` (số dòng đã xóa theo bảng, số file), trạng thái thu hồi token connector.
+  Unique một phần: mỗi org gốc một lịch `scheduled`/`purging`. Sau khi xóa, `requested_by`/`cancelled_by` về NULL: bản
+  ghi còn lại không có id người.
+- **Trigger append-only.** `cai_purge_allows(org)` đúng khi transaction đặt `cai.purge_org` chứa org VÀ org thuộc một lịch
+  `purging`. Sáu hàm trigger (decisions, audit_events, run_config_snapshots, template_versions, artifact_versions,
+  template_defs) cho DELETE đi qua khi hàm đúng; UPDATE và DELETE khác vẫn bị từ chối với thông báo cũ.
+- **Job** (`persistence/org_deletion.py`). Luồng `cai-org-deletions` của worker nhận lịch tới hạn bằng `FOR UPDATE SKIP
+  LOCKED` (lease 30 phút, `attempts` là fence, lỗi thì thử lại sau 5 phút, quá 5 lần → `purge_failed`). Thứ tự, làm lại
+  được: xóa phiên và khóa mọi principal người dùng của tenant → `forget` token ở từng server connector → xóa checkpoint
+  LangGraph của các run → bỏ ghim template của org → xóa dòng mọi bảng có cột org theo thứ tự ngược khóa ngoại dưới
+  `tenant_scope(org gốc)` → kiểm còn dòng nào không (còn → lỗi, thử lại) → xóa blob → xóa space rồi org gốc → `purged`.
+  Giữ lại `org_deletions` và `model_usage_hourly` (sổ chi phí). Server connector lỗi không chặn việc xóa: leader thử lại
+  `retry_connector_forgets` sau 1, 2, 4… giờ (trần 24 giờ, 10 lần).
+- **CLI vận hành.** `npm run org:deletion -- list | schedule | cancel | expedite | retry` (`task_services/org_deletion_admin.py`,
+  quyền admin DB). `expedite` dời `scheduled_for` về bây giờ, audit `org.deletion_expedited`; `retry` đặt lại lượt thử của
+  lịch `purge_failed`.
+- **Gỡ thành viên** (`task_services/member_admin.py`) giờ cũng thu hồi mọi phiên của người đó ở org.
+- **FE.** Cài đặt › Dữ liệu có thẻ "Xóa tổ chức" (`DataSettings.tsx`): giải thích cái gì còn lại, hộp thoại gõ tên tổ chức để
+  xác nhận, cảnh báo ngày xóa và nút hủy khi đã lên lịch. Thông báo `org.deletion_*` mở Cài đặt › Dữ liệu.
+- **Test.** `tests/integration/test_org_deletion.py` (lên lịch/hủy/thông báo; xóa sạch mọi dòng, blob, checkpoint của
+  tenant mà không đụng tenant khác; chết giữa chừng, worker chết, hết lượt; trigger append-only ngoài job; thu hồi connector
+  thử lại; CLI), `test_data_rights.py` (ân hạn, mọi bảng có cột org đều được xóa theo thứ tự khóa ngoại),
+  `test_member_admin.py`, web `dataSettings.test.tsx`, E2E `org-deletion.spec.ts` (J6).
+
+## 65. Thông báo ngoài app: web push, email, công tắc theo agent (Spec 168, migration 0095)
+
+[Spec 168](../specs/168-out-of-app-notifications.md). North-star AC-5 (báo khi agent xong hoặc cần bạn, công tắc theo agent),
+AC-6 (không báo thứ đang xem; điện thoại chỉ khi chưa trả lời).
+
+```mermaid
+flowchart LR
+  run["PgRunStore: run gốc xong / hỏi requester"] -->|"request.finished, request.question"| ntf[("notifications")]
+  web["Web: usePresence, OutOfAppNotifications"] -->|"PUT /presence, POST /push/subscriptions"| api["NotificationChannelServices (S2)"]
+  api --> tabs[("principal_presence, push_subscriptions, agent_notification_mutes")]
+  disp["notify.dispatcher (thread cai-notifications, leader, 15 giây)"] --> ntf
+  disp --> tabs
+  disp --> del[("notification_deliveries")]
+  disp -->|"notify.push: VAPID + aes128gcm"| ps["Dịch vụ push"]
+  ps --> sw["public/sw.js"] -->|"bấm"| link["/notifications/:id"]
+  disp -->|"mailer.enqueue_for_principal"| out[("email_outbox")]
+```
+
+- **Thông báo mới.** `PgRunStore._attention_notice` (cùng transaction với tin của agent): `request.finished`
+  (`ntf:finished:<run>`, không cho lần chạy routine), `request.question` (`ntf:question:<run>:<wait>:<rev>`, chỉ khi không hỏi
+  người khác). `notification_lifecycle.py`: `request.finished` đóng khi `conversation_reads.read_at ≥ created_at`,
+  `request.question` đóng khi hết chờ input. `notifications.source_agent_id` ghi ở mọi chỗ tạo thông báo từ agent.
+- **Kênh.** `backend/notify/`: `push.py` (khóa VAPID, kiểm endpoint theo `CAI_PUSH_ALLOWED_HOSTS`, mã hóa `http-ece`, gửi
+  không redirect), `dispatcher.py` (`run_once`, `purge_once`: chọn chưa đọc trong 6 giờ, tới hạn theo hiện diện và
+  `CAI_NOTIFY_PUSH_DELAY_SECONDS`/`CAI_NOTIFY_EMAIL_DELAY_SECONDS`, đóng việc đã xong trước, bỏ qua có lý do), `texts.py`
+  (tiêu đề vi/en), `python -m notify vapid-keys`. Cấu hình ở `runtime_config.py` (`web_push_settings`, `app_base_url`).
+  Runner: thread `cai-notifications` chỉ chạy khi giữ leader; dọn kết quả cũ cùng lượt dọn email.
+- **API.** `GET/PUT /muted-agents`, `PUT /presence` (204), `GET /push/config`, `GET/POST /push/subscriptions`,
+  `DELETE /push/subscriptions/{id}` (`task_services/notification_channels.py`, owner rule S2 `preference.*`; audit
+  `push.subscribed`/`push.unsubscribed`). Không route nào trả endpoint/khóa thiết bị.
+- **Web.** `public/sw.js`; `lib/webPush.ts` (đăng ký, gỡ, "thiết bị này", gỡ khi đăng xuất); `lib/presence.ts`;
+  `OutOfAppNotifications` (App); route `/notifications/:id` (`NotificationLink`); Cài đặt › Thông báo: thiết bị nhận push và
+  agent đã tắt; công tắc "Thông báo ngoài app" trong hồ sơ agent (`useMutedAgents`); chuông và "Cần bạn xử lý" có hai kind
+  mới; đọc lại chuông khi hội thoại có `request.finished` được đánh dấu đã đọc.
+- **Dữ liệu.** Migration 0095: `push_subscriptions`, `principal_presence`, `agent_notification_mutes`,
+  `notification_deliveries` (RLS), `notifications.source_agent_id`, index một phần `ix_notifications_unread_created_at`.
+  Bản xuất org bỏ `principal_presence` và cột endpoint/khóa của `push_subscriptions`.
+- **Test.** `tests/unit/test_notify_push.py`, `tests/integration/test_notification_channels.py`, route coverage, Vitest
+  (`webPush`, `presence`, Cài đặt, `NotificationLink`, hồ sơ agent), E2E `tests/e2e/notifications-push.spec.ts` (dịch vụ push
+  giả trên loopback; `tools/e2e/start-backend.mjs` đặt khóa VAPID của lần chạy, host 127.0.0.1, trễ push 20 giây).
+
+### Hạn chế
+
+- Mỗi thông báo một email (chưa gom); trễ theo deployment, chưa theo người.
+- Một worker leader gửi tuần tự (50 người mỗi vòng 15 giây).
+
+## 66. Agent dùng tài khoản riêng của người hỏi khi người đó cho phép (Spec 164, migration 0096)
+
+[Spec 164](../specs/164-acting-as-the-person.md). North-star AG-13 (một agent cho cả đội, mỗi người tự quyết agent dùng tài
+khoản của mình).
+
+```mermaid
+flowchart LR
+  subgraph Run["Run của người hỏi"]
+    toolcall["Lời gọi tool binding account: user, directory:id"]
+  end
+  toolcall --> gw["McpToolGateway: quyền, subject = initiator"]
+  gw -->|"consent_of(run, agent, connector, subject)"| chk["runner.consent_checker"]
+  chk --> db[("connector_consents: always (agent hoặc mọi agent), once (hội thoại, 30 phút)")]
+  chk -->|"once chưa dùng: gắn request_id của lượt"| db
+  gw -->|"không được"| deny["user_consent_required + connection_needed reason consent; không gọi server"]
+  gw -->|"được"| server["MCP server, X-Cai-Subject-Id"]
+  deny --> card["Web: ConsentCard dưới câu trả lời (chỉ người hỏi)"]
+  card -->|"POST /connectors/my/id/consents"| db
+  settings["Cài đặt › Kết nối: Agent được dùng tài khoản của bạn"] -->|"GET, DELETE /connectors/my/consents"| db
+```
+
+- **Gateway.** `McpToolGateway(consent_of=...)`: sau khi có subject của binding `account: user` có `directory_id`, chưa có
+  đồng ý → `ToolCallError.code = user_consent_required`, limitation `CONSENT_NOTE`, `ConnectionNeeded(reason="consent",
+  agent_id, agent_name)`, audit `tool_call` `deny`; không dựng kết nối tới server. Chỉ runner của agent truyền
+  `consent_of` (`harness/coordination/runner.py: consent_checker`); làm mới thẻ HTML (Spec 068) không kiểm.
+- **Đồng ý** (`persistence/connector_consents.py`). `always`: tới khi thu hồi, `agent_id` NULL = mọi agent. `once`: gắn hội
+  thoại, hết hạn sau `ONCE_TTL` (30 phút); lượt đầu tiên do chính người đó gửi sau khi cho phép trong hội thoại đó (không
+  phải lượt của routine, `routine_occurrences.request_id`) nhận nó (`request_id`), cả cây run của lượt dùng tiếp. Lượt của
+  run con lấy theo run cha tới run gốc. Nhận bằng `UPDATE ... WHERE consent_id = (SELECT ... FOR UPDATE SKIP LOCKED)`.
+- **API** (`api/connector_consents.py`, `task_services/connector_consents.py`). `GET /connectors/my/consents?conversation_id=`
+  (`items` = `always`; `once` = đồng ý một lần trong hội thoại, có `used`), `POST /connectors/my/{id}/consents`
+  (Idempotency-Key; `always` trùng trả dòng có sẵn), `DELETE /connectors/my/consents/{consent_id}` (204), `DELETE
+  /connectors/my/consents` (200, số đã thu hồi). Owner rule S2 (`identity.read` / `identity.link` trên chính caller); audit
+  `connector.consent_granted` / `connector.consent_revoked` (lý do `<scope>_<agent|all>`).
+- **Duyệt.** Việc ghi bằng tài khoản riêng chỉ chính chủ duyệt: phiếu effect có `approver_ref = run.initiator_id` = subject,
+  `decide` từ chối người khác (`actor_not_approver`). Không thêm code; `test_meeting_flow.py` giữ điều đó.
+- **Web.** `ConsentCard.tsx` (`consentNeeds`, `consentAnswered`; `ConnectCards` vẽ kèm, `connectionNeeds` bỏ dòng consent):
+  Chỉ lần này / Luôn cho phép agent / Luôn cho phép mọi agent; chưa có tài khoản dùng được → Kết nối và cho phép (ghi đồng ý
+  rồi mở cửa sổ `cai-connect`); xong → Làm tiếp; Bỏ qua không lưu. `MyConsents.tsx` ở Cài đặt › Kết nối. i18n
+  `connections.consent.*`.
+- **Dữ liệu.** Migration 0096: bảng `connector_consents` (RLS theo org, FK cùng org tới `principals`, unique một phần cho
+  `always`, check `once` có hội thoại, agent, hạn).
+- **Test.** `tests/unit/test_mcp_subject_account.py` (gateway), `tests/integration/test_connector_consents_flow.py` (API,
+  run thật, quy tắc nhận `once`), `test_meeting_flow.py` (chỉ chính chủ duyệt), `ConsentCard.test.tsx`, E2E
+  `tests/e2e/consent-card.spec.ts` (`model-scripts/consent-card.json`); test của luồng trước Spec 164 dùng
+  `tests/db_support.py: personal_accounts_allowed`.
+
+### Hạn chế
+
+- Thẻ không đồng bộ giữa các tab đang mở; tải lại trang thì thẻ đã trả lời không vẽ lại.
+- Bỏ qua không lưu: tải lại trang thì thẻ của lượt đó hiện lại.
+- Routine chạy không người cần đồng ý `always` trước (không ai đồng ý hộ lúc không có người).
+- Thẻ ở lượt của routine vẫn có "Chỉ lần này" (chỉ dùng cho lượt nhắn tới của người đó, không cho lần chạy sau của routine).
+
+## 67. Phạm vi mặc định của Template cho agent không tự khai (Spec 047)
+
+[Spec 047](../specs/047-agent-resource-policy.md). Bổ sung §32 (Spec 039): Template khai `default_scopes` trong
+`template.yaml` (cùng dạng `connector_scopes`, nhận `slot:NAME` loại Drive). Agent không có mục riêng cho connector dùng mặc
+định thay vì bị `scope_required`, kể cả agent tạo sau (form Agents, trợ lý quản trị). Không migration, không bảng mới.
+
+```mermaid
+flowchart LR
+  call["Agent gọi tool connector"] --> own{"Agent có connector_scopes của connector?"}
+  own -->|"có"| agent["lớp agent: mục riêng (thay hẳn mặc định)"]
+  own -->|"không"| def{"Template có default_scopes của connector?"}
+  def -->|"có"| dflt["lớp default: mặc định của Template"]
+  def -->|"không"| none["không lớp: scope_required nếu connector đã được khai phạm vi, không thì không gửi header"]
+  agent --> bind["giao theo id với allowed_folders của binding (nếu có)"]
+  dflt --> bind
+  bind --> hdr["header phạm vi gửi server (X-Cai-Allowed-Folders)"]
+```
+
+- **Model và file** (`template/model.py`, `template/loader.py`, `template/definition.py`). `DefinitionMeta.default_scopes`
+  và `Template.default_scopes` (rỗng thì không ghi: nội dung và digest của Template cũ không đổi). `parse_definition_meta`
+  đổi `slot:` trong mặc định sang giá trị giả của bản dựng thử như file agent; `SLOT_POSITIONS` thêm
+  `default_scopes.<connector>.read|write[i]`; export ghi lại `slot:NAME`.
+- **Gateway** (`integrations/tool_scopes.py`). Lớp `agent` = mục riêng; không có thì lớp `default`
+  (`default_scope_refs`); danh sách rỗng → `scope_denied`; mục danh mục không có `resource_scope` → `config_error`
+  (`field = default_scopes`). `scoped_connectors` gồm connector có mặc định.
+- **Validate.** `scope_issues` (`template/discovery.py`): mặc định cho connector mà tool của Template dùng thì mục danh mục
+  phải có `resource_scope` (lỗi ở `template.yaml` `default_scopes.<id>`). Cảnh báo (`template_warnings`): mặc định cho connector
+  không tool nào của Template dùng.
+- **Sửa mặc định.** Màn Template (`PUT /admin/template-config`, mục `default_scopes`) và `template_update` của trợ lý quản trị
+  (`template.yaml`: sửa được `name`, `description`, `default_scopes`). Đổi mặc định của một connector cần `agent.configure` trên
+  mọi agent dùng connector đó mà không tự khai (`_default_scope_agents`).
+- **Màn cấu hình agent** (`task_services/agent_configuration.py`, `AgentConfigPanel.tsx`). `scope_options[]` thêm `default`
+  và `uses_default`; tham chiếu mặc định nằm trong `read_refs`/`write_refs`. Màn hiện "Đang dùng phạm vi mặc định của
+  Template" với chip của mặc định; sửa chip tạo mục riêng; **Dùng mặc định** bỏ mục riêng (body lưu không có connector đó).
+- **GSM.** `google-workspace`: đọc `slot:drive_root`, ghi `slot:bao_cao`; A01–A05 giữ phạm vi riêng.
+- **Test.** `tests/unit/test_tool_scopes.py`, `test_template_definitions.py`, `test_template_files.py`,
+  `test_green_sm_template.py`; `tests/integration/test_drive_corpus_and_sheet_preview.py` (đọc trong mặc định, agent tạo
+  bằng API, sửa rồi Dùng mặc định); `AgentConfigPanel.test.tsx`; E2E `tests/e2e/default-scopes.spec.ts`.
+
+### Hạn chế
+
+- Không có phạm vi theo role hay theo người hỏi; mục riêng thay hẳn mặc định (muốn thêm thì khai đủ trong mục riêng).
+
+## 68. Trợ lý quản trị dùng Google Drive của tổ chức (Spec 163)
+
+[Spec 163](../specs/163-admin-assistant-org-drive.md). Template khởi đầu bind sẵn tool Drive của tổ chức (`drive_*`,
+connector `google-workspace`, tài khoản Google của org) cho `admin-assistant`, khai mục phạm vi `unrestricted`, và tab Kết
+nối thêm được tool cho connector đã bật. Không migration, không bảng mới, không route mới.
+
+```mermaid
+flowchart LR
+  call["Agent gọi tool connector"] --> own{"Mục connector_scopes của agent?"}
+  own -->|"read/write"| agent["lớp agent"]
+  own -->|"unrestricted"| open["không lớp agent, bỏ qua mặc định"]
+  own -->|"không có"| def{"default_scopes của Template?"}
+  def -->|"có"| dflt["lớp default"]
+  def -->|"không"| none["không lớp"]
+  open --> req{"Mục danh mục required, hoặc connector đã khai phạm vi ở agent khác / mặc định?"}
+  none --> req
+  req -->|"required"| deny["scope_required"]
+  req -->|"đã khai, agent không khai gì"| deny
+  req -->|"còn lại"| nohdr["không gửi header phạm vi"]
+  agent --> bind["giao với allowed_folders của binding"]
+  dflt --> bind
+```
+
+- **Model** (`template/model.py`). `ConnectorScope.unrestricted` (mặc định `false`, không đi cùng `read`/`write`; chỉ ghi
+  khi `true` nên digest của Template cũ không đổi). `default_scopes` không nhận `unrestricted` (`limited_defaults`).
+- **Gateway** (`integrations/tool_scopes.py`). `unrestricted(agent, connector)`; mục `unrestricted` không tạo lớp agent,
+  không rơi về lớp default, và không đưa connector vào `scoped_connectors` (không kích hoạt `scope_required` cho agent
+  khác). Mục danh mục `required: true` vẫn chặn (`scope_required`); lớp `binding` vẫn áp.
+- **Validate** (`template/discovery.py`, `scope_issues`). Mục `unrestricted` không cần `resource_scope`; trên mục danh mục
+  `required: true` là lỗi ở `connector_scopes.<c>.unrestricted` của file agent.
+- **Màn cấu hình agent** (`task_services/agent_configuration.py`). `connector_scopes[].unrestricted` và
+  `scope_options[].unrestricted`; lệnh lưu giữ nguyên mục không đổi; editor thêm `unrestricted` → 422 (chỉ Template author
+  khai được); chọn thư mục là thu hẹp, được phép. `AgentConfigPanel.tsx` hiện dòng "Không giới hạn thư mục (khai trong
+  Template)"; `agentCommand.ts` gửi lại mọi mục phạm vi hiện có (kể cả `unrestricted`).
+- **Thêm tool cho connector đã bật** (`task_services/connectors.py`). `POST /connectors/{id}/enable` cộng dồn tool mới vào
+  Template version mới (cùng kiểm tra như lần đầu) thay vì 409; xem trước trả lý do `already_enabled` cho tool đã bind,
+  chọn lại → 422. `ConnectionsView.tsx`: nút "Thêm tool" trong chi tiết connector đã bật (cả connector có tài khoản), hộp
+  thoại "Thêm tool cho …" đánh dấu "đã bật"; chi tiết phạm vi theo agent hiện "không giới hạn thư mục".
+- **Template khởi đầu** (`templates/starter`). `tools.yaml`: `drive_search`, `drive_list`, `drive_read`,
+  `drive_export_text` (RX) và `drive_create_file` (W, `approval: human`) của `directory:google-workspace`;
+  `admin-assistant` có năm tool, `connector_scopes.google-workspace: {unrestricted: true}`, skill mới `using-org-drive`
+  (đọc tài liệu, đề xuất corpus, phạm vi, lưu file). `setting-up-org` và `onboarding-teams` dùng Drive công ty trước.
+  Danh mục MCP của deployment phải khai `google-workspace` với `allow_write: true`.
+- **GSM.** `gsm-admin-assistant` có `drive_search`, `drive_list`, `drive_read`, dùng phạm vi mặc định (cây `drive_root`).
+- **Test.** `tests/unit/test_tool_scopes.py`, `test_starter_template.py`, `test_green_sm_template.py`;
+  `tests/integration/test_connectors.py` (thêm tool, `already_enabled`), `test_create_org.py` (đọc Drive của org bằng server
+  Google fake, giữ quyền khi agent khác có phạm vi); `ConnectionsView.test.tsx`, `AgentConfigPanel.test.tsx`; E2E
+  `tests/e2e/admin-drive.spec.ts`.
+
+### Hạn chế
+
+- Hồ sơ Drive `full` (không có khóa Picker): trợ lý đọc mọi thứ tài khoản org thấy. Chỉ admin chạy trợ lý và admin là người
+  kết nối tài khoản đó.
+- Không gỡ bớt tool của connector đã bật (connector không có tài khoản: ngắt rồi bật lại).
+- Thẻ duyệt `drive_create_file` không có bản xem trước của server (`preview_not_supported`), duyệt theo đối số.

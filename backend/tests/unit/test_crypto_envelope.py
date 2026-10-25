@@ -1,4 +1,5 @@
-"""Mã hóa phong bì (Spec 121 §2): khóa local và KMS (moto) — bản mã gắn với org + mục đích, hỏng là lỗi rõ."""
+"""Mã hóa phong bì (Spec 121 §2, Spec 170 §4): khóa local và KMS (moto) — bản mã gắn với org + mục đích, hỏng là lỗi
+rõ; dạng lưu JSON/nhị phân và tiện ích theo env cho máy tính của agent."""
 
 import base64
 import os
@@ -7,6 +8,7 @@ import boto3
 import pytest
 from moto import mock_aws
 
+from governance import crypto
 from governance.crypto import (
     CryptoError, CryptoUnavailable, KmsEnvelope, LocalEnvelope, Sealed, envelope_from_env,
 )
@@ -152,3 +154,36 @@ def test_local_dev_machine_creates_one_private_key_file_and_reuses_it(tmp_path):
     assert list(path.parent.iterdir()) == [path]  # không sót file tạm
     with pytest.raises(CryptoUnavailable):  # chỉ máy dev tự tạo khóa; test/staging phải đặt khóa
         envelope_from_env({"CAI_ENV": "test", "CAI_LOCAL_ENVELOPE_KEY_FILE": str(path)})
+
+
+def test_sealed_round_trips_through_json_and_blob_forms_without_the_plaintext():
+    envelope = local()
+    sealed = envelope.seal(SECRET, org_id="org-a", purpose="computer.profile")
+    assert SECRET not in sealed.to_bytes() and SECRET.decode() not in str(sealed.to_json())
+    for stored in (Sealed.from_bytes(sealed.to_bytes()), Sealed.from_json(sealed.to_json())):
+        assert stored == sealed
+        assert envelope.open(stored, org_id="org-a", purpose="computer.profile") == SECRET
+    for broken in (b"not an envelope", b"CAIENV1\n\x00\x00\x00\x05nope!", sealed.to_bytes()[:12]):
+        with pytest.raises(CryptoError):
+            Sealed.from_bytes(broken)
+    for broken in (None, {}, {**sealed.to_json(), "v": 2}, {**sealed.to_json(), "ciphertext": "không phải base64"}):
+        with pytest.raises(CryptoError):
+            Sealed.from_json(broken)
+
+
+def test_module_helpers_use_the_environment_envelope(monkeypatch):
+    monkeypatch.delenv("CAI_KMS_KEY_ID", raising=False)
+    monkeypatch.setenv("CAI_ENV", "test")
+    monkeypatch.setenv("CAI_LOCAL_ENVELOPE_KEY", base64.b64encode(os.urandom(32)).decode())
+    stored = crypto.seal_text("org-a", "computer.login", "mật khẩu")
+    assert "mật khẩu" not in str(stored)
+    assert crypto.open_text("org-a", "computer.login", stored) == "mật khẩu"
+    with pytest.raises(CryptoError):
+        crypto.open_text("org-b", "computer.login", stored)
+    assert crypto.default_envelope() is crypto.default_envelope()  # một envelope cho mỗi bộ giá trị env
+    monkeypatch.setenv("CAI_LOCAL_ENVELOPE_KEY", base64.b64encode(os.urandom(32)).decode())
+    with pytest.raises(CryptoError):  # đổi khóa chủ mà không giữ khóa cũ: bản mã cũ không mở được
+        crypto.open_text("org-a", "computer.login", stored)
+    monkeypatch.delenv("CAI_LOCAL_ENVELOPE_KEY")
+    with pytest.raises(CryptoUnavailable):
+        crypto.seal("org-a", "computer.login", b"x")

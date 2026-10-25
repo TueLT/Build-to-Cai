@@ -7,6 +7,11 @@
   AWS, bước 2)
 - Người/ngày phê duyệt: owner (Project Lead), phê duyệt thường trực 21/10/2026 ("Approve everything for me while executing
   the plan")
+- Phạm vi sau quyết định của owner ngày 22/10/2026 ("for the first customer which is my own small business, we dont need
+  to conform to any legal document yet"; "focus on a viable product first"): xuất dữ liệu, xuất audit và xóa tổ chức vẫn
+  làm vì là tính năng sản phẩm. **Hoãn**: lịch lưu giữ (§4), chứng minh backup tự hết hạn, trang công khai
+  `/legal/data-deletion` (§3.6, F2), báo cáo sự cố trong 72 giờ (§7) và mọi chỗ viện dẫn Nghị định 356 / Luật 91/2025.
+  Code giữ chỗ cho các phần này (bản ghi xóa §3.4, cấu hình ân hạn) để làm sau không phải sửa lớn.
 - Nền: [Spec 064](064-storage-refactor.md) (kho blob theo org), [Spec 087](087-template-definitions-and-spaces.md)
   (org gốc và space), [Spec 101](101-s3-blob-store-and-secrets.md) (S3), [Spec 102](102-email-port-and-outbox.md) (email),
   [Spec 110](110-row-level-security-and-tenant-isolation.md) (RLS), [Spec 140](140-commercial-grade-ux.md) §4 và §9 (registry
@@ -120,7 +125,9 @@ Job (worker, thread riêng như tóm tắt hội thoại để không chặn vò
 - Không xuất (danh sách trong code, `persistence/org_export.py`):
   - Secret: `org_provider_keys.ciphertext`, `wrapped_key`, `kms_key_id`, `key_fingerprint` (giữ nhà cung cấp, 4 ký tự
     cuối, trạng thái); `user_sessions.token_hash`; `routines.webhook_token_hash` (Spec 165, giữ `webhook_token_hint` 4 ký tự
-    cuối); bảng `identity_link_codes`.
+    cuối); bảng `identity_link_codes`; máy tính của agent (Spec 170–172): `computer_sessions.token_sealed`,
+    `computer_sessions.endpoint` (địa chỉ nội bộ), `computer_saved_logins.sealed` (mật khẩu đã lưu), hồ sơ trình duyệt
+    (`computer_profiles.digest` và blob của nó; manifest ghi ở `skipped_files`).
   - Dữ liệu vận hành nội bộ, không phải dữ liệu của khách: `idempotency_keys`, `outbox_events`, `email_outbox`,
     `tool_call_memos`, `org_exports`, `org_deletions`.
   - Vector embedding (`knowledge_chunks.embedding`): tính lại được từ văn bản (văn bản có trong bản xuất).
@@ -136,15 +143,16 @@ Job (worker, thread riêng như tóm tắt hội thoại để không chặn vò
 
 API (hợp đồng Spec 140 §9, ân hạn đổi từ 30 thành 14 ngày):
 
-- `GET /api/v1/org/deletion` → `{status: "none" | "scheduled", scheduled_for, requested_by, requested_at}`.
+- `GET /api/v1/org/deletion` → `{status: "none" | "scheduled", scheduled_for, requested_by, requested_by_name,
+  requested_at, org_name, grace_days}` (`org_name`, `grace_days`, `requested_by_name` thêm cho hộp thoại và thẻ cảnh báo).
 - `POST /api/v1/org/deletion {confirm_org_name}` → 202 cùng dạng; tên không khớp (so sau khi bỏ khoảng trắng hai đầu,
   phân biệt hoa thường như GitHub) → 422 `confirm_name_mismatch`; đã có lịch → 409 `deletion_scheduled`.
-- `DELETE /api/v1/org/deletion` → 204; không có lịch → 409 `no_deletion_scheduled`.
+- `DELETE /api/v1/org/deletion` → 204; không có lịch → 409 `no_deletion_scheduled`; job đã nhận lịch → 409
+  `deletion_in_progress`.
 
 #### 3.1 Ân hạn 14 ngày
 
-`CAI_ORG_DELETION_GRACE_DAYS` (mặc định 14, khoảng 1–30). 14 ngày như Atlassian, và cộng thời gian chạy job vẫn dưới mốc
-20 ngày của Nghị định 356. Trong ân hạn tổ chức chạy bình thường (như Google Workspace trước khi hủy gói): người dùng còn lấy
+`CAI_ORG_DELETION_GRACE_DAYS` (mặc định 14, khoảng 1–30). 14 ngày như Atlassian. Trong ân hạn tổ chức chạy bình thường (như Google Workspace trước khi hủy gói): người dùng còn lấy
 được dữ liệu ra, và nhầm lẫn thì chỉ cần hủy lịch. Không khóa tổ chức trong ân hạn, vì khóa thì không ai xuất được nữa.
 
 #### 3.2 Thông báo
@@ -155,42 +163,63 @@ Lên lịch và hủy lịch gửi thông báo `org.deletion_scheduled` / `org.d
 
 #### 3.3 Job xóa
 
-Leader của worker, mỗi vòng dọn dẹp, tìm lịch `scheduled` đã tới hạn:
+Luồng riêng `cai-org-deletions` của worker (không nằm trong vòng dọn dẹp của leader, vì xóa một tenant lớn có thể lâu và
+không được chặn các việc dọn khác) nhận lịch `scheduled` đã tới hạn bằng `FOR UPDATE SKIP LOCKED`, đặt `status = purging`
+(không hủy được nữa; API trả `scheduled` cho tới khi xong), lease 30 phút, `attempts` là fence. Lỗi thì thử lại sau 5 phút;
+quá 5 lần → `error_code = purge_failed`, người vận hành sửa nguyên nhân rồi `npm run org:deletion -- retry`. Thứ tự:
 
-1. `status = purging` (lịch không hủy được nữa; API trả `scheduled` cho tới khi xong vì tổ chức đang biến mất).
-2. Thu hồi token connector: `forget_org(org)` cho từng org trong tenant (Spec 130, token nằm ở server connector, không ở DB
-   của cAI). Server lỗi → ghi `error_code` theo origin, bước xóa dữ liệu vẫn tiếp tục, lần thử lại chạy ở các vòng sau dựa
-   trên bản ghi còn lại (§3.4) tới khi xong.
-3. Xóa mọi blob của từng org (`BlobStore.iter_digests` → `delete`), kể cả bản xuất.
-4. Xóa checkpoint LangGraph của mọi run trong tenant (`thread_id` = `run_id`).
-5. Xóa dòng: mọi bảng có cột org, theo thứ tự phụ thuộc khóa ngoại (`metadata.sorted_tables` đảo ngược), space trước org
-   gốc; mỗi bảng một transaction dưới `tenant_scope(org gốc)`. Job chết giữa chừng thì lần sau chạy lại từ đầu: mọi bước
-   lọc theo org nên chạy lại không sai. Vector (`knowledge_chunks`) và phiên đăng nhập (`user_sessions`, mọi người bị đăng
-   xuất) đi theo bảng của chúng.
-6. Ghi bản ghi còn lại (§3.4), `status = purged`. Log `org.purged` (không ghi audit vào org vừa xóa).
+1. Khóa tenant: tập org = `org_ids` đã lưu ∪ org gốc và mọi space hiện có (space tạo trong ân hạn cũng bị xóa). Xóa mọi
+   phiên đăng nhập và đặt mọi principal người dùng về `disabled`, để không ai ghi thêm dữ liệu trong lúc xóa.
+2. Thu hồi token connector: `forget` cho từng org (Spec 130, token nằm ở server connector, không ở DB của cAI). Server lỗi
+   → ghi lỗi theo origin vào `connectors`, việc xóa vẫn tiếp tục; leader thử lại (`retry_connector_forgets`) sau 1, 2, 4…
+   giờ, trần 24 giờ, tối đa 10 lần rồi ghi log lỗi.
+3. Xóa checkpoint LangGraph của mọi run trong tenant (`thread_id` = `run_id`).
+4. Bỏ ghim `orgs.template_*` (tránh vòng khóa ngoại `orgs` ↔ `template_defs`).
+5. Xóa dòng: mọi bảng có cột org (trừ `org_deletions` và `model_usage_hourly`), theo `metadata.sorted_tables` đảo ngược,
+   dưới `tenant_scope(org gốc)` và `cai.purge_org`. Bảng append-only/immutable (audit, decisions, snapshot cấu hình, version
+   Template/artifact) có trigger từ chối mọi DELETE; trigger cho DELETE đi qua chỉ khi `cai.purge_org` chứa org VÀ org
+   thuộc một lịch `purging` (`cai_purge_allows`, migration 0093). UPDATE vẫn luôn bị từ chối.
+6. Kiểm lại: còn dòng nào của tenant (ví dụ một request lọt vào giữa bước 1 và 5) → lỗi, thử lại sau 5 phút.
+7. Xóa mọi blob của từng org (`BlobStore.iter_digests` → `delete`), kể cả bản xuất. Sau dòng, để lần chạy lại không còn dòng
+   trỏ tới blob đã mất.
+8. Xóa các space rồi org gốc; `status = purged`, `summary` (số dòng theo bảng, số blob). Log `org.purged` (không ghi audit
+   vào org vừa xóa).
+
+Job chết giữa chừng thì lần sau chạy lại từ đầu: mọi bước lọc theo org nên chạy lại không sai.
+
+Người vận hành (khách không còn đăng nhập được, hoặc yêu cầu xóa ngay): `npm run org:deletion -- list | schedule | cancel
+| expedite | retry` (`task_services/org_deletion_admin.py`); `expedite` dời `scheduled_for` về bây giờ và audit
+`org.deletion_expedited`.
+
+Gỡ một thành viên (`DELETE /members/{id}`) giờ cũng thu hồi mọi phiên của người đó ở org, cùng lý do với bước 1.
 
 #### 3.4 Bản ghi còn lại
 
 `org_deletions` (không có khóa ngoại tới `orgs`, nên không bị xóa theo): `deletion_id`, `org_id`, danh sách id org trong
 tenant, `requested_at`, `scheduled_for`, `cancelled_at`, `purged_at`, số dòng/blob đã xóa, kết quả thu hồi connector. Khi
 purge xong, `requested_by` và `cancelled_by` bị đặt `NULL`: bản ghi chỉ chứng minh việc xóa, không còn dữ liệu cá nhân.
+`model_usage_hourly` (sổ chi phí model theo giờ: org, model, số token, chi phí; không có id người hay nội dung) cũng được
+giữ để đối soát chi phí của nền tảng.
 
 #### 3.5 Cái gì còn lại sau khi xóa (DA-2)
 
 | Dữ liệu | Còn ở đâu | Bao lâu |
 |---|---|---|
 | Bản ghi xóa (§3.4): id tổ chức, ngày, số lượng | DB của cAI | không hạn (không có dữ liệu cá nhân) |
+| Sổ chi phí model theo giờ (§3.4) | DB của cAI | không hạn (không có id người, không có nội dung) |
 | Backup DB (RDS PITR) và bản cũ của file (S3 versioning) | AWS | tự hết hạn sau tối đa 35 ngày |
 | Log ứng dụng (id kỹ thuật, không có nội dung tin nhắn, secret bị che) | CloudWatch | 365 ngày |
 | Kết quả của hành động đã duyệt (email đã gửi, bài đăng, file Drive, chiến dịch quảng cáo) | tài khoản của khách ở Google, Meta, TikTok | do khách quản lý |
 | Dữ liệu đã gửi model provider để chạy agent | OpenAI / Anthropic | theo chính sách API của provider (không dùng để huấn luyện) |
 
-#### 3.6 Trang công khai
+#### 3.6 Trang công khai (hoãn theo quyết định 22/10)
 
 `/legal/data-deletion` (F2) giải thích cách xóa tổ chức, ân hạn, bảng §3.5 và cách gửi yêu cầu xóa khi không còn đăng nhập
 được (email hỗ trợ). Trang Meta và Google yêu cầu khi duyệt app trỏ tới đây.
 
-### 4. Lịch lưu giữ (DA-1)
+### 4. Lịch lưu giữ (DA-1, hoãn theo quyết định 22/10)
+
+Bảng dưới ghi hiện trạng; chưa có job nào áp hạn lưu giữ ngoài các hạn đã có sẵn (bản xuất, phiên, bộ đếm).
 
 | Dữ liệu | Giữ | Nguồn |
 |---|---|---|
@@ -227,7 +256,7 @@ Tab Audit thêm nút "Xuất" (CSV / JSONL) theo bộ lọc đang chọn.
 
 `docs/guides/offboarding-and-incident.md`: (a) rút quyền một người rời tổ chức (gỡ role, phiên đăng nhập, tài khoản
 connector cá nhân, task đang giao, routine của họ); (b) khách ngừng dùng (xuất, xóa, thu hồi token); (c) xử lý sự cố dữ liệu
-(khoanh vùng, thu hồi phiên/token, báo cáo trong 72 giờ theo Luật 91/2025, ghi lại).
+(khoanh vùng, thu hồi phiên/token, ghi lại). Báo cáo cơ quan nhà nước trong 72 giờ hoãn theo quyết định 22/10.
 
 ## Phạm vi file/module
 
@@ -264,6 +293,7 @@ connector cá nhân, task đang giao, routine của họ); (b) khách ngừng d�
   lại không có id người.
 - Xuất audit CSV/JSONL theo bộ lọc, chống CSV injection, có trần dòng.
 - Browser: J6 (xuất → tải → lên lịch xóa → hủy → lên lịch lại → job chạy → không đăng nhập vào tổ chức được nữa), axe sạch.
+- Ngoài job xóa, bảng append-only vẫn từ chối UPDATE/DELETE như cũ (test).
 
 ## Verification
 
@@ -290,6 +320,32 @@ Chạy local trên PostgreSQL 16 + pgvector, API/worker dưới RLS, trên main 
 - Toàn bộ `npx playwright test`: 56 pass, 3 bỏ qua (hành trình còn trong `journeys-pending.spec.ts`).
 
 Chưa kiểm chứng: `put_file` với S3 thật (chưa có bucket AWS, bước 2); archive rất lớn (vài GB) chưa đo thời gian.
+
+### PR 2: xóa tổ chức, hướng dẫn offboarding, J6
+
+Chạy local (container cloud, PostgreSQL 16 + pgvector, API/worker dưới RLS) trên main `13f9803`:
+
+- `tests/integration/test_org_deletion.py` (6 test, goal B6): chủ org gốc lên lịch (tên sai 422, trùng 409), mọi thành viên
+  của org gốc và space nhận thông báo, hủy (409 khi không có lịch), audit; job xóa sạch mọi dòng có cột org của tenant
+  (quét `information_schema` mọi cột text tên có "org"), blob, checkpoint, kể cả space tạo trong ân hạn, tenant khác không
+  đổi một dòng, bản ghi còn lại (cả lịch đã hủy trước đó) không có id người; job chết sau khi xóa dòng rồi chạy lại vẫn
+  xong, worker chết thì worker khác nhận sau lease, quá 5 lần `purge_failed`; ngoài job, bảng append-only vẫn từ chối
+  UPDATE/DELETE kể cả khi tự đặt `cai.purge_org`; server connector lỗi thì thử lại lùi dần rồi bỏ; CLI `list`, `schedule`,
+  `expedite`, `cancel`, `retry`. Bỏ `cai.purge_org` khỏi job thì test xóa fail (đã thử).
+- `tests/integration/test_org_deletion_every_table.py` (goal B6, từ buổi diễn tập tích hợp 23/10): sinh một dòng cho MỌI
+  bảng có cột org theo metadata (khóa ngoại tới dòng đã có của org, CHECK `IN (...)`), rồi chạy job xóa: 0 dòng còn lại.
+  Bảng mới của PR sau có cột org mà test không sinh được dòng thì test đỏ, nên bảng mới không lọt khỏi job xóa mà không
+  ai biết. Cho job bỏ qua một bảng (`feedback`) thì test đỏ (đã thử).
+- Unit: ân hạn 1–30, mọi bảng có cột org nằm trong danh sách xóa theo thứ tự khóa ngoại; `test_member_admin.py` gỡ thành
+  viên thu hồi phiên. `test_migrations.py` (cả downgrade), `test_rls_policies.py`, route/phân quyền, system scope pass.
+- Web: `dataSettings.test.tsx` và thư mục workspace 833 test pass; `npm run typecheck` pass; `export_contracts --check` khớp.
+- Browser (Playwright + Chromium): `org-deletion.spec.ts` (J6) và `settings-data`, `a11y`, `signup-journey`, `sessions`:
+  14 pass, 2 bỏ qua (J2/J8 còn chờ). Job xóa thật trong J6: 150 dòng, 1 blob, token Google trên connector giả bị thu hồi.
+  Ảnh: `/mnt/project-files/reviews/spec-113-deletion-browser-pass/`.
+
+Bộ đầy đủ trước merge chạy trên laptop của owner (quyết định 22/10: không chạy GitHub Actions).
+
+Chưa kiểm chứng: xóa tenant rất lớn (thời gian, lease 30 phút có đủ không); server connector thật của Google/Meta.
 
 ## Kết quả review
 

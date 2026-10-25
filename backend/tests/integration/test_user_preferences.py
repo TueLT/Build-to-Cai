@@ -3,6 +3,7 @@
 - `GET/PUT /me/preferences`: mặc định `auto`; lưu theo người (đọc lại ở phiên khác thấy cùng giá trị); người khác không
   đọc/ghi được (owner rule S2); `expected_version` lệch → 409; Idempotency-Key; audit `preference.updated`.
 - Spec 140 §5: ngôn ngữ và preference thông báo cùng route/version; mỗi trường tùy chọn; `allows` đọc bản đã lưu.
+- Spec 140 §8c: múi giờ (IANA, chuỗi rỗng = bỏ), cùng route/version, audit `timezone`.
 - Pin theo request: `turn_requests.approval_mode` lấy chế độ của requester lúc tạo request; đổi chế độ chỉ áp cho request
   kế tiếp; admin org tắt `auto` (Spec 033) → `plan_first` cho mọi người; routine luôn `auto`.
 
@@ -65,7 +66,7 @@ def test_default_auto_saved_per_user_with_version_idempotency_and_audit(prefs, e
     assert first.status_code == 200, first.text
     assert first.json() == {"approval_mode": "auto", "effective_approval_mode": "auto",
                             "org_auto_mode_disabled": False, "calendar_freebusy_shared": True, "locale": None,
-                            "notification_preferences": notification_view(DEFAULTS), "version": 0, "updated_at": None}
+                            "timezone": None, "notification_preferences": notification_view(DEFAULTS), "version": 0, "updated_at": None}
 
     saved = put(client, headers, "plan_first", 0, key="pref-1")
     assert saved.status_code == 200, saved.text
@@ -195,3 +196,33 @@ def test_locale_and_notification_preferences_saved_with_version_audit_and_allows
     for index, payload in enumerate(bad):
         response = client.put(URL, headers=headers(MANAGER) | {"Idempotency-Key": f"pref-140-bad-{index}"}, json=payload)
         assert response.status_code == 422, payload
+
+
+def test_timezone_saved_cleared_and_validated(prefs, engine):
+    """Spec 140 §8c (ST-3): múi giờ riêng lưu theo người; chuỗi rỗng = bỏ (theo trình duyệt / org); tên không phải IANA
+    → 422; đổi múi giờ không đổi các trường khác."""
+    from persistence.user_preferences import user_timezone
+
+    client, _, headers = prefs
+    saved = client.put(URL, headers=headers(MANAGER) | {"Idempotency-Key": "tz-1"},
+                       json={"expected_version": 0, "timezone": "Asia/Tokyo"})
+    assert saved.status_code == 200, saved.text
+    assert (saved.json()["timezone"], saved.json()["approval_mode"], saved.json()["version"]) == ("Asia/Tokyo", "auto", 1)
+    assert client.get(URL, headers=headers(MANAGER)).json()["timezone"] == "Asia/Tokyo"
+    assert client.get(URL, headers=headers(REVIEWER)).json()["timezone"] is None
+    with engine.connect() as conn:
+        assert user_timezone(conn, ORG, MANAGER) == "Asia/Tokyo" and user_timezone(conn, ORG, REVIEWER) is None
+
+    # Đổi ngôn ngữ giữ múi giờ; chuỗi rỗng bỏ múi giờ riêng.
+    kept = client.put(URL, headers=headers(MANAGER) | {"Idempotency-Key": "tz-2"},
+                      json={"expected_version": 1, "locale": "en"}).json()
+    assert (kept["timezone"], kept["locale"]) == ("Asia/Tokyo", "en")
+    cleared = client.put(URL, headers=headers(MANAGER) | {"Idempotency-Key": "tz-3"},
+                         json={"expected_version": 2, "timezone": ""}).json()
+    assert (cleared["timezone"], cleared["locale"], cleared["version"]) == (None, "en", 3)
+    assert [row["reason_code"] for row in audits(engine, "preference.updated")[-3:]] == ["timezone", "locale_en", "timezone"]
+
+    for index, value in enumerate(["Mars/Olympus", "../etc/passwd", "x" * 65]):
+        response = client.put(URL, headers=headers(MANAGER) | {"Idempotency-Key": f"tz-bad-{index}"},
+                              json={"expected_version": 3, "timezone": value})
+        assert response.status_code == 422, value

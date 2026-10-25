@@ -1,0 +1,74 @@
+{
+  "format_version": 1,
+  "rules": [
+    {
+      "agent": "kb-researcher",
+      "objective_contains": "GADS-E2E-CAMPAIGN",
+      "when": ["tool_results"],
+      "outcome": {
+        "outcome_kind": "final",
+        "summary": "Đã tạo chiến dịch Google Ads Hoa Tết 2027 ở trạng thái tạm dừng (GADS-E2E-CAMPAIGN); chưa chi tiền cho tới khi bật."
+      }
+    },
+    {
+      "agent": "kb-researcher",
+      "objective_contains": "GADS-E2E-CAMPAIGN",
+      "unless": ["tool_results", "proposal"],
+      "text": "Tôi đề xuất tạo chiến dịch tìm kiếm Google Ads ở trạng thái tạm dừng.",
+      "outcome": {
+        "outcome_kind": "human_request",
+        "wait_reason": "approval",
+        "proposal": {
+          "action": "google_ads_create_search_campaign",
+          "recipient_ref": "tool:google_ads_create_search_campaign",
+          "payload": {
+            "title": "Tạo chiến dịch Google Ads Hoa Tết 2027 (tạm dừng)",
+            "summary": "Chiến dịch tìm kiếm 300.000 ₫/ngày trên Hoa Mai Ads, tạo ở trạng thái tạm dừng (dữ liệu tổng hợp, E2E).",
+            "fields": {
+              "name": "Hoa Tết 2027 (E2E)",
+              "daily_budget": 300000,
+              "final_url": "https://hoamai.vn/hoa-tet",
+              "headlines": "[\"Hoa Tết giao trong ngày\", \"Hoa tươi TP.HCM\", \"Đặt hoa online\"]",
+              "descriptions": "[\"Hoa tươi mỗi sáng, giao tận nơi.\", \"Chọn mẫu, đặt online, nhận đúng giờ.\"]",
+              "keywords": "[\"hoa tết\", \"đặt hoa online\"]"
+            }
+          }
+        }
+      }
+    },
+    {
+      "agent": "kb-researcher",
+      "objective_contains": "YT-E2E-UPLOAD",
+      "when": ["tool_results"],
+      "outcome": {
+        "outcome_kind": "final",
+        "summary": "Đã tải video cắm hoa Tết lên YouTube Hoa Mai Shop ở chế độ riêng tư (YT-E2E-UPLOAD)."
+      }
+    },
+    {
+      "agent": "kb-researcher",
+      "objective_contains": "YT-E2E-UPLOAD",
+      "unless": ["tool_results", "proposal"],
+      "text": "Tôi đề xuất tải video cắm hoa Tết lên kênh YouTube ở chế độ riêng tư.",
+      "outcome": {
+        "outcome_kind": "human_request",
+        "wait_reason": "approval",
+        "proposal": {
+          "action": "youtube_upload_video",
+          "recipient_ref": "tool:youtube_upload_video",
+          "payload": {
+            "title": "Tải video cắm hoa Tết lên YouTube (riêng tư)",
+            "summary": "Video hướng dẫn cắm hoa Tết, riêng tư, không dành cho trẻ em (dữ liệu tổng hợp, E2E).",
+            "fields": {
+              "video_url": "https://cdn.hoamai.example/video/cam-hoa-tet.mp4",
+              "title": "Cách cắm hoa Tết đẹp tại nhà",
+              "description": "Hướng dẫn cắm bình hoa Tết trong 10 phút.",
+              "privacy_status": "private",
+              "made_for_kids": false
+            }
+          }
+        }
+      }
+    }
+  ]
+}

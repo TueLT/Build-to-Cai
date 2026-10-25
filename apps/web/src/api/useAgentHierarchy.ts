@@ -42,13 +42,19 @@ async function loadCoordinatorConfigs(ids: string[], devUser: string, signal: Ab
 
 export function useAgentHierarchy(devUser: string): AgentHierarchy {
   const directory = useDirectory();
-  // Graph hợp nhất (Spec 015): agent nào cũng có thể giao việc, nên đọc cấu hình của mọi agent.
+  // Graph hợp nhất (Spec 015): agent nào cũng có thể giao việc, nên đọc cấu hình của mọi agent viewer đọc được.
   const coordinatorKey = directory.agents
     .map((agent) => agent.agent_id)
     .join('|');
+  // Cấu hình cần `agent.read` trên agent đó, cùng kiểm quyền làm `/members` trả `agent`: không có thì không gọi (member
+  // không role nhận 403 cho từng agent mỗi lần mở app, Spec 140 §11). Danh bạ member chưa về thì chờ; lỗi thì đọc hết.
+  const membersReady = !coordinatorKey || directory.members.size > 0 || directory.membersError !== null;
+  const readableKey = !membersReady ? null : coordinatorKey.split('|').filter((id) => id && (directory.membersError
+    || directory.members.get(id)?.agent)).join('|');
   const configs = useApiResource(
-    (signal) => loadCoordinatorConfigs(coordinatorKey ? coordinatorKey.split('|') : [], devUser, signal),
-    [devUser, coordinatorKey], undefined, `agent-configs:${devUser}:${coordinatorKey}`
+    (signal) => (readableKey === null ? new Promise<Record<string, AgentConfigurationView>>(() => {})
+      : loadCoordinatorConfigs(readableKey ? readableKey.split('|') : [], devUser, signal)),
+    [devUser, readableKey], undefined, readableKey === null ? undefined : `agent-configs:${devUser}:${readableKey}`
   );
 
   return useMemo(() => {

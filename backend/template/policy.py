@@ -199,6 +199,10 @@ def agent_tool_resources(agent: AgentMember, effects: Iterable[Effect] = ()) -> 
         uses.add((Action.SOURCE_READ, files_tool))
     if "calendar_find_free_slots" in agent.tools:
         uses.add((Action.SOURCE_READ, "calendar_find_free_slots"))
+    for computer_tool in ("browser", "computer"):
+        # Spec 170 §1: đọc trang/màn hình của máy tính riêng của agent (nguồn `computer:<action_id>`).
+        if computer_tool in agent.tools:
+            uses.add((Action.SOURCE_READ, computer_tool))
     for tool_id in [*agent.tools, *effect_tools(agent, effects)]:
         if tool_id not in BUILTIN_TOOLS:
             uses.add((Action.TOOL_EXECUTE, tool_id))

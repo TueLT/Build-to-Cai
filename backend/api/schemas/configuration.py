@@ -84,34 +84,46 @@ class ConnectorScopeView(ContractModel):
 
     read: list[ScopeRefValue] = Field(default_factory=list, max_length=20)
     write: list[ScopeRefValue] = Field(default_factory=list, max_length=20)
+    # Spec 163 §2: Template cố ý không giới hạn thư mục cho agent (không đi cùng read/write). Editor không thêm được.
+    unrestricted: bool = False
 
 
 class ConnectorScopeOption(ContractModel):
     """Lựa chọn phạm vi trong editor (Spec 039): đọc chọn trong các tham chiếu Template đã khai cho connector; ghi chỉ
-    thu hẹp được trong phạm vi ghi hiện có của agent (editor không sửa effect nên không mở rộng quyền ghi)."""
+    thu hẹp được trong phạm vi ghi hiện có của agent hoặc phạm vi ghi mặc định của Template (Spec 047)."""
 
     connector_id: OpaqueId
     kind: str | None = None
     read_refs: list[str] = Field(default_factory=list)
     write_refs: list[str] = Field(default_factory=list)
+    # Spec 047: phạm vi mặc định của Template cho connector (None = không có); `uses_default` = agent chưa có mục riêng
+    # nên đang dùng mặc định. Tham chiếu mặc định nằm trong `read_refs`/`write_refs`.
+    default: ConnectorScopeView | None = None
+    uses_default: bool = False
+    # Spec 163 §2: mục riêng của agent là `unrestricted` (không giới hạn thư mục, khai trong Template).
+    unrestricted: bool = False
 
 
 ReasoningEffort = Literal["minimal", "low", "medium", "high"]
 
 
 class AgentBudgetValue(ContractModel):
-    """Trần riêng của agent cho một run (Spec 036): `max_model_steps` = số lượt gọi model, `max_tokens` = token vào + ra.
-    Không khai một trường = dùng trần chung. Chỉ hạ trần: hiệu lực = min(env, thiết lập org, giá trị này)."""
+    """Trần riêng của agent cho một run (Spec 036, Spec 170 §13): `max_model_steps` = số lượt gọi model, `max_tokens` =
+    token vào + ra. Không khai một trường = trần mặc định của agent (`budget_ceilings.default_*`). Nâng hoặc hạ trần, tối đa
+    trần platform (`budget_ceilings.max_*`)."""
 
     max_model_steps: int | None = Field(default=None, ge=1)
     max_tokens: int | None = Field(default=None, ge=1)
 
 
 class AgentBudgetCeilings(ContractModel):
-    """Trần chung hiệu lực của một run (env ∩ thiết lập org): giới hạn trên của thanh trượt trong editor."""
+    """Giới hạn của thanh trượt budget trong editor: `max_*` = trần platform (`CAI_AGENT_MAX_*_CEILING`), `default_*` = trần
+    một run của agent này khi không đặt riêng (trần chung env ∩ thiết lập org; agent có tool máy tính dùng trần máy tính)."""
 
     max_model_steps: int
     max_tokens: int
+    default_max_model_steps: int
+    default_max_tokens: int
 
 
 class AgentConfigurationView(ContractModel):
@@ -629,6 +641,21 @@ class NotificationPreferencesCommand(CommandModel):
                      NotificationChannelsCommand] = Field(default_factory=dict)
 
 
+class AccessView(ContractModel):
+    """Mục người gọi dùng được, cho giao diện ẩn/hiện (Spec 140 PR 8b); route vẫn tự kiểm quyền. Mỗi cờ = route tương ứng
+    không trả 403: `admin` (`/admin/overview`; cũng là `/admin/roles`, `/settings/usage`), `tickets` (`/tickets`: tạo hoặc
+    xử lý), `model_settings` (`/settings/model`), `provider_keys` (`/settings/provider-keys`), `connectors_admin`
+    (`/connectors`), `data_export` (`/org/exports`), `computer_policy` (`/computer/policy`)."""
+
+    admin: bool
+    tickets: bool
+    model_settings: bool
+    provider_keys: bool
+    connectors_admin: bool
+    data_export: bool
+    computer_policy: bool
+
+
 class UserPreferencesView(ContractModel):
     """Preference của chính viewer. `approval_mode` là lựa chọn của người dùng (chưa chọn = `auto`, version 0);
     `effective_approval_mode` là chế độ request mới sẽ pin — `plan_first` khi admin org tắt `auto`
@@ -641,6 +668,8 @@ class UserPreferencesView(ContractModel):
     calendar_freebusy_shared: bool = True
     # Spec 140 §5: ngôn ngữ của người dùng (null = theo trình duyệt) để email/thông báo gửi đúng ngôn ngữ.
     locale: LocaleValue | None = None
+    # Spec 140 §8c (ST-3): múi giờ IANA của người dùng (null = theo trình duyệt ở web, múi giờ của org ở agent).
+    timezone: str | None = None
     notification_preferences: NotificationPreferencesView
     version: Annotated[int, Field(ge=0)]
     updated_at: UtcDatetime | None = None
@@ -649,13 +678,25 @@ class UserPreferencesView(ContractModel):
 class UpdateUserPreferencesCommand(CommandModel):
     """PUT: đặt preference của chính mình; lệch `expected_version` → 409. Mỗi trường tùy chọn, không gửi = giữ.
     `approval_mode` áp cho request kế tiếp; `calendar_freebusy_shared` (Spec 057 Q14): cho đồng nghiệp xem lúc rảnh/bận;
-    `locale`, `notification_preferences` (Spec 140 §5): gửi bản đầy đủ của nhóm/kênh muốn đổi (khóa thiếu = mặc định)."""
+    `locale`, `notification_preferences` (Spec 140 §5): gửi bản đầy đủ của nhóm/kênh muốn đổi (khóa thiếu = mặc định).
+    `timezone` (Spec 140 §8c): tên IANA; chuỗi rỗng = bỏ múi giờ riêng (theo trình duyệt / org)."""
 
     approval_mode: ApprovalModeValue | None = None
     expected_version: Annotated[int, Field(ge=0)]
     calendar_freebusy_shared: bool | None = None
     locale: LocaleValue | None = None
+    timezone: Annotated[str, Field(max_length=64)] | None = None
     notification_preferences: NotificationPreferencesCommand | None = None
+
+    @field_validator("timezone")
+    @classmethod
+    def validate_timezone(cls, value):
+        if value:
+            try:
+                ZoneInfo(value)
+            except (ZoneInfoNotFoundError, ValueError) as exc:
+                raise ValueError("timezone phải là IANA timezone hợp lệ") from exc
+        return value
 
 
 # --- Agent ghim của người dùng (Spec 040) ---
@@ -811,6 +852,72 @@ class UpdateHiddenAgentsCommand(CommandModel):
             raise ValueError("agent_ids không được trùng")
         return value
 
+
+# --- Thông báo ngoài app: agent tắt thông báo, hiện diện, thiết bị web push (Spec 168) ---
+
+MAX_MUTED_AGENTS = 200
+MAX_PUSH_LABEL_CHARS = 120
+
+
+class MutedAgentsView(ContractModel):
+    """Agent chính viewer đã tắt thông báo ngoài app (push, email), theo thứ tự tắt (cũ trước); chuông vẫn có."""
+
+    agent_ids: list[OpaqueId]
+    max_muted: int
+
+
+class UpdateMutedAgentsCommand(CommandModel):
+    """PUT: lưu đè cả danh sách agent tắt thông báo ngoài app; tối đa 200, không trùng; [] = bật lại hết."""
+
+    agent_ids: list[OpaqueId] = Field(max_length=MAX_MUTED_AGENTS)
+
+    @field_validator("agent_ids")
+    @classmethod
+    def _unique(cls, value: list[str]) -> list[str]:
+        if len(set(value)) != len(value):
+            raise ValueError("agent_ids không được trùng")
+        return value
+
+
+class PresenceCommand(CommandModel):
+    """PUT /presence: thiết bị này đang có cAI hiện và đang focus (`active`), hoặc vừa ẩn/đóng (`active: false`)."""
+
+    device_id: str = Field(min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    active: bool
+
+
+class PushConfigView(ContractModel):
+    """Web push có bật trên hệ thống không, và khóa công khai VAPID để trình duyệt đăng ký (`applicationServerKey`)."""
+
+    enabled: bool
+    public_key: str | None
+
+
+class PushDeviceView(ContractModel):
+    """Một thiết bị nhận web push của viewer; endpoint và khóa của thiết bị không bao giờ trả lại."""
+
+    subscription_id: OpaqueId
+    label: str
+    created_at: UtcDatetime
+    last_sent_at: UtcDatetime | None
+    last_error: str | None
+
+
+class PushDeviceList(ContractModel):
+    items: list[PushDeviceView]
+
+
+class PushSubscriptionKeys(ContractModel):
+    p256dh: str = Field(min_length=1, max_length=200)
+    auth: str = Field(min_length=1, max_length=100)
+
+
+class SubscribePushCommand(CommandModel):
+    """POST /push/subscriptions: endpoint và keys từ `PushSubscription.toJSON()` của trình duyệt, kèm nhãn thiết bị."""
+
+    endpoint: str = Field(min_length=1, max_length=2048)
+    keys: PushSubscriptionKeys
+    label: str = Field(default="", max_length=MAX_PUSH_LABEL_CHARS)
 
 # --- Khóa API riêng của org (BYOK, Spec 121 §3) ---
 

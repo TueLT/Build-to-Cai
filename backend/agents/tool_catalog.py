@@ -16,7 +16,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from governance.auth.actions import ACTION_REGISTRY, Action, ResourceType
-from harness.runtime.types import FilesListQuery, FilesReadQuery, FilesSaveQuery, KnowledgeReadQuery, ArtifactRenderQuery, \
+from harness.runtime.types import ComputerQuery, FilesListQuery, FilesReadQuery, FilesSaveQuery, KnowledgeReadQuery, ArtifactRenderQuery, \
     KnowledgeSearchQuery, MeetingQuery, MetricQuery, NotifyQuery, PlanContent, RoutineCreateArgs, RoutineDeleteArgs, \
     RoutineListQuery, RoutineUpdateArgs, SandboxQuery, TemplateChangeQuery, TemplateReadArgs, TemplateUpdateArgs, \
     TicketCommentArgs, TicketCreateArgs, TicketListArgs, TicketReadArgs, TicketStatusArgs, TraceReadArgs, \
@@ -326,6 +326,24 @@ BUILTIN_TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
         description="Đề xuất sửa file Template (thay đoạn, tạo file, xóa file skill; kèm ticket được xử lý); mọi edit thành "
                     "một thẻ duyệt và một version, chỉ áp sau khi requester duyệt.",
         parameters=TemplateUpdateArgs.model_json_schema(), risk_tier=ToolRiskTier.W),
+    # Spec 170 (ADR 032): máy tính của agent. Mỗi agent có trình duyệt (`browser`) / desktop (`computer`) riêng theo
+    # requester; nội dung trang/ứng dụng là input bên ngoài (RX). Hành động hệ quả (gửi, đăng, mua…) luôn dừng chờ người
+    # duyệt (Spec 172), không qua effect. Quyền: `source.read` trên chính tool (ảnh chụp và chữ của trang là nguồn
+    # `computer:<action_id>`).
+    "browser": ToolDefinition(
+        tool_id="browser", name="Trình duyệt của agent",
+        description="Trình duyệt riêng trên đám mây: mở trang, đọc, điền, bấm, tải file; người dùng xem trực tiếp và "
+                    "tiếp quản được. Gửi/đăng/mua… chỉ chạy sau khi người dùng duyệt; đăng nhập do người dùng tự làm.",
+        parameters=ComputerQuery.model_json_schema(), risk_tier=ToolRiskTier.RX,
+        required_actions=(ToolActionRequirement(action=Action.SOURCE_READ, resource_type=ResourceType.SOURCE,
+                                                resource_id="browser"),)),
+    "computer": ToolDefinition(
+        tool_id="computer", name="Máy tính desktop của agent",
+        description="Desktop Linux riêng trên đám mây (chụp màn hình, chuột, bàn phím) để làm việc trong ứng dụng không "
+                    "có API; người dùng xem trực tiếp và tiếp quản được. Hành động hệ quả chỉ chạy sau khi duyệt.",
+        parameters=ComputerQuery.model_json_schema(), risk_tier=ToolRiskTier.RX,
+        required_actions=(ToolActionRequirement(action=Action.SOURCE_READ, resource_type=ResourceType.SOURCE,
+                                                resource_id="computer"),)),
 }
 
 

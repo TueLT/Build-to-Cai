@@ -12,7 +12,7 @@ from pydantic import ValidationError
 from domain.canonical import content_digest
 from domain.payload_schema import schema_issues
 from governance.auth.actions import ACTION_REGISTRY, ResourceType
-from runtime_config import ConfigurationError, positive_number, run_budgets_from_env, token_time_budgets_from_env
+from runtime_config import ConfigurationError, agent_limit_ceilings_from_env, positive_number
 from template.connectors import CONNECTORS, DIRECTORY_REF_PREFIX, McpParams, WRITE_TIERS, below_floor, default_tier, derived_tier
 from template.connector_units import template_units
 from template.errors import Issue, field_path, pydantic_issues
@@ -78,6 +78,7 @@ RULES_FILE = "rules.yaml"
 TRIGGERS_FILE = "triggers.yaml"
 EFFECTS_FILE = "effects.yaml"
 ROOMS_FILE = "rooms.yaml"
+TEMPLATE_FILE = "template.yaml"
 
 
 def agent_file(member_id: str) -> str:
@@ -234,8 +235,8 @@ def validate_template(
     shared_max: int | None = None,
 ) -> list[Issue]:
     """`model_providers` (model_ref → provider): có thì kiểm `sandbox_run` chỉ bind cho agent model OpenAI.
-    `run_budget_ceilings` (lượt model, token của một run; Spec 036): trần env cho `budget` của agent; None = đọc env khi
-    có agent khai `budget`.
+    `run_budget_ceilings` (lượt model, token của một run; Spec 036, Spec 170 §13): trần platform cho `budget` của agent;
+    None = đọc env (`CAI_AGENT_MAX_*_CEILING`) khi có agent khai `budget`.
     `sandbox_on`: None = đọc `CAI_SANDBOX_BACKEND` khi có agent bind `sandbox_run` (Spec 024: `off` → từ chối)."""
     max_delegation_depth = max_delegation_depth if max_delegation_depth is not None else delegation_max_depth()
     max_debate_rounds = max_debate_rounds if max_debate_rounds is not None else debate_max_rounds()
@@ -363,7 +364,8 @@ def validate_template(
         issues += _interaction_issues(file, agent, agents, max_debate_rounds)
         if agent.budget is not None:
             if run_budget_ceilings is None:
-                run_budget_ceilings = (run_budgets_from_env()[0], token_time_budgets_from_env()[0])
+                ceilings = agent_limit_ceilings_from_env()
+                run_budget_ceilings = (ceilings.steps, ceilings.tokens)
             issues += _budget_issues(file, agent.budget, run_budget_ceilings)
     issues += _cycles(
         {a.member_id: a.reports_to for a in template.agents},
@@ -678,6 +680,7 @@ def template_warnings(template: Template) -> list[Issue]:
     - Binding `mcp` trùng nhau, chỉ khác phạm vi (`allowed_folders`): khai tool một lần, phạm vi chuyển sang
       `connector_scopes` của agent.
     - Agent khai `connector_scopes` cho connector mà không tool/effect nào của agent dùng (phạm vi thừa, có thể gõ sai).
+    - `default_scopes` (Spec 047) cho connector mà không tool nào của Template dùng.
     - Effect `kind: tool` khai trong `effects.yaml` (cách cũ): tool ghi nay liệt kê thẳng trong `tools` của agent (Spec 091 §2).
     """
     issues: list[Issue] = []
@@ -703,6 +706,11 @@ def template_warnings(template: Template) -> list[Issue]:
             if connector not in used:
                 issues.append(Issue(agent_file(agent.member_id), f"connector_scopes.{connector}",
                                     f"agent không dùng tool nào của connector '{connector}'"))
+    connectors = {binding_connector(binding) for binding in template.tools}
+    for connector in template.default_scopes:
+        if connector not in connectors:
+            issues.append(Issue(TEMPLATE_FILE, f"default_scopes.{connector}",
+                                f"Template không có tool nào của connector '{connector}'"))
     return issues
 
 
@@ -771,13 +779,14 @@ def _sandbox_issues(file: str, path: str, agent, model_providers: dict[str, str]
 
 
 def _budget_issues(file: str, budget, ceilings: tuple[int, int]) -> list[Issue]:
-    """`budget` của agent (Spec 036) chỉ hạ trần: không vượt trần env của một run (lỗi rõ thay vì bị min() lặng lẽ)."""
+    """`budget` của agent (Spec 036, Spec 170 §13) nâng hoặc hạ trần một run, không vượt trần platform (lỗi rõ thay vì bị
+    min() lặng lẽ)."""
     issues: list[Issue] = []
-    for field, value, ceiling, env in (("max_model_steps", budget.max_model_steps, ceilings[0], "CAI_RUN_MAX_MODEL_STEPS"),
-                                       ("max_tokens", budget.max_tokens, ceilings[1], "CAI_RUN_MAX_TOKENS")):
+    for field, value, ceiling, env in (
+            ("max_model_steps", budget.max_model_steps, ceilings[0], "CAI_AGENT_MAX_MODEL_STEPS_CEILING"),
+            ("max_tokens", budget.max_tokens, ceilings[1], "CAI_AGENT_MAX_TOKENS_CEILING")):
         if value is not None and value > ceiling:
-            issues.append(Issue(file, f"budget.{field}", f"{field} {value} vượt trần {env}={ceiling}; budget của agent "
-                                                         "chỉ hạ được trần"))
+            issues.append(Issue(file, f"budget.{field}", f"{field} {value} vượt trần {env}={ceiling}"))
     return issues
 
 

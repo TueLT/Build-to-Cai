@@ -1,7 +1,8 @@
 """Template khởi đầu `templates/starter` (Spec 089): org mới có sẵn trợ lý quản trị, tool và skill dựng Template từ đầu.
 
 Validate + discover qua MCP server Google chế độ fake của phiên test, với danh mục có thêm mục `google-personal` (tool
-`personal_drive_*` dùng tài khoản Google của chính admin). Không cần DB.
+`personal_drive_*` dùng tài khoản Google của chính admin). Spec 163: Drive của tổ chức (`drive_*`, `google-workspace`) bind
+sẵn cho trợ lý, phạm vi `unrestricted`. Không cần DB.
 """
 
 import pytest
@@ -14,10 +15,12 @@ from tests.mcp_support import use_directory
 ORG = "org-starter-test"
 ASSISTANT = "admin-assistant"
 DRIVE = ("personal_drive_search", "personal_drive_list", "personal_drive_read", "personal_drive_export_text")
+ORG_DRIVE_READ = ("drive_search", "drive_list", "drive_read", "drive_export_text")
 # Built-in quản trị: đọc/sửa Template (luôn chờ người duyệt thẻ diff), ticket, trace, tình trạng org.
 ADMIN_TOOLS = {"template_read", "template_update", "ticket_list", "ticket_read", "ticket_comment", "ticket_update_status",
                "trace_read", "admin_overview", "run_list", "approval_list", "connector_status", "audit_search"}
-SKILLS = {"setting-up-org", "administering-template", "onboarding-teams", "handling-tickets", "creating-skills"}
+SKILLS = {"setting-up-org", "administering-template", "onboarding-teams", "handling-tickets", "creating-skills",
+          "using-org-drive"}
 
 
 @pytest.fixture
@@ -64,11 +67,33 @@ def test_assistant_tools_skills_and_personal_drive(starter):
         # Tài khoản Google cá nhân của người đang chat; không bao giờ fallback sang tài khoản của org.
         assert bindings[tool_id].params["account"] == "user"
         assert bindings[tool_id].params["server_ref"] == f"directory:{PERSONAL_ID}"
-    # Tool org (`drive_*`) không bind sẵn: org kết nối Google ở tab Kết nối rồi admin tự thêm.
-    assert not any(tool_id.startswith("drive_") for tool_id in agent.tools)
     skills = {skill.skill_id: skill for skill in starter.skills}
     for skill_id in agent.skills:
         assert set(skills[skill_id].required_tools) <= set(agent.tools), skill_id
+
+
+def test_assistant_reads_and_writes_the_org_drive(starter):
+    """Spec 163 §1–§2: Drive của tổ chức bind sẵn trên `google-workspace` (tài khoản org, không `account: user`); tạo file
+    luôn chờ người duyệt; trợ lý không giới hạn thư mục (khai rõ) nên không làm connector thành "đã khai phạm vi"."""
+    from integrations.tool_scopes import effective_scope, scoped_connectors
+    from template.connectors import McpParams
+    from template.effects import approval_route, implicit_effect
+
+    agent = starter.agents[0]
+    bindings = {binding.tool_id: binding for binding in starter.tools}
+    for tool_id in (*ORG_DRIVE_READ, "drive_create_file"):
+        assert tool_id in agent.tools
+        assert bindings[tool_id].params["server_ref"] == "directory:google-workspace"
+        assert "account" not in bindings[tool_id].params
+    assert {bindings[tool_id].params["risk_tier"] for tool_id in ORG_DRIVE_READ} == {"RX"}
+    assert bindings["drive_create_file"].params["risk_tier"] == "W"
+    effect = implicit_effect(starter, "drive_create_file")
+    assert effect is not None and approval_route(starter, effect, recipient_ref=None, requester_id="u") == "human"
+    scope = agent.connector_scopes["google-workspace"]
+    assert scope.unrestricted and not scope.read and not scope.write
+    assert "google-workspace" not in scoped_connectors(starter)
+    params = McpParams.model_validate(bindings["drive_read"].params)
+    assert effective_scope(starter, ASSISTANT, params).values is None
 
 
 def test_render_takes_the_org_from_the_caller(definition, starter):

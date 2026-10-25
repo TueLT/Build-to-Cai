@@ -39,7 +39,7 @@ test('thành viên chọn file Google Drive cho cAI bằng trang chọn file (Go
   // 1. Thành viên kết nối tài khoản cá nhân (màn đồng ý giả của connector kit) rồi quay về Cài đặt › Kết nối.
   await loginAs(page, MEMBER);
   await openConnections(page);
-  const card = page.getByRole('region', { name: 'Tài khoản của bạn' }).getByRole('region', { name: NAME });
+  const card = page.getByRole('region', { name: 'Tài khoản của bạn', exact: true }).getByRole('region', { name: NAME });
   await card.getByRole('button', { name: 'Kết nối', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Tiếp tục đăng nhập' }).click();
   await page.getByRole('link', { name: /^Cho phép bằng / }).first().click();

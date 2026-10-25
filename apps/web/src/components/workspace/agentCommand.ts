@@ -12,10 +12,12 @@ export function agentCommand(view: AgentConfigurationView): CreateConfigurationR
   // Spec 039: chỉ gửi phạm vi khi Template có phạm vi sửa được cho agent (không có thì body như trước).
   const options = view.scope_options ?? [];
   if (!options.length) return base;
-  const scopes: Record<string, { read: string[]; write: string[] }> = {};
-  for (const option of options) {
-    const current = view.connector_scopes?.[option.connector_id];
-    if (current) scopes[option.connector_id] = { read: [...(current.read ?? [])], write: [...(current.write ?? [])] };
+  // Body thay toàn bộ phạm vi: gửi lại mọi mục hiện có, kể cả mục `unrestricted` (Spec 163 §2) của connector chưa ai giới
+  // hạn (không nằm trong lựa chọn); server nhận mục giữ nguyên.
+  const scopes: Record<string, { read: string[]; write: string[]; unrestricted?: boolean }> = {};
+  for (const [connector, current] of Object.entries(view.connector_scopes ?? {})) {
+    scopes[connector] = { read: [...(current.read ?? [])], write: [...(current.write ?? [])],
+      ...(current.unrestricted ? { unrestricted: true } : {}) };
   }
   return { ...base, connector_scopes: scopes };
 }

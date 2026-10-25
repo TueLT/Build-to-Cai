@@ -1,7 +1,8 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
-import { describeApiError } from './client';
-import { useConversation } from './useConversation';
+import { useState } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describeApiError, getUserPreferences } from './client';
+import { clearConversationPrefetch, holdUntilShown, prefetchConversation, useConversation } from './useConversation';
 import { errorResponse, jsonResponse, stubFetch } from '../test/apiStub';
 
 const CONVERSATION = { conversation_id: 'conv-1', target_agent_id: 'sample-orchestrator', created_at: '2026-09-25T00:00:00Z', version: 1, title: null };
@@ -268,12 +269,13 @@ describe('useConversation — phòng "@-only" (phòng vòng 2, mục A)', () => 
 });
 
 describe('useConversation — đọc lại khi có event SSE', () => {
-  it('run đã kết thúc không GET lại; dữ liệu không đổi thì giữ reference và không gọi onChanged lần nữa', async () => {
+  it('run đã kết thúc không GET lại; mở hội thoại có sẵn và dữ liệu không đổi thì không đọc lại danh sách (onChanged)', async () => {
     const run = { run_id: 'run-1', status: 'succeeded', wait_reason: null, wait_id: null, wait_revision: null, proposal_id: null,
       agent_ref: 'sample-orchestrator', child_refs: [], output_refs: [], version: 3 };
+    let messages = [MESSAGE];
     const stub = stubFetch((url) => {
       if (url.includes('/requests')) return jsonResponse({ items: [{ ...REQUEST, run_id: 'run-1' }], next_cursor: null });
-      if (url.includes('/messages')) return jsonResponse({ items: [MESSAGE], next_cursor: null });
+      if (url.includes('/messages')) return jsonResponse({ items: messages, next_cursor: null });
       if (url.includes('/runs/run-1')) return jsonResponse(run);
       return undefined;
     });
@@ -286,7 +288,8 @@ describe('useConversation — đọc lại khi có event SSE', () => {
     const history = hook.result.current.history;
     const runs = hook.result.current.runs;
     expect(stub.callsTo('/runs/run-1')).toHaveLength(1);
-    expect(onChanged).toHaveBeenCalledTimes(1);
+    // Lần đọc đầu sau khi mở chỉ là tải nội dung: danh sách task/thông báo/hội thoại vừa đọc lúc vào app.
+    expect(onChanged).not.toHaveBeenCalled();
 
     const reads = stub.callsTo('/conversations/conv-1/messages').length;
     hook.rerender({ revision: 1 });
@@ -295,6 +298,195 @@ describe('useConversation — đọc lại khi có event SSE', () => {
     expect(stub.callsTo('/runs/run-1')).toHaveLength(1);
     expect(hook.result.current.history).toBe(history);
     expect(hook.result.current.runs).toBe(runs);
-    expect(onChanged).toHaveBeenCalledTimes(1);
+    expect(onChanged).not.toHaveBeenCalled();
+
+    // Event SSE mang nội dung mới: đọc lại danh sách một lần.
+    messages = [MESSAGE, { ...MESSAGE, message_id: 'msg-2', sequence: MESSAGE.sequence + 1 }];
+    hook.rerender({ revision: 2 });
+    await waitFor(() => expect(hook.result.current.history).toHaveLength(2));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('useConversation — mở hội thoại nhanh (Spec 140 D16)', () => {
+  beforeEach(() => { clearConversationPrefetch(); });
+  const RUN = { run_id: 'run-1', status: 'succeeded', wait_reason: null, wait_id: null, wait_revision: null, proposal_id: null,
+    agent_ref: 'sample-orchestrator', child_refs: [], output_refs: [], version: 3 };
+
+  /** fetch có cổng: route khớp `gated` chờ cổng mở gần nhất lúc gọi (`arm` mở cổng mới, trả hàm mở nó). */
+  function stubGated(requestStatus: string, gated: string) {
+    const calls: string[] = [];
+    let gate: Promise<void> = Promise.resolve();
+    const arm = () => {
+      let open = () => {};
+      gate = new Promise<void>((resolve) => { open = resolve; });
+      return open;
+    };
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.includes(gated)) await gate;
+      if (url.includes('/requests')) {
+        return jsonResponse({ items: [{ ...REQUEST, status: requestStatus, run_id: 'run-1' }], next_cursor: null });
+      }
+      if (url.includes('/messages')) return jsonResponse({ items: [MESSAGE], next_cursor: null });
+      if (url.includes('/runs/run-1')) return jsonResponse({ ...RUN, status: requestStatus === 'finished' ? 'succeeded' : 'waiting_human' });
+      return errorResponse(404, 'not_found', url);
+    }));
+    return { calls: (fragment: string) => calls.filter((url) => url.includes(fragment)).length, arm };
+  }
+
+  it('mọi request đã kết thúc: history đọc song song với cây run, không đọc lại', async () => {
+    const gated = stubGated('finished', '/runs/run-1');
+    const open = gated.arm();
+    const hook = renderHook(() => useConversation('user-sample-manager', vi.fn(), { revision: 0, fallback: false }));
+    act(() => hook.result.current.openConversation(CONVERSATION));
+    await waitFor(() => expect(gated.calls('/messages')).toBe(1));
+    expect(hook.result.current.history).toEqual([]);
+    open();
+    await waitFor(() => expect(hook.result.current.history).toHaveLength(1));
+    await waitFor(() => expect(hook.result.current.polling).toBe(false));
+    expect(gated.calls('/requests')).toBe(1);
+  });
+
+  it('còn request chưa kết thúc: lần đọc đầu vẫn song song (hiện ngay), rồi đọc lại theo thứ tự run trước history', async () => {
+    const gated = stubGated('active', '/runs/run-1');
+    const openFirst = gated.arm();
+    const hook = renderHook(() => useConversation('user-sample-manager', vi.fn(), { revision: 0, fallback: false }));
+    act(() => hook.result.current.openConversation(CONVERSATION));
+    await waitFor(() => expect(gated.calls('/messages')).toBe(1));
+    const openSecond = gated.arm();
+    openFirst();
+    await waitFor(() => expect(hook.result.current.history).toHaveLength(1));
+    await waitFor(() => expect(gated.calls('/runs/run-1')).toBe(2));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(gated.calls('/requests')).toBe(2);
+    expect(gated.calls('/messages')).toBe(1);
+    openSecond();
+    await waitFor(() => expect(gated.calls('/messages')).toBe(2));
+    await waitFor(() => expect(hook.result.current.polling).toBe(false));
+  });
+
+  it('mở thẳng: lượt poll đầu dùng bản đọc trước (không đọc lần hai); có event mới từ lúc đọc trước thì đọc lại', async () => {
+    const stub = stubFetch((url) => {
+      if (url.includes('/requests')) return jsonResponse({ items: [{ ...REQUEST, run_id: 'run-1' }], next_cursor: null });
+      if (url.includes('/messages')) return jsonResponse({ items: [MESSAGE], next_cursor: null });
+      if (url.includes('/runs/run-1')) return jsonResponse(RUN);
+      return undefined;
+    });
+    const hook = renderHook(({ revision }) => useConversation('user-sample-manager', vi.fn(), { revision, fallback: false }),
+      { initialProps: { revision: 0 } });
+    // Trước khi workspace dựng (biết org là đọc): revision 0, chưa có stream.
+    prefetchConversation('conv-1', 'user-sample-manager');
+    await waitFor(() => expect(stub.callsTo('/conversations/conv-1/messages')).toHaveLength(1));
+    // Workspace mở thẳng hội thoại đó: không đọc trước lần hai.
+    act(() => hook.result.current.prefetchConversation('conv-1'));
+    act(() => hook.result.current.openConversation(CONVERSATION));
+    await waitFor(() => expect(hook.result.current.history).toHaveLength(1));
+    await waitFor(() => expect(hook.result.current.polling).toBe(false));
+    expect(stub.callsTo('/conversations/conv-1/requests')).toHaveLength(1);
+    expect(stub.callsTo('/conversations/conv-1/messages')).toHaveLength(1);
+
+    // Đọc trước rồi SSE báo có thay đổi (vd `ready`) trước khi mở: hiện bản đọc trước, rồi đọc lại một lần.
+    act(() => hook.result.current.openConversation(null));
+    act(() => hook.result.current.prefetchConversation('conv-1'));
+    await waitFor(() => expect(stub.callsTo('/conversations/conv-1/messages')).toHaveLength(2));
+    hook.rerender({ revision: 1 });
+    act(() => hook.result.current.openConversation(CONVERSATION));
+    await waitFor(() => expect(stub.callsTo('/conversations/conv-1/messages')).toHaveLength(3));
+    await waitFor(() => expect(hook.result.current.polling).toBe(false));
+    expect(stub.callsTo('/conversations/conv-1/requests')).toHaveLength(3);
+    // Run đã kết thúc của bản đọc trước không GET lại ở lần đọc lại.
+    expect(stub.callsTo('/runs/run-1')).toHaveLength(2);
+  });
+
+  it('mở thẳng: các GET khác lúc vào app chờ tới khi lượt đọc đầu đã vẽ, không chỉ tới khi dữ liệu về', async () => {
+    let historyWhenReleased = -1;
+    let shown: () => number = () => -1;
+    const stub = stubFetch((url) => {
+      if (url.includes('/requests')) return jsonResponse({ items: [REQUEST], next_cursor: null });
+      if (url.includes('/messages')) return jsonResponse({ items: [MESSAGE], next_cursor: null });
+      if (url.includes('/me/preferences')) {
+        historyWhenReleased = shown();
+        return jsonResponse({ approval_mode: 'ask' });
+      }
+      return undefined;
+    });
+    const snapshot = prefetchConversation('conv-1', 'user-sample-manager');
+    holdUntilShown(snapshot);
+    const preferences = getUserPreferences({ devUser: 'user-sample-manager' });
+    await snapshot;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // Dữ liệu đã về nhưng chưa vẽ: vẫn giữ.
+    expect(stub.callsTo('/me/preferences')).toHaveLength(0);
+    const hook = renderHook(() => useConversation('user-sample-manager', vi.fn(), { revision: 0, fallback: false }));
+    shown = () => hook.result.current.history.length;
+    act(() => hook.result.current.openConversation(CONVERSATION));
+    await preferences;
+    expect(stub.callsTo('/me/preferences')).toHaveLength(1);
+    expect(historyWhenReleased).toBe(1);
+  });
+
+  it('bản đọc trước hỏng: thả các GET khác ngay', async () => {
+    const stub = stubFetch((url) => {
+      if (url.includes('/requests')) return errorResponse(503, 'unavailable', 'tạm hỏng');
+      if (url.includes('/me/preferences')) return jsonResponse({ approval_mode: 'ask' });
+      return jsonResponse({ items: [], next_cursor: null });
+    });
+    const snapshot = prefetchConversation('conv-1', 'user-sample-manager');
+    holdUntilShown(snapshot);
+    await getUserPreferences({ devUser: 'user-sample-manager' });
+    expect(stub.callsTo('/me/preferences')).toHaveLength(1);
+  });
+
+  it('bản đọc trước của hội thoại khác, hay mutation sau khi mở: đọc mới', async () => {
+    const stub = stubFetch((url) => {
+      if (url.includes('/requests')) return jsonResponse({ items: [REQUEST], next_cursor: null });
+      if (url.includes('/messages')) return jsonResponse({ items: [MESSAGE], next_cursor: null });
+      return undefined;
+    });
+    const hook = renderHook(() => useConversation('user-sample-manager', vi.fn(), { revision: 0, fallback: false }));
+    prefetchConversation('conv-other', 'user-sample-manager');
+    act(() => hook.result.current.openConversation(CONVERSATION));
+    await waitFor(() => expect(hook.result.current.history).toHaveLength(1));
+    expect(stub.callsTo('/conversations/conv-1/requests')).toHaveLength(1);
+    expect(stub.callsTo('/conversations/conv-other/requests')).toHaveLength(1);
+  });
+
+  it('event SSE cùng lượt render với lúc mở: vẫn dùng bản đọc trước, rồi đọc lại một lần', async () => {
+    const gated = stubGated('finished', '/messages');
+    const open = gated.arm();
+    const hook = renderHook(() => {
+      const [revision, setRevision] = useState(0);
+      return { chat: useConversation('user-sample-manager', vi.fn(), { revision, fallback: false }), setRevision };
+    });
+    prefetchConversation('conv-1', 'user-sample-manager');
+    await waitFor(() => expect(gated.calls('/messages')).toBe(1));
+    act(() => {
+      hook.result.current.chat.openConversation(CONVERSATION);
+      hook.result.current.setRevision(1);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(gated.calls('/requests')).toBe(1);
+    open();
+    await waitFor(() => expect(hook.result.current.chat.history).toHaveLength(1));
+    await waitFor(() => expect(gated.calls('/requests')).toBe(2));
+    await waitFor(() => expect(hook.result.current.chat.polling).toBe(false));
+  });
+
+  it('event SSE tới trong lúc lần đọc đầu chạy: không hủy lần đọc đó, đọc lại ngay sau khi nó về', async () => {
+    const gated = stubGated('finished', '/messages');
+    const open = gated.arm();
+    const hook = renderHook(({ revision }) => useConversation('user-sample-manager', vi.fn(), { revision, fallback: false }),
+      { initialProps: { revision: 0 } });
+    act(() => hook.result.current.openConversation(CONVERSATION));
+    await waitFor(() => expect(gated.calls('/messages')).toBe(1));
+    hook.rerender({ revision: 1 });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(gated.calls('/requests')).toBe(1);
+    open();
+    await waitFor(() => expect(hook.result.current.history).toHaveLength(1));
+    await waitFor(() => expect(gated.calls('/requests')).toBe(2));
+    await waitFor(() => expect(hook.result.current.polling).toBe(false));
   });
 });

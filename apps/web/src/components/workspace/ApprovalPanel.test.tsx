@@ -42,13 +42,16 @@ describe('ApprovalPanel', () => {
     const view = approval({ proposal_id: 'asg-1:approval', kind: 'assignment', action: 'assignment.human_task',
       canonical_payload: { title: 'Giao việc cho Chuyên viên', summary: 'Kiểm tra kệ B', requested_followup: 'Kiểm tra kệ B' } });
     const stub = renderPanel(view, (url) => url.includes('/decisions')
-      ? jsonResponse({ decision_id: 'd1', proposal_id: view.proposal_id, proposal_revision: 1, choice: 'reject', processing_status: 'accepted' }, 202)
+      ? jsonResponse({ decision_id: 'd1', proposal_id: view.proposal_id, proposal_revision: 1, choice: 'reject', processing_status: 'accepted', status: 'rejected' }, 202)
       : undefined);
     expect(await screen.findByTestId('approval-kind')).toHaveTextContent('Giao việc cho người');
     expect(screen.getByText('Đề xuất giao việc cho')).toBeInTheDocument();
+    expect(screen.getByTestId('approval-status')).toHaveTextContent('Chờ duyệt');
     fireEvent.click(screen.getByLabelText(/Từ chối/));
     fireEvent.click(screen.getByRole('button', { name: 'Từ chối' }));
     expect(await screen.findByText(/Đã ghi nhận quyết định/)).toBeInTheDocument();
+    // Thẻ trạng thái ở đầu cập nhật theo biên nhận, không còn "Chờ duyệt".
+    expect(screen.getByTestId('approval-status')).toHaveTextContent('Đã từ chối');
     const [call] = stub.callsTo('/decisions');
     expect(call.body).toEqual({ proposal_revision: 1, expected_version: 1, choice: 'reject', comment: null });
     // Chỉ effect mới có bản ghi chuyển việc để theo dõi.
@@ -131,7 +134,7 @@ describe('ApprovalPanel', () => {
       canonical_payload: { title: 'Đóng ticket TCK-1002', summary: 'Ticket đã xử lý xong',
         fields: { ticket_id: 'TCK-1002', status: 'closed' } },
       tool_effect: { tool_id: 'ticket_update_status', connector: 'mcp', connector_id: 'servicedesk',
-        remote_tool: 'update_ticket_status', risk_tier: 'W', server_origin: 'http://127.0.0.1:8765',
+        remote_tool: 'update_ticket_status', risk_tier: 'W',
         input_schema: { type: 'object' } },
     });
     const effect = { effect_id: 'effect_1', effect_type: 'update_ticket_status', proposal_id: view.proposal_id,
@@ -140,7 +143,7 @@ describe('ApprovalPanel', () => {
     const stub = renderPanel(view, (url) => {
       if (url.includes('/decisions')) {
         return jsonResponse({ decision_id: 'd1', proposal_id: view.proposal_id, proposal_revision: 1, choice: 'approve',
-          processing_status: 'accepted' }, 202);
+          processing_status: 'accepted', status: 'approved' }, 202);
       }
       return url.includes('/effect') ? jsonResponse(effect) : undefined;
     });
@@ -148,6 +151,8 @@ describe('ApprovalPanel', () => {
     expect(within(section).getByTestId('tool-effect-tier')).toHaveTextContent('W');
     expect(within(section).getByText('servicedesk')).toBeInTheDocument();
     expect(within(section).getByText('update_ticket_status')).toBeInTheDocument();
+    // Người duyệt không thấy địa chỉ máy chủ connector.
+    expect(within(section).queryByText('Máy chủ')).not.toBeInTheDocument();
     const args = within(section).getByRole('table', { name: 'Đối số sẽ gửi' });
     expect(within(args).getByText('ticket_id')).toBeInTheDocument();
     expect(within(args).getByText('"TCK-1002"')).toBeInTheDocument();
@@ -177,7 +182,7 @@ describe('ApprovalPanel', () => {
       if (url.endsWith(`/api/v1/approvals/${encodeURIComponent(view.proposal_id)}`)) return jsonResponse(view);
       if (url.includes('/decisions')) {
         return jsonResponse({ decision_id: 'd1', proposal_id: view.proposal_id, proposal_revision: 1, choice: 'approve',
-          processing_status: 'accepted' }, 202);
+          processing_status: 'accepted', status: 'approved' }, 202);
       }
       return url.includes('/effect') ? jsonResponse(effect) : undefined;
     });
@@ -196,7 +201,7 @@ describe('ApprovalPanel', () => {
       canonical_payload: { title: 'Sửa kế hoạch', summary: 'Cập nhật số xe bảo dưỡng',
         fields: { spreadsheet_id: 'sheet-1', range: "'Tuần 40'!D4:E4", values: '[[4, 16]]' } },
       tool_effect: { tool_id: 'sheets_update_cells', connector: 'mcp', connector_id: 'google-workspace',
-        remote_tool: 'sheets_update_cells', risk_tier: 'X', server_origin: 'http://127.0.0.1:8766',
+        remote_tool: 'sheets_update_cells', risk_tier: 'X',
         input_schema: { type: 'object' },
         preview: { status: 'ok', summary: 'Ghi đè 2 ô có thay đổi', target: "'Tuần 40'!D4:E4", name: 'Kế hoạch (tổng hợp)',
           sheet: 'Tuần 40', changes: [
@@ -225,7 +230,7 @@ describe('ApprovalPanel', () => {
       canonical_payload: { title: 'Bật quảng cáo', summary: 'Bật chiến dịch Tết',
         fields: { object_id: '238000000000001', status: 'ACTIVE' } },
       tool_effect: { tool_id: 'meta_ads_set_status', connector: 'mcp', connector_id: 'meta-ads',
-        remote_tool: 'meta_ads_set_status', risk_tier: 'W', server_origin: 'http://127.0.0.1:8770',
+        remote_tool: 'meta_ads_set_status', risk_tier: 'W',
         input_schema: { type: 'object' },
         preview: { status: 'ok', summary: 'Bật quảng cáo (bắt đầu chi tiền)', target: '238000000000001',
           name: 'Tết 2027 - nhận diện', visibility: 'Quảng cáo hiển thị với người xem theo nhắm mục tiêu',
@@ -252,7 +257,7 @@ describe('ApprovalPanel', () => {
       canonical_payload: { title: 'Đăng video Tết', summary: 'Đăng video lên TikTok',
         fields: { video_url: link, privacy_level: 'PUBLIC_TO_EVERYONE' } },
       tool_effect: { tool_id: 'tiktok_publish_video', connector: 'mcp', connector_id: 'tiktok-content',
-        remote_tool: 'tiktok_publish_video', risk_tier: 'X', server_origin: 'http://127.0.0.1:8771',
+        remote_tool: 'tiktok_publish_video', risk_tier: 'X',
         input_schema: { type: 'object' },
         preview: { status: 'ok', summary: 'Đăng video lên TikTok @hoamai.shop', target: 'hoamai.shop', name: '@hoamai.shop',
           link, visibility: 'Công khai: mọi người trên TikTok đều xem được',
@@ -279,11 +284,25 @@ describe('ApprovalPanel', () => {
       proposal_id: 'run-11:proposal', action: 'sheets_set_note', recipient_ref: 'tool:sheets_set_note',
       canonical_payload: { title: 'Ghi chú', summary: 'Ghi chú ô', fields: { cell: 'A1', note: 'x' } },
       tool_effect: { tool_id: 'sheets_set_note', connector: 'mcp', connector_id: 'google-workspace',
-        remote_tool: 'sheets_set_note', risk_tier: 'W', server_origin: 'http://127.0.0.1:8766',
+        remote_tool: 'sheets_set_note', risk_tier: 'W',
         input_schema: { type: 'object' }, preview: { status: 'unavailable', code: 'folder_not_allowed' } },
     }));
     expect(await screen.findByTestId('tool-preview-unavailable')).toHaveTextContent('folder_not_allowed');
     expect(screen.getByRole('table', { name: 'Đối số sẽ gửi' })).toBeInTheDocument();
+  });
+
+  it('tool không có bản xem trước: câu thường, không có mã; id dài xuống dòng', async () => {
+    renderPanel(approval({
+      proposal_id: 'run-12:proposal', action: 'sheets_values_batch_update', recipient_ref: 'tool:sheets_values_batch_update',
+      canonical_payload: { title: 'Ghi ô', summary: 'Ghi nhiều ô', fields: { range: 'A1:B2' } },
+      tool_effect: { tool_id: 'google-workspace.sheets_values_batch_update', connector: 'mcp',
+        connector_id: 'google-workspace', remote_tool: 'sheets_values_batch_update', risk_tier: 'W',
+        input_schema: { type: 'object' }, preview: { status: 'unavailable', code: 'preview_not_supported' } },
+    }));
+    const line = await screen.findByTestId('tool-preview-unavailable');
+    expect(line).toHaveTextContent('Tool này không có bản xem trước; hãy duyệt theo đối số bên dưới.');
+    expect(line).not.toHaveTextContent('preview_not_supported');
+    expect(screen.getByText('google-workspace.sheets_values_batch_update')).toHaveClass('break-all');
   });
 
   it('phiếu quá hạn không cho gửi quyết định', async () => {
