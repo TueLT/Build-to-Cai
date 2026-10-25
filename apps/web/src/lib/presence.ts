@@ -14,6 +14,11 @@ export const AWAY_GRACE_MS = 15_000;
 const DEVICE_KEY = 'cai.deviceId';
 const DEVICE_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
 
+// Lần báo gần nhất chưa có trả lời. Báo `active: true` đợi nó xong rồi mới gửi: StrictMode (dev) gắn hook hai lần nên tab
+// gửi true, false, true gần như cùng lúc, server xử lý `false` sau cùng thì xóa hiện diện của tab đang xem (push đi ngay
+// dù người dùng đang xem). Báo rời gửi ngay vì đóng trang không đợi được.
+let inFlight: Promise<void> | null = null;
+
 function randomId(): string {
   const bytes = new Uint8Array(16);
   if (typeof crypto !== 'undefined' && crypto.getRandomValues) crypto.getRandomValues(bytes);
@@ -47,8 +52,14 @@ export function usePresence(devUser: string): void {
       if (next && active && now - lastBeat < HEARTBEAT_MS - 5_000) return;
       active = next;
       if (next) lastBeat = now;
-      reportPresence(deviceId, next, { devUser, keepalive: !next }).catch(() => {
+      const report = () => reportPresence(deviceId, next, { devUser, keepalive: !next });
+      const request = next && inFlight ? inFlight.then(report) : report();
+      const settled = request.then(() => undefined, () => {
         if (next) active = false; // lần sau gửi lại
+      });
+      inFlight = settled;
+      void settled.then(() => {
+        if (inFlight === settled) inFlight = null;
       });
     };
     const check = () => {
