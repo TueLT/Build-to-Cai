@@ -74,7 +74,7 @@ export function ComputerStepCard({ step, agentRef, devUser, pending, alwaysAllow
             </dd>
           </>
         )}
-        {page && page !== site && (
+        {page && page !== site && !blankPage && (
           <>
             <dt className="text-[var(--muted-foreground)]">{t('computer.step.page')}</dt>
             <dd className="break-words" title={step.url}>{page}</dd>
