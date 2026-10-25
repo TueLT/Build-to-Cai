@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { formatDateTime, formatMoney } from '../../lib/locale';
 import {
+  addComputerDeviceSite,
   asApiError,
   ApiError,
   DecisionChoice,
@@ -389,6 +390,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
   // Không chọn sẵn: duyệt là quyết định có hệ quả, người duyệt phải tự chọn trước khi gửi.
   const [choice, setChoice] = useState<DecisionChoice | null>(null);
   const [comment, setComment] = useState('');
+  const [alwaysAllowSite, setAlwaysAllowSite] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [decisionError, setDecisionError] = useState<ApiError | null>(null);
   const [commentError, setCommentError] = useState<string | null>(null);
@@ -416,6 +418,15 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
     setDecisionError(null);
     setSubmitting(true);
     try {
+      // Spec 173 §6: "Luôn cho phép site này trên máy này" ghi trước khi duyệt; lỗi thì vẫn duyệt cho phiên này.
+      const step = view.kind === 'step' ? view.step?.computer : null;
+      if (choice === 'approve' && alwaysAllowSite && step?.reason === 'device_site' && step.device_id && step.domain) {
+        try {
+          await addComputerDeviceSite(step.device_id, step.domain, { devUser });
+        } catch (cause) {
+          toastApiError(asApiError(cause));
+        }
+      }
       const result = await postDecision(
         proposalId,
         {
@@ -444,7 +455,7 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
     } finally {
       setSubmitting(false);
     }
-  }, [choice, comment, devUser, proposalId, view, onAccepted, reloadApproval, t]);
+  }, [choice, comment, alwaysAllowSite, devUser, proposalId, view, onAccepted, reloadApproval, t]);
 
   // Theo dõi handoff sau khi duyệt: pending/waiting_access chưa phải thành công (Spec 004 §3).
   useEffect(() => {
@@ -573,7 +584,8 @@ export const ApprovalPanel: React.FC<ApprovalPanelProps> = ({ proposalId, devUse
           <div className="grid min-h-0 flex-1 overflow-y-auto text-xs md:grid-cols-[minmax(0,1fr)_320px] md:overflow-hidden">
             <div aria-label={t('approval.panel.content')} className="min-w-0 space-y-4 p-5 md:overflow-y-auto">
               {computerStep && view.step ? (
-                <ComputerStepCard step={computerStep} agentRef={view.step.agent_ref} devUser={devUser} pending={canDecide} />
+                <ComputerStepCard step={computerStep} agentRef={view.step.agent_ref} devUser={devUser} pending={canDecide}
+                  alwaysAllow={alwaysAllowSite} onAlwaysAllowChange={setAlwaysAllowSite} />
               ) : kind === 'step' && view.step ? (
                 <StepDetails step={view.step} />
               ) : kind === 'plan' && view.plan ? (

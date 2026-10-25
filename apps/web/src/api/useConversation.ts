@@ -16,6 +16,7 @@ import type { SentMessage } from '../components/workspace/ConversationView';
 import { rememberTargetAgent } from './useDirectory';
 import { dateOptions } from '../lib/locale';
 import { withAbort } from './withAbort';
+import { applyDraftDevice } from './computerDeviceDraft';
 
 /** Đuôi file được nhận (Spec 026; PDF/DOCX: Spec 169); backend vẫn kiểm cả nội dung thật. */
 export const ALLOWED_UPLOAD_EXTENSIONS = ['csv', 'xlsx', 'txt', 'md', 'json', 'png', 'jpg', 'jpeg', 'pdf', 'docx'] as const;
@@ -336,7 +337,8 @@ export function useConversation(
       if (!targetAgentId) {
         throw new ApiError(422, { code: 'no_target_agent', message: 'Chưa có agent đích để gửi yêu cầu.' });
       }
-      creatingConversation.current = createConversation(targetAgentId, { devUser }).then(created => {
+      creatingConversation.current = createConversation(targetAgentId, { devUser }).then(async created => {
+        await applyDraftDevice(devUser, created.conversation_id);
         conversationRef.current = created;
         setConversation(created);
         setTargetAgentId(created.target_agent_id);
@@ -430,6 +432,8 @@ export function useConversation(
       const target = creating || conversationRef.current === null
         ? await createConversation(agentId, { devUser })
         : conversationRef.current;
+      // Spec 173 §5: máy chọn trước khi hội thoại có, áp trước tin nhắn đầu tiên.
+      if (target !== conversationRef.current) await applyDraftDevice(devUser, target.conversation_id);
       if (!valid()) return;
       if (target.conversation_id !== conversation?.conversation_id) {
         // Hội thoại khác đang mở: dọn state cũ để view không trộn history/request.

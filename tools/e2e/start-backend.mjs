@@ -142,6 +142,8 @@ const env = {
   // Spec 170 §6: trình duyệt của agent vào được site fixture trên loopback (chỉ CAI_ENV=local/test).
   CAI_COMPUTER_ALLOW_LOOPBACK: '1',
   CAI_COMPUTER_ALLOWED_PORTS: `80,443,${computerSitePort}`,
+  // Spec 173 §3: worker tới phiên trên máy người dùng (cai-helper) qua relay của chính API E2E.
+  CAI_COMPUTER_RELAY_URL: `http://127.0.0.1:${apiPort}`,
   // Spec 112 §4: khóa ký phiên cookie, mỗi lần chạy một khóa mới; test phiên Google (ST-5) chèn phiên bằng
   // tools/e2e/seed_session.py đọc khóa này ở .local/e2e/session-secret (không có đăng nhập Google thật trong E2E).
   CAI_SESSION_SECRET: sessionSecret,

@@ -24,6 +24,7 @@ from computer.cdp import CDPConnection, CDPError
 from computer.classify import (
     BLOCKED,
     CONSEQUENTIAL,
+    DEVICE_SITE,
     HANDOFF,
     INTERACT,
     Classification,
@@ -32,9 +33,11 @@ from computer.classify import (
 )
 from computer.client import SessiondError
 from computer.desktop import DesktopDriver
+from computer.devices import site_allowed, site_of
 from computer.members import BROWSER_MEMBERS, DESKTOP_MEMBERS, HUMAN_MEMBERS
-from computer.netpolicy import PolicyError, parse_navigation_url, url_host
+from computer.netpolicy import HostDecision, PolicyError, parse_navigation_url, url_host
 from computer.service import ComputerError, ComputerSessions, Lease, SessionKey
+from harness.runtime.messages import platform_message
 
 logger = logging.getLogger("cai.computer")
 
@@ -254,6 +257,10 @@ class ComputerExecutor:
         rules = self.sessions.rules_for(call.key.org_id)
         inspection, page_url, page_title = self._inspect(call, conn)
         current = rules.evaluate_host(url_host(page_url) or "") if page_url.startswith("http") else None
+        if call.key.device_id is not None:
+            sites = self.sessions.approved_sites(lease.session_id)
+            destination = _device_site(destination, url_host(call.args.get("url", "")) if destination else "", sites)
+            current = _device_site(current, url_host(page_url) or "" if current else "", sites)
         if conn.desktop is not None and inspection is None:
             classification = classify_desktop_app(call.member)  # ứng dụng không phải trình duyệt (Spec 172 §2)
         else:
@@ -344,6 +351,11 @@ class ComputerExecutor:
             outcome_text += "\n" + "\n".join(f"Đã tải {item['name']} ({_size(item['size'])}) vào file của hội thoại "
                                              f"({item['file_id']})." for item in files)
         decision = "failed" if result.is_error else ("approved" if approval is not None else "allowed")
+        if approval is not None and approval.get("reason") == DEVICE_SITE and approval.get("domain"):
+            try:  # người cho agent dùng site này trên máy của họ trong phiên (Spec 173 §6)
+                self.sessions.approve_site(lease.session_id, site_of(str(approval["domain"])))
+            except PolicyError:
+                pass
         blocked = conn.state().get("blocked")
         self.sessions.touch(lease, url=after_url or None, title=result.title or page_title or None,
                             active_target_id=result.active_target, blocked=blocked)
@@ -434,6 +446,8 @@ class ComputerExecutor:
             "highlight": highlight, "reason": classification.reason, "reason_detail": classification.detail,
             "viewport": list(lease.viewport), "description": what,
         }
+        if call.key.device_id:  # Spec 173 §6: thẻ duyệt cho "luôn cho phép site này trên máy này"
+            approval["device_id"] = call.key.device_id
         return ComputerOutcome(status="approval", text=what, action_id=action_id, session_id=lease.session_id,
                                classification=detail, url=page_url, title=page_title, approval=approval)
 
@@ -592,18 +606,24 @@ def _check_args(member: str, args: dict[str, Any]) -> str | None:
 
 
 def _describe(member: str, args: dict[str, Any], name: str) -> str:
+    """Bước chờ duyệt, cho câu hỏi duyệt trong hội thoại và cho model: theo ngôn ngữ của requester (Spec 140 §8e)."""
     label = f"“{name[:80]}”" if name else ""
     if member in ("navigate", "new_tab"):
-        return f"mở {str(args.get('url', ''))[:200]}"
+        return platform_message("computer.describe.open", url=str(args.get("url", ""))[:200])
     if member == "file_upload":
-        return f"tải lên {', '.join(str(item) for item in args.get('files') or [])[:200]}"
+        return platform_message("computer.describe.upload",
+                                files=", ".join(str(item) for item in args.get("files") or [])[:200])
     if member in ("key", "hold_key"):
-        return f"nhấn {str(args.get('text', ''))[:40]}" + (f" trong {label}" if label else "")
+        keys = str(args.get("text", ""))[:40]
+        return (platform_message("computer.describe.key_in", keys=keys, target=label) if label
+                else platform_message("computer.describe.key", keys=keys))
     if member in ("type", "form_input"):
-        return f"nhập vào {label or 'ô đang chọn'}"
+        return (platform_message("computer.describe.type", target=label) if label
+                else platform_message("computer.describe.type_focused"))
     if member == "handle_dialog":
-        return "xác nhận hộp thoại của trang"
-    return f"bấm {label}" if label else f"{member} trên trang"
+        return platform_message("computer.describe.dialog")
+    return (platform_message("computer.describe.click", target=label) if label
+            else platform_message("computer.describe.other", member=member))
 
 
 def _desktop_offset(args: dict[str, Any], page_point: tuple[int, int]) -> tuple[int, int]:
@@ -611,6 +631,13 @@ def _desktop_offset(args: dict[str, Any], page_point: tuple[int, int]) -> tuple[
     if isinstance(point, (list, tuple)) and len(point) == 2:
         return int(point[0]) - page_point[0], int(point[1]) - page_point[1]
     return 0, 0
+
+
+def _device_site(decision, host: str, sites: list[str]):
+    """Máy của chính người dùng: host org cho phép mà người chưa cho phép trên máy → `ask` lý do `device_site`."""
+    if decision is None or decision.verdict != "allow" or not host or site_allowed(host, sites):
+        return decision
+    return HostDecision("ask", DEVICE_SITE)
 
 
 def _error(code: str, text: str, *, action_id: str | None = None,

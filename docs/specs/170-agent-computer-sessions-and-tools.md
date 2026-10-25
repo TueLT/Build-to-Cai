@@ -242,6 +242,9 @@ có câu tiếng Việt + tiếng Anh cho UI và câu hướng dẫn cho model.
 
 ## 12. Máy tính cá nhân nối vào (thiết kế, không làm round 1)
 
+> Đã làm ở [Spec 173](173-personal-computer-helper.md) và ADR 033 (helper `cai-helper` chạy trình duyệt riêng trên máy
+> của người dùng, relay chỉ nối ra, duyệt theo site trên máy). Phần dưới giữ làm lịch sử thiết kế.
+
 dots cho nối một máy cá nhân (app ChatGPT mở, "Allow access", một máy một lúc, thu hồi được); Grok Bot chạy lệnh local
 khi người bật và duyệt. Hướng cho cAI: app helper desktop (Windows/macOS) đăng nhập bằng tài khoản cAI, mở kết nối ra
 (websocket) tới API, chạy cùng giao thức `sessiond` (screen + CDP của trình duyệt riêng do helper mở) — nên driver, duyệt
