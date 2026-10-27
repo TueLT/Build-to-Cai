@@ -91,18 +91,17 @@ def _edit(path: Path, change) -> None:
     path.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
 
 
-def _outline_sample(tmp_path: Path, corpus_change=lambda corpus: None, *, bind_tool: bool = True) -> Path:
-    """`_sample` với corpus quy định kho là `outline`; policy-reader bind knowledge_read (trừ khi `bind_tool=False`)."""
+def _outline_sample(tmp_path: Path, corpus_change=lambda corpus: None) -> Path:
+    """`_sample` với corpus quy định kho là `outline`; policy-reader bind knowledge_read."""
     directory = _copy(tmp_path)
 
     def corpora(data):
         data["corpora"][0]["strategy"] = "outline"
         corpus_change(data["corpora"][0])
     _edit(directory / "corpora.yaml", corpora)
-    if bind_tool:
-        _edit(directory / "tools.yaml", lambda data: data["tools"].append(
-            {"tool_id": "knowledge_read", "description": "Đọc section quy định kho theo mục lục"}))
-        _edit(directory / "agents" / "policy-reader.yaml", lambda data: data.update(tools=["knowledge_read"]))
+    _edit(directory / "tools.yaml", lambda data: data["tools"].append(
+        {"tool_id": "knowledge_read", "description": "Đọc section quy định kho theo mục lục"}))
+    _edit(directory / "agents" / "policy-reader.yaml", lambda data: data.update(tools=["knowledge_read"]))
     return directory
 
 
@@ -122,19 +121,10 @@ def test_outline_template_loads_with_max_tokens(tmp_path):
     (lambda c: c.pop("max_tokens"), "outline cần max_tokens"),
     (lambda c: c.update(top_k=5), "top_k/min_similarity chỉ dùng cho indexed"),
     (lambda c: c.update(min_similarity=0.3), "top_k/min_similarity chỉ dùng cho indexed"),
-    (lambda c: c.update(requires_approval=True),
-     "corpora.yaml: corpora[0].requires_approval: requires_approval chỉ hỗ trợ corpus indexed"),
 ])
 def test_outline_validation_rules(tmp_path, change, expected):
+    # Spec 176: chỉ còn luật của model corpus (version cũ vẫn nạp được); luật ngữ nghĩa của validator đã bỏ.
     assert expected in _errors(_outline_sample(tmp_path, change))
-
-
-def test_outline_needs_knowledge_read_and_platform_cap(tmp_path, monkeypatch):
-    assert ("agents/policy-reader.yaml: corpora[0]: corpus outline 'stock-policy' cần tool knowledge_read"
-            in _errors(_outline_sample(tmp_path, bind_tool=False)))
-    monkeypatch.setenv("CAI_TEMPLATE_FULL_CONTEXT_MAX_TOKENS", "1000")
-    assert ("corpora.yaml: corpora[0].max_tokens: max_tokens 4000 vượt mức tối đa của platform 1000"
-            in _errors(_outline_sample(tmp_path / "cap")))
 
 
 def test_corpus_model_outline_fields():

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, BookOpen, Bot, Check, FileSpreadsheet, Plug, Plus, Puzzle, Send, Users, Wrench, Zap } from 'lucide';
+import { ArrowLeft, Bot, Check, FileSpreadsheet, Plug, Plus, Puzzle, Send, Users, Wrench, Zap } from 'lucide';
 import type { IconNode } from 'lucide';
 import { listConnectors, type ConnectorView, type TemplateSummaryView } from '../../api/client';
 import { useApiResource } from '../../api/useApiResource';
@@ -218,7 +218,8 @@ function CatalogSection({ title, items }: { title: string; items: CatalogItem[] 
   );
 }
 
-/** Nội dung Template (agent, role, tool, corpus, effect) dạng danh mục thẻ giống trang Extensions của Claude. */
+/** Nội dung Template (agent, role, tool, effect) dạng danh mục thẻ giống trang Extensions của Claude. Spec 176: kho tri
+ * thức đã tháo; version còn corpus cũ chỉ hiện một dòng báo. */
 export function TemplateCatalog({ devUser, view, onSelectMember }: {
   devUser: string; view: TemplateSummaryView; onSelectMember: (id: string) => void;
 }) {
@@ -239,7 +240,6 @@ export function TemplateCatalog({ devUser, view, onSelectMember }: {
       [t('inspector.delegates'), agent.delegate_ids.map(agentName).join(', ')],
       [t('inspector.model'), agent.details?.model_ref],
       [t('inspector.tools'), chips(agent.details?.tools)],
-      [t('inspector.corpora'), chips(agent.details?.corpora)],
       [t('inspector.effects'), chips(agent.details?.effects)],
     ]} />,
     action: { label: t('members.template.openProfile'), onClick: () => onSelectMember(agent.member_id) },
@@ -264,14 +264,6 @@ export function TemplateCatalog({ devUser, view, onSelectMember }: {
     detailSize: key === 'mcp' ? 'full' : 'md',
   }));
 
-  const corpora: CatalogItem[] = view.corpora.map(corpus => ({
-    key: corpus.corpus_id, icon: BookOpen, tone: 'amber', title: corpus.corpus_id,
-    meta: t(corpus.strategy === 'indexed' ? 'members.template.indexed'
-      : corpus.strategy === 'outline' ? 'members.template.outline' : 'members.template.fullContext'),
-    description: corpus.description,
-    badges: corpus.requires_approval ? approval : undefined,
-  }));
-
   const effects: CatalogItem[] = view.effects.map(effect => ({
     key: effect.effect_type, icon: effect.kind === 'tool' ? Zap : Send, tone: 'neutral', title: effect.effect_type,
     meta: effect.kind === 'tool'
@@ -286,7 +278,11 @@ export function TemplateCatalog({ devUser, view, onSelectMember }: {
       <CatalogSection title={t('members.template.agents')} items={agents} />
       <CatalogSection title={t('members.template.roles')} items={roles} />
       <CatalogSection title={t('members.template.tools')} items={tools} />
-      <CatalogSection title={t('members.template.corpora')} items={corpora} />
+      {view.corpora.length > 0 && (
+        <p role="note" className="rounded-lg border border-[var(--border)] px-4 py-3 text-sm text-[var(--muted-foreground)]">
+          {t('members.template.knowledgeRetired', { count: view.corpora.length })}
+        </p>
+      )}
       <CatalogSection title={t('members.template.effects')} items={effects} />
     </div>
   );

@@ -109,7 +109,7 @@ def _upgrade(engine, services: SpaceServices, spec: SpacesFile, org_id: str) -> 
 
 
 def open_spaces(engine, spec: SpacesFile, slots: dict[str, dict[str, str]], *, skip_existing: bool,
-                refresh: bool = True, upgrade: bool = False) -> list[str]:
+                upgrade: bool = False) -> list[str]:
     """Mở từng space chưa có; trả id các space vừa mở. `upgrade`: space đã có thì nâng lên version định nghĩa mới nhất."""
     services = SpaceServices(PlatformServices(engine, policies=policy_repository(engine)))
     opened = []
@@ -132,13 +132,6 @@ def open_spaces(engine, spec: SpacesFile, slots: dict[str, dict[str, str]], *, s
         print(f"Đã mở space {receipt['org_id']} ('{entry.name}') từ {entry.template_id}: version "
               f"{receipt['template_version']}" + (f"; agent tắt (thiếu người giám sát): {', '.join(off)}" if off else ""))
         opened.append(receipt["org_id"])
-        if refresh:
-            with acting_in_org(spec.parent):
-                result = services.refresh_corpora(spec.actor, receipt["org_id"])
-            for item in result["items"]:
-                state = (f"đã nạp {item['documents']} tài liệu" if item["ok"]
-                         else f"pending ({item['error_code']}) {item['hint'] or ''}".rstrip())
-                print(f"  corpus {item['corpus_id']}: {state}")
     return opened
 
 

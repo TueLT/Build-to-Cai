@@ -5,6 +5,7 @@ thu thập mà agent gốc không tự dẫn; trao đổi giữa agent của age
 dữ liệu tổng hợp của Template; không gọi model/network thật.
 """
 
+import pytest
 from sqlalchemy import select
 
 from harness.runtime.types import FinalOutcome
@@ -13,6 +14,9 @@ from persistence.schema import runs
 from test_agent_threads import ThreadFlowModel, _conversation_of, _main, _start, _thread, _threads, _worker
 from test_template_platform import ANALYST, MANAGER, ORCH, sample, seed  # noqa: F401
 from test_unified_graph_flow import UnifiedFlowModel
+
+# Spec 176: dùng corpus làm nguồn; chạy trên đường kho tri thức legacy.
+pytestmark = pytest.mark.usefixtures("legacy_knowledge")
 
 
 class UncitedRootModel(UnifiedFlowModel):

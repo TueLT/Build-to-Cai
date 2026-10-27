@@ -109,3 +109,12 @@ def mcp_fixture_server():
 def google_fake_server():
     """MCP server Google chế độ fake của phiên test (Spec 016)."""
     return GOOGLE_FAKE
+
+
+@pytest.fixture
+def legacy_knowledge(monkeypatch):
+    """Spec 176: kho tri thức đã tháo; test legacy (và test cũ dùng corpus làm nguồn) bật lại đường nạp corpus, như test
+    Telegram tự gắn router."""
+    from knowledge import legacy
+
+    monkeypatch.setattr(legacy, "WIRED", True)

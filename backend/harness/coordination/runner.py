@@ -5,8 +5,8 @@ SSE replay có thứ tự bền (Spec 003 §6).
 
 Nhiều process worker chạy song song được (Spec 029 §1, `CAI_WORKER_COUNT` của `npm run dev:all`): claim/reclaim/
 resume dùng khóa hàng + lease, routine tick khóa hàng routine (`SKIP LOCKED`), outbox khóa advisory theo
-transaction. Việc định kỳ còn lại (dọn sandbox trên provider, proposal hết hạn, retire graph version, tự nạp corpus
-Drive của Spec 093 §3) chỉ chạy ở worker leader (`persistence.leader.WorkerLeader`, advisory lock phiên PostgreSQL).
+transaction. Việc định kỳ còn lại (dọn sandbox trên provider, proposal hết hạn, retire graph version) chỉ chạy ở worker
+leader (`persistence.leader.WorkerLeader`, advisory lock phiên PostgreSQL).
 
 Mọi thông số vận hành (budget, timeout, nhịp poll, hạn approval, lô outbox) đọc từ biến môi trường và
 giá trị khởi điểm tại .env.example; thiếu/sai config thì dừng khởi động.
@@ -121,7 +121,7 @@ from task_services.task_join import PgTaskJoin
 from task_services.task_context import PgTaskContext, task_messages_limit
 from task_services.template_changes import TemplateChangeToolPort
 from integrations.source_registry import TemplateSources
-from knowledge.corpus_autoload import CorpusAutoloader, CorpusAutoloadLoop, autoload_interval_from_env
+from knowledge import legacy
 from knowledge.embedding import OpenAIEmbedder, load_embedding_config
 from knowledge.retrieval import RetrievalPipeline, openai_reranker
 from memory.model import MemorySettings
@@ -157,7 +157,6 @@ from persistence.source_handles import PgSourceHandleStore
 from persistence.tool_memos import PgToolMemos, purge_finished_memos
 from persistence.tasks import PgInvestigationTaskSink
 from task_services.human_tasks import PgHumanAssignmentPort
-from task_services.corpora import embedder_from_env
 from task_services.platform import PlatformServices, Denied
 from task_services.routines import RoutineServices
 from task_services.task_result_turns import TaskResultTurns
@@ -527,7 +526,10 @@ def unavailable_embedder():
 
 def template_sources(engine, template, guard, embedder, corpus_pins: dict[str, str] | None = None,
                      retrieval: RetrievalPipeline | None = None) -> TemplateSources:
-    """Nguồn của Template version run đã pin; corpus Drive đọc snapshot run đã ghim (Spec 032 §1)."""
+    """Nguồn của Template version run đã pin; corpus Drive đọc snapshot run đã ghim (Spec 032 §1). Spec 176: kho tri thức
+    đã tháo, `corpora.yaml` của version cũ bị bỏ qua (không nạp full_context/outline đầu run, không truy xuất)."""
+    if template.corpora and not legacy.WIRED:
+        template = template.model_copy(update={"corpora": []})
     return TemplateSources(template, engine=engine, access_check=guard.permits, embedder=embedder,
                            drive_loader=drive_loader_from_env(), corpus_pins=dict(corpus_pins or {}),
                            retrieval=retrieval)
@@ -1124,9 +1126,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
 
     def family(snapshot: RuntimeSnapshot, *, run_id: str | None = None):
         # Graph code/adapter hiện hành; prompt, model, budget và topology lấy từ run bundle.
-        # Nguồn từ binding của Template version đã pin, corpus full_context nạp đầu run, evidence
-        # rule của Template. Snapshot không pin Template (run cũ) hoặc pin phiên bản graph khác
-        # (Spec 015 §3) không chạy tiếp được.
+        # Nguồn từ binding của Template version đã pin, evidence rule của Template. Snapshot không pin Template (run cũ)
+        # hoặc pin phiên bản graph khác (Spec 015 §3) không chạy tiếp được.
         if snapshot.graph_version != GRAPH_VERSION:
             raise GraphVersionRetired(f"snapshot pin graph_version={snapshot.graph_version}, hiện hành {GRAPH_VERSION}")
         if snapshot.template is None:
@@ -1173,7 +1174,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
             template = template_version(conn, snapshot.template.org_id, snapshot.template.version)
         sources = template_sources(engine, template, guard, embedder, corpus_pins=snapshot.corpus_snapshots,
                                    retrieval=retrieval)
-        model = CorpusContextModel(model, sources.corpus_options)
+        if legacy.WIRED:
+            model = CorpusContextModel(model, sources.corpus_options)
         tools = tool_gateway(engine, template, guard, files=run_files)
         # Spec 057 §4: built-in calendar_find_free_slots theo binding của Template version đã pin (mục danh mục Google cá nhân).
         meeting = meeting_time_port(engine, guard, template)
@@ -1236,13 +1238,13 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
                          if isinstance(sandbox_exec_port, SandboxExecRuntime) else sandbox_exec_port)
 
         def agent_graph(config):
-            # Một graph cho mọi agent (Spec 015); port theo binding của agent. Router corpus vừa là
-            # KnowledgePort vừa mang luật duyệt truy xuất của Template (Phase H).
+            # Một graph cho mọi agent (Spec 015); port theo binding của agent.
             bound = effective_tools(config)
             # Spec 038: port tool bọc span tracing (tracer tắt trả nguyên port).
             traced = tracer.wrap_tool_port
-            # Spec 063 §2: `knowledge_search` và `knowledge_read` dùng chung router corpus của agent.
-            knowledge_tools = KNOWLEDGE_TOOL_IDS.intersection(bound)
+            # Spec 063 §2: `knowledge_search` và `knowledge_read` dùng chung router corpus của agent. Spec 176: kho tri thức
+            # đã tháo; snapshot pin trước đó còn `knowledge_*` cũng không có port.
+            knowledge_tools = KNOWLEDGE_TOOL_IDS.intersection(bound) if legacy.WIRED else frozenset()
             files_tools = FILES_TOOL_IDS.intersection(bound)
             knowledge = traced(sources.knowledge_port(config.agent_id)) if knowledge_tools else None
             agent_steps, agent_tokens = agent_run_limits(config, steps, run_tokens, settings.agent_limits)
@@ -1474,9 +1476,6 @@ def main() -> None:
     # Spec 168: push/email cho thông báo chưa đọc; khóa VAPID hay base URL sai thì dừng worker ngay (ADR 007).
     notifier = dispatcher_from_env(engine)
     leading_now = threading.Event()
-    # Spec 093 §3: corpus Drive chưa nạp tự nạp ở thread nền (cùng loader/embedder với nút làm mới).
-    corpus_autoload = CorpusAutoloadLoop(
-        CorpusAutoloader(engine, embedder=embedder_from_env(engine), org_id=settings.org_id), autoload_interval_from_env())
     last_cleanup = 0.0
     last_memo_purge = 0.0
     leader = WorkerLeader(engine)
@@ -1559,8 +1558,6 @@ def main() -> None:
             if leading and time.monotonic() - last_memo_purge >= MEMO_PURGE_INTERVAL_SECONDS:
                 last_memo_purge = time.monotonic()
                 run_stage("purge tool memos", lambda: purge_finished_memos(engine), 0)
-            if leading:
-                run_stage("corpus autoload", corpus_autoload.tick, False)
             # Mỗi bước độc lập: lỗi của một bước (hoặc một item — worker tự xử lý lỗi từng lượt,
             # B5) không chặn routine tick, request khác hay việc phát outbox.
             run_stage("routine tick", lambda: routines.tick(org_id=settings.org_id))

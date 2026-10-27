@@ -423,8 +423,6 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         403, f"{V1}/admin/spaces/org-sample-space", {"name": "Tên mới", "expected_template_version": 1}),
     ("PUT", f"{V1}/admin/spaces/{{org_id}}/members"): Expectation(
         403, f"{V1}/admin/spaces/org-sample-space/members", {"members": [], "expected_template_version": 1}),
-    ("POST", f"{V1}/admin/spaces/{{org_id}}/corpora/refresh"): Expectation(
-        403, f"{V1}/admin/spaces/org-sample-space/corpora/refresh"),
     ("GET", f"{V1}/admin/spaces/{{org_id}}/export"): Expectation(403, f"{V1}/admin/spaces/org-sample-space/export"),
     # --- Yêu cầu sửa Template (Spec 058): gửi cần template.propose; danh sách cần admin.view hoặc template.propose ---
     ("GET", f"{V1}/template-changes"): Expectation(403, f"{V1}/template-changes"),
@@ -516,9 +514,6 @@ ROUTES: dict[tuple[str, str], Expectation] = {
             "404: owner rule S2 — chỉ thu hồi đồng ý của chính mình; đồng ý không có (hoặc của người khác) → che tồn tại.")),
     ("DELETE", f"{V1}/connectors/my/consents"): Expectation(200, f"{V1}/connectors/my/consents", reason=(
         "200: owner rule S2 — thu hồi mọi đồng ý của chính mình; chưa có thì không xóa gì (revoked = 0).")),
-    # --- Corpus nguồn Drive (Spec 032 §1): connector.manage trên org của viewer, kiểm trước khi đọc Template ---
-    ("GET", f"{V1}/corpora"): Expectation(403, f"{V1}/corpora"),
-    ("POST", f"{V1}/corpora/{{corpus_id}}/refresh"): Expectation(403, f"{V1}/corpora/handbook/refresh"),
     # --- Máy tính của agent (Spec 171 §6, Spec 172 §4): chủ phiên = identity.read/link trên chính mình (owner rule S2),
     # phiên của người khác → 404; admin = connector.manage trên org. Websocket live view không nằm trong bảng (không phải
     # route HTTP): vé do `live-ticket` cấp sau khi kiểm chủ phiên, kiểm ở tests/integration/test_computer_api.py. ---

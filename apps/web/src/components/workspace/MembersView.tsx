@@ -243,8 +243,9 @@ function ProfileSection({ title, children, first = false }: { title: string; chi
 const PROPERTY_LIST = 'grid grid-cols-[96px_minmax(0,1fr)] sm:grid-cols-[120px_minmax(0,1fr)] items-baseline gap-x-4 gap-y-3 text-xs [&_dt]:text-xs [&_dt]:text-[var(--muted-foreground)] [&_dd]:min-w-0';
 
 /**
- * Cấu hình agent (model, tool, corpus…) chỉ đọc từ GET /members/{id}; chỉ trả khi người xem có `agent.read`. Có tab Cấu
- * hình (`compact`) thì chỉ còn corpus và effect — phần trình sửa không có; không có (vd. `production`) thì hiện đủ.
+ * Cấu hình agent (model, tool, effect…) chỉ đọc từ GET /members/{id}; chỉ trả khi người xem có `agent.read`. Có tab Cấu
+ * hình (`compact`) thì chỉ còn effect — phần trình sửa không có; không có (vd. `production`) thì hiện đủ. Spec 176: không
+ * còn dòng corpus (kho tri thức đã tháo).
  */
 function AgentConfigSection({ devUser, memberId, onSelect, compact = false }: {
   devUser: string; memberId: string; onSelect: (id: string) => void; compact?: boolean;
@@ -264,8 +265,6 @@ function AgentConfigSection({ devUser, memberId, onSelect, compact = false }: {
         skeleton={<div className="space-y-2"><Skeleton className="h-3.5 w-1/2" /><Skeleton className="h-3.5 w-2/3" /></div>}>
         {config && compact ? (
           <dl className={PROPERTY_LIST}>
-            <dt>{t('inspector.corpora')}</dt>
-            <dd>{chips(config.corpora)}</dd>
             <dt>{t('inspector.effects')}</dt>
             <dd>{chips(config.effects)}</dd>
           </dl>
@@ -275,8 +274,6 @@ function AgentConfigSection({ devUser, memberId, onSelect, compact = false }: {
             <dd className="mono text-xs">{config.model_ref}</dd>
             <dt>{t('inspector.tools')}</dt>
             <dd>{chips(config.tools)}</dd>
-            <dt>{t('inspector.corpora')}</dt>
-            <dd>{chips(config.corpora)}</dd>
             <dt>{t('inspector.effects')}</dt>
             <dd>{chips(config.effects)}</dd>
             <dt>{t('inspector.delegates')}</dt>

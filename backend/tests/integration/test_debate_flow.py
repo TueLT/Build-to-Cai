@@ -22,6 +22,9 @@ from persistence.harness_stores import PgRunStore
 from persistence.schema import assignments, audit_events, run_debate_arguments, tasks, turn_requests
 from test_effect_routing import CONFIG, api, approve, seed_template, start_chat  # noqa: F401
 
+# Spec 176: dùng corpus làm nguồn; chạy trên đường kho tri thức legacy.
+pytestmark = pytest.mark.usefixtures("legacy_knowledge")
+
 ORG = "org-sample-debate"
 OWNER, FOLLOW_UP = "user-debate-owner", "user-debate-follow-up"
 MODERATOR, A, B = "debate-moderator", "option-a-advocate", "option-b-advocate"

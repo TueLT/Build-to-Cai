@@ -32,13 +32,11 @@ test('admin bật Google → gắn tool cho agent → chat → kết quả có c
   await openConnections(page);
   await page.getByRole('tab', { name: t('Khám phá') }).click();
   const google = page.getByRole('region', { name: GOOGLE });
-  // Spec 032: khối Corpus liệt kê corpus của Template (corpus fixture của `_sample_b` cố định, không làm mới được).
-  const corpora = page.getByRole('region', { name: t('Corpus') });
-  await expect(corpora.getByTestId('corpus-service-glossary')).toContainText(t('Cố định trong Template'));
-  await expect(corpora.getByRole('button', { name: tPattern('Làm mới corpus', {}, { start: true }) })).toHaveCount(0);
   const details = page.getByRole('dialog', { name: GOOGLE, exact: true });
   await google.getByRole('button', { name: t('Xem chi tiết {{name}}', { name: GOOGLE }) }).click();
   await expect(details).toContainText(t('Truy cập được'));
+  // Spec 176: kho tri thức đã tháo; trang Kết nối không còn khối Corpus dù `_sample_b` còn corpus cũ.
+  await expect(page.getByTestId('corpus-service-glossary')).toHaveCount(0);
   await expect(details).toContainText(t('Chưa kết nối tài khoản'));
   await details.getByRole('button', { name: tKey('connections.connect'), exact: true }).click();
   // Cảnh báo tài khoản dùng chung (Q3) → màn đồng ý giả của server → quay về trang Kết nối.

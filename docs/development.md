@@ -91,7 +91,7 @@ npm run template:seed-fixtures   # seed _sample → org-sample và _sample_b →
 
 `_sample_b` bind một tool MCP (`ticket_lookup`, Spec 012) nên seed/validate cần MCP server truy cập được: `.env.example` đặt `MCP_SERVICEDESK_URL` trỏ fixture MCP server ở cổng 8765 và `CAI_MCP_DIRECTORY_FILE` trỏ danh mục connector local (`configs/environments/local/mcp-directory.yaml`, allowlist server — Spec 016); worker cũng gọi server này khi agent dùng tool. Màn đăng nhập của sản phẩm chỉ liệt kê admin của `org-new` (và người các org gốc trong DB); đăng nhập người fixture (`user-sample-*`, `user-b-*`) bằng `X-Dev-User` qua API, hoặc chạy web với `VITE_CAI_TEST_PERSONAS=1` (như E2E) để danh sách có thêm người fixture.
 
-Corpus `service-handbook` (`indexed`) của `_sample_b` cần ingest trước khi truy xuất: `npm run google:ingest -- --org org-sample-b --corpus service-handbook` (nguồn `fixture_file` nằm trong Template, không cần Google; cần `OPENAI_API_KEY` để embed). Corpus `full_context` không cần ingest.
+`_sample` và `_sample_b` còn `corpora.yaml` như một Template version cũ: kho tri thức đã tháo ([Spec 176](specs/176-knowledge-maps-replace-knowledge-bases.md)), nên validator chỉ cảnh báo và run bỏ qua corpus; không cần ingest. Tài liệu Drive dùng bản đồ tài liệu (skill `building-knowledge-maps` của Template khởi đầu).
 
 Ba terminal (các lệnh đọc `.env` qua `uv run --env-file`):
 

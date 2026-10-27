@@ -19,7 +19,7 @@ ORG_DRIVE_READ = ("drive_search", "drive_list", "drive_read", "drive_export_text
 ADMIN_TOOLS = {"template_read", "template_update", "ticket_list", "ticket_read", "ticket_comment", "ticket_update_status",
                "trace_read", "admin_overview", "run_list", "approval_list", "connector_status", "audit_search"}
 SKILLS = {"setting-up-org", "administering-template", "onboarding-teams", "handling-tickets", "creating-skills",
-          "using-org-drive"}
+          "using-org-drive", "building-knowledge-maps"}
 
 
 @pytest.fixture
@@ -69,6 +69,19 @@ def test_assistant_tools_skills_and_personal_drive(starter):
     skills = {skill.skill_id: skill for skill in starter.skills}
     for skill_id in agent.skills:
         assert set(skills[skill_id].required_tools) <= set(agent.tools), skill_id
+
+
+def test_no_knowledge_base_and_a_map_skill(starter):
+    """Spec 176: Template khởi đầu không còn kho tri thức (`corpora.yaml`, `knowledge_*`); trợ lý dựng bản đồ tài liệu
+    bằng skill `building-knowledge-maps` (đọc thư mục bằng Drive, đề xuất qua thẻ diff), không cảnh báo nào."""
+    from template.validate import template_warnings
+
+    assert not starter.corpora
+    assert not {"knowledge_search", "knowledge_read"} & {binding.tool_id for binding in starter.tools}
+    skill = next(skill for skill in starter.skills if skill.skill_id == "building-knowledge-maps")
+    assert set(skill.required_tools) == {*ORG_DRIVE_READ, "template_read", "template_update"}
+    assert "skills/ban-do-" in skill.prompt_text and "| Thư mục hoặc tệp | Link | Chứa gì | Khi nào đọc |" in skill.prompt_text
+    assert not [str(issue) for issue in template_warnings(starter) if "Spec 176" in str(issue)]
 
 
 def test_assistant_reads_and_writes_the_org_drive(starter):

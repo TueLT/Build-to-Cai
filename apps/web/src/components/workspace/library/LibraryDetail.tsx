@@ -74,28 +74,11 @@ function DetailSections({ detail }: { detail: Detail }) {
       </Section>
 
       <Section id="library-knowledge" title={t('library.sections.knowledge')}>
-        {detail.knowledge.conventions || detail.knowledge.corpora.length ? (
-          <div className="space-y-3">
-            {detail.knowledge.conventions ? (
-              <div className={`${CARD} space-y-1 p-4`}>
-                <h3 className="text-xs font-medium text-[var(--muted-foreground)]">{t('library.conventions')}</h3>
-                <Markdown className="text-sm">{withoutTitle(detail.knowledge.conventions)}</Markdown>
-              </div>
-            ) : null}
-            {detail.knowledge.corpora.length ? (
-              <div className="space-y-1">
-                <h3 className="text-xs font-medium text-[var(--muted-foreground)]">{t('library.corpora')}</h3>
-                <Rows>
-                  {detail.knowledge.corpora.map((corpus) => (
-                    <li key={corpus.corpus_id} className="space-y-0.5 px-4 py-2.5">
-                      <span className="mono block text-xs font-medium">{corpus.corpus_id}</span>
-                      {corpus.description ? <span className="block text-xs text-[var(--muted-foreground)]">{corpus.description}</span> : null}
-                      <span className="block text-xs text-[var(--muted-foreground)]">{t('library.corpusSource', { source: corpus.source })}</span>
-                    </li>
-                  ))}
-                </Rows>
-              </div>
-            ) : null}
+        {/* Spec 176: kho tri thức đã tháo; phần này chỉ còn quy ước chung. */}
+        {detail.knowledge.conventions ? (
+          <div className={`${CARD} space-y-1 p-4`}>
+            <h3 className="text-xs font-medium text-[var(--muted-foreground)]">{t('library.conventions')}</h3>
+            <Markdown className="text-sm">{withoutTitle(detail.knowledge.conventions)}</Markdown>
           </div>
         ) : <None />}
       </Section>
@@ -195,7 +178,7 @@ function DetailSections({ detail }: { detail: Detail }) {
 function Contents({ detail }: { detail: Detail }) {
   const { t } = useTranslation();
   const count: Record<(typeof SECTION_IDS)[number], number> = {
-    team: detail.team.length, knowledge: detail.knowledge.corpora.length + (detail.knowledge.conventions ? 1 : 0),
+    team: detail.team.length, knowledge: detail.knowledge.conventions ? 1 : 0,
     skills: detail.skills.length, routines: detail.routines.length, apps: detail.apps.length, roles: detail.roles.length,
     slots: detail.slots.length,
   };

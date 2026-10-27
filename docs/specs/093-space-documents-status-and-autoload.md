@@ -1,5 +1,6 @@
 # SPEC 093 — Trạng thái tài liệu của space và tự nạp corpus
 
+- **Legacy (phần corpus)** — kho tri thức đã tháo theo [Spec 176](176-knowledge-maps-replace-knowledge-bases.md): Quản trị › Spaces không còn cột Tài liệu và nút Làm mới, worker không tự nạp corpus (`corpus_autoload` không còn đường gọi).
 - Trạng thái: **Đã duyệt, đã triển khai** 20/10/2026. Owner duyệt hướng đề xuất ("yes to all") và yêu cầu triển khai, merge, deploy.
 - Issue/PR: PR #234 (triển khai), PR #229 (spec)
 - Owner và nhóm phối hợp: BE (corpus, space, worker), FE (Quản trị › Spaces, Tổng quan)

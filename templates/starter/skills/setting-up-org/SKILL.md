@@ -51,9 +51,9 @@ Org mới chỉ có bạn, role `org-admin` và admin. Bạn dựng phần còn 
    nào.
 6. **Kết quả:** báo version đã áp, rồi việc admin còn làm tay:
    - người mới đăng nhập bằng Google: liên kết email ở màn Thành viên;
-   - agent cần Drive của tổ chức: bạn gắn `drive_*` kèm thư mục của agent (`connector_scopes`), và đề xuất kho tài liệu
-     (`corpora.yaml`) từ thư mục quy trình (skill `administering-template`); Sheets hay nguồn khác: admin thêm tool ở Cài đặt
-     › Kết nối ("Thêm tool") rồi nhờ bạn gắn;
+   - agent cần Drive của tổ chức: bạn gắn `drive_*` kèm thư mục của agent (`connector_scopes`), và đề xuất bản đồ tài liệu
+     từ thư mục quy trình (skill `building-knowledge-maps`); Sheets hay nguồn khác: admin thêm tool ở Cài đặt › Kết nối
+     ("Thêm tool") rồi nhờ bạn gắn;
    - muốn tự chỉnh: màn Template, màn Agents.
 
 ## Luật

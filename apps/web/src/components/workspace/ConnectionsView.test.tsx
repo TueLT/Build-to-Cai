@@ -517,60 +517,13 @@ describe('ConnectionsView — tool ghi của Google (Spec 023)', () => {
       tools: ['drive_search', 'sheets_append_rows'] });
   });
 
-  it('Corpus (Spec 032): trạng thái nạp, lỗi gần nhất kèm gợi ý, Làm mới gọi API rồi tải lại', async () => {
-    let refreshed = false;
-    const corpus = (status: string) => ({ corpus_id: 'gsm-chung', description: 'Tài liệu dùng chung (tổng hợp)',
-      strategy: 'full_context', connector: 'workspace_drive', refreshable: true, status,
-      snapshot_id: status === 'ready' ? 'cs_1' : null, documents: status === 'ready' ? 3 : null,
-      skipped: status === 'ready' ? [{ file_id: 'f-pdf', name: 'Báo cáo.pdf', mime_type: 'application/pdf',
-        reason: 'unsupported_file_type' }] : [],
-      refreshed_at: status === 'ready' ? T0 : null,
-      last_error: status === 'pending' ? { code: 'google_not_connected', message: 'x', hint: 'Kết nối Google trước.', at: T0 } : null });
-    const stub = stubFetch((url, init) => {
-      if (url.endsWith('/api/v1/corpora')) {
-        return jsonResponse({ template_version: 4, corpora: [corpus(refreshed ? 'ready' : 'pending'),
-          { corpus_id: 'glossary', description: 'Thuật ngữ', strategy: 'full_context', connector: 'fixture_file',
-            refreshable: false, status: 'static', snapshot_id: null, documents: null, skipped: [], refreshed_at: null,
-            last_error: null }] });
-      }
-      if (url.includes('/corpora/gsm-chung/refresh') && init?.method === 'POST') {
-        refreshed = true;
-        return jsonResponse({ corpus_id: 'gsm-chung', ok: true, snapshot_id: 'cs_1', created: true, documents: 3,
-          error_code: null, message: null, hint: null });
-      }
-      return handler(url, init);
-    });
+  it('Spec 176: không còn phần Kho tài liệu, trang Kết nối không gọi /corpora', async () => {
+    const stub = stubFetch(handler);
     renderWithToaster(<ConnectionsView devUser={ADMIN} />);
-    const item = await screen.findByTestId('corpus-gsm-chung');
-    expect(item).toHaveTextContent('Chưa nạp');
-    expect(item).toHaveTextContent('google_not_connected');
-    expect(item).toHaveTextContent('Kết nối Google trước.');
-    const fixed = screen.getByTestId('corpus-glossary');
-    expect(fixed).toHaveTextContent('Cố định trong Template');
-    expect(within(fixed).queryByRole('button')).not.toBeInTheDocument();
-    fireEvent.click(within(item).getByRole('button', { name: 'Làm mới corpus gsm-chung' }));
-    expect(await screen.findByText('Đã làm mới gsm-chung: 3 tài liệu.')).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByTestId('corpus-gsm-chung')).toHaveTextContent('Đã nạp'));
-    expect(screen.getByTestId('corpus-gsm-chung')).toHaveTextContent('Bỏ qua: Báo cáo.pdf');
-    expect(stub.callsTo('/corpora/gsm-chung/refresh')).toHaveLength(1);
-  });
-
-  it('Corpus: nhiều corpus cùng mã lỗi → một thông báo chung phía trên, thẻ không lặp lỗi và gợi ý', async () => {
-    const pending = (id: string) => ({ corpus_id: id, description: `Thư mục ${id}`, strategy: 'indexed',
-      connector: 'workspace_drive', refreshable: true, status: 'pending', snapshot_id: null, documents: null, skipped: [],
-      refreshed_at: null, last_error: { code: 'google_not_connected', message: 'x', hint: 'Kết nối Google trước.', at: T0 } });
-    stubFetch((url, init) => url.endsWith('/api/v1/corpora')
-      ? jsonResponse({ template_version: 4, corpora: [pending('a'), pending('b'), pending('c')] }) : handler(url, init));
-    renderWithToaster(<ConnectionsView devUser={ADMIN} />);
-    const shared = await screen.findByTestId('corpora-shared-error');
-    expect(shared).toHaveTextContent('3 corpus chưa làm mới được (google_not_connected).');
-    expect(shared).toHaveTextContent('Kết nối Google trước.');
-    for (const id of ['a', 'b', 'c']) {
-      const item = screen.getByTestId(`corpus-${id}`);
-      expect(item).toHaveTextContent('Chưa nạp');
-      expect(item).not.toHaveTextContent('google_not_connected');
-      expect(item).not.toHaveTextContent('Kết nối Google trước.');
-    }
+    await screen.findByRole('tab', { name: 'Khám phá' });
+    await waitFor(() => expect(stub.callsTo('/api/v1/connectors')).not.toHaveLength(0));
+    expect(screen.queryByTestId(/^corpus-/)).not.toBeInTheDocument();
+    expect(stub.callsTo('/api/v1/corpora')).toHaveLength(0);
   });
 });
 

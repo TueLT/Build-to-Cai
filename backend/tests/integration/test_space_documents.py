@@ -1,5 +1,8 @@
 """Trạng thái tài liệu của space và tự nạp corpus Drive (Spec 093) trên PostgreSQL + HTTP thật.
 
+Spec 176: kho tri thức đã tháo (hàng space không còn trạng thái corpus, worker không tự nạp); test legacy gọi thẳng
+`CorpusAutoloader` và bật lại đường kho tri thức cho mục cần chú ý của Tổng quan.
+
 Org gốc dựng từ `_sample` có 7 corpus Drive (`tai-lieu-1`…`tai-lieu-7`, mỗi corpus một thư mục tổng hợp); admin mở một
 space từ cùng định nghĩa. Loader giả (thư mục `folder-5`…`folder-7` lỗi `google_reauth_required`), không gọi Google;
 trạng thái tài khoản Google của org lấy từ server Google fake của phiên test (chưa link = `not_connected`).
@@ -29,6 +32,9 @@ from template.repository import current_pin, load_template, policy_repository
 from template.store import TemplateStore
 from tests.mcp_support import link_fake_account
 from tests.template_fixtures import FIXTURE_TEMPLATES
+
+# Spec 176: kho tri thức legacy.
+pytestmark = pytest.mark.usefixtures("legacy_knowledge")
 
 REPO = Path(__file__).resolve().parents[3]
 ADMIN, TEACHER = "user-sd-admin", "user-sd-teacher"
@@ -125,12 +131,12 @@ def statuses(engine, org: str):
 
 
 def test_space_row_and_overview_show_documents_not_loaded(space, engine, google_fake_server):
-    """AC1–AC2: space mới → 7 corpus chưa thử; một lượt tự nạp nạp 4, 3 lỗi kết nối lại → hàng "4/7" + gợi ý,
-    Tổng quan có mục tài liệu của space và mục kết nối Google (org gốc chưa kết nối)."""
+    """AC1–AC2: space mới → 7 corpus chưa thử; một lượt tự nạp nạp 4, 3 lỗi kết nối lại → "4/7" + gợi ý, Tổng quan có
+    mục tài liệu của space và mục kết nối Google (org gốc chưa kết nối)."""
     client, org, space_id = space
-    row = space_row(client, org, space_id)
-    assert [(c["corpus_id"], c["status"], c["attempted"], c["documents"]) for c in row["corpora"]] == [
-        (corpus_id, "pending", False, None) for corpus_id in CORPORA]
+    assert "corpora" not in space_row(client, org, space_id)  # Spec 176: hàng space không còn trạng thái corpus
+    assert [(corpus_id, item.ready, item.attempted) for corpus_id, item in statuses(engine, space_id).items()] == [
+        (corpus_id, False, False) for corpus_id in CORPORA]
 
     loader = FakeLoader(BROKEN)
     summaries = CorpusAutoloader(engine, org_id=org, loader=loader, account=lambda *args: False).run_once()
@@ -144,14 +150,10 @@ def test_space_row_and_overview_show_documents_not_loaded(space, engine, google_
                                     .where(corpus_snapshots.c.org_id == space_id)).scalars())
     assert creators == {AUTOLOAD_ACTOR}
 
-    row = space_row(client, org, space_id)
-    ready = [c for c in row["corpora"] if c["status"] == "ready"]
-    pending = [c for c in row["corpora"] if c["status"] == "pending"]
-    assert (len(ready), len(row["corpora"])) == (4, 7) and all(c["documents"] == 1 for c in ready)
-    assert {c["corpus_id"] for c in pending} == {"tai-lieu-5", "tai-lieu-6", "tai-lieu-7"}
-    assert all(c["attempted"] and c["last_error"]["code"] == "google_reauth_required"
-               and c["last_error"]["hint"] == HINTS["google_reauth_required"] for c in pending)
-    assert all("message" not in c["last_error"] for c in pending)  # không lộ chi tiết nguồn của space
+    loaded = statuses(engine, space_id)
+    assert sorted(corpus_id for corpus_id, item in loaded.items() if item.ready) == CORPORA[:4]
+    assert all(item.attempted and item.error_code == "google_reauth_required"
+               for corpus_id, item in loaded.items() if corpus_id in {"tai-lieu-5", "tai-lieu-6", "tai-lieu-7"})
 
     body = client.get(OVERVIEW, headers=h(ADMIN, org)).json()
     documents = {item["org_id"]: item for item in body["attention"] if item["kind"] == "documents_not_loaded"}
@@ -170,7 +172,18 @@ def test_space_row_and_overview_show_documents_not_loaded(space, engine, google_
     CorpusAutoloader(engine, org_id=org, loader=loader, account=lambda *args: True, now=lambda: later).run_once()
     body = client.get(OVERVIEW, headers=h(ADMIN, org)).json()
     assert body["attention"] == []
-    assert all(c["status"] == "ready" for c in space_row(client, org, space_id)["corpora"])
+    assert all(item.ready for item in statuses(engine, space_id).values())
+
+
+def test_overview_has_no_documents_item_once_knowledge_is_unwired(space, engine, monkeypatch):
+    """Spec 176: kho tri thức đã tháo → Tổng quan không nhắc nạp tài liệu (cả org gốc lẫn space) dù corpus chưa nạp, và
+    kết nối Google chỉ dùng cho corpus không còn là "đang dùng"."""
+    from knowledge import legacy
+
+    monkeypatch.setattr(legacy, "WIRED", False)
+    client, org, _ = space
+    body = client.get(OVERVIEW, headers=h(ADMIN, org)).json()
+    assert body["attention"] == []
 
 
 def test_autoload_waits_for_the_google_account_and_backs_off_other_errors(space, engine):
@@ -224,8 +237,7 @@ def test_autoload_waits_for_the_google_account_and_backs_off_other_errors(space,
         "members": [{"member_id": TEACHER, "role_ids": ["ops-manager", "reviewer"]}],
         "expected_template_version": version})
     assert changed.status_code == 200, changed.text
-    row = space_row(client, org, space_id)
-    assert next(c for c in row["corpora"] if c["corpus_id"] == "tai-lieu-1")["attempted"] is False
+    assert statuses(engine, space_id)["tai-lieu-1"].attempted is False
     loader.calls.clear()
     CorpusAutoloader(engine, org_id=org, loader=loader, account=account).run_once()
     assert loader.calls == [(org, "folder-1")]

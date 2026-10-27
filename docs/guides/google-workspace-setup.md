@@ -272,7 +272,9 @@ Ba biến `CAI_GOOGLE_*` là credential của deployment (một bộ cho mỗi d
 
 Không đưa email thật của bất kỳ tài khoản nào vào repo.
 
-### 8.4 Ingest một corpus `indexed`
+### 8.4 Ingest một corpus `indexed` (Legacy)
+
+> **Legacy ([Spec 176](../specs/176-knowledge-maps-replace-knowledge-bases.md)):** kho tri thức đã tháo; lệnh `npm run google:ingest` đã bỏ khỏi `package.json` (script `tools/google/ingest_demo_corpus.py` giữ để tham khảo). Tài liệu Drive dùng bản đồ tài liệu.
 
 Sau khi seed Template (`npm run template:seed -- <dir> --org <org>`; Template fixture test: `npm run template:seed-fixtures`), ingest từng corpus:
 

@@ -1011,13 +1011,6 @@ export const enableConnector = (id: string, body: Schemas['EnableConnectorComman
   request<ConnectorReceipt>(`/connectors/${encodeURIComponent(id)}/enable`, { ...options, method: 'POST', body });
 export const disableConnector = (id: string, body: Schemas['DisableConnectorCommand'], options: CallOptions) =>
   request<ConnectorReceipt>(`/connectors/${encodeURIComponent(id)}/disable`, { ...options, method: 'POST', body });
-// Spec 032 §1: trạng thái nạp corpus (Drive qua kết nối của org) và làm mới; cần connector.manage như trang Kết nối.
-export type CorpusListView = Schemas['CorpusListView'];
-export type CorpusView = Schemas['CorpusView'];
-export type CorpusRefreshReceipt = Schemas['CorpusRefreshReceipt'];
-export const listCorpora = (options: CallOptions) => request<CorpusListView>('/corpora', options);
-export const refreshCorpus = (id: string, options: CallOptions) =>
-  request<CorpusRefreshReceipt>(`/corpora/${encodeURIComponent(id)}/refresh`, { ...options, method: 'POST' });
 
 // --- Thiết lập model của org (Spec 033): cần agent.configure trên mọi agent; 403 = ẩn mục "Cài đặt" ---
 export type ModelSettingsView = Schemas['ModelSettingsView'];
@@ -1417,13 +1410,11 @@ export const addLibraryTemplate = (entryId: string, body: LibraryAddCommand, opt
 
 export type SpacesView = Schemas['SpacesView'];
 export type SpaceView = Schemas['SpaceView'];
-export type SpaceCorpusView = Schemas['SpaceCorpusView'];
 export type SpaceTemplateOption = Schemas['SpaceTemplateOption'];
 export type SpaceMemberInput = Schemas['SpaceMemberInput'];
 export type OpenSpaceCommand = Schemas['OpenSpaceCommand'];
 export type UpdateSpaceCommand = Schemas['UpdateSpaceCommand'];
 export type SpaceReceipt = Schemas['SpaceReceipt'];
-export type SpaceCorporaReceipt = Schemas['SpaceCorporaReceipt'];
 
 /** Space của org gốc (cấu hình + số đếm, không có nội dung) và lựa chọn cho form mở space. */
 export const getSpaces = (options: CallOptions) => request<SpacesView>('/admin/spaces', options);
@@ -1437,9 +1428,6 @@ export const putSpaceMembers = (orgId: string, members: SpaceMemberInput[], expe
   request<SpaceReceipt>(`/admin/spaces/${encodeURIComponent(orgId)}/members`, {
     ...options, method: 'PUT', body: { members, expected_template_version: expectedTemplateVersion },
   });
-/** Làm mới corpus Drive của space bằng kết nối của org gốc; chỉ trả tóm tắt từng corpus (Spec 087 §6, §8). */
-export const refreshSpaceCorpora = (orgId: string, options: CallOptions) =>
-  request<SpaceCorporaReceipt>(`/admin/spaces/${encodeURIComponent(orgId)}/corpora/refresh`, { ...options, method: 'POST' });
 
 // --- Yêu cầu sửa Template (Spec 058): người không có quyền ghi gửi yêu cầu; admin duyệt qua route decision chung ---
 

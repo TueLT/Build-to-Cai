@@ -251,7 +251,8 @@ def test_template_agents_map_to_runtime_config_and_snapshot_pins_version():
         model_ref="model-specialist", delegate_agent_ids=(), instructions=agents[ANALYST].instructions,
         tool_ids=("metrics_query",), skill_ids=("stock-review",), config_revision=2, reports_to_agent_id=ORCH,
         corpus_ids=())
-    assert agents[ORCH].delegate_agent_ids == (ANALYST, READER) and agents[READER].corpus_ids == ("stock-policy",)
+    # Spec 176: `corpora` của agent (stock-policy) không vào runtime.
+    assert agents[ORCH].delegate_agent_ids == (ANALYST, READER) and agents[READER].corpus_ids == ()
     assert registry.tool_catalog == ["metrics_query", "memory", "template_request_change", "plan_update",
                                      "routine_list", "routine_create", "routine_update", "routine_delete", "files_save"]
 

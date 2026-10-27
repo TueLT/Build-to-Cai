@@ -29,7 +29,6 @@ import { MorphIcon } from '../common/MorphIcon';
 import { accountName, ConnectedAccounts, HEALTH_TONE, isMultiAccount, pickerNotice } from './ConnectedAccounts';
 import { ConnectorTile } from './connectorLogo';
 import { relayOAuthReturn, type OAuthReturn } from './connectWindow';
-import { CorporaSection } from './CorporaSection';
 import { MyConsentsSection } from './MyConsents';
 
 /**
@@ -511,7 +510,6 @@ function AdminConnectorsSection({ devUser, navigate, onNotice, autoConnectId, on
           onAddTools={() => addTools(detailItem)} onDisconnect={() => disconnect(detailItem)}
           onAccountsChanged={(message) => { if (message) onNotice({ tone: 'ok', text: message }); listing.reload(); }} />
       )}
-      <CorporaSection devUser={devUser} />
       {linking && (
         <AccountLinkDialog devUser={devUser} connector={linking.connector} accountId={linking.accountId}
           onClose={() => setLinking(null)} navigate={navigate} />

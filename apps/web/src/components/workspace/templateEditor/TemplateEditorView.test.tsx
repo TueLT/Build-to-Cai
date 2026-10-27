@@ -255,28 +255,38 @@ describe('TemplateEditorView', () => {
     expect(within(form).queryByRole('tooltip')).not.toBeInTheDocument();
   });
 
-  it('thêm mục mới (kho tri thức): mã sửa được, mục có nhãn Đã đổi; lỗi nằm ở ngăn kéo và chặn lưu', async () => {
+  it('thêm mục mới (hành động): mã sửa được, mục có nhãn Đã đổi; lỗi nằm ở ngăn kéo và chặn lưu', async () => {
     const { stub } = server();
     renderWithToaster(<TemplateEditorView devUser={ADMIN} />);
-    await goto('Kho tri thức');
-    fireEvent.click(await screen.findByRole('button', { name: 'Thêm corpus' }));
-    const form = within(editor('Kho tri thức'));
-    const id = form.getAllByLabelText('Mã corpus').find((el) => (el as HTMLInputElement).value === 'corpus-moi-1') as HTMLInputElement;
+    await goto('Hành động cần duyệt');
+    fireEvent.click(await screen.findByRole('button', { name: 'Thêm hành động' }));
+    const form = within(editor('Hành động cần duyệt'));
+    const id = form.getAllByLabelText('Mã hành động').find((el) => (el as HTMLInputElement).value === 'hanh_dong_moi_1') as HTMLInputElement;
     expect(id).not.toHaveAttribute('readonly');
     expect(screen.getByText('1 lỗi cần sửa', { selector: '.tp-status' })).toBeInTheDocument();
     const right = changesDrawer();
     expect(within(right).getByText('Cần sửa trước khi lưu (1)')).toBeInTheDocument();
-    expect(within(right).getByText('Cần mô tả.')).toBeInTheDocument();
-    fireEvent.change(noteInput(), { target: { value: 'Thêm kho mới' } });
+    expect(within(right).getByText('Cần mô tả để người duyệt hiểu.')).toBeInTheDocument();
+    fireEvent.change(noteInput(), { target: { value: 'Thêm hành động mới' } });
     expect(saveButton()).toBeDisabled();
     expect(screen.getByText('Còn 1 lỗi cần sửa trước khi lưu.')).toBeInTheDocument();
     const description = form.getAllByLabelText('Mô tả').find((el) => (el as HTMLTextAreaElement).value === '') as HTMLTextAreaElement;
-    fireEvent.change(description, { target: { value: 'Kho mới' } });
+    fireEvent.change(description, { target: { value: 'Hành động mới' } });
     expect(saveButton()).toBeEnabled();
     fireEvent.click(saveButton());
     expect(await screen.findByText('Đã lưu thành v3.')).toBeInTheDocument();
-    const sent = (stub.calls.find((call) => call.method === 'PUT')!.body as { corpora: { corpus_id: string }[] }).corpora;
-    expect(sent.map((c) => c.corpus_id)).toEqual(['stock-policy', 'corpus-moi-1']);
+    const sent = (stub.calls.find((call) => call.method === 'PUT')!.body as { effects: { effect_type: string }[] }).effects;
+    expect(sent.map((f) => f.effect_type)).toEqual(['flag_risk', 'hanh_dong_moi_1']);
+  });
+
+  it('Spec 176: version cũ còn corpus thì mục Kho tri thức chỉ để xem và xóa, có dòng báo, không thêm corpus mới', async () => {
+    server();
+    renderWithToaster(<TemplateEditorView devUser={ADMIN} />);
+    await goto('Kho tri thức');
+    const form = within(editor('Kho tri thức'));
+    expect(await form.findByRole('note')).toHaveTextContent('Kho tri thức đã ngừng');
+    expect(form.getByText('stock-policy')).toBeInTheDocument();
+    expect(form.queryByRole('button', { name: 'Thêm corpus' })).not.toBeInTheDocument();
   });
 
   it('Vai trò và Người dùng sửa cùng một lần lưu; người giám sát chọn theo từng agent', async () => {
@@ -601,11 +611,11 @@ describe('TemplateEditorView — tiếng Anh', () => {
     server();
     await changeLanguage('en');
     renderWithToaster(<TemplateEditorView devUser={ADMIN} />);
-    await goto('Knowledge sources', 'Configuration sections');
-    fireEvent.click(await screen.findByRole('button', { name: 'Add knowledge source' }));
+    await goto('Effects needing approval', 'Configuration sections');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add effect' }));
     const right = changesDrawer('Unsaved changes', 'Show details');
     expect(within(right).getByText('Fix before saving (1)')).toBeInTheDocument();
-    expect(within(right).getByText('Description is required.')).toBeInTheDocument();
+    expect(within(right).getByText('A description is needed so the approver understands it.')).toBeInTheDocument();
   });
 });
 

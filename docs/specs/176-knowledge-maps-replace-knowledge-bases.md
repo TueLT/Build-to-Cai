@@ -1,6 +1,7 @@
 # SPEC 176 — Bản đồ tài liệu thay kho tri thức: skill chỉ đường, agent đọc tài liệu khi cần
 
-- Trạng thái: **Draft** — owner (Project Lead) đã chốt hướng trong thread "Grill me to spec changes"; chờ owner review PR.
+- Trạng thái: **Draft, đã cài trên nhánh của PR** — owner (Project Lead) đã chốt hướng trong thread "Grill me to spec
+  changes" và bảo bắt đầu cài; chờ owner review PR và full suite trên laptop.
 - Issue/PR: PR spec của thread "Grill me to spec changes" (cùng Spec 174, 175, 177, 178).
 - Owner và nhóm phối hợp: BE (tháo kho tri thức) + FE (gỡ màn kho tri thức) + Template (Template khởi đầu, skill trợ lý
   quản trị).
@@ -81,16 +82,22 @@ flowchart LR
 
 ### §1 Tháo kho tri thức
 
-Như Telegram: chức năng ngừng hoạt động, code còn để tham khảo.
+Như Telegram: chức năng ngừng hoạt động, code còn để tham khảo. Mọi chỗ tháo đọc một công tắc
+`backend/knowledge/legacy.py` (`WIRED = False`); test cũ dùng corpus làm nguồn bằng chứng bật lại bằng fixture
+`legacy_knowledge` (như test Telegram tự gắn router), test mới chạy với công tắc tắt.
 
 - **Agent:** bỏ `knowledge_search` / `knowledge_read` khỏi danh mục built-in đưa cho model; không nạp `outline` /
   `full_context` vào context đầu run (`corpus_context.py` không được gọi từ runner); bỏ hàng đợi tự nạp corpus của runner và
-  space (`corpus_autoload`).
+  space (`corpus_autoload`). Registry không ghim snapshot corpus cho run (`corpus_snapshots` của run rỗng).
 - **Template:** loader vẫn đọc được `corpora.yaml`, field `corpora` của agent và binding `knowledge_*` trong Template version
   cũ (không vỡ version đã ghim) nhưng bỏ qua chúng; màn Template ghi "Kho tri thức đã ngừng; dùng bản đồ tài liệu". Validator
-  báo cảnh báo (không chặn) khi Template còn các phần này; Template trong repo không còn chúng.
+  báo cảnh báo (không chặn) khi Template còn các phần này; Template trong repo không còn chúng. Fixture test `_sample` /
+  `_sample_b` giữ `corpora.yaml` làm ca "version cũ" (tiêu chí 2). Trình sửa Template chỉ hiện mục Kho tri thức khi version
+  còn corpus (xem và xóa, không thêm mới).
 - **API:** `backend/api/corpora.py` không gắn vào `api.main` (`GET /api/v1/corpora`, `POST /api/v1/corpora/{id}/refresh` →
-  404); gỡ khỏi `test_api_v1_routes.py` và `route_authorization.py`.
+  404); gỡ khỏi `test_api_v1_routes.py` và `route_authorization.py`. Cùng lý do: gỡ `POST /api/v1/admin/spaces/{org_id}/corpora/refresh`
+  và field `corpora` của dòng space; Tổng quan quản trị không còn mục "tài liệu chưa nạp"; cảnh báo quyền đọc corpus
+  (Spec 095) của thẻ `template_update` và ticket tắt.
 - **Web:** gỡ phần Kho tài liệu (`CorporaSection.tsx`), trạng thái tài liệu của space trong `SpacesTab.tsx`, chọn corpus ở
   `AgentCreateForm.tsx` và form Template, dòng corpus ở Inspector, Thư viện và thống kê Template.
 - **Script:** bỏ `npm run google:ingest` và `npm run knowledge:search` khỏi `package.json`; `tools/google/ingest_demo_corpus.py`
@@ -159,8 +166,10 @@ Bản đồ là **skill thường** (Spec 063 §3), không có loại skill mớ
   báo; route corpus không gắn (`test_api_v1_routes.py`); Template khởi đầu hợp lệ với `building-knowledge-maps`.
 - DB: test runner của version cũ có corpus (`backend/tests/integration/`): run xong, không có snapshot mới, không có job tự nạp.
 - Web: test của các màn đã gỡ xóa theo; màn Template hiện dòng "Kho tri thức đã ngừng" khi version còn `corpora.yaml`.
-- E2E: bỏ ca kho tài liệu ở `tests/e2e/documents.spec.ts` và các spec dùng corpus của `_sample_b`; thêm ca trợ lý quản trị
-  dựng bản đồ bằng model scripted và server Google fake (`tests/e2e/admin-drive.spec.ts`).
+- E2E: `tests/e2e/documents.spec.ts` là file đính kèm (Spec 169), không có ca kho tài liệu; `connections.spec.ts` bỏ khối
+  Corpus (kiểm khối không còn); thêm bước trợ lý quản trị dựng bản đồ từ hai thư mục bằng model scripted và server Google
+  fake, duyệt thẻ diff, rồi dùng `/ban-do-xe-dien` (`tests/e2e/admin-drive.spec.ts`). Tiêu chí 4 (người không có quyền) cần
+  kết nối Cá nhân của Spec 175, test cùng spec đó.
 
 ## Việc của owner
 

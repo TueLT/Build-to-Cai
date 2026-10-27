@@ -346,6 +346,10 @@ BUILTIN_TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
                                                 resource_id="computer"),)),
 }
 
+# Spec 176: kho tri thức đã tháo (như Telegram, ADR 012). Định nghĩa giữ lại để Template version cũ bind `knowledge_*`
+# vẫn nạp được (version đã ghim không vỡ); runtime không đưa các tool này cho model, editor không cho gắn.
+RETIRED_TOOL_IDS = frozenset({"knowledge_search", "knowledge_read"})
+
 
 def connector_tool_definition(tool_id: str, *, description: str, input_schema: dict[str, Any],
                               risk_tier: str) -> ToolDefinition:

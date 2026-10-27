@@ -10,9 +10,8 @@
   version mới của org con (`TemplateStore.write_space_version`), audit ở cả hai org. Agent mà không ai trong space giữ
   `supervisor_role` thì tắt trong space (không hồ sơ, không routine); role giám sát có nhiều người thì người có id nhỏ
   nhất giám sát (giữ người đang giám sát nếu còn hợp lệ).
-- **Corpus:** làm mới corpus Drive của space là thao tác riêng (`refresh_corpora`), đọc bằng kết nối của org gốc (§8).
-  Danh sách kèm trạng thái corpus Drive của bản dựng hiện hành (Spec 093 §1: sẵn sàng/chưa nạp, số tài liệu, lỗi gần
-  nhất + gợi ý); không tên file hay nội dung. Corpus chưa nạp tự nạp trong worker (`knowledge.corpus_autoload`).
+- **Corpus:** kho tri thức đã tháo (Spec 176): danh sách không còn trạng thái corpus, không route nào gọi
+  `refresh_corpora` (giữ code để tham khảo, như Telegram).
 """
 
 import re
@@ -30,7 +29,7 @@ from persistence.schema import (
     member_profiles, orgs, principals, role_memberships, runs, template_current, template_defs, turn_requests,
 )
 from task_services import template_writes as writes
-from task_services.corpora import EmbedderFactory, drive_statuses, embedder_from_env, status_view
+from task_services.corpora import EmbedderFactory, embedder_from_env
 from task_services.member_admin import load_people_state
 from task_services.platform import Conflict, Denied, NotFound
 from template.definition import SlotError, parse_slots, render_content
@@ -86,8 +85,6 @@ class SpaceServices:
             for row in rows:
                 pin = current_pin(conn, row["org_id"])
                 members = space_members(conn, row["org_id"], pin.version) if pin is not None else []
-                corpora = ([status_view(item) for item in drive_statuses(
-                    self.engine, load_template(conn, row["org_id"], pin.version), conn)] if pin is not None else [])
                 stats = run_stats.get(row["org_id"])
                 items.append({
                     "org_id": row["org_id"], "name": row["name"], "status": row["status"],
@@ -95,7 +92,7 @@ class SpaceServices:
                     "latest_version": latest.get(row["template_id"], row["template_version"]),
                     "template_version": pin.version if pin is not None else None,
                     "slot_values": dict(row["slot_values"] or {}), "members": members,
-                    "disabled_agents": disabled_agents(conn, row["org_id"]), "corpora": corpora,
+                    "disabled_agents": disabled_agents(conn, row["org_id"]),
                     "request_count": request_counts.get(row["org_id"], 0),
                     "run_count": stats.count if stats is not None else 0,
                     "last_activity_at": stats.last if stats is not None else None,

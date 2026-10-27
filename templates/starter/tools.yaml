@@ -58,11 +58,6 @@ tools:
     description: Gửi thông báo chuông ngắn cho requester (run của routine - người tạo routine)
   - tool_id: sandbox_run
     description: Chạy Python (pandas) không mạng trên file của run để tính số liệu (cite sandbox:)
-  # Gắn được cho agent khi org có corpus (corpora.yaml) mà người tạo đọc được.
-  - tool_id: knowledge_search
-    description: Tìm đoạn trích trong tài liệu (corpus indexed của agent; query là câu hỏi cụ thể) để trích dẫn
-  - tool_id: knowledge_read
-    description: Đọc nguyên văn section tài liệu theo mục lục (section_refs) để trích dẫn
 
   # Drive bằng tài khoản Google CÁ NHÂN của người đang chat (connector google-personal, Spec 032, `account: user`): server
   # dùng token của chính người đó, không bao giờ dùng tài khoản org; chưa liên kết → user_account_not_connected. Chỉ đọc.

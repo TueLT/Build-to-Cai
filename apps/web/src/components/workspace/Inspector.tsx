@@ -248,8 +248,6 @@ function MemberInspector({ memberId, devUser, allTasks, onClose, onSelectMember,
                       <dd className="mono">{view.agent.model_ref}</dd>
                       <dt>{t('inspector.tools')}</dt>
                       <dd className="flex flex-wrap gap-1">{view.agent.tools.length ? view.agent.tools.map((tool) => <span key={tool} className="badge mono">{tool}</span>) : t('common.none')}</dd>
-                      <dt>{t('inspector.corpora')}</dt>
-                      <dd className="flex flex-wrap gap-1">{view.agent.corpora.length ? view.agent.corpora.map((corpus) => <span key={corpus} className="badge mono">{corpus}</span>) : t('common.none')}</dd>
                       <dt>{t('inspector.effects')}</dt>
                       <dd className="flex flex-wrap gap-1">{view.agent.effects.length ? view.agent.effects.map((effect) => <span key={effect} className="badge mono">{effect}</span>) : t('common.none')}</dd>
                       <dt>{t('inspector.delegates')}</dt>

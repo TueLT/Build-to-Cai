@@ -48,6 +48,9 @@ from test_effect_routing import (  # noqa: F401  (fixture `api`)
 from test_routine_followup_runner import FakeEmbedder  # pytest thêm integration directory vào import path
 from tests.mcp_support import link_fake_account
 
+# Spec 176: dùng corpus làm nguồn; chạy trên đường kho tri thức legacy.
+pytestmark = pytest.mark.usefixtures("legacy_knowledge")
+
 ADMIN_B = "user-b-admin"
 CORPUS = "tai-lieu-xe"
 FOLDER_ENV = "CAI_TEST_DRIVE_FOLDER_XE"
@@ -161,7 +164,10 @@ class DriveModel:
 def flow(request, api, engine, database_url, monkeypatch, tmp_path, google_fake_server):
     """`request.param` (tùy chọn, `indirect`): tham số của `drive_template` (Spec 039: `agent_scopes`, `write_scope`;
     Spec 047: `default_scopes`; `indexed`)."""
+    from api.corpora import router as corpora_router
+
     client, headers = api
+    client.app.include_router(corpora_router)  # Spec 176: route kho tri thức không gắn vào app, test legacy tự gắn
     fake = google_fake_server.workspace
     fake.data.reset()
     fake.manager.disconnect(ORG_B)

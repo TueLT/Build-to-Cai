@@ -262,14 +262,6 @@ export interface paths {
      */
     patch: operations["update_space"];
   };
-  "/api/v1/admin/spaces/{org_id}/corpora/refresh": {
-    /**
-     * Refresh Space Corpora
-     * @description Nạp lại mọi corpus Drive của space bằng tài khoản Google của org gốc (§8); trả tóm tắt từng corpus (số tài liệu,
-     * lỗi), không trả nội dung. Audit `space.corpora_refreshed` ở cả hai org.
-     */
-    post: operations["refresh_space_corpora"];
-  };
   "/api/v1/admin/spaces/{org_id}/export": {
     /**
      * Export Space Bundle
@@ -1064,21 +1056,6 @@ export interface paths {
      * `Idempotency-Key` theo quy ước mọi mutation nhưng không dùng để dedupe: gọi lại chỉ làm mới chỉ báo.
      */
     post: operations["set_typing"];
-  };
-  "/api/v1/corpora": {
-    /**
-     * List Corpora
-     * @description Corpus của Template hiện hành kèm trạng thái nạp (Drive: `pending`/`ready`, snapshot, lỗi gần nhất).
-     */
-    get: operations["list_corpora"];
-  };
-  "/api/v1/corpora/{corpus_id}/refresh": {
-    /**
-     * Refresh Corpus
-     * @description Nạp lại corpus Drive qua kết nối Google của org thành snapshot mới; run mới thấy bản mới, run cũ giữ bản đã
-     * ghim. Nguồn chưa đọc được → `ok: false` + mã (không đổi trạng thái).
-     */
-    post: operations["refresh_corpus"];
   };
   "/api/v1/feedback": {
     /**
@@ -5097,102 +5074,12 @@ export interface components {
        */
       working?: boolean;
     };
-    /** CorpusErrorView */
-    CorpusErrorView: {
-      /** At */
-      at?: string | null;
-      /** Code */
-      code: string;
-      /** Hint */
-      hint?: string | null;
-      /** Message */
-      message: string;
-    };
-    /** CorpusListView */
-    CorpusListView: {
-      /** Corpora */
-      corpora: components["schemas"]["CorpusView"][];
-      /** Template Version */
-      template_version: number;
-    };
     /** CorpusOptionView */
     CorpusOptionView: {
       /** Corpus Id */
       corpus_id: string;
       /** Description */
       description: string;
-      /**
-       * Strategy
-       * @enum {string}
-       */
-      strategy: "full_context" | "indexed" | "outline";
-    };
-    /**
-     * CorpusRefreshReceipt
-     * @description Kết quả làm mới: `ok: false` = nguồn chưa đọc được (mã + gợi ý), trạng thái corpus giữ nguyên.
-     */
-    CorpusRefreshReceipt: {
-      /** Corpus Id */
-      corpus_id: string;
-      /**
-       * Created
-       * @default false
-       */
-      created?: boolean;
-      /** Documents */
-      documents?: number | null;
-      /** Error Code */
-      error_code?: string | null;
-      /** Hint */
-      hint?: string | null;
-      /** Message */
-      message?: string | null;
-      /** Ok */
-      ok: boolean;
-      /** Snapshot Id */
-      snapshot_id?: string | null;
-    };
-    /**
-     * CorpusSkippedView
-     * @description File trong thư mục không nạp được (`unsupported_file_type`, `too_many_files`, `listing_truncated`).
-     */
-    CorpusSkippedView: {
-      /** File Id */
-      file_id?: string | null;
-      /** Mime Type */
-      mime_type?: string | null;
-      /** Name */
-      name?: string | null;
-      /** Reason */
-      reason: string;
-    };
-    /** CorpusView */
-    CorpusView: {
-      /** Connector */
-      connector: string;
-      /** Corpus Id */
-      corpus_id: string;
-      /** Description */
-      description: string;
-      /** Documents */
-      documents?: number | null;
-      last_error?: components["schemas"]["CorpusErrorView"] | null;
-      /** Refreshable */
-      refreshable: boolean;
-      /** Refreshed At */
-      refreshed_at?: string | null;
-      /**
-       * Skipped
-       * @default []
-       */
-      skipped?: components["schemas"]["CorpusSkippedView"][];
-      /** Snapshot Id */
-      snapshot_id?: string | null;
-      /**
-       * Status
-       * @enum {string}
-       */
-      status: "pending" | "ready" | "static" | "legacy";
       /**
        * Strategy
        * @enum {string}
@@ -9362,57 +9249,6 @@ export interface components {
       /** Title */
       title?: string | null;
     };
-    /**
-     * SpaceCorporaReceipt
-     * @description Kết quả làm mới corpus Drive của space (tóm tắt từng corpus, không có nội dung).
-     */
-    SpaceCorporaReceipt: {
-      /** Items */
-      items: components["schemas"]["CorpusRefreshReceipt"][];
-      /** Org Id */
-      org_id: string;
-    };
-    /** SpaceCorpusError */
-    SpaceCorpusError: {
-      /** At */
-      at?: string | null;
-      /**
-       * Code
-       * @description Mã lỗi lần nạp gần nhất (vd `google_reauth_required`)
-       */
-      code: string;
-      /**
-       * Hint
-       * @description Cách sửa cho admin
-       */
-      hint?: string | null;
-    };
-    /**
-     * SpaceCorpusView
-     * @description Trạng thái một corpus Drive của bản dựng hiện hành (Spec 093 §1); không tên file, không nội dung.
-     */
-    SpaceCorpusView: {
-      /**
-       * Attempted
-       * @description Đã thử nạp từ lúc có version hiện hành (false = đang chờ tự nạp)
-       */
-      attempted: boolean;
-      /** Corpus Id */
-      corpus_id: string;
-      /** Description */
-      description: string;
-      /**
-       * Documents
-       * @description Số tài liệu của snapshot hiện hành
-       */
-      documents?: number | null;
-      last_error?: components["schemas"]["SpaceCorpusError"] | null;
-      /**
-       * Status
-       * @enum {string}
-       */
-      status: "ready" | "pending";
-    };
     /** SpaceMemberInput */
     SpaceMemberInput: {
       /**
@@ -9509,11 +9345,6 @@ export interface components {
     };
     /** SpaceView */
     SpaceView: {
-      /**
-       * Corpora
-       * @description Corpus Drive của space (Spec 093 §1)
-       */
-      corpora?: components["schemas"]["SpaceCorpusView"][];
       /**
        * Disabled Agents
        * @description Agent tắt trong space: không ai giữ role giám sát
@@ -13340,59 +13171,6 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["SpaceReceipt"];
-        };
-      };
-      /** @description Unauthorized */
-      401: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Forbidden */
-      403: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Not Found */
-      404: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Conflict */
-      409: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Unprocessable Entity */
-      422: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-    };
-  };
-  /**
-   * Refresh Space Corpora
-   * @description Nạp lại mọi corpus Drive của space bằng tài khoản Google của org gốc (§8); trả tóm tắt từng corpus (số tài liệu,
-   * lỗi), không trả nội dung. Audit `space.corpora_refreshed` ở cả hai org.
-   */
-  refresh_space_corpora: {
-    parameters: {
-      header?: {
-        "X-Dev-User"?: string | null;
-      };
-      path: {
-        org_id: string;
-      };
-    };
-    responses: {
-      /** @description Successful Response */
-      200: {
-        content: {
-          "application/json": components["schemas"]["SpaceCorporaReceipt"];
         };
       };
       /** @description Unauthorized */
@@ -20166,120 +19944,6 @@ export interface operations {
       };
       /** @description Not Implemented */
       501: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-    };
-  };
-  /**
-   * List Corpora
-   * @description Corpus của Template hiện hành kèm trạng thái nạp (Drive: `pending`/`ready`, snapshot, lỗi gần nhất).
-   */
-  list_corpora: {
-    parameters: {
-      header?: {
-        "X-Dev-User"?: string | null;
-      };
-    };
-    responses: {
-      /** @description Successful Response */
-      200: {
-        content: {
-          "application/json": components["schemas"]["CorpusListView"];
-        };
-      };
-      /** @description Unauthorized */
-      401: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Forbidden */
-      403: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Not Found */
-      404: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Conflict */
-      409: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Unprocessable Entity */
-      422: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Service Unavailable */
-      503: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-    };
-  };
-  /**
-   * Refresh Corpus
-   * @description Nạp lại corpus Drive qua kết nối Google của org thành snapshot mới; run mới thấy bản mới, run cũ giữ bản đã
-   * ghim. Nguồn chưa đọc được → `ok: false` + mã (không đổi trạng thái).
-   */
-  refresh_corpus: {
-    parameters: {
-      header?: {
-        "X-Dev-User"?: string | null;
-      };
-      path: {
-        corpus_id: string;
-      };
-    };
-    responses: {
-      /** @description Successful Response */
-      200: {
-        content: {
-          "application/json": components["schemas"]["CorpusRefreshReceipt"];
-        };
-      };
-      /** @description Unauthorized */
-      401: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Forbidden */
-      403: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Not Found */
-      404: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Conflict */
-      409: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Unprocessable Entity */
-      422: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Service Unavailable */
-      503: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };

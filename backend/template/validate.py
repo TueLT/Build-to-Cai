@@ -9,6 +9,7 @@ from collections.abc import Callable, Iterable
 
 from pydantic import ValidationError
 
+from agents.tool_catalog import RETIRED_TOOL_IDS
 from domain.canonical import content_digest
 from domain.payload_schema import schema_issues
 from governance.auth.actions import ACTION_REGISTRY, ResourceType
@@ -237,7 +238,9 @@ def validate_template(
     """`model_providers` (model_ref → provider): có thì kiểm `sandbox_run` chỉ bind cho agent model OpenAI.
     `run_budget_ceilings` (lượt model, token của một run; Spec 036, Spec 170 §13): trần platform cho `budget` của agent;
     None = đọc env (`CAI_AGENT_MAX_*_CEILING`) khi có agent khai `budget`.
-    `sandbox_on`: None = đọc `CAI_SANDBOX_BACKEND` khi có agent bind `sandbox_run` (Spec 024: `off` → từ chối)."""
+    `sandbox_on`: None = đọc `CAI_SANDBOX_BACKEND` khi có agent bind `sandbox_run` (Spec 024: `off` → từ chối).
+    Spec 176: kho tri thức đã tháo, `corpora.yaml` và `corpora` của agent chỉ còn cảnh báo (`template_warnings`);
+    `full_context_max` giữ trong chữ ký cho người gọi cũ, không còn dùng."""
     max_delegation_depth = max_delegation_depth if max_delegation_depth is not None else delegation_max_depth()
     max_debate_rounds = max_debate_rounds if max_debate_rounds is not None else debate_max_rounds()
     skill_max = skill_max if skill_max is not None else skill_max_tokens()
@@ -246,7 +249,6 @@ def validate_template(
     role_ids = {role.role_id for role in template.roles}
     agents = {agent.member_id: agent for agent in template.agents}
     corpus_ids = {corpus.corpus_id for corpus in template.corpora}
-    outline_ids = {corpus.corpus_id for corpus in template.corpora if corpus.strategy == "outline"}
     tool_ids = {tool.tool_id for tool in template.tools}
     effect_types = {effect.effect_type for effect in template.effects}
     skills = {skill.skill_id: skill for skill in template.skills}
@@ -257,7 +259,6 @@ def validate_template(
         [(ROLES_FILE, r.role_id, ("roles", i, "role_id"), "ID") for i, r in enumerate(template.roles)]
         + [(agent_file(a.member_id), a.member_id, ("member_id",), "ID") for a in template.agents]
     )
-    issues += _duplicates((CORPORA_FILE, c.corpus_id, ("corpora", i, "corpus_id"), "corpus_id") for i, c in enumerate(template.corpora))
     issues += _duplicates((TOOLS_FILE, t.tool_id, ("tools", i, "tool_id"), "tool_id") for i, t in enumerate(template.tools))
     issues += _duplicates(
         [(RULES_FILE, r.rule_id, ("interactions", i, "rule_id"), "rule_id") for i, r in enumerate(template.rules.interactions)]
@@ -350,13 +351,6 @@ def validate_template(
                         sandbox_on = sandbox_enabled()
                     except ConfigurationError:
                         sandbox_on = False  # cấu hình sai đã báo trong _sandbox_issues
-        for j, corpus in enumerate(agent.corpora):
-            if corpus not in corpus_ids:
-                issues.append(Issue(file, f"corpora[{j}]", f"corpus '{corpus}' không tồn tại"))
-            elif corpus in outline_ids and "knowledge_read" not in agent.tools:
-                # Spec 053: agent chỉ thấy mục lục; nội dung section đọc qua knowledge_read(section_refs) (Spec 063).
-                issues.append(Issue(file, f"corpora[{j}]", f"corpus outline '{corpus}' cần tool knowledge_read để "
-                                                           "đọc section"))
         for j, effect_type in enumerate(agent.effects):
             if effect_type not in effect_types:
                 issues.append(Issue(file, f"effects[{j}]", f"effect '{effect_type}' không có trong effects.yaml"))
@@ -377,29 +371,6 @@ def validate_template(
         issues.append(Issue(agent_file(cycle[0]), "delegates", f"vòng delegate: {' → '.join(cycle)}"))
     if not cycles:
         issues += _depth_issues(delegate_edges, max_delegation_depth)
-
-    # Corpus: connector, cap full_context/outline (cùng mức tối đa platform, Spec 053 §1), reader.
-    for i, corpus in enumerate(template.corpora):
-        loc = ("corpora", i)
-        issues += _connector_issues(CORPORA_FILE, (*loc, "source"), corpus.source.connector, corpus.source.params, "corpus", template)
-        if corpus.strategy in ("full_context", "outline") and corpus.max_tokens is not None:
-            if corpus.max_tokens > full_context_max:
-                issues.append(Issue(CORPORA_FILE, field_path((*loc, "max_tokens")),
-                                    f"max_tokens {corpus.max_tokens} vượt mức tối đa của platform {full_context_max}"))
-            path = corpus.source.params.get("path")
-            if corpus.source.connector == "fixture_file" and path in template.files:
-                size = estimate_tokens(template.files[path])
-                if size > min(corpus.max_tokens, full_context_max):
-                    issues.append(Issue(CORPORA_FILE, field_path((*loc, "max_tokens")),
-                                        f"nội dung '{path}' ước lượng {size} token, vượt cap {min(corpus.max_tokens, full_context_max)}"))
-        for j, reader in enumerate(corpus.readers):
-            if reader not in role_ids:
-                issues.append(Issue(CORPORA_FILE, field_path((*loc, "readers", j)), f"role '{reader}' không tồn tại"))
-        if corpus.requires_approval and corpus.strategy != "indexed":
-            # full_context nạp nguyên văn đầu run, không qua bước truy xuất để dừng chờ duyệt (v1); outline chưa hỗ trợ
-            # (Spec 053 §1).
-            issues.append(Issue(CORPORA_FILE, field_path((*loc, "requires_approval")),
-                                "requires_approval chỉ hỗ trợ corpus indexed (truy xuất qua knowledge_search)"))
 
     for i, tool in enumerate(template.tools):
         if tool.connector is not None:
@@ -682,8 +653,22 @@ def template_warnings(template: Template) -> list[Issue]:
     - Agent khai `connector_scopes` cho connector mà không tool/effect nào của agent dùng (phạm vi thừa, có thể gõ sai).
     - `default_scopes` (Spec 047) cho connector mà không tool nào của Template dùng.
     - Effect `kind: tool` khai trong `effects.yaml` (cách cũ): tool ghi nay liệt kê thẳng trong `tools` của agent (Spec 091 §2).
+    - Kho tri thức (Spec 176): `corpora.yaml`, `corpora` của agent và tool `knowledge_*` đã ngừng; version cũ còn chúng
+      vẫn nạp được nhưng runtime bỏ qua.
     """
     issues: list[Issue] = []
+    retired = "kho tri thức đã ngừng (Spec 176): runtime bỏ qua; dùng bản đồ tài liệu (skill trỏ thư mục Drive)"
+    if template.corpora:
+        issues.append(Issue(CORPORA_FILE, "corpora", retired))
+    for i, binding in enumerate(template.tools):
+        if binding.tool_id in RETIRED_TOOL_IDS:
+            issues.append(Issue(TOOLS_FILE, field_path(("tools", i, "tool_id")), f"tool '{binding.tool_id}': {retired}"))
+    for agent in template.agents:
+        if agent.corpora:
+            issues.append(Issue(agent_file(agent.member_id), "corpora", retired))
+        for j, tool in enumerate(agent.tools):
+            if tool in RETIRED_TOOL_IDS:
+                issues.append(Issue(agent_file(agent.member_id), f"tools[{j}]", f"tool '{tool}': {retired}"))
     for i, effect in enumerate(template.effects):
         if effect.kind == "tool":
             issues.append(Issue(EFFECTS_FILE, field_path(("effects", i, "kind")),

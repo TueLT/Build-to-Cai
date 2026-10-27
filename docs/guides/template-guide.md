@@ -356,7 +356,11 @@ tools:
 
 Với Google Sheets: `connector: google_sheets`, params `spreadsheet_ref: env:TEN_BIEN`, `dimensions` (tên cột chiều, cách nhau dấu phẩy), `definitions` (file JSON định nghĩa chỉ số trong `fixtures/`), `range` (tùy chọn). Header sheet: `row_id, date, <dimensions...>, metric_id, value`.
 
-**b) Tài liệu — `knowledge_search`, `knowledge_read`:**
+**b) Tài liệu — `knowledge_search`, `knowledge_read` (Legacy):**
+
+> **Legacy ([Spec 176](../specs/176-knowledge-maps-replace-knowledge-bases.md)):** hai tool này đã ngừng; Template version cũ
+> còn bind thì validator cảnh báo và runtime bỏ qua. Tài liệu trên Drive: dùng bản đồ tài liệu (§4.6, skill
+> `building-knowledge-maps` của Template khởi đầu).
 
 ```yaml
   - tool_id: knowledge_search
@@ -502,7 +506,13 @@ Rồi gắn cho agent cần đọc văn bản: `tools: [files_read]` (có thể 
 
 **Không bao giờ** ghi secret vào Template. Giá trị nhạy cảm dùng `env:TEN_BIEN`.
 
-### 4.5. `corpora.yaml` — tài liệu
+### 4.5. `corpora.yaml` — tài liệu (Legacy)
+
+> **Legacy ([Spec 176](../specs/176-knowledge-maps-replace-knowledge-bases.md)):** kho tri thức đã tháo. Template version cũ
+> còn `corpora.yaml` và field `corpora` của agent vẫn nạp được (validator chỉ cảnh báo) nhưng run không nạp corpus, không có
+> màn Kho tài liệu và nút Làm mới. Template mới không khai `corpora.yaml`: viết **bản đồ tài liệu**, một skill
+> `skills/ban-do-<chủ-đề>/` có bảng `Thư mục hoặc tệp | Link | Chứa gì | Khi nào đọc`; agent đọc thư mục bằng `drive_list` /
+> `drive_read` lúc cần. Phần dưới giữ để đọc Template cũ.
 
 ```yaml
 corpora:
@@ -868,15 +878,15 @@ rooms:
 
 | Muốn làm | Cấu hình |
 | --- | --- |
-| **Hỏi đáp trên vài tài liệu nhỏ** | 1 agent + 1 corpus `full_context`; role người dùng có `agent.execute` và nằm trong `readers` |
-| **Hỏi đáp trên kho tài liệu lớn** | Corpus `indexed` + tool `knowledge_search` gắn cho agent; evidence rule `hypothesis` → `knowledge_search` (kết quả knowledge mọi chiến lược tính cho cả `knowledge_search` và `knowledge_read`) |
+| **Hỏi đáp trên tài liệu Drive** | 1 agent + skill bản đồ tài liệu (`ban-do-<chủ-đề>`, Spec 176) + tool `drive_list`, `drive_read`, `drive_export_text`, `drive_search`; `connector_scopes` bao các thư mục trong bản đồ |
+| **Hỏi đáp trên kho tài liệu lớn** | Nhiều bản đồ tài liệu, mỗi chủ đề một skill; bảng Nguồn lớn chuyển sang `references/nguon.md` (Spec 176 §2) |
 | **Báo cáo số liệu** | Tool `metrics_query` (file hoặc Google Sheets); evidence rule `metric` → `metrics_query` status `ok` |
 | **Nhiều chuyên môn cùng lúc** | 1 agent điều phối có `delegates: [a, b]`; mỗi agent con một chuyên môn; requester có `agent.execute` trên cả điều phối lẫn con |
 | **Agent giao việc cho người** | `effects.yaml` + `effects: [...]` trên agent + grant `task.create` cho requester; hoặc `interactions` nếu agent giao thẳng cho role |
 | **Tra hệ thống ngoài / Google Drive, Sheets** | Admin bật connector ở trang Kết nối, gắn tool cho agent; agent chỉ cho đúng nhóm người được chạy |
 | **Chạy tự động hằng ngày** | `triggers.yaml` |
 | **Nhóm làm việc chung của nhiều người với các agent** | `rooms.yaml`: role thành viên, agent của phòng, lead; quyền vẫn theo từng người gửi |
-| **Tài liệu nhạy cảm** | Corpus riêng, `readers` hẹp, `requires_approval: true` |
+| **Tài liệu nhạy cảm** | Để quyền trên Google Drive quyết định: kết nối Cá nhân đọc bằng tài khoản người hỏi (Spec 175); bản đồ chỉ ghi tên thư mục, không chép nội dung |
 | **Quy trình lặp lại có bước cố định** | Skill trong `skills/` |
 | **Cân nhắc nhiều phương án, các bên phản biện nhau** | Agent moderator có `delegates` + `interaction: {mode: debate, participants, max_rounds}`; mỗi participant bind nguồn của phía mình (§4.3a) |
 
@@ -924,7 +934,7 @@ Local chỉ dùng người demo tổng hợp.
 - [ ] Role người dùng có `agent.execute` trên agent họ chat **và** các agent được delegate tới.
 - [ ] `responsibilities` của agent và `description` của corpus/tool viết rõ "làm gì, khi nào dùng".
 - [ ] Số liệu đi qua tool, không qua corpus; có evidence rule cho số liệu.
-- [ ] Corpus `full_context` có `max_tokens`; corpus `indexed` có agent gắn `knowledge_search`, corpus `outline` có agent gắn `knowledge_read`.
+- [ ] Không khai `corpora.yaml` hay tool `knowledge_*` (Spec 176); tài liệu Drive đi qua bản đồ tài liệu có `required_tools` Drive.
 - [ ] Tên tool/effect/skill theo quy ước Spec 063 (§4.4): tiếng Anh, `<namespace>_<verb>`, effect tool = tool id, skill dạng gerund.
 - [ ] Không có secret, người thật, dữ liệu công ty thật; giá trị nhạy cảm dùng `env:`.
 - [ ] Agent có tool đọc dữ liệu nhạy cảm chỉ cấp `agent.execute` cho đúng nhóm người được xem dữ liệu đó.
@@ -956,7 +966,7 @@ Lỗi có dạng `<file>: <trường>: <thông báo>`; validator báo **tất c�
 | `interaction.max_rounds` phải từ 1 tới `CAI_DEBATE_MAX_ROUNDS` | Giảm số vòng (trần mặc định 5) |
 | `planning: khối planning đã bỏ (Spec 062)` | Xóa khối `planning`; bind tool `plan_update` + skill có `required_tools: [plan_update]` (§4.3b) |
 | tool `retrieve_evidence` đổi tên thành … (Spec 063), và tên built-in cũ khác | Đổi sang tên mới trong `tools.yaml`, `tools:` của agent, `required_tools` của skill và `rules.yaml` (Spec 063) |
-| corpus outline cần tool `knowledge_read` | Khai `knowledge_read` trong `tools.yaml` và gắn cho agent có corpus `outline` |
+| cảnh báo `kho tri thức đã ngừng (Spec 176)` | Không chặn lưu; xóa `corpora.yaml`, field `corpora` của agent và tool `knowledge_*`, thay bằng bản đồ tài liệu (§4.5) |
 | `budget.max_model_steps` / `budget.max_tokens` vượt trần `CAI_RUN_MAX_MODEL_STEPS` / `CAI_RUN_MAX_TOKENS` | Hạ giá trị; budget của agent chỉ hạ được trần |
 | `budget` cần ít nhất một trong max_model_steps, max_tokens | Khai ít nhất một field hoặc bỏ khối `budget` |
 | giá trị giống secret | Chuyển sang `env:TEN_BIEN` |

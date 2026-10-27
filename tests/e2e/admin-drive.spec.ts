@@ -1,12 +1,14 @@
 import { expect, test, type Page } from '@playwright/test';
-import { approveFromConversation, openConnections, startConversation } from './support/workspace';
+import { approveFromConversation, newConversation, openConnections, startConversation } from './support/workspace';
 
 /**
  * Spec 163 (north star ON-7, AP-4): trợ lý quản trị của tổ chức mới dùng Google Drive của tổ chức. Tạo org bằng Google giả
  * (như hành trình J1) → nhờ trợ lý đọc tài liệu trên Drive công ty khi tài khoản Google của org chưa kết nối → thẻ "Kết
  * nối" dưới câu trả lời → đăng nhập ở cửa sổ con (màn đồng ý giả của server Google chế độ fake) → "Làm tiếp" → trợ lý đọc
  * được. Nhờ lưu bản tóm tắt lên Drive → thẻ duyệt tạo file → duyệt → tool chạy. Trang Kết nối: connector đã bật vẫn "Thêm
- * tool" (tool đã bật hiện "đã bật"). Model scripted: tests/e2e/model-scripts/admin-drive.json.
+ * tool" (tool đã bật hiện "đã bật"). Spec 176: nhờ dựng bản đồ tài liệu từ hai thư mục Drive → trợ lý liệt kê từng thư
+ * mục → thẻ duyệt sửa Template (skill `ban-do-xe-dien` mới, gắn cho trợ lý) → duyệt → hỏi bằng `/ban-do-xe-dien`: trợ lý đọc
+ * thư mục trong bản đồ và dẫn nguồn. Model scripted: tests/e2e/model-scripts/admin-drive.json.
  */
 const RUN = Date.now().toString(36);
 const EMAIL = `drive-${RUN}@example.test`;
@@ -48,7 +50,7 @@ async function toolSteps(page: Page, toolId: string): Promise<{ status: string; 
   }, { conversationId, toolId });
 }
 
-test('trợ lý quản trị đọc và lưu Drive của tổ chức: thẻ Kết nối, Làm tiếp, thẻ duyệt tạo file, Thêm tool', {
+test('trợ lý quản trị đọc và lưu Drive của tổ chức: thẻ Kết nối, Làm tiếp, thẻ duyệt tạo file, Thêm tool, bản đồ tài liệu', {
   tag: ['@goal:H2', '@ns:ON-7', '@ns:AP-4'],
 }, async ({ page }) => {
   await signUp(page);
@@ -131,4 +133,36 @@ test('trợ lý quản trị đọc và lưu Drive của tổ chức: thẻ Kế
   await google.getByRole('button', { name: `Xem chi tiết ${ORG_DRIVE}` }).click();
   await expect(details).toContainText('sheets_read');
   await page.screenshot({ path: test.info().outputPath('06-tools-added.png'), fullPage: true });
+  await page.keyboard.press('Escape');
+  await expect(details).toBeHidden();
+
+  // 5. Spec 176: bản đồ tài liệu. Hai lời gọi drive_list (mỗi thư mục một lần) rồi một thẻ duyệt sửa Template.
+  await startConversation(page, 'Dựng bản đồ tài liệu xe điện từ thư mục 00_chung và ha_tang_sac cho trợ lý (ADMIN-MAP-E2E).',
+    'admin-assistant');
+  const map = await approveFromConversation(page);
+  const update = map.getByRole('region', { name: 'Thay đổi Template' });
+  await expect(update.getByText('skills/ban-do-xe-dien/SKILL.md', { exact: true })).toBeVisible();
+  await expect(update.getByText('agents/admin-assistant.yaml', { exact: true })).toBeVisible();
+  await expect(update.getByLabel('skills/ban-do-xe-dien/SKILL.md')).toContainText('| ha_tang_sac | https://drive.google.com/drive/folders/fake-folder-gsm-ha-tang-sac |');
+  await expect(update.getByLabel('agents/admin-assistant.yaml')).toContainText('+- ban-do-xe-dien');
+  expect(await toolSteps(page, 'drive_list')).toMatchObject([[{ status: 'ok' }, { status: 'ok' }]]);
+  await page.screenshot({ path: test.info().outputPath('07-map-approval.png'), fullPage: true });
+  await map.getByRole('radio', { name: /^Duyệt/ }).check();
+  await map.getByRole('button', { name: 'Duyệt và cho chạy' }).click();
+  await expect(map.getByText('Đã chuyển việc', { exact: true })).toBeVisible();
+  await map.getByRole('button', { name: 'Đóng' }).first().click();
+  await expect(page.getByRole('article', { name: `Tin nhắn từ ${ASSISTANT}` })
+    .filter({ hasText: 'Đã gắn bản đồ tài liệu xe điện cho Admin assistant' })).toBeVisible();
+
+  // Dùng bản đồ: menu "/" có skill mới; trợ lý liệt kê thư mục trạm sạc, đọc quy định và dẫn nguồn.
+  await newConversation(page, 'admin-assistant');
+  await composer.fill('/');
+  await page.getByRole('listbox', { name: 'Skill của agent' }).getByRole('option', { name: /\/ban-do-xe-dien/ }).click();
+  await composer.pressSequentially('Trạm sạc có quy định gì? (ADMIN-MAP-USE-E2E)');
+  await composer.press('Enter');
+  const mapped = page.getByRole('article', { name: `Tin nhắn từ ${ASSISTANT}` })
+    .filter({ hasText: 'Theo bản đồ ban-do-xe-dien: quy định trạm sạc nằm ở thư mục ha_tang_sac' });
+  await expect(mapped).toBeVisible();
+  expect(await toolSteps(page, 'drive_read')).toMatchObject([[{ status: 'ok' }]]);
+  await page.screenshot({ path: test.info().outputPath('08-map-used.png'), fullPage: true });
 });

@@ -1,5 +1,6 @@
 # SPEC 163 — Trợ lý quản trị dùng Google Drive của tổ chức
 
+- **Sửa bởi [Spec 176](176-knowledge-maps-replace-knowledge-bases.md):** phần "kho tri thức từ thư mục Drive" thay bằng bản đồ tài liệu (skill `building-knowledge-maps` của Template khởi đầu); trợ lý không còn đề xuất `corpora.yaml`.
 - Trạng thái: **Approved** 22/10/2026, quyết định dưới sự chấp thuận chung của owner ngày 21/10/2026 cho vòng 1 của kế
   hoạch production (`/mnt/project-files/plans/streams/README.md`, quy tắc 1: Q&A của rule 6 được miễn; mọi quyết định ghi ở
   mục [Quyết định](#quyết-định)).

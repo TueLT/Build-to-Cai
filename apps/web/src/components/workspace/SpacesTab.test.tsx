@@ -118,54 +118,12 @@ describe('SpacesTab', () => {
     expect(await screen.findByText('Lớp A')).toBeInTheDocument();
   });
 
-  it('làm mới corpus của space: báo corpus nào chưa nạp được', async () => {
-    const api = stubFetch((url, init) => (url.includes('/corpora/refresh') ? jsonResponse({
-      org_id: SPACE.org_id, items: [
-        { corpus_id: 'tai-lieu', ok: true, created: true, documents: 4 },
-        { corpus_id: 'quy-che', ok: false, created: false, error_code: 'account_not_connected' },
-      ],
-    }) : handler(url, init)));
+  it('Spec 176: không còn cột Tài liệu và nút Làm mới corpus', async () => {
+    stubFetch(handler);
     renderWithToaster(<SpacesTab devUser={ADMIN} />);
     const row = (await screen.findByText('Lớp A')).closest('tr') as HTMLElement;
-    fireEvent.click(within(row).getByRole('button', { name: 'Làm mới corpus' }));
-    expect(await screen.findByText('1/2 corpus của Lớp A chưa nạp được: account_not_connected.')).toBeInTheDocument();
-    const [refresh] = api.callsTo('/api/v1/admin/spaces/org-sample-lop-a/corpora/refresh');
-    expect(refresh.method).toBe('POST');
-  });
-
-  it('Spec 093: ô Tài liệu hiện số corpus sẵn sàng, đang nạp, hoặc số chưa nạp kèm gợi ý; làm mới xong thì đọc lại', async () => {
-    const corpus = (id: string, extra: object) => ({ corpus_id: id, description: id, documents: null, last_error: null, attempted: true, ...extra });
-    const ready = (id: string) => corpus(id, { status: 'ready', documents: 2 });
-    const failed = (id: string, at: string, code: string) => corpus(id, { status: 'pending', last_error: { code, hint: 'Gợi ý của server', at } });
-    const items = [
-      { ...SPACE, corpora: [ready('a'), ready('b'), ready('c'), ready('d'),
-        failed('e', '2026-10-20T01:00:00Z', 'empty'), failed('f', '2026-10-20T02:00:00Z', 'google_reauth_required'),
-        failed('g', '2026-10-20T00:00:00Z', 'not_found')] },
-      { ...SPACE, org_id: 'org-sample-lop-b', name: 'Lớp B', corpora: [ready('a')] },
-      { ...SPACE, org_id: 'org-sample-lop-c', name: 'Lớp C', corpora: [corpus('a', { status: 'pending', attempted: false })] },
-      { ...SPACE, org_id: 'org-sample-lop-d', name: 'Lớp D', corpora: [] },
-    ];
-    const api = stubFetch((url, init) => {
-      if (url.includes('/corpora/refresh')) return jsonResponse({ org_id: SPACE.org_id, items: [{ corpus_id: 'e', ok: true, created: true, documents: 1 }] });
-      if (url.includes('/api/v1/admin/spaces') && (init?.method ?? 'GET') === 'GET') return jsonResponse({ ...VIEW, items });
-      return handler(url, init);
-    });
-    renderWithToaster(<SpacesTab devUser={ADMIN} />);
-    expect(await screen.findByRole('columnheader', { name: 'Tài liệu' })).toBeInTheDocument();
-    const rowOf = (name: string) => screen.getByText(name).closest('tr') as HTMLElement;
-    const a = await screen.findByLabelText('Tài liệu của Lớp A: 4/7 corpus sẵn sàng');
-    expect(a).toHaveTextContent('4/7 sẵn sàng · 3 chưa nạp');
-    // Lỗi gần nhất quyết định gợi ý, theo câu của FE cho mã đã biết.
-    expect(a).toHaveTextContent('Kết nối Google của tổ chức hết hạn: kết nối lại ở trang Kết nối, tài liệu tự nạp sau đó.');
-    expect(within(rowOf('Lớp B')).getByText('1/1 sẵn sàng')).toBeInTheDocument();
-    expect(within(rowOf('Lớp C')).getByText('Đang nạp…')).toBeInTheDocument();
-    expect(within(rowOf('Lớp D')).getByText('—')).toBeInTheDocument();
-
-    const before = api.callsTo('/api/v1/admin/spaces').filter((call) => !call.method || call.method === 'GET').length;
-    fireEvent.click(within(rowOf('Lớp A')).getByRole('button', { name: 'Làm mới corpus' }));
-    await screen.findByText('Đã làm mới 1/1 corpus của Lớp A.');
-    await waitFor(() => expect(api.callsTo('/api/v1/admin/spaces')
-      .filter((call) => !call.method || call.method === 'GET').length).toBeGreaterThan(before));
+    expect(screen.queryByRole('columnheader', { name: 'Tài liệu' })).not.toBeInTheDocument();
+    expect(within(row).queryByRole('button', { name: 'Làm mới corpus' })).not.toBeInTheDocument();
   });
 
   it('Spec 161: nhập space → Template mới vào danh sách → form Mở space điền sẵn tên, slot và người có trong tổ chức', async () => {

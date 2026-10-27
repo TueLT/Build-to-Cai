@@ -9,13 +9,16 @@ Agent member của Template được ánh xạ sang `AgentConfig` để graph/sn
 | position            | role (role chuyên môn, không cấp quyền) |
 | responsibilities    | description                          |
 | delegates           | delegate_agent_ids                   |
-| tools / corpora     | tool_ids / corpus_ids                |
+| tools               | tool_ids (bỏ tool kho tri thức, Spec 176) |
 | skills              | skill_ids                            |
 | reports_to (agent)  | reports_to_agent_id                  |
 | interaction         | interaction (Spec 019, tranh luận)   |
 
 Mọi agent chạy cùng một graph (Spec 015), không còn vai coordinator/specialist. Người giám sát
 (con người) nằm ở `member_profiles`, không nằm trong AgentConfig.
+
+Kho tri thức đã tháo (Spec 176): `corpora` của agent và binding `knowledge_*` của Template version cũ vẫn nạp được
+nhưng không vào AgentConfig, nên run không có tool kho tri thức và không nạp corpus.
 
 Skill bind cho agent vào `RuntimeSnapshot.skills` (skill_id → văn bản skill đã dựng) lúc tạo
 request, nên run giữ đúng nội dung skill của Template version đã pin. Quy ước chung `AGENTS.md` (Spec 048) pin cùng cách
@@ -28,8 +31,9 @@ from typing import Any
 
 from agents.registry import AgentBudget, AgentConfig, AgentRegistry
 from agents.snapshot import TemplatePin
-from agents.tool_catalog import BUILTIN_TOOL_DEFINITIONS
+from agents.tool_catalog import BUILTIN_TOOL_DEFINITIONS, RETIRED_TOOL_IDS
 from harness.runtime.types import DebateConfig
+from knowledge import legacy
 from template.connectors import DIRECTORY_REF_PREFIX
 from template.model import AgentMember, Template
 
@@ -44,6 +48,8 @@ def tool_views(template: Template) -> list[dict[str, Any]]:
     manifests = {manifest.tool_id: manifest for manifest in template.tool_manifests}
     views = []
     for binding in template.tools:
+        if binding.tool_id in RETIRED_TOOL_IDS and not legacy.WIRED:
+            continue  # Spec 176: không gắn được cho agent nữa
         definition = BUILTIN_TOOL_DEFINITIONS.get(binding.tool_id)
         if definition is not None:
             views.append({"tool_id": binding.tool_id, "description": binding.description or definition.description,
@@ -70,11 +76,11 @@ def agent_config(member: AgentMember, *, revision: int) -> AgentConfig:
         model_ref=member.model_ref,
         delegate_agent_ids=member.delegates,
         instructions=member.instructions,
-        tool_ids=member.tools,
+        tool_ids=member.tools if legacy.WIRED else tuple(tool for tool in member.tools if tool not in RETIRED_TOOL_IDS),
         skill_ids=member.skills,
         config_revision=revision,
         reports_to_agent_id=member.reports_to,
-        corpus_ids=member.corpora,
+        corpus_ids=member.corpora if legacy.WIRED else (),
         **({"disabled": True} if member.disabled else {}),
         **({"interaction": DebateConfig(participants=member.interaction.participants,
                                         max_rounds=member.interaction.max_rounds, stop=member.interaction.stop,

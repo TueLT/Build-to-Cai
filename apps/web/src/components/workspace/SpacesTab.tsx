@@ -5,11 +5,9 @@ import {
   getSpaces,
   openSpace,
   putSpaceMembers,
-  refreshSpaceCorpora,
   updateSpace,
   type ApiError,
   type BundleSpacePrefill,
-  type SpaceCorpusView,
   type SpaceMemberInput,
   type SpaceTemplateOption,
   type SpaceView,
@@ -22,7 +20,7 @@ import { ApiErrorBanner } from '../common/ApiStateBanner';
 import { Dropdown, type DropdownOption } from '../common/Dropdown';
 import { LoadingRegion, SkeletonTable } from '../common/Loading';
 import { Modal } from '../common/Modal';
-import { toastApiError, toastSuccess, toastWarning } from '../common/Toaster';
+import { toastApiError, toastSuccess } from '../common/Toaster';
 import { SpaceExportDialog, TemplateImportDialog } from './BundleDialogs';
 import { useTemplateVersionUpdates } from './templateVersionSync';
 
@@ -43,34 +41,6 @@ type Translate = ReturnType<typeof useTranslation>['t'];
 export function corpusHint(t: Translate, code: string | null | undefined, fallback?: string | null): string | null {
   const text = code ? t(`admin.corpusHints.${code}`, { defaultValue: '' }) : '';
   return text || fallback || null;
-}
-
-/** Ô "Tài liệu" (Spec 093 §1): số corpus Drive sẵn sàng, "Đang nạp…" khi chưa thử, hoặc số chưa nạp kèm gợi ý sửa. */
-function DocumentsCell({ space }: { space: SpaceView }) {
-  const { t } = useTranslation();
-  const corpora: SpaceCorpusView[] = space.corpora ?? [];
-  if (corpora.length === 0) return <span className="text-[var(--muted-foreground)]">—</span>;
-  const pending = corpora.filter((item) => item.status !== 'ready');
-  const ready = corpora.length - pending.length;
-  const label = t('admin.spaces.docsLabel', { name: space.name, ready, total: corpora.length });
-  if (pending.length === 0) {
-    return <span className="text-[var(--green)]" aria-label={label}>{t('admin.spaces.docsReady', { ready, total: corpora.length })}</span>;
-  }
-  if (pending.every((item) => !item.attempted)) {
-    return <span className="text-[var(--muted-foreground)]" aria-label={label}>{t('admin.spaces.docsLoading')}</span>;
-  }
-  // Lỗi gần nhất (theo lần thử) quyết định gợi ý.
-  const latest = pending.filter((item) => item.last_error)
-    .sort((a, b) => String(b.last_error?.at ?? '').localeCompare(String(a.last_error?.at ?? '')))[0]?.last_error;
-  const hint = corpusHint(t, latest?.code, latest?.hint);
-  return (
-    <div aria-label={label} className="min-w-44 max-w-64">
-      <div className="whitespace-nowrap text-[var(--amber)]">
-        {t('admin.spaces.docsReady', { ready, total: corpora.length })} · {t('admin.spaces.docsPending', { count: pending.length })}
-      </div>
-      {hint && <div className="whitespace-normal text-xs text-[var(--muted-foreground)]">{hint}</div>}
-    </div>
-  );
 }
 
 /**
@@ -120,25 +90,6 @@ export function SpacesTab({ devUser, openFor }: {
     }
   };
 
-  const refreshCorpora = async (space: SpaceView) => {
-    setBusy(space.org_id);
-    try {
-      const { items } = await refreshSpaceCorpora(space.org_id, { devUser });
-      const failed = items.filter((item) => !item.ok);
-      if (items.length === 0) toastSuccess(t('admin.spaces.corporaNone'));
-      else if (failed.length === 0) toastSuccess(t('admin.spaces.corporaRefreshed', { ok: items.length, total: items.length, name: space.name }));
-      else toastWarning(t('admin.spaces.corporaFailed', {
-        failed: failed.length, total: items.length, name: space.name,
-        codes: [...new Set(failed.map((item) => item.error_code ?? 'error'))].join(', '),
-      }));
-      data.reload();
-    } catch (cause) {
-      toastApiError(cause);
-    } finally {
-      setBusy(null);
-    }
-  };
-
   if (data.error?.kind === 'forbidden') {
     // Thiếu `space.manage`, hoặc đang ở trong một space (space không mở space): ghi rõ thay cho băng lỗi đỏ.
     const nested = data.error.message.includes('space_requires_root_org');
@@ -149,7 +100,7 @@ export function SpacesTab({ devUser, openFor }: {
     );
   }
   if (data.error) return <ApiErrorBanner error={data.error} onRetry={data.reload} />;
-  if (!data.data) return <LoadingRegion loading label={t('admin.loading')} skeleton={<SkeletonTable columns={7} />} />;
+  if (!data.data) return <LoadingRegion loading label={t('admin.loading')} skeleton={<SkeletonTable columns={6} />} />;
   const view = data.data;
   const templateName = (id: string) => view.templates.find((item) => item.template_id === id)?.name ?? id;
   return (
@@ -168,7 +119,7 @@ export function SpacesTab({ devUser, openFor }: {
           <table className="w-full text-sm">
             <thead>
               <tr>
-                {['name', 'template', 'members', 'documents', 'activity', 'status', 'actions'].map((key) => (
+                {['name', 'template', 'members', 'activity', 'status', 'actions'].map((key) => (
                   <th key={key} className={TH}>{t(`admin.spaces.columns.${key}`)}</th>
                 ))}
               </tr>
@@ -201,9 +152,6 @@ export function SpacesTab({ devUser, openFor }: {
                       <div className="text-xs text-[var(--amber)]">{t('admin.spaces.disabledAgents', { count: space.disabled_agents.length })}</div>
                     )}
                   </td>
-                  <td className={`${TD} text-xs`}>
-                    <DocumentsCell space={space} />
-                  </td>
                   <td className={`${TD} whitespace-nowrap text-xs text-[var(--muted-foreground)]`}>
                     <div>{t('admin.spaces.counts', { requests: space.request_count, runs: space.run_count })}</div>
                     <div>{space.last_activity_at ? formatDateTime(space.last_activity_at) : t('admin.spaces.noActivity')}</div>
@@ -213,15 +161,13 @@ export function SpacesTab({ devUser, openFor }: {
                       {t(`admin.spaces.status.${space.status}`)}
                     </span>
                   </td>
-                  {/* Bốn nút xuống hai hàng thay vì một hàng dài: cột Người không bị ép còn một chữ mỗi dòng ở 1280 px. */}
+                  {/* Ba nút xuống hai hàng thay vì một hàng dài: cột Người không bị ép còn một chữ mỗi dòng ở 1280 px. */}
                   <td className={TD}>
                     <div className="flex min-w-[8rem] max-w-[13rem] flex-wrap gap-x-1 whitespace-nowrap">
                       <button type="button" className="btn ghost !px-2 !py-1 text-xs" disabled={busy === space.org_id}
                         onClick={() => setForm({ kind: 'members', space })}>{t('admin.spaces.editMembers')}</button>
                       <button type="button" className="btn ghost !px-2 !py-1 text-xs" disabled={busy === space.org_id}
                         onClick={() => setExporting(space)}>{t('admin.bundles.export')}</button>
-                      <button type="button" className="btn ghost !px-2 !py-1 text-xs" disabled={busy === space.org_id || space.status !== 'active'}
-                        onClick={() => void refreshCorpora(space)}>{t('admin.spaces.refreshCorpora')}</button>
                       <button type="button" className="btn ghost !px-2 !py-1 text-xs" disabled={busy === space.org_id}
                         onClick={() => void patch(space, {
                           status: space.status === 'active' ? 'disabled' : 'active',

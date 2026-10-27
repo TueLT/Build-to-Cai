@@ -92,10 +92,11 @@ def load_template_registry(engine: Engine, org_id: str, *, models_file: Path) ->
         active = set(conn.execute(select(principals.c.principal_id).where(
             principals.c.org_id == org_id, principals.c.kind == "agent", principals.c.status == "active")).scalars())
         revisions = agent_revisions(conn, org_id)
-    # Spec 032 §1: request mới ghim snapshot hiện hành của corpus Drive (nội dung không đổi giữa run).
+    from knowledge import legacy
     from knowledge.drive_corpus import CorpusSnapshotStore
 
-    pins = CorpusSnapshotStore(engine).current_pins(template)
+    # Spec 032 §1: request mới ghim snapshot hiện hành của corpus Drive; Spec 176: kho tri thức đã tháo, không ghim.
+    pins = CorpusSnapshotStore(engine).current_pins(template) if legacy.WIRED else {}
     return TemplateAgentRegistry(template, pin, models_file, revisions=revisions, active_agent_ids=active,
                                  corpus_pins=pins)
 
