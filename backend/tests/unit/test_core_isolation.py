@@ -49,6 +49,8 @@ ALLOWED: set[tuple[str, str]] = {
     ("observability/langsmith_export.py", "GSM"),
     # Trace view admin: hằng `MAX_LANGSMITH_RUNS`, `LANGSMITH_*_CACHE…` chứa chuỗi "GSM", cùng lý do như trên.
     ("task_services/admin.py", "GSM"),
+    # Registry biến môi trường (Spec 177) liệt kê `LANGSMITH_*`, cùng lý do như trên.
+    ("env_registry.py", "GSM"),
 }
 
 

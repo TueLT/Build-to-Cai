@@ -2415,10 +2415,10 @@ class PlatformServices:
         thấy đúng tool sẽ được gọi (không URL, không credential). None với effect khác.
 
         Spec 057 §5: effect mời người (`attendee_field`) có thêm `meeting` — người được mời theo tên (email → người
-        trong org, `null` khi email không thuộc ai), múi giờ hiển thị của org, có tạo link Meet không."""
+        trong org, `null` khi email không thuộc ai), múi giờ hiển thị của tổ chức (Spec 177), có tạo link Meet không."""
         from harness.runtime.effects import attendee_emails
         from persistence.google_identities import invitees
-        from runtime_config import ConfigurationError, meeting_settings
+        from runtime_config import org_timezone
         from template.effects import pinned_effect, tool_of
 
         with self._engine.connect() as conn:
@@ -2436,12 +2436,8 @@ class PlatformServices:
                 "input_schema": manifest.input_schema}
         if definition.attendee_field:
             fields = (payload or {}).get("fields") or {}
-            try:
-                timezone = meeting_settings().timezone
-            except ConfigurationError:
-                timezone = None
             view["meeting"] = {
-                "timezone": timezone,
+                "timezone": org_timezone(template.org_id),
                 "add_meet_link": fields.get("add_meet_link") is not False,
                 "invitees": [{"email": email, "principal_id": known[email].principal_id if email in known else None,
                               "display_name": known[email].display_name if email in known else None}

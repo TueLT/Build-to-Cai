@@ -1559,6 +1559,21 @@ export interface paths {
      */
     get: operations["list_model_settings_revisions"];
   };
+  "/api/v1/settings/organization": {
+    /**
+     * Get Org Settings
+     * @description Múi giờ, giờ làm việc, ngày làm việc và hạn duyệt của tổ chức (giá trị hiệu lực, mặc định, trường đang theo mặc
+     * định); cùng quyền với thiết lập duyệt của tổ chức, từ space → 403.
+     */
+    get: operations["get_org_settings"];
+    /**
+     * Update Org Settings
+     * @description Trường không gửi = giữ, `null` = về mặc định; lệch `expected_version` → 409; giá trị sai → 422
+     * `invalid_org_setting`. Header `Idempotency-Key` theo quy ước mọi mutation; gửi lại cùng giá trị sau khi đã lưu → 409
+     * (version đã tăng). Audit `org_settings.updated`. Đề xuất ghi sau đó dùng hạn duyệt mới.
+     */
+    put: operations["update_org_settings"];
+  };
   "/api/v1/settings/provider-keys": {
     /**
      * List Provider Keys
@@ -1741,7 +1756,8 @@ export interface components {
      * @description Mục người gọi dùng được, cho giao diện ẩn/hiện (Spec 140 PR 8b); route vẫn tự kiểm quyền. Mỗi cờ = route tương ứng
      * không trả 403: `admin` (`/admin/overview`; cũng là `/admin/roles`, `/settings/usage`), `tickets` (`/tickets`: tạo hoặc
      * xử lý), `model_settings` (`/settings/model`), `provider_keys` (`/settings/provider-keys`), `connectors_admin`
-     * (`/connectors`), `data_export` (`/org/exports`), `computer_policy` (`/computer/policy`).
+     * (`/connectors`), `data_export` (`/org/exports`), `computer_policy` (`/computer/policy`), `org_settings`
+     * (`/settings/organization`).
      */
     AccessView: {
       /** Admin */
@@ -1754,6 +1770,8 @@ export interface components {
       data_export: boolean;
       /** Model Settings */
       model_settings: boolean;
+      /** Org Settings */
+      org_settings: boolean;
       /** Provider Keys */
       provider_keys: boolean;
       /** Tickets */
@@ -7443,6 +7461,42 @@ export interface components {
       /** Parent Org Id */
       parent_org_id?: string | null;
     };
+    /** OrgSettingsDefaultsView */
+    OrgSettingsDefaultsView: {
+      /** Approval Ttl Hours */
+      approval_ttl_hours: number;
+      /** Timezone */
+      timezone: string;
+      /** Workday End */
+      workday_end: string;
+      /** Workday Start */
+      workday_start: string;
+      /** Workdays */
+      workdays: number[];
+    };
+    /**
+     * OrgSettingsView
+     * @description Giá trị hiệu lực của tổ chức (org gốc): múi giờ IANA, giờ làm việc `HH:MM`, ngày làm việc ISO (1 = thứ Hai),
+     * hạn duyệt (giờ). `defaults`: mặc định trong code; `using_defaults`: trường chưa đặt (đang theo mặc định); `version`
+     * 0 = chưa đặt gì.
+     */
+    OrgSettingsView: {
+      /** Approval Ttl Hours */
+      approval_ttl_hours: number;
+      defaults: components["schemas"]["OrgSettingsDefaultsView"];
+      /** Timezone */
+      timezone: string;
+      /** Using Defaults */
+      using_defaults: ("timezone" | "workday_start" | "workday_end" | "workdays" | "approval_ttl_hours")[];
+      /** Version */
+      version: number;
+      /** Workday End */
+      workday_end: string;
+      /** Workday Start */
+      workday_start: string;
+      /** Workdays */
+      workdays: number[];
+    };
     /** OrgTemplateCard */
     OrgTemplateCard: {
       counts: components["schemas"]["LibraryCounts"];
@@ -10687,6 +10741,25 @@ export interface components {
     UpdateMutedAgentsCommand: {
       /** Agent Ids */
       agent_ids: string[];
+    };
+    /**
+     * UpdateOrgSettingsCommand
+     * @description PUT: trường không gửi = giữ, gửi `null` = về mặc định; lệch `expected_version` → 409; giá trị sai → 422
+     * `invalid_org_setting` (message bắt đầu bằng tên trường).
+     */
+    UpdateOrgSettingsCommand: {
+      /** Approval Ttl Hours */
+      approval_ttl_hours?: number | null;
+      /** Expected Version */
+      expected_version: number;
+      /** Timezone */
+      timezone?: string | null;
+      /** Workday End */
+      workday_end?: string | null;
+      /** Workday Start */
+      workday_start?: string | null;
+      /** Workdays */
+      workdays?: number[] | null;
     };
     /**
      * UpdateRoleCommand
@@ -24101,6 +24174,125 @@ export interface operations {
       422: {
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Org Settings
+   * @description Múi giờ, giờ làm việc, ngày làm việc và hạn duyệt của tổ chức (giá trị hiệu lực, mặc định, trường đang theo mặc
+   * định); cùng quyền với thiết lập duyệt của tổ chức, từ space → 403.
+   */
+  get_org_settings: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["OrgSettingsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Update Org Settings
+   * @description Trường không gửi = giữ, `null` = về mặc định; lệch `expected_version` → 409; giá trị sai → 422
+   * `invalid_org_setting`. Header `Idempotency-Key` theo quy ước mọi mutation; gửi lại cùng giá trị sau khi đã lưu → 409
+   * (version đã tăng). Audit `org_settings.updated`. Đề xuất ghi sau đó dùng hạn duyệt mới.
+   */
+  update_org_settings: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateOrgSettingsCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["OrgSettingsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
         };
       };
       /** @description Not Implemented */

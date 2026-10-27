@@ -10,9 +10,9 @@ Mỗi lần gọi (run của requester, scope của run):
    `user_preferences.calendar_freebusy_shared`, mặc định bật) **và** đã kết nối Google cá nhân (mục danh mục `user_oauth`
    khai ở binding: `calendar_connector`). Server Google lấy khối bận bằng token của **chính** từng subject
    (`POST /admin/calendar/freebusy`).
-4. Trả tối đa 5 khung trống chung (không chồng nhau, sớm nhất trước, lưới 30 phút) trong giờ làm việc của org
-   (`runtime_config.meeting_settings`: múi giờ, giờ làm việc, ngày làm việc — mặc định Asia/Ho_Chi_Minh 09:30–17:30, thứ
-   Hai–thứ Sáu), không trước thời điểm hiện tại; kèm danh sách người được mời `{principal_id, display_name, email,
+4. Trả tối đa 5 khung trống chung (không chồng nhau, sớm nhất trước, lưới 30 phút) trong giờ làm việc của tổ chức của
+   run (`runtime_config.meeting_settings`, Cài đặt › Tổ chức, Spec 177: múi giờ, giờ làm việc, ngày làm việc — mặc định
+   Asia/Ho_Chi_Minh 09:30–17:30, thứ Hai–thứ Sáu), không trước thời điểm hiện tại; kèm danh sách người được mời `{principal_id, display_name, email,
    availability_known}`. **Không** trả khối bận của ai (tránh lộ lịch từng người qua model).
 5. Audit `calendar.freebusy_checked` (requester, số subject; không có thời gian bận).
 
@@ -160,7 +160,7 @@ class MeetingTimePort:
     """`MeetingPort` của graph; một instance dùng chung các run. `template` = Template version run đã pin (binding
     `calendar_find_free_slots` khai mục danh mục `calendar_connector`)."""
 
-    def __init__(self, engine, guard, template: Template, *, settings: Callable[[], MeetingSettings] = meeting_settings,
+    def __init__(self, engine, guard, template: Template, *, settings: Callable[[str], MeetingSettings] = meeting_settings,
                  now: Callable[[], datetime] | None = None,
                  directory: Callable[[], Any] = load_directory) -> None:
         self._engine = engine
@@ -194,7 +194,7 @@ class MeetingTimePort:
         if run is None or not self._guard.permits(scope_ref, "source.read", "source", TOOL_ID):
             return result("denied")
         try:
-            settings = self._settings()
+            settings = self._settings(run.org_id)
         except ConfigurationError as exc:
             return failed("config_error", str(exc))
         now = self._now()

@@ -28,6 +28,7 @@ from typing import Any
 from openai import OpenAI
 from sqlalchemy import select
 from governance.auth.actions import Action, ResourceType
+from env_registry import warn_removed
 from governance.crypto import envelope_from_env
 from persistence import connector_consents as consents
 from persistence.orgs import root_org
@@ -135,6 +136,7 @@ from persistence.auto_approvals import PgAutoApprover, requester_texts
 from persistence.audit import PgToolCallAudit
 from persistence.blobs import BlobGarbageCollector, default_blob_store
 from persistence.org_deletion import retry_connector_forgets, run_next_purge
+from persistence.org_settings import install as install_org_settings
 from persistence.org_export import expire_exports, run_next_export
 from persistence.checkpoint import postgres_checkpointer
 from persistence.conversation_files import PgRunAttachments
@@ -306,11 +308,13 @@ def _required(name: str) -> str:
 class RunnerSettings:
     # Chỉ cấp catalog model `models.json` (và pin embedding); agent/policy/nguồn lấy từ Template.
     config_dir: Path
+    # Spec 177: `from_env` không đọc org (worker phục vụ mọi org); test dựng tay để giới hạn worker vào một org.
     org_id: str | None
     poll_seconds: float
     model_timeout_seconds: float
     max_output_tokens: int
-    approval_ttl: timedelta
+    # None = hạn duyệt theo thiết lập của tổ chức của run (Spec 177 §3); test truyền hạn cố định.
+    approval_ttl: timedelta | None
     outbox_batch_size: int
     # Spec 009 §6: dispatch song song (CAI_DISPATCH_MAX_CONCURRENCY) và loop budget B4
     # (CAI_RUN_MAX_MODEL_STEPS: số lượt model/tool tối đa mỗi run).
@@ -374,11 +378,11 @@ class RunnerSettings:
         debate_max_rounds()  # Spec 019 (D3): trần số vòng tranh luận sai/thiếu thì dừng khởi động
         return cls(
             config_dir=Path(os.environ.get("CAI_CONFIG_DIR", REPO_ROOT / "configs")),
-            org_id=os.environ.get("CAI_ORG_ID") or None,
+            org_id=None,
             poll_seconds=poll_seconds,
             model_timeout_seconds=positive_number("CAI_MODEL_TIMEOUT_SECONDS"),
             max_output_tokens=positive_number("CAI_MODEL_MAX_OUTPUT_TOKENS", integer=True),
-            approval_ttl=timedelta(hours=positive_number("CAI_APPROVAL_TTL_HOURS")),
+            approval_ttl=None,
             outbox_batch_size=positive_number("CAI_OUTBOX_DISPATCH_BATCH", integer=True),
             dispatch_max_concurrency=dispatch_concurrency_from_env(),
             max_model_steps=max_model_steps,
@@ -1021,6 +1025,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
     # Policy sinh từ Template version hiện hành; org chưa có Template fail closed (Spec 009 §9).
     policies = policy_repository(engine)
     services = PlatformServices(engine, policies=policies)
+    # Spec 177 §3: múi giờ, giờ làm việc và hạn duyệt theo tổ chức của run.
+    install_org_settings(engine)
     guard = CurrentToolAccess(services)
     if settings.model_provider == "scripted":
         # Model giả lập của E2E: kiểm lại môi trường ở đây vì build_worker có thể được gọi trực tiếp.
@@ -1431,6 +1437,8 @@ def run_stage(name: str, step: Callable[[], Any], default: Any = None) -> Any:
 def main() -> None:
     # Spec 103 §1: log chữ như cũ ở local, JSON (trace_id, che secret) khi CAI_LOG_FORMAT=json.
     configure_logging("worker")
+    # Spec 177: biến đã bỏ còn đặt thì chỉ cảnh báo (giá trị bị bỏ qua).
+    warn_removed()
     settings = RunnerSettings.from_env()
     # Spec 112 §7: giới hạn request theo tenant (routine đến hạn đếm theo nó) sai thì worker cũng không chạy.
     org_requests_per_hour()
@@ -1487,7 +1495,7 @@ def main() -> None:
     tracer = tracer_from_env(engine)
     with postgres_checkpointer(database_url()) as checkpointer:
         worker = build_worker(engine, checkpointer, settings, tracer=tracer)
-        logger.info("worker sẵn sàng (org=%s, poll=%ss)", settings.org_id or "tất cả", settings.poll_seconds)
+        logger.info("worker sẵn sàng (poll=%ss)", settings.poll_seconds)
 
         def summary_loop() -> None:
             # Spec 055 §7: tóm tắt hội thoại nền chạy riêng một thread để lời gọi model tóm tắt không chặn vòng claim

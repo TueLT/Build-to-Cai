@@ -24,9 +24,6 @@ from pathlib import Path
 import pytest
 
 os.environ.setdefault("CAI_ENV", "test")
-# Template GSM trong repo cần trần tổng skill 16000 như deployment chạy nó (.env.example); default code giữ 12000.
-# Đặt ở đây để mọi test nạp GSM chạy được mà không cần .env (CI, `npm run test:api`); test kiểm trần tự setenv.
-os.environ.setdefault("CAI_TEMPLATE_AGENT_SKILLS_MAX_TOKENS", "16000")
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "tools" / "mcp_fixture"))
@@ -118,3 +115,16 @@ def legacy_knowledge(monkeypatch):
     from knowledge import legacy
 
     monkeypatch.setattr(legacy, "WIRED", True)
+
+
+@pytest.fixture
+def org_settings(monkeypatch):
+    """Spec 177 §3: thiết lập của tổ chức cho test không có DB. Điền dict trả về (`timezone`, `workday_start`,
+    `workday_end`, `workdays`, `approval_ttl_hours`); mọi org, kể cả lời gọi không biết org, đọc cùng giá trị."""
+    import runtime_config
+    from persistence import tenancy
+
+    values: dict = {}
+    monkeypatch.setattr(runtime_config, "_org_settings_reader", lambda org_id: values)
+    monkeypatch.setattr(tenancy, "current_org", lambda: "org-unit")
+    return values

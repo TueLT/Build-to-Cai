@@ -1024,6 +1024,15 @@ export const listModelSettingsRevisions = (options: CallOptions) =>
 export const updateModelSettings = (body: UpdateModelSettingsCommand, options: CallOptions) =>
   request<ModelSettingsView>('/settings/model', { ...options, method: 'PUT', body });
 
+// --- Thiết lập của tổ chức (Spec 177 §3): múi giờ, giờ làm việc, hạn duyệt; admin ở org gốc, 403 = ẩn mục "Tổ chức" ---
+export type OrgSettingsView = Schemas['OrgSettingsView'];
+export type UpdateOrgSettingsCommand = Schemas['UpdateOrgSettingsCommand'];
+export type OrgSettingField = Schemas['OrgSettingsView']['using_defaults'][number];
+export const getOrgSettings = (options: CallOptions) => request<OrgSettingsView>('/settings/organization', options);
+/** Trường không gửi = giữ, `null` = về mặc định; lệch `expected_version` → 409. */
+export const updateOrgSettings = (body: UpdateOrgSettingsCommand, options: CallOptions) =>
+  request<OrgSettingsView>('/settings/organization', { ...options, method: 'PUT', body });
+
 // --- Khóa API riêng của org (BYOK, Spec 121): connector.manage ở org gốc; 403 = ẩn mục "Nhà cung cấp model" ---
 export type ProviderKeysView = Schemas['ProviderKeysView'];
 export type ProviderKeyView = Schemas['ProviderKeyView'];

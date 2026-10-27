@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { THEME_PREFERENCES, setThemePreference, useThemePreference } from '../../lib/theme';
-import { browserTimeZone, clockTime, timeZoneOffsetLabel } from '../../lib/locale';
+import { browserTimeZone, clockTime, knownTimeZones, timeZoneOffsetLabel } from '../../lib/locale';
 import { changeLanguage } from '../../i18n';
 import { useApprovalMode } from '../../api/useApprovalMode';
 import { sectionClass, sectionHeadingClass } from '../workspace/AgentFormParts';
@@ -52,17 +52,6 @@ function LanguageSettings() {
       </div>
     </section>
   );
-}
-
-/** Múi giờ IANA trình duyệt biết; trình duyệt cũ không có `supportedValuesOf` thì vài múi giờ hay dùng. */
-function knownTimeZones(): string[] {
-  const intl = Intl as typeof Intl & { supportedValuesOf?: (key: 'timeZone') => string[] };
-  try {
-    const zones = intl.supportedValuesOf?.('timeZone');
-    if (zones?.length) return zones;
-  } catch { /* trình duyệt cũ */ }
-  return ['Asia/Ho_Chi_Minh', 'Asia/Bangkok', 'Asia/Singapore', 'Asia/Tokyo', 'Australia/Sydney', 'Europe/London',
-    'Europe/Paris', 'America/New_York', 'America/Los_Angeles', 'UTC'];
 }
 
 /** Múi giờ của tài khoản (Spec 140 §8c, ST-3): lưu ở server (`timezone`), "Theo trình duyệt" = bỏ múi giờ riêng. Ngày giờ

@@ -414,8 +414,8 @@ khởi động. `server.env` của MCP server Google **không đổi**. Khởi �
 Sau khi cập nhật code, **khởi động lại MCP server Google** (`npm run mcp:google`, cần bản 1.6.0) — bản cũ bỏ qua
 `expected_email` nên không chặn được tài khoản khác.
 
-Tùy chọn (giờ làm việc khi tìm giờ họp, mặc định Asia/Ho_Chi_Minh 09:30–17:30 thứ Hai–thứ Sáu):
-`CAI_MEETING_TIMEZONE`, `CAI_MEETING_WORKDAY_START`, `CAI_MEETING_WORKDAY_END`, `CAI_MEETING_WORKDAYS`.
+Giờ làm việc khi tìm giờ họp (mặc định Asia/Ho_Chi_Minh 09:30–17:30 thứ Hai–thứ Sáu) do admin đặt trong app ở
+Cài đặt › Tổ chức (Spec 177), không đặt ở env.
 
 ### 11.3 Trong cAI
 

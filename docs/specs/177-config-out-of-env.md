@@ -1,6 +1,7 @@
 # SPEC 177 — Đưa cấu hình ra khỏi .env: env chỉ giữ những gì khác nhau giữa các deployment
 
-- Trạng thái: **Draft** — owner (Project Lead) đã chốt hướng trong thread "Grill me to spec changes"; chờ owner review PR.
+- Trạng thái: **Draft, đã cài trên nhánh của PR** — owner (Project Lead) đã chốt hướng trong thread "Grill me to spec
+  changes" và bảo bắt đầu cài; chờ owner review PR và full suite trên laptop.
 - Issue/PR: PR spec của thread "Grill me to spec changes" (cùng Spec 174–176, 178).
 - Owner và nhóm phối hợp: BE (`backend/runtime_config.py`, worker, thiết lập org) + FE (Cài đặt › Tổ chức, hằng số web) +
   hạ tầng (`.railway/`, `infra/terraform/`, `docker-compose.container-local.yml`) + test (`tools/e2e/`).
@@ -198,6 +199,30 @@ khởi động.
 ## Việc của owner
 
 Không có (owner tự cấu hình deployment sau khi kiểm app chạy tốt ở máy, như đã chốt).
+
+## Ghi chú khi cài
+
+Chỗ bản cài khác hoặc chi tiết hơn thiết kế ở trên:
+
+- Quét tên biến (§2 test 1) bỏ qua `backend/scripts/db_bootstrap.py` (task tạo vai trò DB, env riêng), `backend/computer/sessiond.py`,
+  `backend/computer/helper.py` và tên `CAI_SESSIOND_*` mà `computer/backends/ecs.py` ghi cho task desktop. Mẫu tên phải kết
+  thúc bằng chữ hoặc số, nên tiền tố như `CAI_DB_` không bị tính là tên biến.
+- `EnvVar` có thêm `required` (cột "Bắt buộc" của tài liệu; chỉ `CAI_DATABASE_URL`, `CAI_ENV`, `OPENAI_API_KEY`) và `group`
+  (nhóm theo chủ đề trong tài liệu). Registry có 247 tên: 234 tên code backend đọc, cộng 13 biến mà Docker Compose, `npm run
+  dev:all` hoặc tham chiếu `env:` của danh mục connector và Template đọc.
+- Năm biến `CAI_STREAM_*` (không chỉ `CAI_STREAM_POLL_SECONDS`) đều đang bắt buộc; cả năm lấy mặc định bằng giá trị mẫu cũ
+  (15 / 1 / 900 / 86400 / 200).
+- `REMOVED` có thêm sáu `VITE_CAI_POLL_*`/`VITE_CAI_STREAM_*` (thành hằng số của web). Không liệt kê `GSM_DRIVE_*`: core
+  không được chứa tên kịch bản (`test_core_isolation.py`) và code core chưa từng đọc các biến đó.
+- Thiết lập của tổ chức đọc qua nguồn mà API (`api/deps.py`) và worker (`build_worker`) gắn lúc dựng service
+  (`persistence/org_settings.install`), cache 30 giây mỗi process; lưu thiết lập xóa cache của process đó, process khác thấy
+  giá trị mới sau tối đa 30 giây. Không có nguồn (unit test, lệnh quản trị) hoặc đọc lỗi → mặc định trong code.
+- Quyền: kiểm org gốc trước (gọi từ space → 403 `org_settings_root_only`, như khóa API riêng), rồi quyền như thiết lập duyệt
+  của tổ chức. Mục "Tổ chức" không hiện ở space.
+- `CAI_ANSWER_STREAMING` mặc định chỉ bật ở local: E2E (`tools/e2e/start-backend.mjs`) và kiểm tải (`tools/load/run.py`) đặt
+  `true` tường minh như trước (trước đó lấy từ `.env.example`).
+- `MCP_SERVICEDESK_URL` (loại `test`) rời `.env.example`: `npm run template:seed-fixtures` cần thêm nó vào `.env`
+  (`docs/development.md`).
 
 ## Hạn chế
 

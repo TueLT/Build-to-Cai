@@ -366,7 +366,7 @@ PLATFORM_MESSAGES: dict[str, str] = {
     "run.graph_version_retired": (
         "Run này chạy trên phiên bản graph đã ngừng dùng nên không tiếp tục được. Hãy gửi lại yêu cầu."
     ),
-    # Proposal quá CAI_APPROVAL_TTL_HOURS: worker đóng run đang chờ, không áp dụng effect/bước.
+    # Proposal quá hạn duyệt (Cài đặt › Tổ chức, Spec 177): worker đóng run đang chờ, không áp dụng effect/bước.
     "approval.expired": (
         "Đề xuất chờ duyệt đã hết hạn nên yêu cầu đã dừng; effect/bước chưa được thực hiện. "
         "Bạn có thể gửi lại yêu cầu nếu vẫn cần."

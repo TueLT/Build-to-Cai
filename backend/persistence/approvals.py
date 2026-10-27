@@ -19,6 +19,7 @@ from persistence.schema import decisions, notifications, proposals, runs
 from persistence.notifications import next_notification_sequence
 from persistence.audit import append_audit
 from persistence.outbox import append_event
+from runtime_config import approval_ttl
 
 _STATUS_AFTER = {
     "approve": ProposalStatus.APPROVED,
@@ -279,14 +280,15 @@ class PgProposalRecorder:
     """ProposalRecorder của orchestrator: ghi proposal harness vào bảng proposals.
 
     Approver là initiator của run (approval về human trực tiếp giao việc, policy 18/09).
-    approval_ttl là cấu hình bắt buộc, chưa có giá trị mặc định (T08).
+    Hạn duyệt (Spec 177 §3): `approval_ttl` None = theo thiết lập của tổ chức của run lúc ghi đề xuất
+    (`runtime_config.approval_ttl`); đề xuất đã ghi giữ hạn cũ. Test truyền hạn cố định.
     """
 
     def __init__(
         self,
         store: PgApprovalStore,
         *,
-        approval_ttl: timedelta,
+        approval_ttl: timedelta | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         preview: Callable[[Any, dict[str, Any]], dict[str, Any] | None] | None = None,
     ) -> None:
@@ -324,7 +326,7 @@ class PgProposalRecorder:
             content_digest=proposal_content_digest(
                 action=proposal["action"], recipient_ref=proposal["recipient_ref"], canonical_payload=payload
             ),
-            expires_at=self._clock() + self._ttl,
+            expires_at=self._clock() + (self._ttl if self._ttl is not None else approval_ttl(run.org_id)),
             recipient_candidates=proposal.get("candidates", []),
             preview=preview,
             auto_review=auto_review,

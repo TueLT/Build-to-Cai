@@ -4,6 +4,10 @@
 
 ## T08 đã triển khai
 
+> Thay một phần bởi [Spec 177](../specs/177-config-out-of-env.md): thông số tinh chỉnh (stream, poll, timeout, trần
+> output, batch) là mặc định trong code (`backend/env_registry.py`); hạn duyệt ở Cài đặt › Tổ chức; `VITE_CAI_POLL_*` là
+> hằng số của web. Environment chỉ giữ biến của deployment (`docs/deployment/environment.md`).
+
 Environment là nguồn cấu hình vận hành; `.env.example` là mẫu công khai. Không sửa `.env`/secret của người dùng trong PR. Đổi environment cần restart API/worker; đổi `VITE_*` cần restart Vite hoặc rebuild FE khi deploy. Không thêm UI Settings.
 
 | Biến | Giá trị mẫu | Consumer |

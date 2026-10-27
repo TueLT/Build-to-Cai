@@ -28,33 +28,37 @@ def query(**fields) -> MeetingQuery:
     return MeetingQuery(**({"attendee_ids": ["u-1"], "duration_minutes": 30} | fields))
 
 
-def test_defaults_from_env_and_validation(monkeypatch):
-    for name in ("CAI_MEETING_TIMEZONE", "CAI_MEETING_WORKDAY_START", "CAI_MEETING_WORKDAY_END", "CAI_MEETING_WORKDAYS"):
-        monkeypatch.delenv(name, raising=False)
+def test_defaults_and_org_settings(org_settings):
+    """Spec 177 §3: giờ họp theo Cài đặt › Tổ chức; chưa đặt → mặc định trong code; env `CAI_MEETING_*` không còn đọc."""
     assert meeting_settings() == SETTINGS
-    monkeypatch.setenv("CAI_MEETING_WORKDAY_START", "18:00")
-    with pytest.raises(ConfigurationError):
-        meeting_settings()
-    monkeypatch.setenv("CAI_MEETING_WORKDAY_START", "9h")
-    with pytest.raises(ConfigurationError):
-        meeting_settings()
-    monkeypatch.delenv("CAI_MEETING_WORKDAY_START")
-    monkeypatch.setenv("CAI_MEETING_TIMEZONE", "Sao/Hoa")
+    org_settings.update(timezone="Asia/Tokyo", workday_start="08:00", workday_end="16:00", workdays=(1, 2, 3, 4))
+    assert meeting_settings("org-x") == MeetingSettings(timezone="Asia/Tokyo", workday_start_minutes=480,
+                                                        workday_end_minutes=960, workdays=frozenset({1, 2, 3, 4}))
+    org_settings.update(workday_start="18:00")
     with pytest.raises(ConfigurationError):
         meeting_settings()
 
 
-def test_org_timezone_default_env_and_invalid(monkeypatch):
-    monkeypatch.delenv("CAI_MEETING_TIMEZONE", raising=False)
+def test_org_timezone_default_and_env_is_ignored(org_settings, monkeypatch):
+    monkeypatch.setenv("CAI_MEETING_TIMEZONE", "Asia/Bangkok")
     assert org_timezone() == "Asia/Ho_Chi_Minh"
-    monkeypatch.setenv("CAI_MEETING_TIMEZONE", " Asia/Tokyo ")
+    org_settings["timezone"] = "Asia/Tokyo"
     assert org_timezone() == "Asia/Tokyo"
-    # Lỗi giờ làm việc của lịch họp không kéo theo múi giờ (giờ hiển thị file không phụ thuộc cấu hình lịch họp).
-    monkeypatch.setenv("CAI_MEETING_WORKDAY_START", "9h")
+    # Giờ làm việc hỏng không kéo theo múi giờ (giờ hiển thị file không phụ thuộc cấu hình lịch họp).
+    org_settings["workday_start"] = "18:00"
     assert org_timezone() == "Asia/Tokyo"
-    monkeypatch.setenv("CAI_MEETING_TIMEZONE", "Sao/Hoa")
-    with pytest.raises(ConfigurationError):
-        org_timezone()
+
+
+def test_no_reader_or_failing_reader_gives_defaults(monkeypatch):
+    import runtime_config
+
+    assert meeting_settings("org-x") == SETTINGS
+
+    def broken(org_id):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(runtime_config, "_org_settings_reader", broken)
+    assert org_timezone("org-x") == "Asia/Ho_Chi_Minh"
 
 
 def test_default_window_is_today_plus_five_working_days():

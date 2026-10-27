@@ -73,7 +73,9 @@ flowchart LR
    Script sinh mật khẩu database, khóa phiên, khóa dữ liệu, khóa kho token và token giữa các service; hỏi những giá trị
    owner phải có (gõ không hiện): `OPENAI_API_KEY`, OAuth client đăng nhập Google, OAuth client connector Google; các khóa
    khác (Anthropic, Meta, TikTok, Google marketing, Brave, Google Picker, khóa web push) Enter để bỏ qua, thêm sau bằng cách chạy lại script. Script chỉ
-   đặt biến còn thiếu và chỉ in tên biến. Danh sách: `.railway/secrets.json`.
+   đặt biến còn thiếu và chỉ in tên biến. Danh sách: `.railway/secrets.json`. Mọi biến của deployment (bắt buộc, tùy chọn,
+   giới hạn ghi đè được): [docs/deployment/environment.md](../environment.md); thông số tinh chỉnh không cần đặt (mặc
+   định trong code), múi giờ và hạn duyệt của tổ chức đặt trong app ở Cài đặt › Tổ chức (Spec 177).
 
    `railway.ts` khai các secret bằng `preserve()` (giữ giá trị đang có). Nếu `railway config apply` ở bước 4 báo lỗi vì
    biến `preserve()` chưa có giá trị, dừng và gửi nguyên thông báo lỗi cho Claude (IaC của Railway còn beta).

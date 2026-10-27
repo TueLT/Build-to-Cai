@@ -40,11 +40,12 @@ from api.spaces import router as spaces_router
 from api.data_rights import router as data_rights_router
 from api.workspace import artifacts_router
 from api.workspace import router as workspace_router
+from env_registry import warn_removed
 from observability.logs import configure_logging, json_logging_enabled
 from observability.otel import instrument_app, setup_tracing
 from runtime_config import (
     allowed_origins, answer_streaming_enabled, apply_tracing_policy, data_dir, deployment_environment,
-    google_signin_fake_url, google_signin_settings, meeting_settings, org_export_retention_days, org_requests_per_hour,
+    google_signin_fake_url, google_signin_settings, org_export_retention_days, org_requests_per_hour,
     provider_retry_settings,
     session_idle_seconds, signin_start_limit, signup_daily_limit, signup_per_ip_limit, support_links, trusted_proxy_hops,
     writes_per_minute,
@@ -114,10 +115,9 @@ def create_app() -> FastAPI:
     answer_streaming_enabled()
     # Spec 051: env retry/lịch chờ/trần TPM của provider model sai thì API cũng không chạy (ADR 007).
     provider_retry_settings()
-    # Spec 057: cấu hình đăng nhập Google (đặt đủ mà sai → từ chối khởi động) và giờ làm việc khi tìm giờ họp.
+    # Spec 057: cấu hình đăng nhập Google (đặt đủ mà sai → từ chối khởi động).
     google_signin_settings()
     google_signin_fake_url()
-    meeting_settings()
     # Spec 098: giới hạn tự đăng ký org mỗi ngày.
     signup_daily_limit()
     # Spec 140 §7: link trang trạng thái và trung tâm trợ giúp.
@@ -137,6 +137,8 @@ def create_app() -> FastAPI:
     if json_logging_enabled():
         configure_logging("api")
     setup_tracing("cai-api")
+    # Spec 177: biến đã bỏ (giờ họp, hạn duyệt → Cài đặt › Tổ chức; CAI_ORG_ID…) còn đặt thì chỉ cảnh báo.
+    warn_removed()
     # Spec 110: ở production vai trò DB của API không được đi qua row-level security.
     if deployment_environment() == "production":
         _require_rls_role()

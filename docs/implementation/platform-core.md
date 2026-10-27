@@ -197,7 +197,6 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 | `CAI_FREE_TIER_MONTHLY_CAP_USD` | 10 | Hạn mức chi tiêu tháng (UTC) mặc định của mỗi org gốc, USD, chỉ tính chi phí model trên khóa của platform (Spec 122 §4). Đặt cho API và worker. Trống = 10; owner đổi hoặc bỏ giới hạn theo từng org bằng `npm run usage:cap` (bảng `org_usage_caps`) |
 | `CAI_MODEL_PROVIDER` | `openai` | `scripted` = model giả lập tất định cho E2E (Spec 011 §5), **chỉ khi `CAI_ENV=test`**; môi trường khác thì worker từ chối khởi động. Không có embedding: corpus `indexed` báo lỗi |
 | `CAI_MODEL_SCRIPT` | — | Bắt buộc khi `scripted`: file JSON hoặc thư mục các file JSON kịch bản (E2E dùng `tests/e2e/model-scripts`); thiếu/sai thì worker từ chối khởi động |
-| `CAI_ORG_ID` | trống = mọi org | Giới hạn worker/scheduler vào một org |
 | `CAI_PEOPLE_FILE` | — | People file khi `template:seed` không có `--people` |
 | `CAI_TEMPLATE_FULL_CONTEXT_MAX_TOKENS` | 50000 | Trần token của corpus `full_context` và `outline` (Spec 053) |
 | `CAI_TEMPLATE_SKILL_MAX_TOKENS` | 2000 (duyệt 25/09/2026) | Trần token (ước lượng) của một skill |
@@ -212,9 +211,9 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 | `CAI_WORKER_LEASE_SECONDS` | 600 (duyệt 25/09/2026; phải lớn hơn nhịp poll) | Lease của một lượt xử lý request (B3); heartbeat gia hạn mỗi 1/3 lease |
 | `CAI_WORKER_MAX_ATTEMPTS` | 3 (duyệt 25/09/2026; trần 10) | Số lượt xử lý liên tiếp tối đa trước dead letter (B5) |
 | `CAI_WORKER_RETRY_BACKOFF_SECONDS` | `30,120,480` (duyệt 25/09/2026) | Backoff trước lượt thử kế tiếp của request (§12); giá trị dương, không giảm, mỗi giá trị ≤ 3600, tối đa 10 phần tử |
-| `CAI_WORKER_POLL_SECONDS`, `CAI_MODEL_TIMEOUT_SECONDS`, `CAI_MODEL_MAX_OUTPUT_TOKENS`, `CAI_APPROVAL_TTL_HOURS`, `CAI_OUTBOX_DISPATCH_BATCH` | theo `.env.example` (T08); trần output 25000 và timeout là thời gian im lặng của stream từ Spec 125 | Worker và API; thiếu thì không khởi động. AWS đặt trong `app_environment` của Terraform, test `test_aws_runtime_settings` kiểm mọi thông số bắt buộc |
-| `CAI_STREAM_*` | theo `.env.example` (T08) | SSE `GET /api/v1/stream` |
-| `CAI_ANSWER_STREAMING` | không đặt: bật ở `CAI_ENV=local`, tắt ở môi trường khác; `.env.example` đặt `true` | Stream chữ câu trả lời cuối của run gốc (Spec 021, §21); `true`/`false`, giá trị khác thì API và worker từ chối khởi động; API và worker phải cùng giá trị |
+| `CAI_WORKER_POLL_SECONDS`, `CAI_MODEL_TIMEOUT_SECONDS`, `CAI_MODEL_MAX_OUTPUT_TOKENS`, `CAI_OUTBOX_DISPATCH_BATCH` | 1 / 120 / 25000 / 100 (mặc định trong `backend/env_registry.py`, Spec 177); trần output 25000 và timeout là thời gian im lặng của stream từ Spec 125 | Worker và API; env chỉ ghi đè để test hoặc xử lý sự cố. Hạn duyệt (trước là `CAI_APPROVAL_TTL_HOURS`) ở Cài đặt › Tổ chức |
+| `CAI_STREAM_*` | 15 / 1 / 900 / 86400 / 200 (mặc định trong `backend/env_registry.py`, Spec 177) | SSE `GET /api/v1/stream` |
+| `CAI_ANSWER_STREAMING` | không đặt: bật ở `CAI_ENV=local`, tắt ở môi trường khác; E2E và kiểm tải đặt `true` | Stream chữ câu trả lời cuối của run gốc (Spec 021, §21); `true`/`false`, giá trị khác thì API và worker từ chối khởi động; API và worker phải cùng giá trị |
 | `CAI_PAGE_DEFAULT_LIMIT`, `CAI_PAGE_MAX_LIMIT` | 50 / 100 | Phân trang |
 | `CAI_TRACING_ENABLED` | `false` | Tracing LangSmith (Spec 038, §31): `false` không gửi gì ra ngoài; `true` chỉ ở `local`/`test`/`demo` và cần `LANGSMITH_API_KEY` (thiếu, hoặc `production` → API/worker từ chối khởi động). Tracing tự động của LangChain luôn bị ép tắt |
 | `LANGSMITH_API_KEY`, `LANGSMITH_ENDPOINT`, `LANGSMITH_PROJECT`, `LANGSMITH_WORKSPACE_ID` | —, `https://api.smith.langchain.com`, `cai-<CAI_ENV>`, rỗng | Exporter LangSmith (§31); endpoint phải https |
@@ -315,7 +314,7 @@ Chọn runtime cho corpus vì mọi kiểm quyền đọc nguồn (`AuthorizedCo
 
 ### Proposal hết hạn
 
-Project Lead chốt 25/09/2026: run chờ duyệt không chờ mãi. Mỗi vòng worker (`Worker.expire_approvals`, bước "expire approvals" của `runner.py`) tìm run `waiting_human`/`approval` mà proposal đúng revision đang chờ còn `pending`, quá `expires_at` (= lúc ghi + `CAI_APPROVAL_TTL_HOURS`) và chưa có decision. Dưới khóa request gốc (bỏ qua nếu một lượt khác đang giữ lease): mọi run chưa kết thúc trong cây của run gốc `failed` với `approval_expired` (effect/bước không được áp dụng; human task do các run đó giao bị hủy như khi run cha dừng), request `failed` cùng `failure_code` (giải phóng slot conversation), occurrence routine `failed`, audit `worker.approval_expired`, notification `request.failed` cho requester (target = conversation, câu `approval.expired` trong catalog). Decision trên proposal hết hạn vẫn 409. Kiểm bằng `test_worker_hardening::test_expired_approval_*`.
+Project Lead chốt 25/09/2026: run chờ duyệt không chờ mãi. Mỗi vòng worker (`Worker.expire_approvals`, bước "expire approvals" của `runner.py`) tìm run `waiting_human`/`approval` mà proposal đúng revision đang chờ còn `pending`, quá `expires_at` (= lúc ghi + hạn duyệt của tổ chức ở Cài đặt › Tổ chức, mặc định 24 giờ, Spec 177) và chưa có decision. Dưới khóa request gốc (bỏ qua nếu một lượt khác đang giữ lease): mọi run chưa kết thúc trong cây của run gốc `failed` với `approval_expired` (effect/bước không được áp dụng; human task do các run đó giao bị hủy như khi run cha dừng), request `failed` cùng `failure_code` (giải phóng slot conversation), occurrence routine `failed`, audit `worker.approval_expired`, notification `request.failed` cho requester (target = conversation, câu `approval.expired` trong catalog). Decision trên proposal hết hạn vẫn 409. Kiểm bằng `test_worker_hardening::test_expired_approval_*`.
 
 ### Backoff giữa các lượt thử
 
@@ -3102,7 +3101,7 @@ phương án A (Spec 057 "Sửa đổi 06/10/2026"):
   "directory:<mục user_oauth>"}`, không connector. Grant `source.read` trên `calendar_find_free_slots` (DERIVATION_VERSION 13).
 - Mỗi lời gọi: `source.read` qua scope của run → người được mời phải là user active của org có email Google (`not_invitable`
   kèm lý do) → subject = requester + người đã bật chia sẻ và đã kết nối (`/admin/oauth/subjects`) → `/admin/calendar/
-  freebusy` → tối đa 5 khung trống chung, lưới 30 phút, trong giờ làm việc (`CAI_MEETING_*`, mặc định Asia/Ho_Chi_Minh
+  freebusy` → tối đa 5 khung trống chung, lưới 30 phút, trong giờ làm việc (Cài đặt › Tổ chức, Spec 177; mặc định Asia/Ho_Chi_Minh
   09:30–17:30, thứ Hai–Sáu), không trước bây giờ. Kết quả JSON (`limitations[0]`): `now`, `slots`, `attendees`
   (`availability_known`), `not_invitable`, `notes`; không có khối bận của ai. Audit `calendar.freebusy_checked`
   (`subjects_<n>`).
@@ -3485,7 +3484,7 @@ Code:
 - Danh sách việc ở sidebar vẫn liệt kê từng việc của chuỗi (mở việc nào cũng hiện cả chuỗi); "hỏi tiếp" trong luồng của
   chuỗi gắn với đoạn mới nhất và history của lượt hỏi tiếp chỉ có đoạn đó (`_follow_up_history` không đổi).
 - Giờ trong `handed_tasks` và mốc file hội thoại theo múi giờ của org (`runtime_config.org_timezone`, env
-  `CAI_MEETING_TIMEZONE`, mặc định Asia/Ho_Chi_Minh — issue #186).
+  múi giờ của tổ chức ở Cài đặt › Tổ chức, mặc định Asia/Ho_Chi_Minh — issue #186, Spec 177).
 
 ## 59. Gộp trang Agent vào trang Thành viên (13/10/2026)
 

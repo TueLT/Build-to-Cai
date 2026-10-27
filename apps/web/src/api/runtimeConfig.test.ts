@@ -1,14 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
-import { positiveInteger } from './runtimeConfig';
+import { runtimeConfig } from './runtimeConfig';
 import { listRequests } from './client';
 
 describe('config và pagination', () => {
-  it('đọc override, từ chối giá trị gây polling loop', () => {
-    expect(positiveInteger('poll', undefined, 3000)).toBe(3000);
-    expect(positiveInteger('poll', '1000', 3000)).toBe(1000);
-    for (const value of ['0', '-1', '', 'NaN', 'Infinity', '1.5']) {
-      expect(() => positiveInteger('poll', value, 3000)).toThrow();
+  it('nhịp reconnect và polling là hằng số hợp lệ (Spec 177 §2)', () => {
+    for (const value of Object.values(runtimeConfig)) {
+      expect(Number.isSafeInteger(value) && value > 0).toBe(true);
     }
+    expect(runtimeConfig.streamReconnectBaseMs).toBeLessThan(runtimeConfig.streamReconnectMaxMs);
   });
 
   it('không mất run nằm ở trang requests sau', async () => {

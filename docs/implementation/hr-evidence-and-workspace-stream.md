@@ -18,7 +18,7 @@ History có message từ nguồn bị thu hồi được thay bằng “Nội du
 - Một fetch stream `/api/v1/stream` cho mỗi identity workspace; header `X-Dev-User`, reconnect gửi `Last-Event-ID`. Đổi identity hủy stream và cursor cũ.
 - `ready`, `reset_required` và event mới chỉ làm invalidation, sau đó đọc GET theo quyền. Không render payload event. GET sau ready khép khoảng trống bootstrap; event trùng bị bỏ qua, snapshot cũ bị bỏ khi đổi conversation hoặc có mutation mới.
 - Chat, task, notification, routine dùng invalidation khi stream hoạt động. HTTP 404/501/503 hoặc hết lượt reconnect chuyển sang polling có banner; 401/403 dừng và đọc lại quyền, không polling để vượt deny. Nút kết nối lại tạo stream mới.
-- Config FE: `VITE_CAI_STREAM_RECONNECT_BASE_MS` (1.000), `VITE_CAI_STREAM_RECONNECT_MAX_MS` (15.000), `VITE_CAI_STREAM_RECONNECT_ATTEMPTS` (5), `VITE_CAI_STREAM_IDLE_TIMEOUT_MS` (45.000). Idle timeout cần lớn hơn heartbeat backend/proxy. Poll fallback giữ config T08 hiện có.
+- Config FE (hằng số trong `apps/web/src/api/runtimeConfig.ts` từ Spec 177): reconnect base 1.000 ms, max 15.000 ms, 5 lần, idle timeout 45.000 ms. Idle timeout cần lớn hơn heartbeat backend/proxy. Poll fallback giữ config T08 hiện có.
 - API cần outbox dispatcher hoạt động để SSE nhận event bền. Bounded polling sau khi quyết định approval vẫn giữ trong ApprovalPanel; không tuyên bố loại bỏ toàn bộ polling.
 
 ## Kiểm chứng

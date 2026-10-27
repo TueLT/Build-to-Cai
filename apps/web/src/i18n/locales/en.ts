@@ -1904,6 +1904,7 @@ export const en: Translations = {
       providers: 'Model providers', computer: 'Agent computers', computerPolicy: 'Agent computer network',
       usage: 'Usage',
       data: 'Data',
+      organization: 'Organization',
     },
     groups: { personal: 'Personal', org: 'Organization' },
     backToList: 'Settings',
@@ -2222,6 +2223,41 @@ export const en: Translations = {
       columns: {
         model: 'Model', calls: 'Calls', input: 'Input tokens', output: 'Output tokens', cost: 'Cost',
         purpose: 'Type', space: 'Space', agent: 'Agent', started: 'Started', status: 'Status',
+      },
+    },
+    // Spec 177 §3: Settings › Organization — the organization's time zone, working hours and approval window.
+    organization: {
+      intro: 'Applies to the whole organization and every space. Fields left empty follow the platform default.',
+      default: 'Default: {{value}}',
+      useDefault: 'Use default',
+      save: 'Save',
+      saving: 'Saving…',
+      saved: 'Organization settings saved.',
+      conflict: 'These settings were just changed somewhere else. The latest version is loaded; check it and save again.',
+      timezone: {
+        title: 'Time zone',
+        intro: 'Agents use this time zone when they look for meeting times and when they write times (files, handed-off tasks). Everyone still picks their own display time zone in Preferences.',
+        label: 'Organization time zone',
+      },
+      workday: {
+        title: 'Working hours',
+        intro: 'Agents only suggest meeting times within these hours and days.',
+        start: 'Start',
+        end: 'End',
+        days: 'Working days',
+      },
+      approval: {
+        title: 'Approval window',
+        intro: 'A proposal still waiting after this long closes on its own and its work stops. Proposals already sent keep their window.',
+        label: 'Hours to wait for approval',
+        hours_one: '{{count}} hour',
+        hours_other: '{{count}} hours',
+      },
+      errors: {
+        clock: 'Enter a time as HH:MM (24-hour).',
+        order: 'The end time must be after the start time.',
+        workdays: 'Pick at least one day.',
+        ttl: 'Enter a whole number of hours from 1 to {{max}}.',
       },
     },
     providers: {

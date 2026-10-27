@@ -19,7 +19,7 @@ import os
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -41,7 +41,7 @@ from persistence.schema import (
     decisions, execution_scopes, idempotency_keys, notifications, principals, proposals, runs,
     template_change_dismissals,
 )
-from runtime_config import positive_number
+from runtime_config import approval_ttl
 from task_services.org_context import acting_in_org
 from task_services.platform import Conflict, Denied, NotFound
 from template.errors import TemplateNotConfigured
@@ -233,11 +233,6 @@ def _digest(payload: Any) -> str:
     return hashlib.sha256(canonical_json(payload).encode()).hexdigest()
 
 
-def _approval_ttl() -> timedelta:
-    # Cùng cấu hình với proposal của harness (T08, bắt buộc, không có giá trị mặc định).
-    return timedelta(hours=positive_number("CAI_APPROVAL_TTL_HOURS"))
-
-
 def _command(spec: OperationSpec, body: dict[str, Any]) -> BaseModel:
     try:
         return spec.command.model_validate(body)
@@ -387,7 +382,7 @@ class TemplateChangeServices:
             conn.execute(insert(proposals).values(
                 proposal_id=proposal_id, revision=1, org_id=org, run_id=run_id, action=TEMPLATE_CHANGE_ACTION,
                 recipient_ref=recipient, approver_ref=approver_ref(org), payload_ref=f"{proposal_id}/r1",
-                payload=payload, content_digest=digest, expires_at=datetime.now(UTC) + _approval_ttl()))
+                payload=payload, content_digest=digest, expires_at=datetime.now(UTC) + approval_ttl(org)))
             response = {"proposal_id": proposal_id, "run_id": run_id, "status": "pending", "title": payload["title"],
                         "approvers": approvers}
             requester_name = conn.execute(select(principals.c.display_name).where(

@@ -40,7 +40,8 @@
 //    Log API/worker ghi vào <thư mục trạng thái>/backend.log (ngoài git); tiến trình con dừng bất thường thì in
 //    phần cuối log ra stderr.
 //
-// Thông số vận hành lấy giá trị khởi điểm từ .env.example (T08), rồi ghi đè phần riêng của E2E.
+// Biến của deployment lấy giá trị khởi điểm từ .env.example, thông số tinh chỉnh theo mặc định trong code (Spec 177),
+// rồi ghi đè phần riêng của E2E.
 import { spawn, spawnSync } from 'node:child_process';
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { createWriteStream, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -112,7 +113,8 @@ const env = {
   CAI_MODEL_SCRIPT: process.env.CAI_E2E_MODEL_SCRIPT ?? resolve(repoRoot, 'tests', 'e2e', 'model-scripts'),
   // People file của Template fixture test (người mẫu E2E đăng nhập; web E2E bật VITE_CAI_TEST_PERSONAS).
   CAI_PEOPLE_FILE: resolve(repoRoot, 'backend', 'tests', 'fixtures', 'people', 'people.yaml'),
-  CAI_ORG_ID: '',
+  // Spec 020: stream chữ câu trả lời (mặc định chỉ bật ở local, Spec 177); journey kiểm `message.delta`.
+  CAI_ANSWER_STREAMING: 'true',
   // Thư viện Template (Spec 162): danh mục test thêm mục `content_team` (không tool MCP, `signup: true`) để thêm vào org.
   CAI_TEMPLATE_CATALOG_DIRS: resolve(repoRoot, 'backend', 'tests', 'fixtures', 'catalog'),
   // Spec 140 §7 (north-star ER-3): trang Trợ giúp hiện link trạng thái khi deployment cấu hình (test chỉ kiểm link).

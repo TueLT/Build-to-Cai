@@ -1,19 +1,13 @@
 """Múi giờ của org trong chỉ dẫn hệ thống của agent: Template/skill không ghi cứng múi giờ, tool cần IANA timezone
-(lịch họp, lịch chạy) lấy từ dòng này (`CAI_MEETING_TIMEZONE`)."""
+(lịch họp, lịch chạy) lấy từ dòng này (Cài đặt › Tổ chức, Spec 177 §3)."""
 
 from harness.runtime.openai_model import timezone_line
 
 
-def test_timezone_line_follows_org_config(monkeypatch):
-    monkeypatch.setenv("CAI_MEETING_TIMEZONE", "Asia/Bangkok")
-    assert timezone_line().startswith("Múi giờ của org: Asia/Bangkok ")
-    monkeypatch.delenv("CAI_MEETING_TIMEZONE")
+def test_timezone_line_follows_org_settings(org_settings):
     assert "Asia/Ho_Chi_Minh" in timezone_line()
-
-
-def test_invalid_timezone_is_left_out(monkeypatch):
-    monkeypatch.setenv("CAI_MEETING_TIMEZONE", "Not/AZone")
-    assert timezone_line() == ""
+    org_settings["timezone"] = "Asia/Bangkok"
+    assert timezone_line().startswith("Múi giờ của org: Asia/Bangkok ")
 
 
 def test_requester_timezone_goes_in_the_request_message_only_when_chosen():

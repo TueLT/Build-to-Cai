@@ -66,8 +66,7 @@ def test_worker_settings_require_cai_env(monkeypatch):
     from harness.coordination.runner import RunnerSettings
 
     for name, value in {"CAI_WORKER_POLL_SECONDS": "1", "CAI_MODEL_TIMEOUT_SECONDS": "1",
-                        "CAI_MODEL_MAX_OUTPUT_TOKENS": "1", "CAI_APPROVAL_TTL_HOURS": "1",
-                        "CAI_OUTBOX_DISPATCH_BATCH": "1"}.items():
+                        "CAI_MODEL_MAX_OUTPUT_TOKENS": "1", "CAI_OUTBOX_DISPATCH_BATCH": "1"}.items():
         monkeypatch.setenv(name, value)
     monkeypatch.delenv("CAI_ENV", raising=False)
     with pytest.raises(ConfigurationError, match="CAI_ENV"):
@@ -98,7 +97,7 @@ def test_contract_export_does_not_need_environment(monkeypatch):
 
 
 WORKER_ENV = {"CAI_WORKER_POLL_SECONDS": "1", "CAI_MODEL_TIMEOUT_SECONDS": "1", "CAI_MODEL_MAX_OUTPUT_TOKENS": "1",
-              "CAI_APPROVAL_TTL_HOURS": "1", "CAI_OUTBOX_DISPATCH_BATCH": "1", "CAI_ENV": "test"}
+              "CAI_OUTBOX_DISPATCH_BATCH": "1", "CAI_ENV": "test"}
 
 
 class _FakeServices:

@@ -1911,6 +1911,7 @@ export const vi = {
       profile: 'Hồ sơ', preferences: 'Tùy chọn', notifications: 'Thông báo', connectors: 'Kết nối', approval: 'Chế độ duyệt',
       appearance: 'Giao diện chat', sessions: 'Phiên đăng nhập', model: 'Model', providers: 'Nhà cung cấp model',
       computer: 'Máy tính của agent', computerPolicy: 'Mạng máy tính agent', usage: 'Sử dụng', data: 'Dữ liệu',
+      organization: 'Tổ chức',
     },
     // Spec 140 §4: hai nhóm mục của Cài đặt.
     groups: { personal: 'Cá nhân', org: 'Tổ chức' },
@@ -2233,6 +2234,41 @@ export const vi = {
       columns: {
         model: 'Model', calls: 'Lời gọi', input: 'Token vào', output: 'Token ra', cost: 'Chi phí',
         purpose: 'Loại', space: 'Space', agent: 'Agent', started: 'Bắt đầu', status: 'Trạng thái',
+      },
+    },
+    // Spec 177 §3: Cài đặt › Tổ chức — múi giờ, giờ làm việc, hạn duyệt của tổ chức (thay biến môi trường).
+    organization: {
+      intro: 'Áp dụng cho cả tổ chức và mọi space. Trường để trống theo mặc định của nền tảng.',
+      default: 'Mặc định: {{value}}',
+      useDefault: 'Về mặc định',
+      save: 'Lưu',
+      saving: 'Đang lưu…',
+      saved: 'Đã lưu thiết lập của tổ chức.',
+      conflict: 'Thiết lập vừa được sửa ở nơi khác. Đã tải lại bản mới nhất, kiểm tra rồi lưu lại.',
+      timezone: {
+        title: 'Múi giờ',
+        intro: 'Agent dùng múi giờ này khi tìm giờ họp và khi ghi giờ (file, việc đã giao). Mỗi người vẫn chọn múi giờ hiển thị riêng ở Tùy chọn.',
+        label: 'Múi giờ của tổ chức',
+      },
+      workday: {
+        title: 'Giờ làm việc',
+        intro: 'Agent chỉ đề xuất giờ họp trong khung giờ và những ngày này.',
+        start: 'Bắt đầu',
+        end: 'Kết thúc',
+        days: 'Ngày làm việc',
+      },
+      approval: {
+        title: 'Hạn duyệt',
+        intro: 'Đề xuất chờ duyệt quá hạn này thì tự đóng, việc liên quan dừng. Đề xuất đã gửi giữ hạn cũ.',
+        label: 'Số giờ chờ duyệt',
+        hours_one: '{{count}} giờ',
+        hours_other: '{{count}} giờ',
+      },
+      errors: {
+        clock: 'Nhập giờ dạng HH:MM (24 giờ).',
+        order: 'Giờ kết thúc phải sau giờ bắt đầu.',
+        workdays: 'Chọn ít nhất một ngày.',
+        ttl: 'Nhập số giờ nguyên từ 1 đến {{max}}.',
       },
     },
     providers: {

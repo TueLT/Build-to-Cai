@@ -200,7 +200,8 @@ def stack_env(database_url: str, scripts: Path) -> dict[str, str]:
         "CAI_MODEL_PROVIDER": "scripted",
         "CAI_MODEL_SCRIPT": str(scripts),
         "CAI_PEOPLE_FILE": str(OUT_DIR / "people.yaml"),
-        "CAI_ORG_ID": "",
+        # Spec 177: mặc định chỉ bật ở local; kiểm tải đo cả frame delta như trước.
+        "CAI_ANSWER_STREAMING": "true",
         "CAI_MCP_DIRECTORY_FILE": "",
         "PYTHONUNBUFFERED": "1",
         "PYTHONIOENCODING": "utf-8",

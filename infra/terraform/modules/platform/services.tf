@@ -26,9 +26,8 @@ locals {
     CAI_APP_BASE_URL            = local.base_url
   }
 
-  # Biến của api, worker và task admin. Spec 125 §1: CAI_WORKER_POLL_SECONDS … CAI_OUTBOX_DISPATCH_BATCH bắt buộc (code
-  # không có mặc định; thiếu thì process không khởi động). Timeout model là thời gian im lặng tối đa của stream; trần
-  # output (tính cả token suy nghĩ) là mặc định và trần của org (Spec 033).
+  # Biến của api, worker và task admin. Chỉ biến của deployment (Spec 177 §2, docs/deployment/environment.md): thông số
+  # tinh chỉnh (poll, timeout model, trần output…) là mặc định trong code; hạn duyệt ở Cài đặt › Tổ chức.
   app_environment = merge(local.common_environment, {
     CAI_SECRETS_SOURCE              = "aws-secretsmanager"
     CAI_SECRETS_IDS                 = aws_secretsmanager_secret.app.arn
@@ -39,11 +38,6 @@ locals {
     CAI_EMAIL_SES_CONFIGURATION_SET = local.email_on ? module.email[0].configuration_set_name : ""
     CAI_DATA_KEY_PROVIDER           = "kms"
     CAI_KMS_KEY_ID                  = aws_kms_key.envelope.arn
-    CAI_WORKER_POLL_SECONDS         = "1"
-    CAI_MODEL_TIMEOUT_SECONDS       = "120"
-    CAI_MODEL_MAX_OUTPUT_TOKENS     = "25000"
-    CAI_APPROVAL_TTL_HOURS          = "24"
-    CAI_OUTBOX_DISPATCH_BATCH       = "100"
   }, local.computer_environment, local.code_sandbox_environment, var.app_environment)
 
   # Spec 170 §3, §11: máy tính của agent khi bật. Desktop (và trình duyệt, mặc định) là task Fargate `desktop` chạy theo

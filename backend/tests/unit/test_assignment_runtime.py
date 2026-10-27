@@ -474,9 +474,8 @@ def test_runner_settings_read_loop_budget(monkeypatch):
     from runtime_config import ConfigurationError
 
     for name, value in {"CAI_WORKER_POLL_SECONDS": "1", "CAI_MODEL_TIMEOUT_SECONDS": "10",
-                        "CAI_MODEL_MAX_OUTPUT_TOKENS": "100", "CAI_APPROVAL_TTL_HOURS": "1",
-                        "CAI_OUTBOX_DISPATCH_BATCH": "10", "CAI_RUN_MAX_MODEL_STEPS": "5",
-                        "CAI_DISPATCH_MAX_CONCURRENCY": "2"}.items():
+                        "CAI_MODEL_MAX_OUTPUT_TOKENS": "100", "CAI_OUTBOX_DISPATCH_BATCH": "10",
+                        "CAI_RUN_MAX_MODEL_STEPS": "5", "CAI_DISPATCH_MAX_CONCURRENCY": "2"}.items():
         monkeypatch.setenv(name, value)
     settings = RunnerSettings.from_env()
     assert (settings.max_model_steps, settings.dispatch_max_concurrency) == (5, 2)

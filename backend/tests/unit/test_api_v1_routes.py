@@ -162,6 +162,9 @@ READ_ROUTES = [
     ("get", "/api/v1/settings/model"),
     ("get", "/api/v1/settings/model/revisions"),
     ("put", "/api/v1/settings/model"),
+    # Thiết lập của tổ chức (Spec 177 §3): múi giờ, giờ làm việc, hạn duyệt.
+    ("get", "/api/v1/settings/organization"),
+    ("put", "/api/v1/settings/organization"),
     # Khóa API riêng của org (Spec 121): đọc; PUT/DELETE trong MUTATIONS.
     ("get", "/api/v1/settings/provider-keys"),
     # Chi phí và hạn mức tháng (Spec 122): chỉ đọc; hạn mức đổi bằng lệnh của owner nền tảng.

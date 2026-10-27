@@ -85,7 +85,7 @@
       },
       "AccessView": {
         "additionalProperties": false,
-        "description": "Mục người gọi dùng được, cho giao diện ẩn/hiện (Spec 140 PR 8b); route vẫn tự kiểm quyền. Mỗi cờ = route tương ứng\nkhông trả 403: `admin` (`/admin/overview`; cũng là `/admin/roles`, `/settings/usage`), `tickets` (`/tickets`: tạo hoặc\nxử lý), `model_settings` (`/settings/model`), `provider_keys` (`/settings/provider-keys`), `connectors_admin`\n(`/connectors`), `data_export` (`/org/exports`), `computer_policy` (`/computer/policy`).",
+        "description": "Mục người gọi dùng được, cho giao diện ẩn/hiện (Spec 140 PR 8b); route vẫn tự kiểm quyền. Mỗi cờ = route tương ứng\nkhông trả 403: `admin` (`/admin/overview`; cũng là `/admin/roles`, `/settings/usage`), `tickets` (`/tickets`: tạo hoặc\nxử lý), `model_settings` (`/settings/model`), `provider_keys` (`/settings/provider-keys`), `connectors_admin`\n(`/connectors`), `data_export` (`/org/exports`), `computer_policy` (`/computer/policy`), `org_settings`\n(`/settings/organization`).",
         "properties": {
           "admin": {
             "title": "Admin",
@@ -107,6 +107,10 @@
             "title": "Model Settings",
             "type": "boolean"
           },
+          "org_settings": {
+            "title": "Org Settings",
+            "type": "boolean"
+          },
           "provider_keys": {
             "title": "Provider Keys",
             "type": "boolean"
@@ -123,7 +127,8 @@
           "provider_keys",
           "connectors_admin",
           "data_export",
-          "computer_policy"
+          "computer_policy",
+          "org_settings"
         ],
         "title": "AccessView",
         "type": "object"
@@ -15306,6 +15311,106 @@
         "title": "OrgMembershipView",
         "type": "object"
       },
+      "OrgSettingsDefaultsView": {
+        "additionalProperties": false,
+        "properties": {
+          "approval_ttl_hours": {
+            "title": "Approval Ttl Hours",
+            "type": "integer"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "workday_end": {
+            "title": "Workday End",
+            "type": "string"
+          },
+          "workday_start": {
+            "title": "Workday Start",
+            "type": "string"
+          },
+          "workdays": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Workdays",
+            "type": "array"
+          }
+        },
+        "required": [
+          "timezone",
+          "workday_start",
+          "workday_end",
+          "workdays",
+          "approval_ttl_hours"
+        ],
+        "title": "OrgSettingsDefaultsView",
+        "type": "object"
+      },
+      "OrgSettingsView": {
+        "additionalProperties": false,
+        "description": "Giá trị hiệu lực của tổ chức (org gốc): múi giờ IANA, giờ làm việc `HH:MM`, ngày làm việc ISO (1 = thứ Hai),\nhạn duyệt (giờ). `defaults`: mặc định trong code; `using_defaults`: trường chưa đặt (đang theo mặc định); `version`\n0 = chưa đặt gì.",
+        "properties": {
+          "approval_ttl_hours": {
+            "title": "Approval Ttl Hours",
+            "type": "integer"
+          },
+          "defaults": {
+            "$ref": "#/components/schemas/OrgSettingsDefaultsView"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "using_defaults": {
+            "items": {
+              "enum": [
+                "timezone",
+                "workday_start",
+                "workday_end",
+                "workdays",
+                "approval_ttl_hours"
+              ],
+              "type": "string"
+            },
+            "title": "Using Defaults",
+            "type": "array"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          },
+          "workday_end": {
+            "title": "Workday End",
+            "type": "string"
+          },
+          "workday_start": {
+            "title": "Workday Start",
+            "type": "string"
+          },
+          "workdays": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Workdays",
+            "type": "array"
+          }
+        },
+        "required": [
+          "timezone",
+          "workday_start",
+          "workday_end",
+          "workdays",
+          "approval_ttl_hours",
+          "defaults",
+          "using_defaults",
+          "version"
+        ],
+        "title": "OrgSettingsView",
+        "type": "object"
+      },
       "OrgTemplateCard": {
         "additionalProperties": false,
         "properties": {
@@ -23864,6 +23969,84 @@
           "agent_ids"
         ],
         "title": "UpdateMutedAgentsCommand",
+        "type": "object"
+      },
+      "UpdateOrgSettingsCommand": {
+        "additionalProperties": false,
+        "description": "PUT: trường không gửi = giữ, gửi `null` = về mặc định; lệch `expected_version` → 409; giá trị sai → 422\n`invalid_org_setting` (message bắt đầu bằng tên trường).",
+        "properties": {
+          "approval_ttl_hours": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Ttl Hours"
+          },
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
+          },
+          "workday_end": {
+            "anyOf": [
+              {
+                "maxLength": 5,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workday End"
+          },
+          "workday_start": {
+            "anyOf": [
+              {
+                "maxLength": 5,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workday Start"
+          },
+          "workdays": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "maxItems": 7,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workdays"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "UpdateOrgSettingsCommand",
         "type": "object"
       },
       "UpdateRoleCommand": {
@@ -50942,6 +51125,224 @@
           }
         },
         "summary": "List Model Settings Revisions",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/organization": {
+      "get": {
+        "description": "Múi giờ, giờ làm việc, ngày làm việc và hạn duyệt của tổ chức (giá trị hiệu lực, mặc định, trường đang theo mặc\nđịnh); cùng quyền với thiết lập duyệt của tổ chức, từ space → 403.",
+        "operationId": "get_org_settings",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgSettingsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Get Org Settings",
+        "tags": [
+          "settings"
+        ]
+      },
+      "put": {
+        "description": "Trường không gửi = giữ, `null` = về mặc định; lệch `expected_version` → 409; giá trị sai → 422\n`invalid_org_setting`. Header `Idempotency-Key` theo quy ước mọi mutation; gửi lại cùng giá trị sau khi đã lưu → 409\n(version đã tăng). Audit `org_settings.updated`. Đề xuất ghi sau đó dùng hạn duyệt mới.",
+        "operationId": "update_org_settings",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateOrgSettingsCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgSettingsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Update Org Settings",
         "tags": [
           "settings"
         ]

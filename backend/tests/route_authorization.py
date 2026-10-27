@@ -318,6 +318,10 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     ("GET", f"{V1}/settings/model/revisions"): Expectation(403, f"{V1}/settings/model/revisions"),
     ("PUT", f"{V1}/settings/model"): Expectation(
         403, f"{V1}/settings/model", {"expected_version": 0, "max_output_tokens": 1000, "model_ref": None}),
+    # Spec 177 §3: thiết lập của tổ chức, cùng quyền với thiết lập duyệt của tổ chức (agent.configure trên mọi agent).
+    ("GET", f"{V1}/settings/organization"): Expectation(403, f"{V1}/settings/organization"),
+    ("PUT", f"{V1}/settings/organization"): Expectation(
+        403, f"{V1}/settings/organization", {"expected_version": 0, "timezone": "Asia/Tokyo"}),
     # --- Routine ---
     ("GET", f"{V1}/routines"):Expectation(200, f"{V1}/routines", reason=OWN_ITEMS),
     ("GET", f"{V1}/routines/{{routine_id}}"): Expectation(404, f"{V1}/routines/{{routine_id}}", reason=HIDDEN),

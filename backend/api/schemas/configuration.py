@@ -645,7 +645,8 @@ class AccessView(ContractModel):
     """Mục người gọi dùng được, cho giao diện ẩn/hiện (Spec 140 PR 8b); route vẫn tự kiểm quyền. Mỗi cờ = route tương ứng
     không trả 403: `admin` (`/admin/overview`; cũng là `/admin/roles`, `/settings/usage`), `tickets` (`/tickets`: tạo hoặc
     xử lý), `model_settings` (`/settings/model`), `provider_keys` (`/settings/provider-keys`), `connectors_admin`
-    (`/connectors`), `data_export` (`/org/exports`), `computer_policy` (`/computer/policy`)."""
+    (`/connectors`), `data_export` (`/org/exports`), `computer_policy` (`/computer/policy`), `org_settings`
+    (`/settings/organization`)."""
 
     admin: bool
     tickets: bool
@@ -654,6 +655,7 @@ class AccessView(ContractModel):
     connectors_admin: bool
     data_export: bool
     computer_policy: bool
+    org_settings: bool
 
 
 class UserPreferencesView(ContractModel):
@@ -951,6 +953,41 @@ class SaveProviderKeyCommand(CommandModel):
     validate không in lại khóa."""
 
     api_key: str = Field(json_schema_extra={"format": "password", "writeOnly": True})
+
+
+# --- Thiết lập của tổ chức (Spec 177 §3) ---
+
+OrgSettingField = Literal["timezone", "workday_start", "workday_end", "workdays", "approval_ttl_hours"]
+
+
+class OrgSettingsDefaultsView(ContractModel):
+    timezone: str
+    workday_start: str
+    workday_end: str
+    workdays: list[int]
+    approval_ttl_hours: int
+
+
+class OrgSettingsView(OrgSettingsDefaultsView):
+    """Giá trị hiệu lực của tổ chức (org gốc): múi giờ IANA, giờ làm việc `HH:MM`, ngày làm việc ISO (1 = thứ Hai),
+    hạn duyệt (giờ). `defaults`: mặc định trong code; `using_defaults`: trường chưa đặt (đang theo mặc định); `version`
+    0 = chưa đặt gì."""
+
+    defaults: OrgSettingsDefaultsView
+    using_defaults: list[OrgSettingField]
+    version: int = Field(ge=0)
+
+
+class UpdateOrgSettingsCommand(CommandModel):
+    """PUT: trường không gửi = giữ, gửi `null` = về mặc định; lệch `expected_version` → 409; giá trị sai → 422
+    `invalid_org_setting` (message bắt đầu bằng tên trường)."""
+
+    expected_version: int = Field(ge=0)
+    timezone: Annotated[str, Field(max_length=64)] | None = None
+    workday_start: Annotated[str, Field(max_length=5)] | None = None
+    workday_end: Annotated[str, Field(max_length=5)] | None = None
+    workdays: Annotated[list[int], Field(max_length=7)] | None = None
+    approval_ttl_hours: int | None = None
 
 
 # --- Usage và chi phí model (Spec 122 §5) ---

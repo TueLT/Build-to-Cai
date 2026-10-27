@@ -2426,6 +2426,28 @@ org_approval_settings = Table(
     _updated(),
 )
 
+# Spec 177 §3: thiết lập của tổ chức, chỉ ở org gốc (space đọc của org gốc). Cột NULL hoặc không có dòng = mặc định trong
+# code (`runtime_config`); env không ghi đè. Giờ `HH:MM` (24 giờ), ngày làm việc ISO 1 = thứ Hai … 7 = Chủ nhật.
+_CLOCK = "'^([01][0-9]|2[0-3]):[0-5][0-9]$'"
+org_settings = Table(
+    "org_settings", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("timezone", Text),
+    Column("workday_start", Text),
+    Column("workday_end", Text),
+    Column("workdays", ARRAY(SmallInteger)),
+    Column("approval_ttl_hours", Integer),
+    Column("version", Integer, nullable=False, server_default=text("1")),
+    Column("updated_by", Text, nullable=False),
+    _updated(),
+    CheckConstraint(f"workday_start ~ {_CLOCK}", name="workday_start_format"),
+    CheckConstraint(f"workday_end ~ {_CLOCK}", name="workday_end_format"),
+    CheckConstraint("workday_start < workday_end", name="workday_order"),
+    CheckConstraint("cardinality(workdays) >= 1 AND workdays <@ ARRAY[1, 2, 3, 4, 5, 6, 7]::smallint[]",
+                    name="workdays_range"),
+    CheckConstraint("approval_ttl_hours BETWEEN 1 AND 168", name="approval_ttl_hours_range"),
+)
+
 # Spec 114 (AD-2): lời mời vào org gốc, qua email (`email`) hoặc bằng link (`email` NULL). Chỉ lưu SHA-256 của token;
 # token nằm trong phần `#` của link nên không vào log nào. Hết hạn suy từ `expires_at` (không có job đổi trạng thái).
 ORG_INVITE_STATUSES = ("pending", "accepted", "revoked")

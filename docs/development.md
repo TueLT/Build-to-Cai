@@ -28,6 +28,10 @@ uv sync --directory backend --locked
 copy .env.example .env      # rồi điền OPENAI_API_KEY (worker gọi model thật)
 ```
 
+`.env.example` chỉ có biến của deployment (Spec 177); bảng đầy đủ, giới hạn ghi đè được và biến đã bỏ ở
+[docs/deployment/environment.md](deployment/environment.md) (sinh từ `backend/env_registry.py`). Thông số tinh chỉnh là
+mặc định trong code. Múi giờ, giờ làm việc và hạn duyệt của tổ chức: admin đặt ở Cài đặt › Tổ chức trong app.
+
 HTTPX là dependency test cho FastAPI TestClient; Uvicorn chạy ASGI server. `@testing-library/jest-dom` chỉ cung cấp matcher cho Vitest, không cài Jest runner. Không có ESLint, Prettier hoặc Ruff.
 
 ## Quick start
@@ -89,7 +93,7 @@ npm run mcp:fixture              # terminal riêng: fixture MCP server cho _samp
 npm run template:seed-fixtures   # seed _sample → org-sample và _sample_b → org-sample-b (people file fixture)
 ```
 
-`_sample_b` bind một tool MCP (`ticket_lookup`, Spec 012) nên seed/validate cần MCP server truy cập được: `.env.example` đặt `MCP_SERVICEDESK_URL` trỏ fixture MCP server ở cổng 8765 và `CAI_MCP_DIRECTORY_FILE` trỏ danh mục connector local (`configs/environments/local/mcp-directory.yaml`, allowlist server — Spec 016); worker cũng gọi server này khi agent dùng tool. Màn đăng nhập của sản phẩm chỉ liệt kê admin của `org-new` (và người các org gốc trong DB); đăng nhập người fixture (`user-sample-*`, `user-b-*`) bằng `X-Dev-User` qua API, hoặc chạy web với `VITE_CAI_TEST_PERSONAS=1` (như E2E) để danh sách có thêm người fixture.
+`_sample_b` bind một tool MCP (`ticket_lookup`, Spec 012) nên seed/validate cần MCP server truy cập được: thêm `MCP_SERVICEDESK_URL=http://127.0.0.1:8765/mcp` (fixture MCP server) vào `.env`; `.env.example` đặt `CAI_MCP_DIRECTORY_FILE` trỏ danh mục connector local (`configs/environments/local/mcp-directory.yaml`, allowlist server — Spec 016); worker cũng gọi server này khi agent dùng tool. Màn đăng nhập của sản phẩm chỉ liệt kê admin của `org-new` (và người các org gốc trong DB); đăng nhập người fixture (`user-sample-*`, `user-b-*`) bằng `X-Dev-User` qua API, hoặc chạy web với `VITE_CAI_TEST_PERSONAS=1` (như E2E) để danh sách có thêm người fixture.
 
 `_sample` và `_sample_b` còn `corpora.yaml` như một Template version cũ: kho tri thức đã tháo ([Spec 176](specs/176-knowledge-maps-replace-knowledge-bases.md)), nên validator chỉ cảnh báo và run bỏ qua corpus; không cần ingest. Tài liệu Drive dùng bản đồ tài liệu (skill `building-knowledge-maps` của Template khởi đầu).
 
@@ -126,7 +130,7 @@ Worker chạy orchestrator, giao song song hai specialist, rồi dừng ở `wai
 npm run mcp:fixture    # = uv run --directory backend python ../tools/mcp_fixture/servicedesk_server.py --port 8765
 ```
 
-Endpoint `http://127.0.0.1:8765/mcp`. Tool: `lookup_ticket`, `search_tickets` (chỉ đọc), `close_ticket` (tự khai `destructiveHint`, để test bind bị từ chối), `slow_lookup`/`bulk_export` (test timeout và trần kích thước), tool ghi `update_ticket_status`/`slow_update_ticket` (Spec 022, dữ liệu trong bộ nhớ; `_sample_b` gọi qua effect đã duyệt, mục danh mục `servicedesk` cần `allow_write: true`). Biến liên quan trong `.env.example`: `CAI_MCP_DIRECTORY_FILE` (danh mục connector = allowlist origin; không đặt = không server nào; thay `CAI_MCP_ALLOWED_SERVERS` cũ), `MCP_SERVICEDESK_URL` (URL mà `_sample_b` tham chiếu bằng `env:`), `CAI_MCP_TIMEOUT_SECONDS`, `CAI_MCP_MAX_RESPONSE_BYTES`, `CAI_MCP_MAX_OUTPUT_CHARS` (và trần `CAI_MCP_*_CEILING` cho giới hạn theo mục danh mục, Spec 022). `http://` chỉ được nhận cho localhost khi `CAI_ENV=local|test`. Kiểm Template mà không ghi DB: `npm run template:validate -- backend/tests/fixtures/templates/_sample_b`. pytest tự chạy fixture trên cổng trống (`backend/tests/conftest.py`), không cần lệnh trên; E2E tự chạy ở cổng `CAI_E2E_MCP_PORT` (mặc định 8765). Chi tiết gate: [platform-core §14](implementation/platform-core.md#14-tool-connector-mcp-chỉ-đọc-spec-012-m1).
+Endpoint `http://127.0.0.1:8765/mcp`. Tool: `lookup_ticket`, `search_tickets` (chỉ đọc), `close_ticket` (tự khai `destructiveHint`, để test bind bị từ chối), `slow_lookup`/`bulk_export` (test timeout và trần kích thước), tool ghi `update_ticket_status`/`slow_update_ticket` (Spec 022, dữ liệu trong bộ nhớ; `_sample_b` gọi qua effect đã duyệt, mục danh mục `servicedesk` cần `allow_write: true`). Biến liên quan: `CAI_MCP_DIRECTORY_FILE` (`.env.example`; danh mục connector = allowlist origin; không đặt = không server nào; thay `CAI_MCP_ALLOWED_SERVERS` cũ), `MCP_SERVICEDESK_URL` (đặt trong `.env`; URL mà `_sample_b` tham chiếu bằng `env:`), giới hạn `CAI_MCP_TIMEOUT_SECONDS`, `CAI_MCP_MAX_RESPONSE_BYTES`, `CAI_MCP_MAX_OUTPUT_CHARS` (và trần `CAI_MCP_*_CEILING` cho giới hạn theo mục danh mục, Spec 022) có mặc định trong code. `http://` chỉ được nhận cho localhost khi `CAI_ENV=local|test`. Kiểm Template mà không ghi DB: `npm run template:validate -- backend/tests/fixtures/templates/_sample_b`. pytest tự chạy fixture trên cổng trống (`backend/tests/conftest.py`), không cần lệnh trên; E2E tự chạy ở cổng `CAI_E2E_MCP_PORT` (mặc định 8765). Chi tiết gate: [platform-core §14](implementation/platform-core.md#14-tool-connector-mcp-chỉ-đọc-spec-012-m1).
 
 ## MCP server Google Drive/Sheets và trang Kết nối (Spec 016, Spec 018)
 
@@ -167,7 +171,7 @@ SSO chưa có (T05) nên local dùng **nhận diện tạm**: header `X-Dev-User
 - Model: `configs/models.json` (catalog model và pin embedding của platform).
 - Agent, role, quyền, corpus, tool binding, effect, rule, trigger: file trong `templates/<name>/` (xem platform core).
 - Người demo gắn vào role qua people file: local là `configs/environments/local/people-new-org.yaml` (admin của org-new); Template fixture test dùng `backend/tests/fixtures/people/people.yaml`; môi trường thật đặt file ngoài git và trỏ `CAI_PEOPLE_FILE`.
-- Thông số vận hành đọc từ `.env` (bảng đầy đủ trong platform core). `GET /api/v1/stream` là SSE; worker gán `delivery_seq` cho event đã commit mỗi lượt, nên **phải chạy worker thì stream mới có event**.
+- Biến của deployment đọc từ `.env` ([docs/deployment/environment.md](deployment/environment.md)); thông số tinh chỉnh là mặc định trong code (`backend/env_registry.py`). `GET /api/v1/stream` là SSE; worker gán `delivery_seq` cho event đã commit mỗi lượt, nên **phải chạy worker thì stream mới có event**.
 
 ## Tracing LangSmith (Spec 038)
 
@@ -336,7 +340,8 @@ Yêu cầu: PostgreSQL compose local đang chạy (`npm run db:up`), cổng 8000
 | `MCP_SERVICEDESK_URL` | fixture MCP server của E2E: `http://127.0.0.1:<CAI_E2E_MCP_PORT>/mcp` |
 | `CAI_MCP_DIRECTORY_FILE` | `.local/e2e/mcp-directory.yaml` do script ghi: `servicedesk` (cổng MCP E2E) và `google-workspace` (cổng Google E2E, server fake `CAI_GOOGLE_MCP_AUTH=fake` với OAuth giả, `auth_ref: env:CAI_GOOGLE_MCP_SHARED_TOKEN` + `org_oauth: true`; token ngẫu nhiên mỗi lần chạy) |
 | `CAI_SESSION_SECRET` | ngẫu nhiên mỗi lần chạy, ghi `.local/e2e/session-secret` để `tools/e2e/seed_session.py` chèn phiên Google cho test phiên đăng nhập (Spec 112, E2E không có đăng nhập Google thật) |
-| Thông số vận hành khác | giá trị khởi điểm trong `.env.example`; `OPENAI_API_KEY` bị xóa khỏi môi trường API/worker |
+| `CAI_ANSWER_STREAMING` | `true` (mặc định chỉ bật ở local) |
+| Biến khác | biến của deployment lấy giá trị khởi điểm trong `.env.example`, thông số tinh chỉnh theo mặc định trong code; `OPENAI_API_KEY` bị xóa khỏi môi trường API/worker |
 
 **Model scripted** (`backend/harness/runtime/scripted_model.py`) thay `OpenAIModelPort` ở seam ModelPort của runner, chỉ khi `CAI_MODEL_PROVIDER=scripted` **và** `CAI_ENV=test` (môi trường khác, thiếu hoặc sai kịch bản → worker từ chối khởi động). Kịch bản là JSON theo agent/phase (`tests/e2e/model-scripts/*.json`, nối theo tên file: `agent-lifecycle.json`, `google-sample-b.json`, `mcp-sample-b.json`, `sample-b.json`, `sample.json`): rule đầu tiên khớp `agent`, `phase`, `objective_contains` (objective chứa chuỗi), `when`/`unless` (field context khác rỗng/rỗng) trả outcome (kể cả `tool_call` gọi tool MCP); ứng viên effect, người nhận human task (`task_candidate`), source_id của `metrics_query` (`$metric_source_ids`) và của evidence tool MCP (`$tool_source_ids`) lấy từ context do harness dựng, không ghi cứng. Không rule nào khớp → run `failed` với `script_no_match`. Model scripted không có embedding: corpus `indexed` báo lỗi, nên kịch bản không truy xuất sổ tay của `_sample_b`.
 

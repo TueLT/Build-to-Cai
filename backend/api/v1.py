@@ -41,6 +41,7 @@ from task_services.routines import RoutineServices
 from task_services.agent_configuration import AgentConfigurationServices
 from task_services.agent_lifecycle import AgentLifecycleServices
 from task_services.model_settings import ModelSettingsServices
+from task_services.org_settings import OrgSettingsServices
 from task_services.provider_keys import ProviderKeyServices
 from task_services.usage import UsageServices
 from task_services.agent_pins import AgentPinServices
@@ -97,7 +98,7 @@ from api.schemas.configuration import (
     UpdateRoutineCommand,
     AgentCreationOptions, AgentLifecycleReceipt, CreateAgentCommand, SetAgentStatusCommand,
     ModelSettingsRevisionPage, ModelSettingsView, UpdateModelSettingsCommand,
-    ProviderKeysView, SaveProviderKeyCommand, UsageReportView,
+    ProviderKeysView, SaveProviderKeyCommand, UsageReportView, OrgSettingsView, UpdateOrgSettingsCommand,
     AgentPinsView, UpdateAgentPinsCommand, HiddenAgentsView, UpdateHiddenAgentsCommand, AccessView,
     MutedAgentsView, UpdateMutedAgentsCommand, PresenceCommand, PushConfigView, PushDeviceList, PushDeviceView,
     SubscribePushCommand,
@@ -1111,6 +1112,28 @@ def update_model_settings(body: UpdateModelSettingsCommand, idempotency_key: Ide
                           services: Services) -> ModelSettingsView:
     """Lưu revision mới + audit `org.model_settings.applied`; run mới pin giá trị hiệu lực, run đang chạy giữ nguyên."""
     return ModelSettingsView.model_validate(ModelSettingsServices(services).save(caller, body, idempotency_key))
+
+
+# --- Thiết lập của tổ chức (Spec 177 §3) ---
+
+
+@router.get("/settings/organization", response_model=OrgSettingsView, responses=_READ_ERRORS, tags=["settings"])
+def get_org_settings(caller: Caller, services: Services) -> OrgSettingsView:
+    """Múi giờ, giờ làm việc, ngày làm việc và hạn duyệt của tổ chức (giá trị hiệu lực, mặc định, trường đang theo mặc
+    định); cùng quyền với thiết lập duyệt của tổ chức, từ space → 403."""
+    return OrgSettingsView.model_validate(OrgSettingsServices(services).get(caller))
+
+
+@router.put("/settings/organization", response_model=OrgSettingsView, responses={**_MUTATION_ERRORS, 422: _ERROR},
+            tags=["settings"])
+def update_org_settings(body: UpdateOrgSettingsCommand, idempotency_key: IdempotencyKey, caller: Caller,
+                        services: Services) -> OrgSettingsView:
+    """Trường không gửi = giữ, `null` = về mặc định; lệch `expected_version` → 409; giá trị sai → 422
+    `invalid_org_setting`. Header `Idempotency-Key` theo quy ước mọi mutation; gửi lại cùng giá trị sau khi đã lưu → 409
+    (version đã tăng). Audit `org_settings.updated`. Đề xuất ghi sau đó dùng hạn duyệt mới."""
+    changes = {field: getattr(body, field) for field in body.model_fields_set if field != "expected_version"}
+    return OrgSettingsView.model_validate(OrgSettingsServices(services).save(
+        caller, expected_version=body.expected_version, changes=changes))
 
 
 # --- Khóa API riêng của org (BYOK, Spec 121 §3) ---
