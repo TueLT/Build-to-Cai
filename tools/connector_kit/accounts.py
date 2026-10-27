@@ -285,15 +285,28 @@ class AccessSession:
 
 
 class AccountManager:
+    """`personal_product` (Spec 175 §7): bộ scope riêng cho tài khoản cá nhân (có subject), cùng `product_id`; None = như
+    tài khoản của tổ chức."""
+
     def __init__(self, product: ProductConfig, provider: OAuthProvider, vault: TokenVault, sealer: StateSealer, *,
-                 clock: Callable[[], float] = time.time) -> None:
+                 clock: Callable[[], float] = time.time, personal_product: ProductConfig | None = None) -> None:
+        if personal_product is not None and personal_product.product_id != product.product_id:
+            raise ValueError("personal_product phải cùng product_id")
         self.product = product
+        self.personal_product = personal_product
         self.provider = provider
         self.vault = vault
         self.sealer = sealer
         self._clock = clock
         self._access: dict[str, tuple[str, str, float]] = {}  # key → (fingerprint credential, access token, hết hạn)
         self._lock = threading.Lock()
+
+    def product_for(self, subject: str | None) -> ProductConfig:
+        """Bộ scope của tài khoản: cá nhân (có subject) dùng `personal_product` nếu có."""
+        return self.personal_product if subject and self.personal_product is not None else self.product
+
+    def _product_of_key(self, key: str) -> ProductConfig:
+        return self.product_for("personal" if "/u/" in key else None)
 
     # --- Đăng nhập ---
 
@@ -309,19 +322,20 @@ class AccountManager:
         verifier, challenge = pkce_pair()
         state = self.sealer.seal(PendingLogin(self.product.product_id, org, subject, verifier, return_hint,
                                               account_id, expected_label, return_path))
-        return self.provider.authorization_url(state=state, challenge=challenge, scopes=self.product.scopes,
+        return self.provider.authorization_url(state=state, challenge=challenge, scopes=self.product_for(subject).scopes,
                                                login_hint=login_hint)
 
     def complete(self, pending: PendingLogin, code: str) -> dict[str, Any]:
         """Đổi code lấy credential, lưu tài khoản (thêm mới hoặc cập nhật cùng danh tính); trả view của tài khoản."""
-        grant = self.provider.exchange(code=code, verifier=pending.verifier, scopes=self.product.scopes)
+        product = self.product_for(pending.subject)
+        grant = self.provider.exchange(code=code, verifier=pending.verifier, scopes=product.scopes)
         account_id = account_id_for(self.product.product_id, grant.provider_user_id)
 
         def reject(reason: str) -> None:
             self.provider.revoke(grant.credentials)
             raise OAuthFlowError(reason)
 
-        if not set(self.product.required_scopes) <= set(grant.scopes):
+        if not set(product.required_scopes) <= set(grant.scopes):
             reject("insufficient_scope")
         if pending.account_id is not None and pending.account_id != account_id:
             reject("account_mismatch")
@@ -349,7 +363,8 @@ class AccountManager:
             self.provider.revoke(previous["credentials"])
         if self._marked_default(pending.org_id, pending.subject) is None:
             self.set_default(pending.org_id, pending.subject, account_id)
-        return self._view(record, default=self._default_id(pending.org_id, pending.subject) == account_id)
+        return self._view(record, default=self._default_id(pending.org_id, pending.subject) == account_id,
+                          subject=pending.subject)
 
     # --- Đọc tài khoản ---
 
@@ -382,8 +397,8 @@ class AccountManager:
                 found.append((key, record))
         return sorted(found, key=lambda item: (item[1].get("connected_at") or 0, item[0]))
 
-    def _view(self, record: dict[str, Any], *, default: bool) -> dict[str, Any]:
-        health = account_health(record, self.product, self._clock())
+    def _view(self, record: dict[str, Any], *, default: bool, subject: str | None = None) -> dict[str, Any]:
+        health = account_health(record, self.product_for(subject), self._clock())
         return {"account_id": record.get("account_id"), "label": record.get("label"), "default": default,
                 "status": STATUS_REAUTH if "reauth_required" in health["problems"] else STATUS_CONNECTED,
                 "health": {key: health[key] for key in ("state", "problems", "action")},
@@ -396,7 +411,7 @@ class AccountManager:
 
     def accounts(self, org_id: str, subject: str | None = None) -> list[dict[str, Any]]:
         default = self._default_id(check_org(org_id), subject)
-        return [self._view(record, default=record.get("account_id") == default)
+        return [self._view(record, default=record.get("account_id") == default, subject=subject)
                 for _, record in self.records(org_id, subject)]
 
     def status(self, org_id: str, subject: str | None = None) -> dict[str, Any]:
@@ -460,10 +475,11 @@ class AccountManager:
             raise ConnectorError(errors.REAUTH_REQUIRED, f"kết nối {self.product.title} ({record.get('label')}) đã hết "
                                                          "hạn hoặc bị thu hồi; cần kết nối lại ở trang Kết nối của cAI")
         granted = set(record.get("scopes") or ())
-        if not set(self.product.required_scopes) <= granted:
+        product = self._product_of_key(key)
+        if not set(product.required_scopes) <= granted:
             raise ConnectorError(errors.INSUFFICIENT_SCOPE, f"tài khoản {record.get('label')} chưa cấp đủ quyền đọc; "
                                                             "kết nối lại và cho phép các quyền được hỏi")
-        if write and not set(self.product.write_scopes) <= granted:
+        if write and not set(product.write_scopes) <= granted:
             raise ConnectorError(errors.INSUFFICIENT_SCOPE, f"tài khoản {record.get('label')} chưa cấp quyền ghi; kết "
                                                             "nối lại ở trang Kết nối và cho phép quyền ghi")
         credentials = record.get("credentials") or {}

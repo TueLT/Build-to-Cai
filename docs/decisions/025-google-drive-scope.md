@@ -8,6 +8,9 @@
 - Spec liên quan: [Spec 131](../specs/131-google-connector-standard.md); [Spec 130](../specs/130-connector-standard.md);
   [Spec 018](../specs/018-google-connector-org-oauth.md); [Spec 032](../specs/032-per-user-google-oauth.md);
   [ADR 024](024-connector-standard.md)
+- Ghi chú sau quyết định: kết nối **cá nhân** (chế độ Của từng người) dùng hồ sơ `full` (`drive.readonly`) dù server có
+  khóa Picker, theo [Spec 175](../specs/175-personal-or-shared-connectors.md) §7 (owner chọn); kết nối của tổ chức giữ mặc
+  định dưới đây; `CAI_GOOGLE_DRIVE_SCOPE=picked` vẫn ép `picked` cho mọi kết nối.
 
 ## Bối cảnh
 

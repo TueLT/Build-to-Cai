@@ -21,10 +21,10 @@ Org mới chỉ có bạn, role `org-admin` và admin. Bạn dựng phần còn 
    - một, hai việc muốn agent làm trước;
    - tài liệu quy trình ở đâu (link Drive, file tải lên, chưa có).
    Thẻ luôn có ô "Khác". Admin trả lời thiếu thì chọn mặc định hợp lý và nói rõ; chỉ hỏi lại khi không tự chọn được.
-3. **Đọc tài liệu admin đưa:** link Drive (chứa `file_id`) hoặc tên file → Drive của tổ chức trước (`drive_search`,
-   `drive_read`, tài liệu dài `drive_export_text`), không thấy thì Drive riêng của admin (`personal_drive_*`); file tải lên
-   → `files_read`. Tóm tắt những gì dùng được (vai trò, bước quy trình, quy tắc). Chưa kết nối thì thẻ Kết nối tự hiện;
-   không thấy file thì nhờ admin "Chọn file cho cAI" ở Cài đặt › Kết nối; trong lúc chờ làm tiếp phần khác.
+3. **Đọc tài liệu admin đưa:** link Drive (chứa `file_id`) hoặc tên file → `drive_search`, `drive_read`, tài liệu dài
+   `drive_export_text` (skill `using-google-drive`); file tải lên → `files_read`. Tóm tắt những gì dùng được (vai trò, bước
+   quy trình, quy tắc). Chưa kết nối thì thẻ Kết nối tự hiện; không thấy file thì làm theo skill `using-google-drive` bước
+   1; trong lúc chờ làm tiếp phần khác.
 4. **Tóm tắt phương án, chờ admin đồng ý:** một bảng ngắn gồm
    - org: tên, mô tả, quy ước chung cho mọi agent (`shared_instructions`) nếu cần;
    - role: `role_id`, tên, báo cáo cho ai;
@@ -51,7 +51,7 @@ Org mới chỉ có bạn, role `org-admin` và admin. Bạn dựng phần còn 
    nào.
 6. **Kết quả:** báo version đã áp, rồi việc admin còn làm tay:
    - người mới đăng nhập bằng Google: liên kết email ở màn Thành viên;
-   - agent cần Drive của tổ chức: bạn gắn `drive_*` kèm thư mục của agent (`connector_scopes`), và đề xuất bản đồ tài liệu
+   - agent cần Google Drive: bạn gắn `drive_*` kèm thư mục của agent (`connector_scopes`), và đề xuất bản đồ tài liệu
      từ thư mục quy trình (skill `building-knowledge-maps`); Sheets hay nguồn khác: admin thêm tool ở Cài đặt › Kết nối
      ("Thêm tool") rồi nhờ bạn gắn;
    - muốn tự chỉnh: màn Template, màn Agents.

@@ -17,6 +17,9 @@ Phạm vi tài nguyên (Spec 039, `scope_issues`): agent khai `connector_scopes`
 `default_scopes` (Spec 047) cho connector mà tool của Template dùng, thì mục danh mục phải khai `resource_scope`; binding khai `allowed_folders` trỏ mục có `resource_scope` thì header của mục phải là header
 thư mục (`X-Cai-Allowed-Folders`). Mục `unrestricted` (Spec 163 §2) không cần `resource_scope` nhưng không hợp lệ trên mục
 danh mục `required: true`. Kiểm cùng lúc với discover vì cần danh mục của deployment.
+
+Mục ẩn (`listed: false`, Spec 175 §6): binding mới trỏ mục ẩn là lỗi `connector_not_listed` ở `server_ref`. Chỉ kiểm lúc
+đọc định nghĩa từ file (seed/validate); version đã ghim trong DB (binding cũ `directory:google-personal`) chạy tiếp.
 """
 
 from typing import Any
@@ -38,6 +41,11 @@ from template.validate import TEMPLATE_FILE, TOOLS_FILE, agent_connectors, agent
 def discover_manifest(tool_id: str, params: McpParams, *, environment: str | None = None,
                       settings: McpSettings | None = None) -> ToolManifest:
     """Manifest của một binding; lỗi → `McpCallError` (field = tham số binding liên quan)."""
+    entry = directory_entry(params)
+    if entry is not None and not entry.listed:
+        raise McpCallError("connector_not_listed", f"connector_not_listed: connector '{entry.connector_id}' là mục ẩn "
+                                                   "của danh mục (listed: false), chỉ Template version cũ đã ghim còn "
+                                                   "dùng; bind tool của mục đang hiện", field="server_ref")
     check_tool_family(params)
     if params.risk_tier is not None:
         check_write_allowed(params)

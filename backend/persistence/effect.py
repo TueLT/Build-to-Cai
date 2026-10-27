@@ -39,7 +39,7 @@ from persistence.audit import append_audit
 from persistence.lease_fence import check_in
 from persistence.outbox import append_event
 from persistence.notifications import next_notification_sequence
-from persistence.schema import effects, notifications, receipts, runs, tasks
+from persistence.schema import effects, notifications, proposals, receipts, runs, tasks
 from template.effects import pinned_effect
 from template.model import Template
 
@@ -79,6 +79,8 @@ class ToolEffectCall:
     tool_id: str
     args: dict[str, Any]
     effect_key: str
+    # Spec 175 §3.5: chế độ tài khoản lúc đề xuất (`proposals.account_mode`); None = không kiểm.
+    account_mode: str | None = None
 
 
 class ToolCallOutcome(Protocol):
@@ -279,9 +281,13 @@ class PgEffectPort:
 
     def _call_tool(self, run, request: EffectRequest, template: Template, tool_id: str) -> EffectReceipt:
         """Gọi tool đúng một lần (ngoài transaction), rồi transaction 2 ghi kết quả."""
+        with self._engine.connect() as conn:
+            mode = conn.execute(select(proposals.c.account_mode).where(
+                proposals.c.org_id == run.org_id, proposals.c.proposal_id == request.proposal_id,
+                proposals.c.revision == request.proposal_revision)).scalar_one_or_none()
         call = ToolEffectCall(template=template, run_id=request.run_id, agent_id=run.agent_id,
                               scope_ref=run.execution_scope_ref, tool_id=tool_id,
-                              args=dict(request.payload.fields), effect_key=request.effect_key)
+                              args=dict(request.payload.fields), effect_key=request.effect_key, account_mode=mode)
         outcome: ToolCallOutcome | None
         try:
             outcome = self._tool_calls(call)

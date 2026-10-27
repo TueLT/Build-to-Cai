@@ -1042,3 +1042,92 @@ describe('ConnectionsView — chọn file cho cAI (Spec 131 §5)', () => {
     expect(within(card).queryByRole('button', { name: 'Kết nối' })).not.toBeInTheDocument();
   });
 });
+
+/** Spec 175 §5: Google có cả hai loại tài khoản — admin của org gốc chọn agent dùng tài khoản nào. */
+const ORG_EMAIL = 'drive@company.example.test';
+const twoModes = (overrides: Record<string, unknown> = {}) => ({
+  ...LISTING,
+  items: [LISTING.items[0], {
+    ...LISTING.items[1], name: 'Google Workspace', reachability: 'reachable', error_code: null,
+    account_modes: ['personal', 'shared'], account_mode: 'personal', account_mode_version: 0, account_mode_editable: true,
+    account: { kind: 'user', linked_accounts: 3, status: 'connected', email: ORG_EMAIL, error_code: null, write_access: true,
+      accounts: [{ account_id: 'acct-org-1', label: ORG_EMAIL, default: true, status: 'connected', health: 'ok', problems: [],
+        action: null, write_access: true, missing_scopes: [] }], health: 'ok' },
+    ...overrides }],
+});
+
+describe('ConnectionsView — chế độ tài khoản (Spec 175)', () => {
+  it('Của từng người: đếm người đã kết nối, tài khoản tổ chức không dùng; đổi sang Dùng chung qua hộp xác nhận', async () => {
+    let body: Record<string, unknown> | null = null;
+    const stub = stubFetch((url, init) => {
+      if (url.endsWith('/api/v1/connectors')) return jsonResponse(twoModes());
+      if (url.includes('/connectors/google-workspace/account-mode') && init?.method === 'PUT') {
+        body = JSON.parse(String(init.body));
+        return jsonResponse({ connector_id: 'google-workspace', account_mode: 'shared', account_mode_version: 1,
+          previous_mode: 'personal' });
+      }
+      return handler(url, init);
+    });
+    renderWithToaster(<ConnectionsView devUser={ADMIN} />);
+    const card = await screen.findByRole('region', { name: 'Google Workspace' });
+    expect(card).toHaveTextContent('Của từng người');
+    const details = await openDetails(card, 'Google Workspace');
+    const choice = within(details).getByRole('group', { name: 'Agent dùng tài khoản nào' });
+    expect(within(choice).getByRole('radio', { name: /Của từng người/ })).toBeChecked();
+    expect(choice).toHaveTextContent(`thấy và làm được những gì tài khoản ${ORG_EMAIL} làm được`);
+    expect(details).toHaveTextContent('3 người đã kết nối');
+    const unused = within(details).getByTestId('unused-org-account');
+    expect(unused).toHaveTextContent('Tài khoản của tổ chức (không dùng ở chế độ Của từng người)');
+    expect(unused).toHaveTextContent(ORG_EMAIL);
+    fireEvent.click(within(choice).getByRole('radio', { name: /Dùng chung của tổ chức/ }));
+    const confirm = await screen.findByRole('dialog', { name: 'Đổi sang "Dùng chung của tổ chức"?' });
+    expect(confirm).toHaveTextContent('kể cả file người hỏi không được xem');
+    expect(confirm).toHaveTextContent('Đề xuất đang chờ duyệt vẫn chạy theo chế độ lúc đề xuất');
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Đổi chế độ' }));
+    expect(await toasts().findByText('Đã đổi sang "Dùng chung của tổ chức".')).toBeInTheDocument();
+    expect(body).toEqual({ mode: 'shared', expected_version: 0 });
+    expect(stub.callsTo('/connectors/google-workspace/account-mode')[0].headers['Idempotency-Key']).toBeTruthy();
+  });
+
+  it('ngắt tài khoản tổ chức không dùng ở chế độ Của từng người: DELETE từng tài khoản của org', async () => {
+    const stub = stubFetch((url, init) => {
+      if (url.endsWith('/api/v1/connectors')) return jsonResponse(twoModes());
+      if (url.includes('/connectors/google-workspace/accounts/acct-org-1') && init?.method === 'DELETE') {
+        return jsonResponse({ connector_id: 'google-workspace', account_id: 'acct-org-1', had_account: true, revoked: true });
+      }
+      return handler(url, init);
+    });
+    renderWithToaster(<ConnectionsView devUser={ADMIN} />);
+    const details = await openDetails(await screen.findByRole('region', { name: 'Google Workspace' }), 'Google Workspace');
+    fireEvent.click(within(within(details).getByTestId('unused-org-account')).getByRole('button', { name: 'Ngắt kết nối' }));
+    await waitFor(() => expect(stub.callsTo('/connectors/google-workspace/accounts/acct-org-1')).toHaveLength(1));
+  });
+
+  it('space: chế độ của org gốc chỉ xem, không đổi được', async () => {
+    stubFetch((url, init) => url.endsWith('/api/v1/connectors')
+      ? jsonResponse(twoModes({ account_mode: 'shared', account_mode_editable: false,
+        account: { kind: 'org', linked_accounts: 0, status: 'connected', email: ORG_EMAIL, error_code: null, write_access: true,
+          accounts: [], health: 'ok' } }))
+      : handler(url, init));
+    renderWithToaster(<ConnectionsView devUser={ADMIN} />);
+    const details = await openDetails(await screen.findByRole('region', { name: 'Google Workspace' }), 'Google Workspace');
+    const choice = within(details).getByRole('group', { name: 'Agent dùng tài khoản nào' });
+    expect(within(choice).getByRole('radio', { name: /Dùng chung của tổ chức/ })).toBeChecked();
+    for (const radio of within(choice).getAllByRole('radio')) expect(radio).toBeDisabled();
+    expect(choice).toHaveTextContent('Chế độ do tổ chức gốc chọn.');
+  });
+
+  it('Tài khoản của bạn ở chế độ Dùng chung: nói tài khoản riêng không được dùng, chỉ còn Ngắt kết nối', async () => {
+    stubFetch((url, init) => url.endsWith('/api/v1/connectors/my') ? jsonResponse({ template_version: 4, subject: ADMIN, items: [
+      { connector_id: 'google-workspace', name: 'Google Workspace', description: 'Drive, Sheets, Calendar', risk_tier: 'RX',
+        allow_write: true, enabled: true, tool_ids: ['drive_search'], account_mode: 'shared',
+        account: { kind: 'user', status: 'connected', email: MY_EMAIL, error_code: null, write_access: true } }] })
+      : handler(url, init));
+    renderWithToaster(<ConnectionsView devUser={ADMIN} />);
+    const card = await screen.findByRole('region', { name: 'Google Workspace' });
+    expect(within(card).getByRole('note')).toHaveTextContent('Tổ chức đang dùng tài khoản chung; tài khoản của bạn không được dùng.');
+    expect(within(card).getByRole('button', { name: 'Ngắt kết nối' })).toBeInTheDocument();
+    expect(within(card).queryByRole('button', { name: 'Kết nối' })).not.toBeInTheDocument();
+    expect(card).not.toHaveTextContent('drive_search');
+  });
+});

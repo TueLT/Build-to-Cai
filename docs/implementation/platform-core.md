@@ -687,6 +687,26 @@ Trang "Kết nối" (`/connections`, `ConnectionsView.tsx`): chỉ hiện khi `G
 - **Effect.** Gateway giữ mã `spend_cap_exceeded` (thất bại chắc chắn, không `unconfirmed`, lời server trong `limitations`); thẻ duyệt hiện trần, câu "vượt trần" và lý do thất bại bằng chữ.
 - **Test.** `test_connector_spend_caps.py` (Google Ads, Meta, TikTok giả), `test_mcp_write_tools.py`, `test_connectors_google_marketing.py` (PostgreSQL + HTTP); web `ConnectionsView.test.tsx`, `ConnectedAccounts.test.tsx`, `ApprovalPanel.test.tsx`; E2E `connections-google-marketing.spec.ts`.
 
+### Chế độ tài khoản Của từng người / Dùng chung (Spec 175)
+
+- Danh mục: `user_oauth` = có chế độ Của từng người, `org_oauth` = có Dùng chung; mục có cả hai bắt buộc
+  `default_account_mode`. `listed: false` ẩn mục (không liệt kê, không xem trước/bật/đổi chế độ, binding mới bị validator
+  từ chối `connector_not_listed`); `google-personal` giữ ẩn cho Template version cũ. `google-workspace` có hai chế độ, mặc
+  định Của từng người.
+- Bảng `org_connector_modes` (migration `0101`, RLS): một dòng mỗi (org gốc, connector), có `version`. Org gốc có trước
+  migration được ghi `shared`; không có dòng → mặc định của danh mục. Space dùng chế độ của org gốc.
+- Gateway đọc chế độ mỗi lời gọi: binding `account: user` cũ luôn Của từng người; còn lại theo `org_connector_modes`. Của
+  từng người: subject = initiator, kiểm đồng ý (Spec 164), không fallback tài khoản org. Header `X-Cai-Account-Mode`
+  (`personal` \| `shared`) gửi cho mọi lời gọi tới mục có tài khoản; audit `tool_call` và `proposals` ghi `account_mode`.
+  Effect thực thi ở chế độ khác lúc đề xuất → `account_mode_changed`, không gọi server.
+- API: `PUT /connectors/{id}/account-mode` (`connector.manage`, org gốc, `expected_version`, Idempotency-Key; 409 lệch
+  version, 422 `account_mode_unsupported`, 403 `account_mode_root_only` từ space); audit `connector.account_mode_changed`.
+  Listing thêm `account_modes`, `account_mode`, `account_mode_version`, `account_mode_editable`. Bật ở chế độ Của từng người
+  không cần tài khoản org; `/connectors/my` liệt kê mục ở chế độ Của từng người (Dùng chung chỉ khi người gọi còn tài khoản
+  cá nhân cũ, để ngắt).
+- Server Google: tool tên thường đọc header; `personal_*` là bí danh ở chế độ `personal`. Kết nối cá nhân dùng hồ sơ scope
+  `full` (`drive.readonly`) trừ khi `CAI_GOOGLE_DRIVE_SCOPE=picked`.
+
 ## 19. Độ bền harness (Spec 017)
 
 [Spec 017](../specs/017-harness-reliability.md): năm sửa lỗi độ bền của PR #61 (tác giả Tri Tue) làm lại trên graph hợp nhất (§16). Không mang sang budget/dispatch/context-limit của PR #61; giới hạn kích thước kết quả tool/context để spec riêng.

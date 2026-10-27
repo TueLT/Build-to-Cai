@@ -386,6 +386,9 @@ export const vi = {
     root_org_only: 'Thao tác này chỉ làm được ở tổ chức gốc. Chuyển về tổ chức gốc rồi thử lại.',
     connector_picker_not_configured: 'Máy chủ connector chưa được cấu hình trang chọn file (Google Picker). Hãy báo người vận hành cAI.',
     connector_account_not_connected: 'Tài khoản này cần kết nối lại trước. Bấm Kết nối lại rồi thử lần nữa.',
+    // Spec 175 §5: chế độ tài khoản của connector.
+    account_mode_unsupported: 'Connector này không có chế độ tài khoản đó.',
+    account_mode_root_only: 'Chế độ tài khoản chỉ đổi được ở tổ chức gốc; space dùng chế độ của tổ chức gốc.',
     network: 'Không kết nối được tới cAI. Kiểm tra mạng rồi thử lại.',
     unauthenticatedGoogle: 'Phiên đăng nhập Google đã hết hạn hoặc bị thu hồi. Hãy đăng xuất rồi đăng nhập lại.',
     unauthenticatedDev: 'Phiên của người dùng mẫu không còn hợp lệ. Hãy đăng nhập lại.',
@@ -2768,6 +2771,26 @@ export const vi = {
     admin: {
       title: 'Quản lý connector',
     },
+    // Spec 175 §5: connector có cả hai loại tài khoản — admin của org gốc chọn agent dùng tài khoản nào.
+    mode: {
+      label: 'Agent dùng tài khoản nào',
+      badge: { personal: 'Của từng người', shared: 'Dùng chung' },
+      personal: 'Của từng người',
+      personalHelp: 'Mỗi người kết nối tài khoản của chính mình; agent chỉ thấy những gì người hỏi thấy.',
+      shared: 'Dùng chung của tổ chức',
+      sharedHelp: 'Mọi người dùng agent có tool này thấy và làm được những gì tài khoản {{email}} làm được.',
+      sharedHelpNoAccount: 'Mọi người dùng agent có tool này thấy và làm được những gì tài khoản của tổ chức làm được. Tổ chức chưa kết nối tài khoản.',
+      rootOnly: 'Chế độ do tổ chức gốc chọn.',
+      confirmTitle: 'Đổi sang "{{mode}}"?',
+      toPersonal: 'Mỗi người phải tự kết nối tài khoản của mình (và cho phép agent dùng) trước khi agent làm việc giúp họ. Tài khoản của tổ chức không bị ngắt nhưng không được dùng nữa.',
+      toShared: 'Agent dùng tài khoản của tổ chức cho mọi người hỏi, kể cả file người hỏi không được xem. Tài khoản riêng mọi người đã kết nối không bị ngắt nhưng không được dùng.',
+      toSharedNoAccount: 'Tổ chức chưa kết nối tài khoản: sau khi đổi, bấm Kết nối để agent dùng được.',
+      pending: 'Đề xuất đang chờ duyệt vẫn chạy theo chế độ lúc đề xuất; nếu chế độ đã đổi, lệnh không được gửi và agent đề xuất lại.',
+      confirm: 'Đổi chế độ',
+      changed: 'Đã đổi sang "{{mode}}".',
+      peopleConnected: '{{count}} người đã kết nối',
+      orgAccount: 'Tài khoản của tổ chức (không dùng ở chế độ Của từng người)',
+    },
     my: {
       title: 'Tài khoản của bạn',
       empty: 'Chưa có connector cá nhân nào trong danh mục deployment.',
@@ -2784,6 +2807,8 @@ export const vi = {
       disabledNote: 'Quản trị viên chưa bật connector này cho tổ chức nên agent chưa dùng được tài khoản của bạn. Khi được bật, bạn kết nối tài khoản ở đây.',
       unlinked: 'Đã ngắt tài khoản cá nhân.',
       disconnectAllBody: 'Ngắt kết nối sẽ thu hồi tài khoản Google cá nhân của {{count}} người đã liên kết.',
+      // Spec 175 §5: connector ở chế độ Dùng chung — tài khoản riêng cũ còn đó nhưng không được dùng.
+      sharedNote: 'Tổ chức đang dùng tài khoản chung; tài khoản của bạn không được dùng.',
       // Spec 057 Q14.
       freebusy: {
         label: 'Cho đồng nghiệp xem lúc rảnh/bận',

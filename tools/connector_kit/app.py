@@ -4,7 +4,10 @@
 
 - **Bearer chia sẻ** (`BearerGuard`): mọi request trừ callback OAuth, `/oauth/fake-consent`, `/healthz` phải mang
   `Authorization: Bearer <token>` (cùng giá trị với biến `auth_ref` của mục danh mục cAI); header `X-Cai-Org-Id`,
-  `X-Cai-Subject-Id`, `X-Cai-Connector-Id` phải đúng dạng.
+  `X-Cai-Subject-Id`, `X-Cai-Connector-Id`, `X-Cai-Account-Mode` phải đúng dạng.
+- **Chế độ tài khoản** (Spec 175 §4): tool tên thường đọc `X-Cai-Account-Mode`; `personal` → bắt buộc `X-Cai-Subject-Id`
+  và dùng tài khoản của subject (không bao giờ dùng tài khoản của tổ chức thay); `shared` hoặc thiếu header (cAI cũ) →
+  tài khoản của tổ chức. Tool đăng ký `personal=True` luôn dùng tài khoản của subject.
 - **Lời gọi tool** (`read` / `write`): chọn tài khoản theo đối số `account` (bỏ trống = mặc định), lấy access token còn
   hạn, ghi nhận sức khỏe; lỗi thành kết quả `isError` JSON `{"error": {"code", "message"}}` (mã ở `errors`). Tool ghi
   kiểm scope ghi và đi qua sổ chống trùng (`ledger`) theo `cai/idempotency_key` trong `_meta`. Org có trần chi tiêu
@@ -68,6 +71,8 @@ MCP_PATH = "/mcp"
 ORG_HEADER = "x-cai-org-id"
 SUBJECT_HEADER = "x-cai-subject-id"
 CONNECTOR_HEADER = "x-cai-connector-id"
+ACCOUNT_MODE_HEADER = "x-cai-account-mode"
+ACCOUNT_MODE_RE = re.compile(r"^(personal|shared)$")
 PUBLIC_PATHS = frozenset({"/oauth/callback", "/oauth/fake-consent", "/healthz"})
 SLUG_RE = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
 MAX_ADMIN_BODY_BYTES = 4096
@@ -173,6 +178,8 @@ class ConnectorApp:
 
     def call_context(self, ctx: Context, *, personal: bool = False) -> CallContext:
         headers = ctx.headers or {}
+        # Spec 175 §4: cAI gửi chế độ của org cho mọi lời gọi; tool tên thường ở chế độ `personal` dùng tài khoản subject.
+        personal = personal or headers.get(ACCOUNT_MODE_HEADER) == "personal"
         org = headers.get(ORG_HEADER)
         if org is None or not ORG_ID_RE.match(org):
             raise ConnectorError(errors.NOT_CONNECTED, f"thiếu hoặc sai header {ORG_HEADER} của cAI")
@@ -615,8 +622,9 @@ class ConnectorApp:
             if pending is None or pending.product not in managers or pending.purpose != PURPOSE_LOGIN:
                 return page("Phiên kết nối không hợp lệ", "<p>Phiên đăng nhập không hợp lệ hoặc đã hết hạn.</p>", 400)
             manager = managers[pending.product]
-            scopes = manager.product.scopes
-            reduced = tuple(scope for scope in scopes if scope not in manager.product.write_scopes)
+            product = manager.product_for(pending.subject)
+            scopes = product.scopes
+            reduced = tuple(scope for scope in scopes if scope not in product.write_scopes)
             links = []
             # Như màn chọn tài khoản của nhà cung cấp: `login_hint` (kết nối lại đúng tài khoản) đứng đầu danh sách.
             hint = request.query_params.get("login_hint") or None
@@ -625,7 +633,7 @@ class ConnectorApp:
                     {"state": state, "code": self.fake.issue_code(pending.product, identity_id, scopes)})
                 links.append(f'<li><a href="{html.escape(allow, quote=True)}">Cho phép bằng '
                              f"{html.escape(label)}</a>")
-                if manager.product.write_scopes:
+                if product.write_scopes:
                     read_only = self.callback_path + "?" + urllib.parse.urlencode(
                         {"state": state, "code": self.fake.issue_code(pending.product, identity_id, reduced)})
                     links.append(f' · <a href="{html.escape(read_only, quote=True)}">chỉ quyền đọc</a>')
@@ -707,7 +715,8 @@ class BearerGuard:
             return
         for name, pattern, code in ((ORG_HEADER, ORG_ID_RE, "invalid_org"), (SUBJECT_HEADER, SUBJECT_ID_RE,
                                                                               "invalid_subject"),
-                                    (CONNECTOR_HEADER, CONNECTOR_ID_RE, "invalid_connector")):
+                                    (CONNECTOR_HEADER, CONNECTOR_ID_RE, "invalid_connector"),
+                                    (ACCOUNT_MODE_HEADER, ACCOUNT_MODE_RE, "invalid_account_mode")):
             value = headers.get(name.encode("ascii"))
             if value is not None and not pattern.match(value.decode("latin-1")):
                 await admin_error(400, code, f"sai định dạng header {name}")(scope, receive, send)

@@ -187,6 +187,8 @@ const CODE_MESSAGES = new Set([
   'root_org_only',
   // Spec 131 §5: trang chọn file của connector.
   'connector_picker_not_configured', 'connector_account_not_connected',
+  // Spec 175 §5: chế độ tài khoản của connector.
+  'account_mode_unsupported', 'account_mode_root_only',
 ]);
 /** Spec 112 §7: lỗi 429 nói rõ bao lâu nữa thử lại được (theo `Retry-After`). */
 const WAIT_MESSAGES = new Set(['rate_limited', 'org_request_limit_reached']);
@@ -1007,6 +1009,12 @@ export type ConnectorPickerLinkView = Schemas['ConnectorPickerLinkView'];
  * `expires_in` giây. Chọn xong server đưa trình duyệt về trang Kết nối `?connector=…&picker=picked&count=…`. */
 export const startConnectorPicker = (scope: 'org' | 'my', id: string, accountId: string, options: CallOptions) =>
   request<ConnectorPickerLinkView>(`${accountPath(scope, id, accountId)}/picker-link`, { ...options, method: 'POST' });
+export type AccountMode = NonNullable<ConnectorView['account_mode']>;
+export type ConnectorAccountModeView = Schemas['ConnectorAccountModeView'];
+/** Spec 175 §5: chế độ tài khoản (Của từng người / Dùng chung) của connector có cả hai loại tài khoản, đặt ở org gốc;
+ * `expected_version` = `account_mode_version` đang thấy (0 = chưa chọn), lệch → 409. */
+export const setConnectorAccountMode = (id: string, body: Schemas['SetAccountModeCommand'], options: CallOptions) =>
+  request<ConnectorAccountModeView>(`/connectors/${encodeURIComponent(id)}/account-mode`, { ...options, method: 'PUT', body });
 export const enableConnector = (id: string, body: Schemas['EnableConnectorCommand'], options: CallOptions) =>
   request<ConnectorReceipt>(`/connectors/${encodeURIComponent(id)}/enable`, { ...options, method: 'POST', body });
 export const disableConnector = (id: string, body: Schemas['DisableConnectorCommand'], options: CallOptions) =>

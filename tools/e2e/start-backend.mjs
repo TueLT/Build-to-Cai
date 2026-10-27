@@ -228,12 +228,15 @@ writeFileSync(directoryPath, [
   '    allow_write: true',
   '    max_output_chars: 20000',
   '  - connector_id: google-workspace',
-  '    name: Google Drive và Sheets',
+  '    name: Google Workspace',
   '    description: MCP server Google chế độ fake (E2E, dữ liệu tổng hợp, OAuth giả, không gọi Google).',
   `    url: ${googleOrigin}/mcp`,
   '    risk_tier: RX',
   '    auth_ref: env:CAI_GOOGLE_MCP_SHARED_TOKEN',
+  // Spec 175: hai chế độ tài khoản; org trong E2E không có dòng chế độ nên theo mặc định Của từng người.
   '    org_oauth: true',
+  '    user_oauth: true',
+  '    default_account_mode: personal',
   // Spec 023: server có tool ghi (Sheets/Drive); Template chỉ dùng được qua effect đã duyệt.
   '    allow_write: true',
   // Spec 032: bản xem trước (dry-run) của tool ghi cho thẻ duyệt; kết quả HTML của sheets_read_rendered dài hơn 8000.
@@ -243,15 +246,15 @@ writeFileSync(directoryPath, [
   '    resource_scope: {kind: folders, header: X-Cai-Allowed-Folders}',
   // Spec 131 §5: trang chọn file giả của server Google (nút "Chọn file cho cAI").
   '    picker: true',
-  // Spec 032: tài khoản Google riêng của từng người (cùng server fake); Spec 137: thẻ Kết nối trong hội thoại. Template
-  // khởi đầu của org tự đăng ký (Spec 089/098, hành trình J1) bind cả tool ghi Drive cá nhân nên mục này cho phép ghi.
+  // Spec 175: mục cũ của tài khoản cá nhân (tool `personal_*`), đã gộp vào google-workspace; ẩn, chỉ cho binding cũ.
   '  - connector_id: google-personal',
-  '    name: Google Workspace cá nhân',
-  '    description: Tài khoản Google riêng của người đang chat (E2E, server fake, dữ liệu tổng hợp).',
+  '    name: Google Workspace cá nhân (cũ)',
+  '    description: Mục cũ đã gộp vào Google Workspace (E2E, server fake).',
   `    url: ${googleOrigin}/mcp`,
   '    risk_tier: RX',
   '    auth_ref: env:CAI_GOOGLE_MCP_SHARED_TOKEN',
   '    user_oauth: true',
+  '    listed: false',
   '    allow_write: true',
   '    picker: true',
   // Spec 132: một server Meta fake, hai mục tách bằng tool_prefixes.

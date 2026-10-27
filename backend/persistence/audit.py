@@ -16,7 +16,7 @@ def audit_row(*, org_id: str, actor_id: str, event: str,
               payload_digest: str | None = None, decision_id: str | None = None,
               call_id: str | None = None, connector: str | None = None,
               target_origin: str | None = None, duration_ms: int | None = None,
-              subject_id: str | None = None) -> dict:
+              subject_id: str | None = None, account_mode: str | None = None) -> dict:
     """Một dòng `audit_events` (event_id mới); dùng chung cho ghi đơn và ghi theo lô."""
     return dict(
         event_id=f"audit_{uuid.uuid4().hex}", org_id=org_id, actor_id=actor_id,
@@ -25,7 +25,7 @@ def audit_row(*, org_id: str, actor_id: str, event: str,
         policy_version=policy_version, reason_code=reason_code,
         payload_digest=payload_digest, decision_id=decision_id,
         call_id=call_id, connector=connector, target_origin=target_origin, duration_ms=duration_ms,
-        subject_id=subject_id,
+        subject_id=subject_id, account_mode=account_mode,
     )
 
 
@@ -62,7 +62,8 @@ class PgToolCallAudit:
                          run_id=record.run_id, agent_id=record.agent_id, reason_code=record.result,
                          payload_digest=record.args_digest, call_id=record.call_id, connector=record.connector,
                          target_origin=record.server_origin or None, duration_ms=record.duration_ms,
-                         subject_id=getattr(record, "subject_id", None))
+                         subject_id=getattr(record, "subject_id", None),
+                         account_mode=getattr(record, "account_mode", None))
 
 
 # `principal_unknown`: danh tính không resolve được thì cũng không biết org; audit ghi org giả này.

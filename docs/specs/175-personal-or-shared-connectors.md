@@ -1,7 +1,8 @@
 # SPEC 175 — Connector Cá nhân hoặc Dùng chung: agent dùng tài khoản của người hỏi
 
-- Trạng thái: **Draft** — owner (Project Lead) đã chốt hướng trong thread "Grill me to spec changes"; chờ owner review PR.
-  Quyền đọc Drive của kết nối cá nhân (§7): owner chọn `drive.readonly` trên thẻ quyết định trong thread.
+- Trạng thái: **Draft, đã cài trên nhánh của PR** — owner (Project Lead) đã chốt hướng trong thread "Grill me to spec
+  changes" và bảo bắt đầu cài; chờ owner review PR và full suite trên laptop. Quyền đọc Drive của kết nối cá nhân (§7):
+  owner chọn `drive.readonly` trên thẻ quyết định trong thread.
 - Issue/PR: PR spec của thread "Grill me to spec changes" (cùng Spec 174, 176–178).
 - Owner và nhóm phối hợp: BE (danh mục, gateway, connector) + FE (trang Kết nối) + connector (`tools/mcp_google`,
   `tools/connector_kit`) + Template (Template khởi đầu).
@@ -211,6 +212,35 @@ ADR 025 thêm ghi chú: kết nối cá nhân dùng hồ sơ `full` theo Spec 17
 
 - Thêm scope `drive.readonly` vào màn đồng ý OAuth của project Google Cloud (Data access) trước khi bật bản này; chấp nhận màn
   "chưa xác minh" và trần 100 người cho tới khi xác minh (§7).
+
+## Ghi chú khi cài
+
+Chỗ bản cài khác hoặc chi tiết hơn thiết kế ở trên:
+
+- Migration `0101_org_connector_modes`: bảng `org_connector_modes` (RLS, CHECK `mode`), cột `audit_events.account_mode` và
+  `proposals.account_mode` thêm bằng `ADD COLUMN IF NOT EXISTS` (migration 0006 dựng `audit_events` từ metadata hiện hành,
+  như 0034). Dòng `shared` cho org gốc có sẵn ghi `updated_by = 'system:migration-0101'`; space không có dòng.
+- Đọc chế độ: `persistence/connector_modes.py` (`mode_reader`), gateway gọi mỗi lời gọi tool; `DirectoryEntry.mode_for`
+  chọn dòng của org hoặc `default_account_mode`.
+- `proposals.account_mode` không nằm trong digest của proposal (chỉ là trạng thái lúc đề xuất). Mã lỗi `account_mode_changed`
+  thêm vào `ToolCallError.code`.
+- Space (§5 tiêu chí 7): danh sách trả `account_mode_editable: false` (radio chỉ đọc kèm "Chế độ do tổ chức gốc chọn."), `PUT`
+  từ space → 403 `account_mode_root_only`.
+- Bật/tắt theo chế độ: mục hai chế độ dùng tool tên thường (`_personal_family` chỉ đúng với mục chỉ có `user_oauth`, như
+  `google-personal` cũ, nên họ `personal_*` chỉ thuộc mục đó). Tắt ở chế độ Của từng người thu hồi tài khoản cá nhân của mọi
+  người (Spec 032 Q8); Dùng chung như tài khoản của tổ chức.
+- Mục `listed: false`: không trả ở danh sách và `/connectors/my`, xem trước/bật/đổi chế độ → 404. Validator chỉ kiểm lúc đọc
+  định nghĩa từ file (`template/discovery.py`, seed/validate); version đã ghim trong DB chạy tiếp.
+- `/connectors/my` ở chế độ Dùng chung: mục chỉ còn khi người gọi có tài khoản cá nhân cũ, thẻ chỉ có tên tài khoản, nút Ngắt
+  kết nối và câu "Tổ chức đang dùng tài khoản chung…" (không Kết nối, không tool).
+- Dòng "Tài khoản của tổ chức (không dùng ở chế độ Của từng người)" ngắt bằng route ngắt từng tài khoản sẵn có (`DELETE`
+  theo `account_id`), không thêm route.
+- Server Google: kết nối cá nhân lấy hồ sơ `full` trừ khi `CAI_GOOGLE_DRIVE_SCOPE=picked` (`google_accounts.py`); header
+  `X-Cai-Account-Mode` sai giá trị → 400 `invalid_account_mode`.
+- Skill `using-org-drive` đổi thành `using-google-drive`; `setting-up-org` và `building-knowledge-maps` trỏ skill mới.
+- E2E: org mẫu không có dòng chế độ nên Google ở Của từng người; mỗi spec Google đặt chế độ mình cần bằng `setAccountMode`
+  (`tests/e2e/support/workspace.ts`) vì DB E2E dùng chung giữa các spec. `admin-drive.spec.ts` đổi org mới sang Dùng chung
+  trên trang Kết nối để đi đường tài khoản của tổ chức.
 
 ## Hạn chế
 

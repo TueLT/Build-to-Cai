@@ -381,6 +381,8 @@ export const en: Translations = {
     root_org_only: 'This can only be done in the root organization. Switch to the root organization and try again.',
     connector_picker_not_configured: 'The connector server has no file picker (Google Picker) configured yet. Tell your cAI operator.',
     connector_account_not_connected: 'This account needs to be reconnected first. Click Reconnect, then try again.',
+    account_mode_unsupported: 'This connector does not have that account mode.',
+    account_mode_root_only: 'The account mode can only be changed in the root organization; spaces use its mode.',
     network: 'Cannot reach cAI. Check your connection and try again.',
     unauthenticatedGoogle: 'Your Google sign-in has expired or was revoked. Sign out and sign in again.',
     unauthenticatedDev: 'The sample person session is no longer valid. Sign in again.',
@@ -2755,6 +2757,25 @@ export const en: Translations = {
     admin: {
       title: 'Manage connectors',
     },
+    mode: {
+      label: 'Which account agents use',
+      badge: { personal: 'Each person', shared: 'Shared' },
+      personal: 'Each person',
+      personalHelp: 'Everyone connects their own account; agents only see what the person asking can see.',
+      shared: "The organization's shared account",
+      sharedHelp: 'Everyone using an agent with these tools sees and can do whatever the account {{email}} can.',
+      sharedHelpNoAccount: "Everyone using an agent with these tools sees and can do whatever the organization's account can. No organization account is connected yet.",
+      rootOnly: 'The root organization chooses the mode.',
+      confirmTitle: 'Switch to "{{mode}}"?',
+      toPersonal: "Each person must connect their own account (and allow the agent) before agents can work for them. The organization's account stays connected but is no longer used.",
+      toShared: "Agents use the organization's account for everyone who asks, including files the person asking cannot see. Personal accounts people connected stay connected but are not used.",
+      toSharedNoAccount: 'No organization account is connected: after switching, click Connect so agents can use it.',
+      pending: 'Proposals waiting for approval run in the mode they were proposed in; if the mode has changed, nothing is sent and the agent proposes again.',
+      confirm: 'Switch mode',
+      changed: 'Switched to "{{mode}}".',
+      peopleConnected: '{{count}} people connected',
+      orgAccount: "Organization account (not used in the each-person mode)",
+    },
     my: {
       title: 'Your accounts',
       empty: 'No personal connectors in the deployment directory yet.',
@@ -2771,6 +2792,7 @@ export const en: Translations = {
       disabledNote: 'Your admin has not enabled this connector for the organization, so agents cannot use your account yet. Once it is enabled, connect your account here.',
       unlinked: 'Personal account disconnected.',
       disconnectAllBody: 'Disconnecting will revoke the personal Google accounts of {{count}} linked members.',
+      sharedNote: 'Your organization uses a shared account; your own account is not used.',
       // Spec 057 Q14.
       freebusy: {
         label: 'Let colleagues see when I am free or busy',

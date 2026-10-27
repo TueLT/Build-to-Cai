@@ -1,31 +1,30 @@
 """Template khởi đầu `templates/starter` (Spec 089): org mới có sẵn trợ lý quản trị, tool và skill dựng Template từ đầu.
 
-Validate + discover qua MCP server Google chế độ fake của phiên test, với danh mục có thêm mục `google-personal` (tool
-`personal_drive_*` dùng tài khoản Google của chính admin). Spec 163: Drive của tổ chức (`drive_*`, `google-workspace`) bind
-sẵn cho trợ lý, phạm vi `unrestricted`. Không cần DB.
+Validate + discover qua MCP server Google chế độ fake của phiên test. Spec 163: Drive (`drive_*`, `google-workspace`) bind
+sẵn cho trợ lý, phạm vi `unrestricted`. Spec 175 §6: một họ Drive, tài khoản theo chế độ của tổ chức (không còn
+`personal_drive_*`); binding mới trỏ mục ẩn `google-personal` bị từ chối (`connector_not_listed`). Không cần DB.
 """
 
 import pytest
 
 from template.cli import ADMIN_ROLE, STARTER_DIR
 from template.loader import load_definition_dir, read_yaml
+from template.errors import TemplateError
 from tests.mcp_support import PERSONAL_ENTRY, PERSONAL_ID, use_directory
 
 ORG = "org-starter-test"
 ASSISTANT = "admin-assistant"
-DRIVE = ("personal_drive_search", "personal_drive_list", "personal_drive_read", "personal_drive_export_text")
 ORG_DRIVE_READ = ("drive_search", "drive_list", "drive_read", "drive_export_text")
 # Built-in quản trị: đọc/sửa Template (luôn chờ người duyệt thẻ diff), ticket, trace, tình trạng org.
 ADMIN_TOOLS = {"template_read", "template_update", "ticket_list", "ticket_read", "ticket_comment", "ticket_update_status",
                "trace_read", "admin_overview", "run_list", "approval_list", "connector_status", "audit_search"}
 SKILLS = {"setting-up-org", "administering-template", "onboarding-teams", "handling-tickets", "creating-skills",
-          "using-org-drive", "building-knowledge-maps"}
+          "using-google-drive", "building-knowledge-maps"}
 
 
 @pytest.fixture
 def definition(monkeypatch, tmp_path, google_fake_server):
-    use_directory(monkeypatch, tmp_path, {"google-workspace": google_fake_server.url, PERSONAL_ID: google_fake_server.url},
-                  **{PERSONAL_ID: PERSONAL_ENTRY})
+    use_directory(monkeypatch, tmp_path, {"google-workspace": google_fake_server.url})
     return load_definition_dir(STARTER_DIR)
 
 
@@ -56,16 +55,13 @@ def test_admin_role_runs_the_assistant_and_manages_the_org(starter):
         assert (action, f"agent:{ASSISTANT}") in granted
 
 
-def test_assistant_tools_skills_and_personal_drive(starter):
+def test_assistant_tools_and_skills(starter):
     agent = starter.agents[0]
     assert ADMIN_TOOLS <= set(agent.tools)
-    assert set(DRIVE) <= set(agent.tools)
     assert set(agent.skills) == SKILLS
-    bindings = {binding.tool_id: binding for binding in starter.tools}
-    for tool_id in DRIVE:
-        # Tài khoản Google cá nhân của người đang chat; không bao giờ fallback sang tài khoản của org.
-        assert bindings[tool_id].params["account"] == "user"
-        assert bindings[tool_id].params["server_ref"] == f"directory:{PERSONAL_ID}"
+    # Spec 175 §6: một họ Drive; tài khoản do chế độ của tổ chức quyết, không bind riêng Drive cá nhân.
+    assert not [tool for tool in agent.tools if tool.startswith("personal_")]
+    assert not [binding for binding in starter.tools if binding.params.get("server_ref") == f"directory:{PERSONAL_ID}"]
     skills = {skill.skill_id: skill for skill in starter.skills}
     for skill_id in agent.skills:
         assert set(skills[skill_id].required_tools) <= set(agent.tools), skill_id
@@ -84,8 +80,9 @@ def test_no_knowledge_base_and_a_map_skill(starter):
     assert not [str(issue) for issue in template_warnings(starter) if "Spec 176" in str(issue)]
 
 
-def test_assistant_reads_and_writes_the_org_drive(starter):
-    """Spec 163 §1–§2: Drive của tổ chức bind sẵn trên `google-workspace` (tài khoản org, không `account: user`); tạo file
+def test_assistant_reads_and_writes_the_drive(starter):
+    """Spec 163 §1–§2: Drive bind sẵn trên `google-workspace` (không `account: user`: chế độ của tổ chức chọn tài khoản,
+    Spec 175); tạo file
     luôn chờ người duyệt; trợ lý không giới hạn thư mục (khai rõ) nên không làm connector thành "đã khai phạm vi"."""
     from integrations.tool_scopes import effective_scope, scoped_connectors
     from template.connectors import McpParams
@@ -112,3 +109,21 @@ def test_render_takes_the_org_from_the_caller(definition, starter):
     other = definition.render("org-starter-other")
     assert other.org_id == "org-starter-other" and starter.org_id == ORG
     assert ("role.manage", "org:org-starter-other") in {(p.action, str(p.resource)) for p in other.roles[0].permissions}
+
+
+def test_new_binding_to_a_hidden_entry_is_refused(monkeypatch, tmp_path, google_fake_server):
+    """Spec 175 §6: `google-personal` ẩn (`listed: false`); Template đọc từ file bind tool của mục đó → lỗi ở server_ref."""
+    import shutil
+
+    copy = tmp_path / "starter"
+    shutil.copytree(STARTER_DIR, copy)
+    tools = copy / "tools.yaml"
+    tools.write_text(tools.read_text(encoding="utf-8") + (
+        "  - tool_id: personal_drive_search\n    description: Drive cá nhân (cũ)\n    connector: mcp\n"
+        f"    params: {{server_ref: \"directory:{PERSONAL_ID}\", remote_tool: personal_drive_search, "
+        "auth_ref: \"env:CAI_GOOGLE_MCP_SHARED_TOKEN\", risk_tier: RX, account: user}\n"), encoding="utf-8")
+    use_directory(monkeypatch, tmp_path, {"google-workspace": google_fake_server.url, PERSONAL_ID: google_fake_server.url},
+                  **{PERSONAL_ID: {**PERSONAL_ENTRY, "listed": False}})
+    with pytest.raises(TemplateError) as error:
+        load_definition_dir(copy)
+    assert any("connector_not_listed" in str(issue) and "server_ref" in str(issue) for issue in error.value.issues)

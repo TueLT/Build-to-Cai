@@ -31,6 +31,7 @@ from governance.auth.actions import Action, ResourceType
 from env_registry import warn_removed
 from governance.crypto import envelope_from_env
 from persistence import connector_consents as consents
+from persistence.connector_modes import mode_reader
 from persistence.orgs import root_org
 from persistence.provider_keys import CACHE_SECONDS, ProviderKeyring
 from persistence.usage_ledger import UsageLedger
@@ -649,20 +650,38 @@ def tool_effect_previewer(engine, guard):
     return preview
 
 
+def tool_effect_account_mode(engine, guard):
+    """Chế độ tài khoản của effect `kind: tool` lúc ghi proposal (Spec 175 §3.5), theo Template version run đã pin; lúc
+    thực thi chế độ khác thì effect `account_mode_changed`. None với effect khác hoặc tool không có tài khoản."""
+    from template.effects import pinned_effect
+
+    def mode(run, proposal: dict[str, Any]) -> str | None:
+        with engine.connect() as conn:
+            pinned = pinned_effect(conn, run.run_id, proposal.get("action", ""))
+        if pinned is None or pinned[1].kind != "tool" or pinned[1].tool is None:
+            return None
+        template, effect = pinned
+        return tool_gateway(engine, template, guard).tool_account_mode(effect.tool)
+
+    return mode
+
+
 def tool_gateway(engine, template, guard, files=None) -> McpToolGateway:
     """Gate `tool.execute` cho tool connector của Template version run đã pin (Spec 012 §4).
 
     `files`: kho file của run cho binding `result: file` (Spec 024 §2). `subject_of`: run_id → initiator, cho
     binding `account: user` (Spec 032) — server chọn token cá nhân theo requester; `consent_of`: người đó đã cho agent
     dùng tài khoản riêng chưa (Spec 164, đồng ý theo org của Template, space có đồng ý riêng). `requester_texts`: chữ
-    do người viết của cây run, cho kiểm URL đã thấy (Spec 111 §6)."""
+    do người viết của cây run, cho kiểm URL đã thấy (Spec 111 §6). `mode_of`: chế độ tài khoản admin của org gốc chọn cho
+    connector (Spec 175 §2)."""
     with engine.connect() as conn:
         connection = root_org(conn, template.org_id)  # Spec 087 §8: space dùng tài khoản kết nối của org gốc
     # Spec 052 B2: memo kết quả tool đọc trong một request (công tắc theo tool ở danh mục connector).
     return McpToolGateway(template, permits=guard.permits, audit=PgToolCallAudit(engine), files=files,
                           subject_of=run_initiator_of(engine), memos=PgToolMemos(engine), connection_org=connection,
                           requester_texts=run_requester_texts_of(engine),
-                          consent_of=consent_checker(engine, template.org_id))
+                          consent_of=consent_checker(engine, template.org_id),
+                          mode_of=mode_reader(engine, template.org_id))
 
 
 def source_catalog_for(engine, template, agent_names: dict[str, str]):
@@ -909,7 +928,7 @@ def tool_effect_caller(engine, guard, services=None):
             return template_call(request)
         return tool_gateway(engine, request.template, guard).call_write_tool(
             request.tool_id, request.args, run_id=request.run_id, agent_id=request.agent_id,
-            scope_ref=request.scope_ref, effect_key=request.effect_key)
+            scope_ref=request.scope_ref, effect_key=request.effect_key, account_mode=request.account_mode)
 
     return call
 
@@ -1069,6 +1088,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
     effect_catalog = PgEffectCatalog(engine, tool_permits=tool_effect_permits(engine, guard))
     approvals = PgApprovalStore(engine)
     previewer = tool_effect_previewer(engine, guard)
+    effect_mode = tool_effect_account_mode(engine, guard)
     classifier = approval_classifier(settings, provider_client, tracer, rate_limiter, transient, router=router)
     compaction = None
     if settings.history_compaction:
@@ -1325,7 +1345,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
             if hasattr(type(graph), "note_build"):
                 graph.note_build(build_ms)
         delegates = {agent_id: tuple(config.delegate_agent_ids) for agent_id, config in agents.items()}
-        recorder = PgProposalRecorder(approvals, approval_ttl=settings.approval_ttl, preview=previewer)
+        recorder = PgProposalRecorder(approvals, approval_ttl=settings.approval_ttl, preview=previewer,
+                                      account_mode=effect_mode)
         # Spec 054 §7: bộ duyệt tự động dùng chung recorder (bản xem trước tính một lần); token vào cây run của request.
         auto_approver = (PgAutoApprover(engine, classifier=classifier, recorder=recorder, store=approvals,
                                         budget=tree_budget, tracer=tracer) if classifier is not None else None)

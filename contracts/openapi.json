@@ -7262,9 +7262,48 @@
         "title": "ConnectorAccountLinkView",
         "type": "object"
       },
+      "ConnectorAccountModeView": {
+        "additionalProperties": false,
+        "properties": {
+          "account_mode": {
+            "enum": [
+              "personal",
+              "shared"
+            ],
+            "title": "Account Mode",
+            "type": "string"
+          },
+          "account_mode_version": {
+            "minimum": 1.0,
+            "title": "Account Mode Version",
+            "type": "integer"
+          },
+          "connector_id": {
+            "minLength": 1,
+            "title": "Connector Id",
+            "type": "string"
+          },
+          "previous_mode": {
+            "enum": [
+              "personal",
+              "shared"
+            ],
+            "title": "Previous Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connector_id",
+          "account_mode",
+          "account_mode_version",
+          "previous_mode"
+        ],
+        "title": "ConnectorAccountModeView",
+        "type": "object"
+      },
       "ConnectorAccountView": {
         "additionalProperties": false,
-        "description": "Tài khoản của connector ở server có luồng OAuth: chỉ trạng thái và email, không bao giờ có token.\n\n`kind: org` (Spec 018): account chung của org, `status`/`email`/`write_access` có nghĩa. `kind: user`\n(Spec 032): connector cá nhân — admin view chỉ thấy `linked_accounts` (số user đã link; None = không hỏi\nđược server), trạng thái từng user nằm ở `/connectors/my`.",
+        "description": "Tài khoản của connector ở server có luồng OAuth: chỉ trạng thái và email, không bao giờ có token.\n\n`kind: org` (Spec 018): account chung của org, `status`/`email`/`write_access` có nghĩa. `kind: user`\n(Spec 032): connector cá nhân — admin view chỉ thấy `linked_accounts` (số user đã link; None = không hỏi\nđược server), trạng thái từng user nằm ở `/connectors/my`.\n\nSpec 175: mục có hai chế độ thì `kind` theo chế độ hiệu lực (`user` = Của từng người); `linked_accounts` có khi mục có\nchế độ Cá nhân, `status`/`email`/`accounts` của tài khoản tổ chức có khi mục có chế độ Dùng chung (ở chế độ Của từng\nngười, tài khoản tổ chức còn kết nối không được dùng).",
         "properties": {
           "accounts": {
             "default": [],
@@ -8279,6 +8318,44 @@
                 "type": "null"
               }
             ]
+          },
+          "account_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "personal",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Mode"
+          },
+          "account_mode_editable": {
+            "default": false,
+            "title": "Account Mode Editable",
+            "type": "boolean"
+          },
+          "account_mode_version": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Account Mode Version",
+            "type": "integer"
+          },
+          "account_modes": {
+            "default": [],
+            "items": {
+              "enum": [
+                "personal",
+                "shared"
+              ],
+              "type": "string"
+            },
+            "title": "Account Modes",
+            "type": "array"
           },
           "agent_scopes": {
             "default": [],
@@ -14438,10 +14515,19 @@
       },
       "MyConnectorView": {
         "additionalProperties": false,
-        "description": "Một mục danh mục `user_oauth` nhìn từ phía người gọi: connector đã bật chưa + tài khoản của chính mình.",
+        "description": "Một mục danh mục có chế độ Cá nhân (Spec 175: chế độ hiệu lực Cá nhân, hoặc Dùng chung mà người gọi còn tài khoản\ncá nhân cũ) nhìn từ phía người gọi: connector đã bật chưa + tài khoản của chính mình.",
         "properties": {
           "account": {
             "$ref": "#/components/schemas/MyAccountView"
+          },
+          "account_mode": {
+            "default": "personal",
+            "enum": [
+              "personal",
+              "shared"
+            ],
+            "title": "Account Mode",
+            "type": "string"
           },
           "allow_write": {
             "default": false,
@@ -19298,6 +19384,31 @@
           "idle_timeout_seconds"
         ],
         "title": "SessionsView",
+        "type": "object"
+      },
+      "SetAccountModeCommand": {
+        "additionalProperties": false,
+        "description": "Đổi chế độ tài khoản của connector cho org gốc (Spec 175 §5); `expected_version` lấy từ `account_mode_version`.",
+        "properties": {
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "mode": {
+            "enum": [
+              "personal",
+              "shared"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "expected_version"
+        ],
+        "title": "SetAccountModeCommand",
         "type": "object"
       },
       "SetAgentStatusCommand": {
@@ -38500,7 +38611,7 @@
     },
     "/api/v1/connectors/my": {
       "get": {
-        "description": "Mục connector cá nhân (`user_oauth`) + trạng thái tài khoản Google của chính caller (Spec 032).",
+        "description": "Mục connector có chế độ Cá nhân + trạng thái tài khoản của chính caller (Spec 032, Spec 175 §5).",
         "operationId": "list_my_connectors",
         "parameters": [
           {
@@ -39997,6 +40108,138 @@
           }
         },
         "summary": "Start Connector Account Link",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
+    "/api/v1/connectors/{connector_id}/account-mode": {
+      "put": {
+        "description": "Chế độ tài khoản của connector cho org gốc (Spec 175 §5): `personal` = agent dùng tài khoản của người hỏi, `shared`\n= tài khoản của tổ chức. Lệch version → 409; mục không có hai chế độ → 422 `account_mode_unsupported`; space → 403.\nKhông ngắt tài khoản nào; audit `connector.account_mode_changed`.",
+        "operationId": "set_connector_account_mode",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector_id",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "minLength": 1,
+              "pattern": "^[a-z][a-z0-9-]{0,62}$",
+              "title": "Connector Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAccountModeCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorAccountModeView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Set Connector Account Mode",
         "tags": [
           "connectors"
         ]

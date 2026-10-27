@@ -468,6 +468,9 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     # Spec 135: trần chi tiêu của tài khoản quảng cáo — connector.manage, kiểm trước khi gọi server.
     ("PUT", f"{V1}/connectors/{{connector_id}}/spend-caps/{{ad_account_id}}"): Expectation(
         403, f"{V1}/connectors/google-workspace/spend-caps/act_1001", {"monthly_cap": 5000000}),
+    # Spec 175 §5: chế độ tài khoản — connector.manage trên org gốc, kiểm trước khi tra danh mục.
+    ("PUT", f"{V1}/connectors/{{connector_id}}/account-mode"): Expectation(
+        403, f"{V1}/connectors/google-workspace/account-mode", {"mode": "personal", "expected_version": 0}),
     ("POST", f"{V1}/connectors/{{connector_id}}/enable"): Expectation(
         403, f"{V1}/connectors/servicedesk/enable",
         {"expected_template_version": 1, "manifest_digest": "sha256:x", "tools": ["lookup_ticket"]}),

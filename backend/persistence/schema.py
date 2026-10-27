@@ -785,6 +785,9 @@ proposals.append_column(_created_seq())
 # Spec 054 slice 3 (migration 0045): kết luận của bộ duyệt tự động cho revision này (`verdict`, `reason`, `model`); NULL =
 # không qua bộ duyệt. Ngoài digest, chỉ để hiển thị/đối soát.
 proposals.append_column(Column("auto_review", JSONB()))
+# Spec 175 §3.5 (migration 0101): chế độ tài khoản của effect `kind: tool` lúc đề xuất; ngoài digest. Lúc thực thi chế độ
+# hiệu lực khác → effect `failed` `account_mode_changed`. NULL = không có tài khoản hoặc proposal cũ (không kiểm).
+proposals.append_column(Column("account_mode", Text))
 Index("ix_proposals_org_id_created_seq", proposals.c.org_id, proposals.c.created_seq)
 
 # Append-only: migration thêm trigger chặn UPDATE/DELETE.
@@ -1002,6 +1005,8 @@ audit_events = Table(
     Column("duration_ms", Integer),
     # Spec 032 (migration 0028): subject (principal id) khi binding `account: user` — chủ thể token phía server.
     Column("subject_id", Text),
+    # Spec 175 §3 (migration 0101): chế độ tài khoản của lời gọi tool (`personal` | `shared`); NULL = không có tài khoản.
+    Column("account_mode", Text),
     _created(),
     # Thứ tự ghi cho tìm kiếm audit của dashboard quản trị (Spec 013 §2, migration 0020).
     _created_seq(),
@@ -2446,6 +2451,20 @@ org_settings = Table(
     CheckConstraint("cardinality(workdays) >= 1 AND workdays <@ ARRAY[1, 2, 3, 4, 5, 6, 7]::smallint[]",
                     name="workdays_range"),
     CheckConstraint("approval_ttl_hours BETWEEN 1 AND 168", name="approval_ttl_hours_range"),
+)
+
+# Spec 175 §2 (migration 0101): chế độ tài khoản admin của org gốc chọn cho connector có cả tài khoản cá nhân và của tổ
+# chức. Không có dòng = `default_account_mode` của danh mục; space dùng chế độ của org gốc.
+ACCOUNT_MODES = ("personal", "shared")
+org_connector_modes = Table(
+    "org_connector_modes", metadata,
+    Column("org_id", Text, primary_key=True),
+    Column("connector_id", Text, primary_key=True),
+    Column("mode", Text, nullable=False),
+    Column("version", Integer, nullable=False, server_default=text("1")),
+    Column("updated_by", Text, nullable=False),
+    _updated(),
+    CheckConstraint(_in("mode", ACCOUNT_MODES), name="mode"),
 )
 
 # Spec 114 (AD-2): lời mời vào org gốc, qua email (`email`) hoặc bằng link (`email` NULL). Chỉ lưu SHA-256 của token;

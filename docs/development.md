@@ -57,8 +57,9 @@ chọn được nó khi mở space, và màn Template sửa nó qua bộ chọn 
 ### Org mới từ Template khởi đầu (Spec 089)
 
 Org mới bắt đầu từ `templates/starter`: chỉ có role `org-admin`, admin đầu tiên và trợ lý quản trị (`admin-assistant`, skill
-`setting-up-org` dựng Template từ đầu bằng trò chuyện, đọc tài liệu trên Drive bằng tài khoản Google của chính admin). Tạo org
-(cần `mcp:google` đang chạy để discover tool `personal_drive_*`, và mục `google-personal` trong danh mục connector):
+`setting-up-org` dựng Template từ đầu bằng trò chuyện, đọc tài liệu trên Drive bằng tài khoản Google theo chế độ của tổ
+chức: org mới ở Của từng người, tức Drive của chính admin, Spec 175). Tạo org (cần `mcp:google` đang chạy để discover tool
+`drive_*`, và mục `google-workspace` trong danh mục connector):
 
 ```shell
 npm run org:create -- --org org-acme --name "Acme" --admin user-acme-admin --admin-name "Quản trị Acme" --admin-email admin@acme.example

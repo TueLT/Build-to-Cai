@@ -47,6 +47,12 @@ danh sách tài khoản + sức khỏe (`ok`, `expiring`, `reauth_required`, `mi
 Trần chi tiêu (Spec 135): admin đặt trần tháng cho một tài khoản quảng cáo trong tài sản của tài khoản org; server giữ
 trần và chặn lệnh ghi vượt trần (bản xem trước kèm trần, thẻ duyệt hiện); audit `connector.spend_cap_set`.
 
+Chế độ tài khoản (Spec 175): mục có cả tài khoản cá nhân và của tổ chức có một chế độ mỗi org gốc (`org_connector_modes`,
+mặc định theo danh mục), admin đổi bằng `set_account_mode` (`connector.manage` ở org gốc, version, Idempotency-Key, audit
+`connector.account_mode_changed`; không ngắt tài khoản nào). Chế độ Của từng người: bật không cần tài khoản của tổ chức,
+tắt thu hồi tài khoản cá nhân của mọi người; Dùng chung: như tài khoản của tổ chức. Mục `listed: false` không hiện ở danh
+sách và không xem trước/bật/đổi chế độ được (binding cũ đã ghim vẫn chạy, tài khoản cá nhân của chính mình vẫn quản lý được).
+
 Tài khoản cá nhân (Spec 032) của người đã liên kết tài khoản Google (Spec 057 §2): cAI gửi email đó làm
 `expected_email` — server chỉ nhận đúng tài khoản ấy (sửa 06/10/2026). Đăng nhập không nối sang bước kết nối (Spec
 174): người dùng tự kết nối ở Cài đặt › Kết nối hoặc thẻ Kết nối trong hội thoại. Tắt connector cá nhân = thu hồi token của mọi người đã liên kết (Spec 032 Q8),
@@ -61,7 +67,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import ValidationError
-from sqlalchemy import insert, select
+from sqlalchemy import func, insert, select
 
 from api.errors import ApiError
 from domain.canonical import canonical_json, content_digest
@@ -74,12 +80,13 @@ from integrations.mcp_account import (
 from integrations.mcp_client import (
     McpCallError, check_egress, connector_settings, entry_limits, list_tools, resolve_server, tool_annotations,
 )
-from integrations.mcp_directory import DirectoryEntry, DirectoryError, load_directory
+from integrations.mcp_directory import PERSONAL, SHARED, DirectoryEntry, DirectoryError, load_directory
 from integrations.mcp_probe import ConnectorProbe
 from persistence.audit import append_audit
+from persistence.connector_modes import StoredMode, stored_modes
 from persistence.google_identities import identities_of
 from persistence.orgs import root_org
-from persistence.schema import idempotency_keys, orgs, template_defs
+from persistence.schema import idempotency_keys, org_connector_modes, orgs, template_defs
 from runtime_config import ConfigurationError
 from task_services.platform import Conflict, Denied, NotFound
 from template.connectors import DIRECTORY_REF_PREFIX, WRITE_TIERS, McpParams, default_tier, outward
@@ -98,6 +105,8 @@ EMAIL_LABEL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 DEFAULT_PROBE = ConnectorProbe()
 _BLOCKED = frozenset({"not_allowed", "egress_blocked"})
 _MISCONFIGURED = frozenset({"config_error", "credential_missing"})
+# Spec 175 §5: chỉ org gốc đổi chế độ tài khoản (space dùng chế độ của org gốc).
+MODE_ROOT_ONLY = "account_mode_root_only"
 
 
 def tool_id_for(remote_tool: str) -> str:
@@ -147,6 +156,22 @@ class ConnectorServices:
             raise NotFound(connector_id)
         return entry
 
+    def _listed_entry(self, connector_id: str) -> DirectoryEntry:
+        """Spec 175 §1: mục `listed: false` không xem trước/bật/đổi chế độ được (như không có trong danh mục)."""
+        entry = self._entry(connector_id)
+        if not entry.listed:
+            raise NotFound(connector_id)
+        return entry
+
+    def _modes(self, org_id: str) -> dict[str, StoredMode]:
+        """Chế độ tài khoản admin của org gốc đã chọn (Spec 175 §2)."""
+        with self.engine.connect() as conn:
+            return stored_modes(conn, org_id)
+
+    def _mode(self, org_id: str, entry: DirectoryEntry) -> str | None:
+        stored = self._modes(org_id).get(entry.connector_id)
+        return entry.mode_for(stored.mode if stored is not None else None)
+
     def _connection_org(self, org_id: str) -> str:
         """Org kết nối (Spec 087 §8): tài khoản org và tài khoản cá nhân nằm ở org gốc; space dùng chung."""
         with self.engine.connect() as conn:
@@ -174,8 +199,13 @@ class ConnectorServices:
         version, template = self._current(context.org_id)
         connection = self._connection_org(context.org_id)
         definitions = self._other_definitions(context.org_id, template.template_id)
+        modes = self._modes(context.org_id)
         items = []
         for entry in self._directory().connectors:
+            if not entry.listed:
+                continue
+            stored = modes.get(entry.connector_id)
+            mode = entry.mode_for(stored.mode if stored is not None else None)
             bound = owned_tool_ids(template, entry)
             params = McpParams(server_ref=f"{DIRECTORY_REF_PREFIX}{entry.connector_id}", remote_tool="status",
                                auth_ref=entry.auth_ref, risk_tier=entry.risk_tier)
@@ -192,14 +222,62 @@ class ConnectorServices:
                            "binding_scope": _binding_scope(template, tool_id)}
                           for tool_id in bound],
                 "reachability": probe.reachability, "error_code": probe.error_code, "latency_ms": probe.latency_ms,
-                "checked_at": probe.checked_at, "account": _account_view(entry, connection),
+                "checked_at": probe.checked_at, "account": _account_view(entry, connection, mode),
                 "allow_write": entry.allow_write, "picker": entry.picker, "limits": entry_limits(entry),
                 "scope_kind": entry.resource_scope.kind if entry.resource_scope else None,
                 "scope_required": bool(entry.resource_scope and entry.resource_scope.required),
                 "agent_scopes": agent_scopes(template, entry.connector_id),
                 "used_elsewhere": [usage for usage in (connector_usage(item, entry) for item in definitions) if usage],
+                "account_modes": list(entry.account_modes), "account_mode": mode,
+                "account_mode_version": stored.version if stored is not None else 0,
+                "account_mode_editable": len(entry.account_modes) > 1 and connection == context.org_id,
             })
         return {"template_version": version, "items": items}
+
+    # --- Chế độ tài khoản (Spec 175 §5) ---
+
+    def set_account_mode(self, caller: str, connector_id: str, body, idempotency_key: str) -> dict[str, Any]:
+        """Đổi chế độ tài khoản của connector cho org gốc; không ngắt tài khoản nào, không xóa đồng ý (Spec 175 §6)."""
+        digest = _digest({"operation": "connector.account_mode", "connector_id": connector_id,
+                          **body.model_dump(mode="json")})
+        context = self._manage(caller, digest)
+        org = context.org_id
+        if self._connection_org(org) != org:
+            raise Denied(MODE_ROOT_ONLY)
+        replay = self._replay(org, caller, "connector.account_mode", idempotency_key, digest)
+        if replay is not None:
+            return replay
+        entry = self._listed_entry(connector_id)
+        if len(entry.account_modes) < 2 or body.mode not in entry.account_modes:
+            raise ApiError(422, "account_mode_unsupported",
+                           f"Connector '{connector_id}' không có lựa chọn chế độ tài khoản "
+                           f"(chỉ {', '.join(entry.account_modes) or 'không có tài khoản'}).")
+        c = org_connector_modes.c
+        with self.engine.begin() as conn:
+            lock_org(conn, org)
+            replay = self._replay(org, caller, "connector.account_mode", idempotency_key, digest, conn=conn)
+            if replay is not None:
+                return replay
+            row = conn.execute(select(c.mode, c.version).where(c.org_id == org, c.connector_id == connector_id)
+                               ).one_or_none()
+            current = row.version if row is not None else 0
+            if body.expected_version != current:
+                raise Conflict("Chế độ tài khoản đã được đổi ở nơi khác. Tải lại trước khi đổi.")
+            previous = entry.mode_for(row.mode if row is not None else None)
+            if row is None:
+                conn.execute(insert(org_connector_modes).values(org_id=org, connector_id=connector_id, mode=body.mode,
+                                                                version=1, updated_by=caller))
+            else:
+                conn.execute(org_connector_modes.update().where(c.org_id == org, c.connector_id == connector_id)
+                             .values(mode=body.mode, version=current + 1, updated_by=caller, updated_at=func.now()))
+            response = {"connector_id": connector_id, "account_mode": body.mode, "account_mode_version": current + 1,
+                        "previous_mode": previous}
+            self._remember(conn, org, caller, "connector.account_mode", idempotency_key, digest, response)
+            append_audit(conn, org_id=org, actor_id=caller, event="connector.account_mode_changed",
+                         resource_type="connector", resource_id=connector_id, decision="allow",
+                         reason_code=f"{previous}->{body.mode}", payload_digest=digest, connector="mcp",
+                         target_origin=entry.origin)
+        return response
 
     def _other_definitions(self, org_id: str, running: str) -> list["OtherDefinition"]:
         """Spec 092 §1: version mới nhất của mọi định nghĩa org sở hữu, trừ Template org đang chạy, dựng thử cho org (như
@@ -472,14 +550,21 @@ class ConnectorServices:
         return identity.email if identity is not None else None
 
     def my_listing(self, caller: str) -> dict[str, Any]:
-        """Mục connector `user_oauth` + trạng thái tài khoản cá nhân của chính caller (member thường xem được)."""
+        """Mục connector có chế độ Cá nhân + trạng thái tài khoản cá nhân của chính caller (member thường xem được)."""
         context = self._self(caller, Action.IDENTITY_READ, _read_digest("connector.my.list", "*"))
         version, template = self._current(context.org_id)
         subject = context.initiator_user_id
         connection = self._connection_org(context.org_id)
+        modes = self._modes(context.org_id)
         items = []
         for entry in self._directory().connectors:
-            if not entry.user_oauth:
+            if not entry.user_oauth or not entry.listed:
+                continue
+            stored = modes.get(entry.connector_id)
+            mode = entry.mode_for(stored.mode if stored is not None else None)
+            account = _my_account_view(entry, connection, subject)
+            # Spec 175 §5: Dùng chung thì chỉ hiện khi người gọi còn tài khoản cá nhân cũ (để ngắt).
+            if mode != PERSONAL and account["status"] == "not_connected":
                 continue
             bound = owned_tool_ids(template, entry)
             items.append({
@@ -487,7 +572,7 @@ class ConnectorServices:
                 "risk_tier": entry.risk_tier, "allow_write": entry.allow_write, "picker": entry.picker,
                 "enabled": bool(bound),
                 "tool_ids": sorted(bound),
-                "account": _my_account_view(entry, connection, subject),
+                "account": account, "account_mode": mode,
             })
         return {"template_version": version, "subject": subject, "items": items,
                 "expected_email": self._expected_email(context.org_id, subject)}
@@ -551,7 +636,7 @@ class ConnectorServices:
 
     def preview(self, caller: str, connector_id: str) -> dict[str, Any]:
         context = self._manage(caller, _read_digest("connector.preview", connector_id))
-        entry = self._entry(connector_id)
+        entry = self._listed_entry(connector_id)
         version, template = self._current(context.org_id)
         origin, tools = self._discover(entry, context.org_id)
         # Spec 032: chỉ liệt kê tool cùng family với mục (bật chặn family khác bằng 422) — hai mục dùng chung một server
@@ -572,9 +657,10 @@ class ConnectorServices:
         replay = self._replay(org, caller, "connector.enable", idempotency_key, digest)
         if replay is not None:
             return replay
-        entry = self._entry(connector_id)
+        entry = self._listed_entry(connector_id)
         account = None
-        if entry.org_oauth:
+        # Spec 175 §5: chế độ Của từng người không cần tài khoản của tổ chức (mỗi người tự kết nối khi agent cần).
+        if self._mode(org, entry) == SHARED:
             account = account_status(entry, self._connection_org(org))
             if account.status != "connected":
                 raise ApiError(409, "connector_account_not_connected",
@@ -585,13 +671,14 @@ class ConnectorServices:
             raise Conflict("Danh sách tool của server đã đổi sau khi xem trước. Xem lại trước khi bật.")
         chosen = list(dict.fromkeys(body.tools))
         # Spec 032: family của tool phải khớp loại account của mục danh mục — tool `personal_*` chỉ bind được
-        # từ mục `user_oauth`, tool thường chỉ bind được từ mục org/thường (hai connector cùng server vẫn tách family).
+        # từ mục chỉ có tài khoản cá nhân, tool thường chỉ bind được từ mục còn lại (Spec 175: mục hai chế độ bind tool
+        # tên thường, chế độ của org quyết tài khoản).
         personal_chosen = [name for name in chosen if _is_personal(name)]
-        if entry.user_oauth and len(personal_chosen) != len(chosen):
+        if _personal_family(entry) and len(personal_chosen) != len(chosen):
             raise ApiError(422, "connector_family_mismatch",
                            f"Connector '{connector_id}' là connector cá nhân (user_oauth): chỉ chọn được tool "
                            "personal_* (tool cá nhân của người dùng).")
-        if not entry.user_oauth and personal_chosen:
+        if not _personal_family(entry) and personal_chosen:
             raise ApiError(422, "connector_family_mismatch",
                            f"Connector '{connector_id}' là connector của org: không chọn được tool personal_* "
                            "(tool cá nhân theo người dùng).")
@@ -621,7 +708,7 @@ class ConnectorServices:
                 # Spec 091 §1: tier suy ra từ annotation; tool đọc không thấp hơn tier của mục danh mục.
                 params = {"server_ref": f"{DIRECTORY_REF_PREFIX}{connector_id}", "remote_tool": name,
                           "risk_tier": default_tier(tool_annotations(tool), entry.risk_tier)}
-                if entry.user_oauth:
+                if _personal_family(entry):
                     # Spec 032: gateway gửi X-Cai-Subject-Id = initiator của run cho binding user.
                     params["account"] = "user"
                 if entry.auth_ref is not None:
@@ -658,10 +745,12 @@ class ConnectorServices:
         if replay is not None:
             return replay
         entry = self._entry(connector_id)
-        # Spec 092 §1: connector có tài khoản chỉ ngắt tài khoản; binding, tool của agent và effect giữ nguyên.
-        if entry.org_oauth:
+        # Spec 092 §1: connector có tài khoản chỉ ngắt tài khoản; binding, tool của agent và effect giữ nguyên. Spec 175:
+        # theo chế độ hiệu lực (Dùng chung: tài khoản của tổ chức; Của từng người: tài khoản cá nhân của mọi người).
+        mode = self._mode(org, entry)
+        if mode == SHARED:
             return self._unlink_account(org, caller, entry, body, idempotency_key, digest)
-        if entry.user_oauth:
+        if mode == PERSONAL:
             return self._unlink_user_accounts(org, caller, entry, body, idempotency_key, digest)
         with self.engine.begin() as conn:
             lock_org(conn, org)
@@ -882,12 +971,18 @@ def _is_personal(tool_name: str) -> bool:
     return tool_name.startswith("personal_")
 
 
+def _personal_family(entry: DirectoryEntry) -> bool:
+    """Mục chỉ có tài khoản cá nhân (Spec 032, như `google-personal` cũ): bind họ `personal_*` kèm `account: user`."""
+    return entry.user_oauth and not entry.org_oauth
+
+
 def _in_family(entry: DirectoryEntry, tool_name: str) -> bool:
-    """Spec 032: tool `personal_*` thuộc mục `user_oauth`, tool khác thuộc mục org/thường. Spec 132 §1: mục khai
-    `tool_prefixes` (một server nhiều product) chỉ gồm tool có tên bắt đầu bằng một trong các tiền tố đó."""
+    """Spec 032: tool `personal_*` thuộc mục chỉ có tài khoản cá nhân, tool khác thuộc mục còn lại (Spec 175: mục hai chế
+    độ dùng tool tên thường; `personal_*` là bí danh cho Template cũ). Spec 132 §1: mục khai `tool_prefixes` (một server
+    nhiều product) chỉ gồm tool có tên bắt đầu bằng một trong các tiền tố đó."""
     if entry.tool_prefixes and not tool_name.startswith(entry.tool_prefixes):
         return False
-    return _is_personal(tool_name) == entry.user_oauth
+    return _is_personal(tool_name) == _personal_family(entry)
 
 
 def _unbindable_reason(tool: Any, template: Template, allow_write: bool, owned: set[str] = frozenset()) -> str | None:
@@ -962,17 +1057,21 @@ def _api_error(error: McpCallError) -> ApiError:
     return ApiError(503, "connector_unreachable", error.message)
 
 
-def _account_view(entry: DirectoryEntry, org_id: str) -> dict[str, Any] | None:
-    if entry.user_oauth:
-        # Spec 032: connector cá nhân — admin chỉ thấy số account đã link (từng user tự xem trạng thái của mình).
-        try:
-            linked = len(linked_subjects(entry, org_id))
-        except McpCallError:
-            linked = None
-        return {"kind": "user", "linked_accounts": linked}
-    if not entry.org_oauth:
+def _account_view(entry: DirectoryEntry, org_id: str, mode: str | None) -> dict[str, Any] | None:
+    """Spec 175: `kind` theo chế độ hiệu lực; số người đã kết nối khi mục có chế độ Cá nhân, tài khoản của tổ chức khi
+    mục có chế độ Dùng chung (ở chế độ Của từng người vẫn hiện để admin ngắt)."""
+    if mode is None:
         return None
-    return {"kind": "org", **_accounts_summary(entry, org_id, None)}
+    view: dict[str, Any] = {"kind": "user" if mode == PERSONAL else "org"}
+    if entry.user_oauth:
+        # Spec 032: admin chỉ thấy số account cá nhân đã link (từng user tự xem trạng thái của mình).
+        try:
+            view["linked_accounts"] = len(linked_subjects(entry, org_id))
+        except McpCallError:
+            view["linked_accounts"] = None
+    if entry.org_oauth:
+        view |= _accounts_summary(entry, org_id, None)
+    return view
 
 
 def _my_account_view(entry: DirectoryEntry, org_id: str, subject: str) -> dict[str, Any]:

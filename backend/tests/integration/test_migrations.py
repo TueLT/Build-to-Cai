@@ -1220,3 +1220,36 @@ def test_0098_computer_devices(engine, alembic_config):
         command.upgrade(alembic_config, "head")
     with engine.connect() as conn:
         assert tables(conn) == names
+
+
+def test_0101_existing_root_orgs_keep_the_shared_google_account(engine, alembic_config):
+    """0101 (Spec 175 §2): org gốc có trước migration ghi Google `shared` (agent chạy như trước); space không có dòng
+    (đọc chế độ của org gốc); org tạo sau migration theo mặc định của danh mục. Hạ cấp xóa bảng và hai cột."""
+    def columns(conn) -> set[tuple[str, str]]:
+        return set(conn.execute(text("SELECT table_name, column_name FROM information_schema.columns"
+                                     " WHERE column_name = 'account_mode'")).all())
+
+    command.downgrade(alembic_config, "0100")
+    try:
+        with engine.begin() as conn:
+            assert columns(conn) == set()
+            conn.execute(text("INSERT INTO orgs (org_id, parent_org_id, name, created_by) VALUES"
+                              " ('org-mig101', NULL, 'Gốc', 'test'), ('org-mig101-space', 'org-mig101', 'Space', 'test')"))
+        command.upgrade(alembic_config, "head")
+        with engine.begin() as conn:
+            rows = conn.execute(text("SELECT org_id, connector_id, mode, version, updated_by FROM org_connector_modes"
+                                     " WHERE org_id LIKE 'org-mig101%'")).all()
+            assert rows == [("org-mig101", "google-workspace", "shared", 1, "system:migration-0101")]
+            assert columns(conn) == {("audit_events", "account_mode"), ("proposals", "account_mode")}
+            with pytest.raises(DBAPIError), conn.begin_nested():
+                conn.execute(text("UPDATE org_connector_modes SET mode = 'both' WHERE org_id = 'org-mig101'"))
+        command.downgrade(alembic_config, "0100")
+        with engine.connect() as conn:
+            assert columns(conn) == set()
+            assert conn.execute(text("SELECT to_regclass('org_connector_modes')")).scalar() is None
+    finally:
+        command.upgrade(alembic_config, "head")
+        with engine.begin() as conn:
+            # Nâng cấp lại cũng ghi `shared` cho org gốc của test khác trong phiên: bỏ để chúng theo mặc định như trước.
+            conn.execute(text("DELETE FROM org_connector_modes WHERE updated_by = 'system:migration-0101'"))
+            conn.execute(text("DELETE FROM orgs WHERE org_id LIKE 'org-mig101%'"))

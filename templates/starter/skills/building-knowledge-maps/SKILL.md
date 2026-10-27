@@ -15,13 +15,13 @@ lịch.
 ## Dựng bản đồ
 1. Hỏi admin thư mục nào (link hoặc tên; link chứa id thư mục), chủ đề gì và agent nào cần. Thiếu thì hỏi một lần.
 2. `drive_list` từng thư mục; đọc vài tài liệu tiêu biểu bằng `drive_read` (dài: `drive_export_text`) để viết cột "Chứa gì"
-   và "Khi nào đọc". Không thấy thư mục: nhờ admin bấm "Chọn file cho cAI" ở Cài đặt › Kết nối rồi làm tiếp.
+   và "Khi nào đọc". Không thấy thư mục: làm theo skill `using-google-drive` bước 1 rồi làm tiếp.
 3. Một `template_update` gồm:
    - `create` `skills/ban-do-<chủ-đề>/SKILL.md` theo mẫu dưới (id chữ thường, gạch ngang, không dấu);
    - thêm `ban-do-<chủ-đề>` vào `skills` của từng agent cần;
    - tool Drive còn thiếu (`drive_list`, `drive_read`, `drive_export_text`, `drive_search`) vào `tools` của agent đó;
    - phạm vi thư mục `connector_scopes: {google-workspace: {read: [<id thư mục>, …]}}` của agent bao mọi thư mục trong bản đồ
-     (skill `using-org-drive` bước 3).
+     (skill `using-google-drive` bước 3).
 4. Nói ngắn cho admin: bản đồ có những thư mục nào, gắn cho agent nào; chờ admin duyệt thẻ diff.
 
 ## Mẫu bản đồ

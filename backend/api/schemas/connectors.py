@@ -25,6 +25,8 @@ UnbindableReason = Literal["destructive_hint", "write_tool", "unsupported_schema
 AccountHealth = Literal["ok", "expiring", "reauth_required", "missing_scopes", "rate_limited", "degraded"]
 AccountAction = Literal["reconnect", "grant_write"]
 AccountId = Annotated[str, Field(pattern=r"^[a-f0-9]{16}$")]
+# Spec 175: chế độ tài khoản của connector — `personal` (tài khoản của người hỏi) | `shared` (tài khoản của tổ chức).
+AccountMode = Literal["personal", "shared"]
 
 
 class ConnectorToolView(ContractModel):
@@ -130,6 +132,10 @@ class ConnectorAccountView(ContractModel):
     `kind: org` (Spec 018): account chung của org, `status`/`email`/`write_access` có nghĩa. `kind: user`
     (Spec 032): connector cá nhân — admin view chỉ thấy `linked_accounts` (số user đã link; None = không hỏi
     được server), trạng thái từng user nằm ở `/connectors/my`.
+
+    Spec 175: mục có hai chế độ thì `kind` theo chế độ hiệu lực (`user` = Của từng người); `linked_accounts` có khi mục có
+    chế độ Cá nhân, `status`/`email`/`accounts` của tài khoản tổ chức có khi mục có chế độ Dùng chung (ở chế độ Của từng
+    người, tài khoản tổ chức còn kết nối không được dùng).
     """
 
     kind: Literal["org", "user"] = "org"
@@ -188,6 +194,27 @@ class ConnectorView(ContractModel):
     agent_scopes: list[AgentScopeView] = []
     # Spec 092 §1: định nghĩa khác của org dùng connector (org con/space: rỗng).
     used_elsewhere: list[ConnectorUsageView] = []
+    # Spec 175 §5: chế độ tài khoản mục hỗ trợ, chế độ hiệu lực (của org gốc) và version để đổi chế độ (0 = chưa chọn,
+    # theo mặc định của danh mục). Mục không có tài khoản: rỗng/None.
+    account_modes: list[AccountMode] = []
+    account_mode: AccountMode | None = None
+    account_mode_version: int = Field(default=0, ge=0)
+    # Đổi được ở đây: mục có hai chế độ và caller ở org gốc (space đọc chế độ của org gốc, không đổi được).
+    account_mode_editable: bool = False
+
+
+class SetAccountModeCommand(CommandModel):
+    """Đổi chế độ tài khoản của connector cho org gốc (Spec 175 §5); `expected_version` lấy từ `account_mode_version`."""
+
+    mode: AccountMode
+    expected_version: int = Field(ge=0)
+
+
+class ConnectorAccountModeView(ContractModel):
+    connector_id: OpaqueId
+    account_mode: AccountMode
+    account_mode_version: int = Field(ge=1)
+    previous_mode: AccountMode
 
 
 class ConnectorDirectoryView(ContractModel):
@@ -306,7 +333,8 @@ class MyAccountView(ContractModel):
 
 
 class MyConnectorView(ContractModel):
-    """Một mục danh mục `user_oauth` nhìn từ phía người gọi: connector đã bật chưa + tài khoản của chính mình."""
+    """Một mục danh mục có chế độ Cá nhân (Spec 175: chế độ hiệu lực Cá nhân, hoặc Dùng chung mà người gọi còn tài khoản
+    cá nhân cũ) nhìn từ phía người gọi: connector đã bật chưa + tài khoản của chính mình."""
 
     connector_id: OpaqueId
     name: str
@@ -317,6 +345,8 @@ class MyConnectorView(ContractModel):
     enabled: bool = False
     tool_ids: list[OpaqueId] = []
     account: MyAccountView
+    # Spec 175 §5: `shared` = tổ chức đang dùng tài khoản chung; tài khoản cá nhân cũ của người gọi không được dùng.
+    account_mode: AccountMode = "personal"
 
 
 class MyConnectorsView(ContractModel):

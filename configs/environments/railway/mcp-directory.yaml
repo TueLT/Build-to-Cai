@@ -6,15 +6,19 @@
 # backend/tests/unit/test_railway_mcp_directory.py so hai file.
 connectors:
   - connector_id: google-workspace
-    name: Google Drive và Sheets
+    name: Google Workspace
     description: >-
-      Đọc Google Docs, Sheets và file văn bản mà tài khoản Google của org xem được. Tài khoản đó thấy gì thì mọi người
-      dùng agent có tool này thấy nấy. Tool ghi (thêm dòng, ghi đè ô Sheets, tạo file) chỉ chạy qua effect đã được con
-      người duyệt.
+      Google Drive, Docs, Sheets và Calendar. Chế độ Của từng người (mặc định): mỗi người kết nối tài khoản Google của
+      chính mình, agent chỉ thấy những gì người hỏi thấy. Chế độ Dùng chung: một tài khoản Google của tổ chức do admin
+      kết nối, mọi người dùng agent có tool này thấy và làm được những gì tài khoản đó làm được. Tool ghi (thêm dòng, ghi
+      đè ô Sheets, tạo file) chỉ chạy qua effect đã được con người duyệt.
     url: http://mcp-google.railway.internal:8766/mcp
     internal: true
     auth_ref: env:CAI_GOOGLE_MCP_SHARED_TOKEN
+    # Spec 175: hai chế độ tài khoản, admin của org gốc chọn ở trang Kết nối; org mới theo mặc định Của từng người.
     org_oauth: true
+    user_oauth: true
+    default_account_mode: personal
     risk_tier: RX
     allow_write: true
     preview_tool: sheets_preview_write
@@ -25,16 +29,16 @@ connectors:
     # CAI_GOOGLE_PICKER_APP_ID, thiếu thì nút báo chưa cấu hình.
     picker: true
 
+  # Spec 175: mục cũ của tài khoản cá nhân (tool `personal_*`), đã gộp vào google-workspace. Ẩn khỏi trang Kết nối và
+  # không bật được; chỉ để binding của Template version cũ đã ghim chạy tiếp bằng tài khoản của người hỏi.
   - connector_id: google-personal
-    name: Google Workspace cá nhân
-    description: >-
-      Cùng MCP server với google-workspace nhưng dùng tài khoản Google cá nhân của từng người dùng: mỗi member tự kết
-      nối tài khoản của mình; agent chạy task do ai yêu cầu thì dùng Google của người đó. Không bao giờ dùng tài khoản
-      của org thay thế.
+    name: Google Workspace cá nhân (cũ)
+    description: Mục cũ đã gộp vào Google Workspace; chỉ giữ cho Template version cũ dùng tool personal_*.
     url: http://mcp-google.railway.internal:8766/mcp
     internal: true
     auth_ref: env:CAI_GOOGLE_MCP_SHARED_TOKEN
     user_oauth: true
+    listed: false
     risk_tier: RX
     allow_write: true
     picker: true

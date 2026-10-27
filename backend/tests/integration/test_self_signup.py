@@ -1,7 +1,7 @@
 """Tự đăng ký org cho admin mới, giới hạn mỗi ngày (Spec 098) trên PostgreSQL + HTTP thật.
 
-Google giả (`tests.signin_support`), MCP server Google chế độ fake cho tool `personal_drive_*` của Template khởi đầu (danh
-mục test có mục `google-personal`), email `*.example.test`. Luồng: tài khoản Google chưa liên kết đăng nhập → cookie
+Google giả (`tests.signin_support`), MCP server Google chế độ fake cho tool `drive_*` của Template khởi đầu (mục Google của
+danh mục test có hai chế độ tài khoản, Spec 175), email `*.example.test`. Luồng: tài khoản Google chưa liên kết đăng nhập → cookie
 `cai_signup` + `/signup` → `GET /auth/signup` → `POST /auth/signup/orgs` → org gốc mới từ Template khởi đầu, người này là
 `org-admin`, email + `sub` đã liên kết, có phiên. Giới hạn đếm org `created_by = 'self-signup'` từ đầu ngày giờ Việt Nam;
 mỗi test đẩy org tự đăng ký của test trước về hôm qua để đếm độc lập. Không gọi model/network thật.
@@ -25,7 +25,7 @@ from task_services.platform import PlatformServices
 from task_services.signup import SignupLimitReached, SignupServices
 from template import cli
 from template.repository import policy_repository
-from tests.mcp_support import PERSONAL_ENTRY, PERSONAL_ID, use_directory
+from tests.mcp_support import GOOGLE_TWO_MODES, use_directory
 from tests.signin_support import SESSION_SECRET, SIGNIN_ENV, FakeGoogle
 from test_google_sign_in import cookies, session, sign_in
 from test_template_platform import CONFIG
@@ -51,8 +51,8 @@ def signup(engine, database_url, monkeypatch, tmp_path, google_fake_server):
         monkeypatch.setenv(name, value)
     monkeypatch.delenv("CAI_GOOGLE_SIGNIN_REDIRECT_URI", raising=False)
     monkeypatch.delenv("CAI_SIGNUP_DAILY_LIMIT", raising=False)
-    use_directory(monkeypatch, tmp_path, {"google-workspace": google_fake_server.url, PERSONAL_ID: google_fake_server.url},
-                  **{PERSONAL_ID: PERSONAL_ENTRY})
+    use_directory(monkeypatch, tmp_path, {"google-workspace": google_fake_server.url},
+                  **{"google-workspace": GOOGLE_TWO_MODES})
     age_self_signups(engine)
     google = FakeGoogle()
     app = create_app()

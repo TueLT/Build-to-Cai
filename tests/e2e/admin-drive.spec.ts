@@ -1,9 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
-import { approveFromConversation, newConversation, openConnections, startConversation } from './support/workspace';
+import { approveFromConversation, newConversation, openConnections, startConversation, toasts } from './support/workspace';
 
 /**
  * Spec 163 (north star ON-7, AP-4): trợ lý quản trị của tổ chức mới dùng Google Drive của tổ chức. Tạo org bằng Google giả
- * (như hành trình J1) → nhờ trợ lý đọc tài liệu trên Drive công ty khi tài khoản Google của org chưa kết nối → thẻ "Kết
+ * (như hành trình J1) → Spec 175: tổ chức mới ở chế độ Của từng người, admin đổi sang Dùng chung ở Cài đặt › Kết nối (lần
+ * đầu: version 0) → nhờ trợ lý đọc tài liệu trên Drive công ty khi tài khoản Google của org chưa kết nối → thẻ "Kết
  * nối" dưới câu trả lời → đăng nhập ở cửa sổ con (màn đồng ý giả của server Google chế độ fake) → "Làm tiếp" → trợ lý đọc
  * được. Nhờ lưu bản tóm tắt lên Drive → thẻ duyệt tạo file → duyệt → tool chạy. Trang Kết nối: connector đã bật vẫn "Thêm
  * tool" (tool đã bật hiện "đã bật"). Spec 176: nhờ dựng bản đồ tài liệu từ hai thư mục Drive → trợ lý liệt kê từng thư
@@ -15,7 +16,7 @@ const EMAIL = `drive-${RUN}@example.test`;
 const NAME = 'Trần Văn Quản Trị';
 const ORG_NAME = `Công ty Drive ${RUN}`;
 const ASSISTANT = 'Admin assistant';
-const ORG_DRIVE = 'Google Drive và Sheets';
+const ORG_DRIVE = 'Google Workspace';
 
 /** Đăng nhập Google giả, tạo tổ chức từ Template khởi đầu, vào thẳng workspace (như J1, Spec 174). */
 async function signUp(page: Page): Promise<void> {
@@ -54,6 +55,19 @@ test('trợ lý quản trị đọc và lưu Drive của tổ chức: thẻ Kế
   tag: ['@goal:H2', '@ns:ON-7', '@ns:AP-4'],
 }, async ({ page }) => {
   await signUp(page);
+  // Spec 175: tổ chức mới theo mặc định Của từng người; spec này đi đường tài khoản Google của tổ chức (đường cá nhân:
+  // connect-card.spec.ts, consent-card.spec.ts).
+  await openConnections(page);
+  await page.getByRole('tab', { name: 'Khám phá' }).click();
+  const grid = page.getByRole('list', { name: 'Danh mục connector' });
+  await grid.getByRole('region', { name: ORG_DRIVE }).getByRole('button', { name: `Xem chi tiết ${ORG_DRIVE}` }).click();
+  const modes = page.getByRole('dialog', { name: ORG_DRIVE, exact: true }).getByRole('group', { name: 'Agent dùng tài khoản nào' });
+  await expect(modes.getByRole('radio', { name: /Của từng người/ })).toBeChecked();
+  await modes.getByRole('radio', { name: /Dùng chung của tổ chức/ }).click(); // mở hộp xác nhận, radio chỉ đổi sau khi xác nhận
+  await page.getByRole('dialog', { name: 'Đổi sang "Dùng chung của tổ chức"?' }).getByRole('button', { name: 'Đổi chế độ' }).click();
+  await expect(toasts(page).getByText('Đã đổi sang "Dùng chung của tổ chức".')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.goto('/overview');
 
   // 1. Tài khoản Google của org chưa kết nối: lời gọi drive_search báo cần kết nối → thẻ Kết nối cho admin.
   await startConversation(page, 'Đọc quy trình máy in trên Drive công ty rồi dựng skill (ADMIN-DRIVE-E2E).', 'admin-assistant');
@@ -112,7 +126,7 @@ test('trợ lý quản trị đọc và lưu Drive của tổ chức: thẻ Kế
   // 4. Trang Kết nối: connector đã bật vẫn thêm được tool; tool đã bật hiện "đã bật", không chọn lại được.
   await openConnections(page);
   await page.getByRole('tab', { name: 'Của org' }).click();
-  const google = page.getByRole('region', { name: ORG_DRIVE });
+  const google = grid.getByRole('region', { name: ORG_DRIVE });
   await google.getByRole('button', { name: `Xem chi tiết ${ORG_DRIVE}` }).click();
   const details = page.getByRole('dialog', { name: ORG_DRIVE, exact: true });
   await expect(details).toContainText('drive_create_file');

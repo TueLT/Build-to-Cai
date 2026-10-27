@@ -375,8 +375,8 @@ Phần còn mở cần Project Lead quyết, đã liệt kê trong [ADR 008](../
 > Code đã kiểm bằng Google giả trong test (JWKS + token endpoint giả, MCP server Google chế độ fake).
 
 Hai OAuth client tách nhau (Q4): **đăng nhập cAI** chỉ xin `openid email profile` qua OAuth client riêng của cAI;
-**Google Calendar** của từng người kết nối qua client của MCP server Google (connector `google-personal`, Spec 032,
-token ở MCP server). cAI không giữ token API Google.
+**Google Calendar** của từng người kết nối qua client của MCP server Google (connector `google-workspace` ở chế độ Của
+từng người, Spec 032 và 175, token ở MCP server). cAI không giữ token API Google.
 
 **Cùng tài khoản (sửa 06/10/2026), kết nối là bước riêng (Spec 174):** đăng nhập Google chỉ đăng nhập rồi về trang
 đích. Người dùng tự kết nối Calendar ở **Cài đặt › Kết nối** hoặc bằng thẻ Kết nối trong hội thoại khi agent cần; màn
@@ -419,15 +419,16 @@ Cài đặt › Tổ chức (Spec 177), không đặt ở env.
 
 ### 11.3 Trong cAI
 
-1. **DB:** `npm run db:migrate` (migration `0053`). Agent đặt lịch họp cần tool `personal_calendar_*` của connector
-   `google-personal`: admin thêm tool ở **Cài đặt › Kết nối** ("Thêm tool") rồi gắn cho agent (MCP server Google phải
-   đang chạy; danh mục connector local đã có mục `google-personal`).
+1. **DB:** `npm run db:migrate`. Agent đặt lịch họp cần tool `calendar_*` của connector `google-workspace` ở chế độ
+   **Của từng người** (Spec 175; org tạo trước migration `0101` đang ở Dùng chung, admin đổi ở **Cài đặt › Kết nối** ›
+   Google Workspace › "Agent dùng tài khoản nào"): admin thêm tool ở **Cài đặt › Kết nối** ("Thêm tool") rồi gắn cho agent
+   (MCP server Google phải đang chạy). Mục cũ `google-personal` đã ẩn (`listed: false`), chỉ Template version cũ dùng.
 2. **Email Google của từng người:** đăng nhập người có `role.manage` (ví dụ Quản trị org), mở `/members`, cột
    "Tài khoản Google" › nhập email cho từng người (email do admin nhập lúc chạy, lưu trong DB; không ghi vào repo). Lần
    đầu người đó đăng nhập bằng Google, cAI lưu `sub` của Google và từ đó khớp theo `sub`. "Gỡ liên kết" thu hồi phiên
    Google đang mở của người đó.
-3. **Calendar cá nhân:** khi Template có tool `personal_calendar_*` của connector `google-personal`, trang Kết nối hiện
-   connector này là đã bật. Mỗi người kết nối ở **Cài đặt › Kết nối › Tài khoản Google của bạn** › **Kết nối** (hoặc
+3. **Calendar cá nhân:** khi Template có tool `calendar_*` của connector `google-workspace` ở chế độ Của từng người, trang
+   Kết nối hiện connector này là đã bật. Mỗi người kết nối ở **Cài đặt › Kết nối › Tài khoản Google của bạn** › **Kết nối** (hoặc
    thẻ Kết nối trong hội thoại khi agent cần), cấp quyền đọc + tạo/sửa/xóa sự kiện, bằng đúng tài khoản đã liên kết. Ai đã kết
    nối nhầm tài khoản trước 06/10/2026: **Ngắt kết nối** rồi Kết nối lại. Công tắc "Cho đồng nghiệp xem lúc rảnh/bận"
    mặc định bật; tắt thì agent không hỏi khối bận của người đó (vẫn mời được).

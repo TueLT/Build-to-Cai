@@ -36,6 +36,7 @@ from harness.runtime.types import ARTIFACT_DATA_MAX_CHARS, ToolCallOutcome, Tool
 from harness.runtime.artifact_data import json_text_problem, serialized_chars
 from integrations.mcp_gateway import McpToolGateway
 from persistence.audit import PgToolCallAudit
+from persistence.connector_modes import mode_reader
 from persistence.orgs import root_org
 from persistence.schema import runs
 from task_services.platform import Denied
@@ -97,7 +98,7 @@ class ArtifactRefresher:
             connection = root_org(conn, template.org_id)  # Spec 087 §8
         # Không memo (Spec 052): mỗi lần làm mới gọi tool thật.
         return McpToolGateway(template, permits=permits, audit=PgToolCallAudit(self.engine), subject_of=subject_of,
-                              connection_org=connection)
+                              connection_org=connection, mode_of=mode_reader(self.engine, template.org_id))
 
     def refresh(self, viewer: ExecutionContext, *, title: str, card_agent: str | None, sources: Sequence[ArtifactSource],
                 template: Template) -> tuple[dict[str, Any], list[dict[str, str]]]:

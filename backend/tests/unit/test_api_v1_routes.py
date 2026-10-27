@@ -122,6 +122,7 @@ READ_ROUTES = [
     ("get", "/api/v1/connectors/{connector_id}/assets"),
     ("post", "/api/v1/connectors/{connector_id}/accounts/{account_id}/picker-link"),
     ("put", "/api/v1/connectors/{connector_id}/spend-caps/{ad_account_id}"),
+    ("put", "/api/v1/connectors/{connector_id}/account-mode"),
     ("get", "/api/v1/connectors"),
     ("get", "/api/v1/connectors/{connector_id}/tools"),
     ("post", "/api/v1/connectors/{connector_id}/account-link"),

@@ -228,3 +228,22 @@ export async function openConnections(page: Page) {
   }).toPass({ timeout: 30_000 });
   await settings.getByRole('link', { name: tKey('settings.nav.connectors'), exact: true }).click();
 }
+
+/**
+ * Spec 175: chế độ tài khoản của connector có cả hai loại (Google), đặt ở org gốc qua API. Các spec dùng chung DB nên spec
+ * nào cần một chế độ thì đặt rõ ở đầu (org E2E chưa có dòng nào thì theo mặc định của danh mục: Của từng người).
+ */
+export async function setAccountMode(principalId: string, connectorId: string, mode: 'personal' | 'shared'): Promise<void> {
+  const api = await apiAs(principalId);
+  const listing = await (await api.get('connectors')).json();
+  const item = listing.items.find((entry: { connector_id: string }) => entry.connector_id === connectorId);
+  expect(item, `connector ${connectorId}`).toBeTruthy();
+  if (item.account_mode !== mode) {
+    const saved = await api.put(`connectors/${connectorId}/account-mode`, {
+      headers: { 'Idempotency-Key': `e2e-mode-${connectorId}-${mode}-${Date.now()}` },
+      data: { mode, expected_version: item.account_mode_version },
+    });
+    expect(saved.status(), await saved.text()).toBe(200);
+  }
+  await api.dispose();
+}

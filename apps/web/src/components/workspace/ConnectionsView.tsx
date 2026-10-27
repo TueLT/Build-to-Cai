@@ -10,8 +10,11 @@ import {
   listConnectors,
   listMyConnectors,
   previewConnectorTools,
+  setConnectorAccountMode,
   startConnectorAccountLink,
   startMyAccountLink,
+  unlinkConnectorAccount,
+  type AccountMode,
   type ConnectorPreviewView,
   type ConnectorReceipt,
   type ConnectorView,
@@ -54,6 +57,10 @@ import { MyConsentsSection } from './MyConsents';
  * Spec 130 §9.2: server theo chuẩn connector có nhiều tài khoản mỗi connector — chi tiết connector và thẻ cá nhân liệt
  * kê từng tài khoản với trạng thái sức khỏe, Kết nối lại đúng tài khoản, Đặt làm mặc định, Ngắt một tài khoản, Thêm tài
  * khoản (`ConnectedAccounts`). Server cũ (một tài khoản) giữ giao diện một dòng như trước.
+ *
+ * Spec 175 §5: connector có cả hai loại tài khoản (Google) có dòng "Agent dùng tài khoản nào" trong chi tiết: Của từng
+ * người (mỗi người tự kết nối, `account.kind: user`) hoặc Dùng chung của tổ chức (`kind: org`). Đổi chế độ qua hộp xác
+ * nhận, không ngắt tài khoản nào. Ở chế độ Dùng chung, phần cá nhân chỉ còn nút ngắt tài khoản riêng cũ.
  */
 
 interface ConnectionsViewProps {
@@ -178,7 +185,7 @@ export function ConnectionsView({ devUser, navigateExternal = defaultNavigate }:
     <div className="max-w-4xl space-y-8">
       <MyAccountsSection devUser={devUser} resource={my} navigate={navigateExternal} onNotice={notify} />
       {admin && <AdminConnectorsSection devUser={devUser} navigate={navigateExternal} onNotice={notify}
-        autoConnectId={autoConnectId} onAutoConnectDone={() => setAutoConnectId(null)} />}
+        autoConnectId={autoConnectId} onAutoConnectDone={() => setAutoConnectId(null)} onModeChanged={my.reload} />}
     </div>
   );
 }
@@ -280,6 +287,7 @@ function MyConnectorCard({ item, showName, devUser, onLink, onUnlink, onAccounts
 }) {
   const { t } = useTranslation();
   const account = item.account;
+  if (item.account_mode === 'shared') return <MySharedModeCard item={item} showName={showName} onUnlink={onUnlink} />;
   // Spec 130: server nhiều tài khoản — danh sách tài khoản thay cho dòng trạng thái và hai nút của server cũ.
   const multi = isMultiAccount(account.accounts);
   const writeMissing = !multi && item.allow_write && account.status === 'connected' && account.write_access === false;
@@ -338,6 +346,29 @@ function MyConnectorCard({ item, showName, devUser, onLink, onUnlink, onAccounts
       {!multi && !item.enabled && (
         <p role="note" className="text-xs text-[var(--muted-foreground)]">{t('connections.my.disabledNote')}</p>
       )}
+    </section>
+  );
+}
+
+/** Spec 175 §5: tổ chức dùng tài khoản chung cho connector này; tài khoản riêng cũ của người dùng không được dùng, chỉ
+ * còn nút ngắt (server chỉ liệt kê mục này khi người dùng còn tài khoản). */
+function MySharedModeCard({ item, showName, onUnlink }: { item: MyConnectorView; showName: boolean; onUnlink: () => void }) {
+  const { t } = useTranslation();
+  const name = accountName(item.account);
+  return (
+    <section className="space-y-2.5 p-4" aria-label={item.name}>
+      <div className="flex flex-wrap items-center gap-3">
+        <ConnectorTile id={item.connector_id} name={item.name} description={item.description} />
+        <div className="min-w-0 flex-1 space-y-1">
+          {showName && <h3 className="text-sm font-semibold">{item.name}</h3>}
+          <p className="text-xs flex flex-wrap items-center gap-2">
+            <span className="text-[var(--muted-foreground)]">{t('connections.account.label')}:</span>
+            <span className="badge">{name ?? t(`connections.account.status.${item.account.status}`)}</span>
+          </p>
+        </div>
+        <button type="button" className="btn ml-auto" onClick={onUnlink}>{t('connections.disconnect')}</button>
+      </div>
+      <p role="note" className="text-xs text-[var(--muted-foreground)]">{t('connections.my.sharedNote')}</p>
     </section>
   );
 }
@@ -417,9 +448,11 @@ function MyUnlinkDialog({ devUser, connector, onClose, onDone }: {
 
 // --- Quản lý connector (Spec 016, connector.manage) ---
 
-function AdminConnectorsSection({ devUser, navigate, onNotice, autoConnectId, onAutoConnectDone }: {
+function AdminConnectorsSection({ devUser, navigate, onNotice, autoConnectId, onAutoConnectDone, onModeChanged }: {
   devUser: string; navigate: (url: string) => void; onNotice: (notice: Notice) => void;
   autoConnectId: string | null; onAutoConnectDone: () => void;
+  /** Spec 175: đổi chế độ tài khoản đổi cả phần "Tài khoản của bạn" (mục cá nhân hiện hay ẩn). */
+  onModeChanged: () => void;
 }) {
   const { t } = useTranslation();
   const listing = useApiResource((signal) => listConnectors({ devUser, signal }), [devUser], undefined, `connectors:${devUser}`);
@@ -429,6 +462,7 @@ function AdminConnectorsSection({ devUser, navigate, onNotice, autoConnectId, on
   const [connecting, setConnecting] = useState<ConnectorView | null>(null);
   const [linking, setLinking] = useState<{ connector: ConnectorView; accountId?: string } | null>(null);
   const [disconnecting, setDisconnecting] = useState<ConnectorView | null>(null);
+  const [switching, setSwitching] = useState<{ connector: ConnectorView; mode: AccountMode } | null>(null);
 
   // Quay về từ màn đăng nhập của org (autoConnectId do trang truyền vì connector không thuộc phần cá nhân):
   // tài khoản đã kết nối mà connector chưa được dùng ở đâu → mở hộp thoại chọn tool như Spec 016. Đang được dùng
@@ -468,6 +502,7 @@ function AdminConnectorsSection({ devUser, navigate, onNotice, autoConnectId, on
   const reconnect = (item: ConnectorView, accountId?: string) => { setDetail(null); setLinking({ connector: item, accountId }); };
   const addTools = (item: ConnectorView) => { setDetail(null); setConnecting(item); };
   const disconnect = (item: ConnectorView) => { setDetail(null); setDisconnecting(item); };
+  const changeMode = (item: ConnectorView, mode: AccountMode) => { setDetail(null); setSwitching({ connector: item, mode }); };
 
   return (
     <section className="space-y-5 border-t border-[var(--border)] pt-8" aria-label={t('connections.listLabel')}>
@@ -508,6 +543,7 @@ function AdminConnectorsSection({ devUser, navigate, onNotice, autoConnectId, on
         <ConnectorDetailDialog item={detailItem} devUser={devUser} onClose={() => setDetail(null)}
           onConnect={() => connect(detailItem)} onReconnect={(accountId) => reconnect(detailItem, accountId)}
           onAddTools={() => addTools(detailItem)} onDisconnect={() => disconnect(detailItem)}
+          onChangeMode={(mode) => changeMode(detailItem, mode)}
           onAccountsChanged={(message) => { if (message) onNotice({ tone: 'ok', text: message }); listing.reload(); }} />
       )}
       {linking && (
@@ -517,6 +553,18 @@ function AdminConnectorsSection({ devUser, navigate, onNotice, autoConnectId, on
       {connecting && (
         <ConnectDialog devUser={devUser} connector={connecting} onClose={() => setConnecting(null)}
           onDone={(templateVersion) => finished({ template_version: templateVersion })} />
+      )}
+      {switching && (
+        <AccountModeDialog devUser={devUser} connector={switching.connector} mode={switching.mode}
+          onClose={() => setSwitching(null)}
+          onDone={() => {
+            const { connector, mode } = switching;
+            setSwitching(null);
+            onNotice({ tone: 'ok', text: t('connections.mode.changed', { mode: t(`connections.mode.${mode}`) }) });
+            listing.reload();
+            onModeChanged();
+            setDetail(connector.connector_id);
+          }} />
       )}
       {disconnecting && (
         <DisconnectDialog devUser={devUser} connector={disconnecting} templateVersion={version}
@@ -562,7 +610,10 @@ function ConnectorSummary({ item, onOpen, onConnect }: { item: ConnectorView; on
         <p className="line-clamp-1 text-sm text-[var(--muted-foreground)]">{item.description}</p>
         <p className="flex flex-wrap items-center gap-2 text-xs text-[var(--muted-foreground)]">
           <span className="mono truncate">{hostOf(item.origin)}</span>
-          {inUse(item) && item.account?.status === 'not_connected' && (
+          {(item.account_modes ?? []).length > 1 && item.account_mode && (
+            <span className="badge">{t(`connections.mode.badge.${item.account_mode}`)}</span>
+          )}
+          {inUse(item) && !userAccount && item.account?.status === 'not_connected' && (
             <span className="badge">{t('connections.account.status.not_connected')}</span>
           )}
           {attention && (
@@ -589,17 +640,20 @@ function ConnectorSummary({ item, onOpen, onConnect }: { item: ConnectorView; on
 }
 
 /** Chi tiết connector (hộp thoại): trạng thái, máy chủ, giới hạn, tài khoản, nơi đang dùng và các thao tác. */
-function ConnectorDetailDialog({ item, devUser, onClose, onConnect, onReconnect, onAddTools, onDisconnect, onAccountsChanged }: {
+function ConnectorDetailDialog({ item, devUser, onClose, onConnect, onReconnect, onAddTools, onDisconnect, onChangeMode,
+  onAccountsChanged }: {
   item: ConnectorView; devUser: string; onClose: () => void; onConnect: () => void;
   onReconnect: (accountId?: string) => void; onAddTools: () => void; onDisconnect: () => void;
+  onChangeMode: (mode: AccountMode) => void;
   onAccountsChanged: (message: string | null) => void;
 }) {
   const { t } = useTranslation();
   const account = item.account ?? null;
   const used = inUse(item);
   const accountOnly = !item.enabled && (account?.status === 'connected' || account?.status === 'reauth_required');
-  // Connector user_oauth (Spec 032): không có tài khoản org — chỉ đếm account cá nhân đã liên kết.
+  // Connector user_oauth (Spec 032) hoặc chế độ Của từng người (Spec 175): tài khoản org không dùng — đếm account cá nhân.
   const userAccount = account?.kind === 'user';
+  const twoModes = (item.account_modes ?? []).length > 1;
   // Spec 130: tài khoản org trên server nhiều tài khoản — thao tác theo từng tài khoản nằm trong danh sách.
   const multi = Boolean(account) && !userAccount && isMultiAccount(account?.accounts);
   // Spec 023: connector cho ghi nhưng tài khoản đã kết nối chưa cấp quyền ghi (kết nối trước đó / bỏ chọn quyền ghi).
@@ -696,13 +750,24 @@ function ConnectorDetailDialog({ item, devUser, onClose, onConnect, onReconnect,
             {(item.limits.custom ?? []).length > 0 && ` ${t('connections.limitsCustom', { names: (item.limits.custom ?? []).join(', ') })}`}
           </p>
         )}
-        {account && userAccount && (
+        {(item.account_modes ?? []).length > 1 && <AccountModeChoice item={item} onChange={onChangeMode} />}
+        {account && userAccount && (twoModes ? (
+          <p className="text-xs">
+            <span className={`badge ${account.linked_accounts ? 'green' : ''}`}>
+              {account.linked_accounts == null ? t('connections.my.linkedUnknown')
+                : t('connections.mode.peopleConnected', { count: account.linked_accounts })}
+            </span>
+          </p>
+        ) : (
           <p className="text-xs flex flex-wrap items-center gap-2">
             <span className="text-[var(--muted-foreground)]">{t('connections.my.linkedAccounts')}:</span>
             <span className={`badge ${account.linked_accounts ? 'green' : ''}`}>
               {account.linked_accounts ?? t('connections.my.linkedUnknown')}
             </span>
           </p>
+        ))}
+        {account && userAccount && twoModes && (account.accounts ?? []).length > 0 && (
+          <UnusedOrgAccount connector={item} devUser={devUser} onChanged={onAccountsChanged} />
         )}
         {multi && account && (
           <div className="space-y-1.5">
@@ -777,6 +842,110 @@ function ConnectorDetailDialog({ item, devUser, onClose, onConnect, onReconnect,
   );
 }
 
+
+/** Spec 175 §5: "Agent dùng tài khoản nào" — chọn xong mở hộp xác nhận (đổi thật ở `AccountModeDialog`). Ở space chỉ
+ * xem (chế độ của org gốc). */
+function AccountModeChoice({ item, onChange }: { item: ConnectorView; onChange: (mode: AccountMode) => void }) {
+  const { t } = useTranslation();
+  const name = useId();
+  const email = accountName(item.account);
+  const editable = item.account_mode_editable === true;
+  const help = (mode: AccountMode) => mode === 'personal' ? t('connections.mode.personalHelp')
+    : email ? t('connections.mode.sharedHelp', { email }) : t('connections.mode.sharedHelpNoAccount');
+  return (
+    <fieldset className="space-y-2 rounded-lg border border-[var(--border)] p-3">
+      <legend className="px-1 text-xs font-medium">{t('connections.mode.label')}</legend>
+      {(item.account_modes ?? []).map((mode) => (
+        <label key={mode} className={`flex items-start gap-2 ${editable ? 'cursor-pointer' : 'opacity-80'}`}>
+          <input type="radio" name={name} value={mode} className="mt-1" checked={item.account_mode === mode}
+            disabled={!editable} onChange={() => { if (mode !== item.account_mode) onChange(mode); }} />
+          <span>
+            <span className="block text-sm font-medium">{t(`connections.mode.${mode}`)}</span>
+            <span className="block text-xs text-[var(--muted-foreground)]">{help(mode)}</span>
+          </span>
+        </label>
+      ))}
+      {!editable && <p className="text-xs text-[var(--muted-foreground)]">{t('connections.mode.rootOnly')}</p>}
+    </fieldset>
+  );
+}
+
+/** Spec 175 §5: chế độ Của từng người, tài khoản của tổ chức còn kết nối — không dùng, chỉ để admin ngắt. */
+function UnusedOrgAccount({ connector, devUser, onChanged }: {
+  connector: ConnectorView; devUser: string; onChanged: (message: string | null) => void;
+}) {
+  const { t } = useTranslation();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const accounts = connector.account?.accounts ?? [];
+  const ids = accounts.flatMap((item) => (item.account_id ? [item.account_id] : []));
+  const unlink = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      for (const id of ids) await unlinkConnectorAccount('org', connector.connector_id, id, { devUser });
+      onChanged(t('connections.account.unlinked'));
+    } catch (cause) {
+      setError(asApiError(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="space-y-1.5" data-testid="unused-org-account">
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <span className="text-[var(--muted-foreground)]">{t('connections.mode.orgAccount')}:</span>
+        <span className="badge">{accounts.map((item) => item.label || item.account_id).join(', ')}</span>
+        <button type="button" className="btn ml-auto" disabled={busy} onClick={() => void unlink()}>
+          {t('connections.disconnect')}
+        </button>
+      </div>
+      {error && <ApiErrorBanner error={error} />}
+    </div>
+  );
+}
+
+/** Spec 175 §5: xác nhận đổi chế độ (nói hệ quả); không ngắt tài khoản nào. Lệch version (người khác vừa đổi) → 409. */
+function AccountModeDialog({ devUser, connector, mode, onClose, onDone }: {
+  devUser: string; connector: ConnectorView; mode: AccountMode; onClose: () => void; onDone: () => void;
+}) {
+  const { t } = useTranslation();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const orgConnected = (connector.account?.accounts ?? []).length > 0 || connector.account?.status === 'connected';
+  const confirm = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await setConnectorAccountMode(connector.connector_id,
+        { mode, expected_version: connector.account_mode_version ?? 0 }, { devUser });
+      onDone();
+    } catch (cause) {
+      setError(asApiError(cause));
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal isOpen onClose={onClose} size="sm" title={t('connections.mode.confirmTitle', { mode: t(`connections.mode.${mode}`) })}
+      footer={(
+        <>
+          <button type="button" className="btn" onClick={onClose}>{t('connections.cancel')}</button>
+          <button type="button" className="btn primary" disabled={busy} onClick={() => void confirm()}>
+            {t('connections.mode.confirm')}
+          </button>
+        </>
+      )}>
+      <div className="space-y-2 text-sm">
+        <p>{t(mode === 'personal' ? 'connections.mode.toPersonal' : 'connections.mode.toShared')}</p>
+        {mode === 'shared' && !orgConnected && (
+          <p role="note" className="text-[var(--amber,inherit)]">{t('connections.mode.toSharedNoAccount')}</p>
+        )}
+        <p className="text-xs text-[var(--muted-foreground)]">{t('connections.mode.pending')}</p>
+      </div>
+      {error && <div className="mt-2"><ApiErrorBanner error={error} /></div>}
+    </Modal>
+  );
+}
 
 /** Spec 092: nơi đang dùng connector — agent của Template này (null = Template này chưa bind) và từng định nghĩa khác
  * của org kèm space đang chạy nó. */
@@ -917,7 +1086,7 @@ function ConnectDialog({ devUser, connector, onClose, onDone }: {
             onClick={() => void confirm()}>{t(connector.enabled ? 'connections.confirmAdd' : 'connections.confirm')}</button>
         </>
       )}>
-      {accountName(connector.account) && (
+      {connector.account?.kind !== 'user' && accountName(connector.account) && (
         <p className="text-xs mb-2">{t('connections.account.connectedAs', { email: accountName(connector.account) })}</p>
       )}
       {preview.error ? <ApiErrorBanner error={preview.error} onRetry={preview.reload} /> : !preview.data ? (
