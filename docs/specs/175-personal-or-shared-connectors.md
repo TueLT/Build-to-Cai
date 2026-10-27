@@ -1,7 +1,7 @@
 # SPEC 175 — Connector Cá nhân hoặc Dùng chung: agent dùng tài khoản của người hỏi
 
 - Trạng thái: **Draft** — owner (Project Lead) đã chốt hướng trong thread "Grill me to spec changes"; chờ owner review PR.
-  Một điểm chờ owner chọn: quyền đọc Drive của kết nối cá nhân (§7, thẻ quyết định trong thread).
+  Quyền đọc Drive của kết nối cá nhân (§7): owner chọn `drive.readonly` trên thẻ quyết định trong thread.
 - Issue/PR: PR spec của thread "Grill me to spec changes" (cùng Spec 174, 176–178).
 - Owner và nhóm phối hợp: BE (danh mục, gateway, connector) + FE (trang Kết nối) + connector (`tools/mcp_google`,
   `tools/connector_kit`) + Template (Template khởi đầu).
@@ -155,17 +155,17 @@ chung; tài khoản của bạn không được dùng" kèm nút Ngắt kết n�
 - Validator Template: binding mới trỏ `directory:google-personal` → 422 `connector_not_listed` (chỉ version cũ đã ghim chạy
   tiếp).
 
-### §7 Quyền đọc Drive của kết nối cá nhân (chờ owner chọn)
+### §7 Quyền đọc Drive của kết nối cá nhân
 
 ADR 025 đặt hồ sơ `picked` (`drive.file` + Google Picker) làm mặc định khi có khóa Picker. Với kết nối cá nhân, hồ sơ đó
 chỉ thấy file chính người đó đã chọn cho cAI, và Google không ghi rõ chọn thư mục có mở được file có sẵn trong đó không
 (ADR 025). Bản đồ tài liệu của Spec 176 trỏ tới thư mục của công ty sẽ trống với mọi người chưa tự chọn.
 
-Đề xuất (đang chờ owner chọn trên thẻ quyết định trong thread): **kết nối cá nhân xin hồ sơ `full` (`drive.readonly`)**,
-không phụ thuộc khóa Picker; kết nối của tổ chức giữ mặc định ADR 025; `CAI_GOOGLE_DRIVE_SCOPE=picked` của server vẫn ép hồ sơ
-`picked` cho mọi kết nối. Hệ quả: `drive.readonly` là scope "restricted": khi ứng dụng chưa xác minh, mỗi người thấy màn
-"ứng dụng chưa được xác minh" một lần và tối đa 100 người dùng; mở rộng cần Google verification và đánh giá bảo mật CASA hằng
-năm. Owner chọn `picked` thì §7 bỏ, bản đồ tài liệu ghi rõ mỗi người phải chọn thư mục cho cAI.
+Owner chọn (thẻ quyết định trong thread): **kết nối cá nhân xin hồ sơ `full` (`drive.readonly`)**, không phụ thuộc khóa
+Picker; kết nối của tổ chức giữ mặc định ADR 025; `CAI_GOOGLE_DRIVE_SCOPE=picked` của server vẫn ép hồ sơ `picked` cho mọi
+kết nối. Hệ quả: `drive.readonly` là scope "restricted": khi ứng dụng chưa xác minh, mỗi người thấy màn "ứng dụng chưa được
+xác minh" một lần và tối đa 100 người dùng; mở rộng cần Google verification và đánh giá bảo mật CASA hằng năm.
+ADR 025 thêm ghi chú: kết nối cá nhân dùng hồ sơ `full` theo Spec 175 §7.
 
 ## Quyết định
 
@@ -179,6 +179,8 @@ năm. Owner chọn `picked` thì §7 bỏ, bản đồ tài liệu ghi rõ mỗi
 7. **Routine:** Cá nhân dùng tài khoản của người tạo routine với đồng ý "luôn" (Spec 164 §6); Dùng chung dùng tài khoản org.
 8. Sản phẩm khả dụng trước: không có chế độ theo tool, không có chính sách bắt buộc Cá nhân cho cả deployment (thêm sau bằng
    cờ danh mục, không đổi bảng).
+9. **Kết nối cá nhân xin `drive.readonly`** (owner, thẻ quyết định): bản đồ tri thức (Spec 176) đọc được thư mục công ty mà
+   người hỏi có quyền, không cần mỗi người tự chọn thư mục.
 
 ## Tiêu chí chấp nhận
 
@@ -207,9 +209,8 @@ năm. Owner chọn `picked` thì §7 bỏ, bản đồ tài liệu ghi rõ mỗi
 
 ## Việc của owner
 
-- Chọn quyền đọc Drive của kết nối cá nhân (§7).
-- Nếu chọn `drive.readonly`: thêm scope này vào màn đồng ý OAuth của project Google Cloud (Data access), chấp nhận màn
-  "chưa xác minh" và trần 100 người cho tới khi xác minh.
+- Thêm scope `drive.readonly` vào màn đồng ý OAuth của project Google Cloud (Data access) trước khi bật bản này; chấp nhận màn
+  "chưa xác minh" và trần 100 người cho tới khi xác minh (§7).
 
 ## Hạn chế
 

@@ -164,7 +164,7 @@ Bản đồ là **skill thường** (Spec 063 §3), không có loại skill mớ
 
 ## Việc của owner
 
-Không có (quyền đọc Drive của kết nối cá nhân chọn ở Spec 175 §7).
+Không có (kết nối cá nhân xin `drive.readonly`, owner đã chọn ở Spec 175 §7).
 
 ## Hạn chế
 
