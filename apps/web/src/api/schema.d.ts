@@ -262,14 +262,6 @@ export interface paths {
      */
     patch: operations["update_space"];
   };
-  "/api/v1/admin/spaces/{org_id}/corpora/refresh": {
-    /**
-     * Refresh Space Corpora
-     * @description Nạp lại mọi corpus Drive của space bằng tài khoản Google của org gốc (§8); trả tóm tắt từng corpus (số tài liệu,
-     * lỗi), không trả nội dung. Audit `space.corpora_refreshed` ở cả hai org.
-     */
-    post: operations["refresh_space_corpora"];
-  };
   "/api/v1/admin/spaces/{org_id}/export": {
     /**
      * Export Space Bundle
@@ -545,26 +537,13 @@ export interface paths {
      */
     get: operations["get_dev_personas"];
   };
-  "/api/v1/auth/google/calendar-return": {
-    /**
-     * Finish Calendar Chain
-     * @description Công khai (MCP server Google chuyển trình duyệt về sau bước kết nối Calendar nối tiếp đăng nhập): về `next`
-     * (đường dẫn tương đối của web; khác → `/`) kèm `calendar=connected` (đã kết nối), `skipped` (hủy/từ chối ở Google —
-     * vẫn vào cAI) hoặc `error` (+ `reason`, ví dụ `account_mismatch` khi chọn tài khoản Google khác tài khoản đăng
-     * nhập) và `connector`. Không đọc/ghi dữ liệu.
-     */
-    get: operations["finish_calendar_chain"];
-  };
   "/api/v1/auth/google/callback": {
     /**
      * Finish Google Signin
      * @description Công khai (Google chuyển trình duyệt về): xác minh ID token, khớp người theo `sub`/email đã nhập, tạo phiên
      * cookie `cai_session` rồi về `next`. Không khớp → `/login?error=google_not_linked`; hủy ở Google →
-     * `google_cancelled`; lỗi khác (state hết hạn, đổi code lỗi, ID token sai) → `google_failed`.
-     *
-     * Sửa 06/10/2026: đăng nhập thành công mà org đã bật tài khoản Google cá nhân và người này chưa kết nối (hoặc cần
-     * kết nối lại) → chuyển tới màn đồng ý Calendar của Google với cùng tài khoản (`login_hint`), quay về qua
-     * `/google/calendar-return`; không đủ điều kiện hoặc lỗi → về `next` như trước.
+     * `google_cancelled`; lỗi khác (state hết hạn, đổi code lỗi, ID token sai) → `google_failed`. Spec 174: đăng nhập chỉ
+     * đăng nhập, không nối sang kết nối Google.
      */
     get: operations["finish_google_signin"];
   };
@@ -811,7 +790,7 @@ export interface paths {
   "/api/v1/connectors/my": {
     /**
      * List My Connectors
-     * @description Mục connector cá nhân (`user_oauth`) + trạng thái tài khoản Google của chính caller (Spec 032).
+     * @description Mục connector có chế độ Cá nhân + trạng thái tài khoản của chính caller (Spec 032, Spec 175 §5).
      */
     get: operations["list_my_connectors"];
   };
@@ -900,6 +879,15 @@ export interface paths {
      * Body `{account_id}` = kết nối lại đúng tài khoản đó; không có body = thêm tài khoản (Spec 130 §2).
      */
     post: operations["start_connector_account_link"];
+  };
+  "/api/v1/connectors/{connector_id}/account-mode": {
+    /**
+     * Set Connector Account Mode
+     * @description Chế độ tài khoản của connector cho org gốc (Spec 175 §5): `personal` = agent dùng tài khoản của người hỏi, `shared`
+     * = tài khoản của tổ chức. Lệch version → 409; mục không có hai chế độ → 422 `account_mode_unsupported`; space → 403.
+     * Không ngắt tài khoản nào; audit `connector.account_mode_changed`.
+     */
+    put: operations["set_connector_account_mode"];
   };
   "/api/v1/connectors/{connector_id}/accounts": {
     /**
@@ -1077,21 +1065,6 @@ export interface paths {
      * `Idempotency-Key` theo quy ước mọi mutation nhưng không dùng để dedupe: gọi lại chỉ làm mới chỉ báo.
      */
     post: operations["set_typing"];
-  };
-  "/api/v1/corpora": {
-    /**
-     * List Corpora
-     * @description Corpus của Template hiện hành kèm trạng thái nạp (Drive: `pending`/`ready`, snapshot, lỗi gần nhất).
-     */
-    get: operations["list_corpora"];
-  };
-  "/api/v1/corpora/{corpus_id}/refresh": {
-    /**
-     * Refresh Corpus
-     * @description Nạp lại corpus Drive qua kết nối Google của org thành snapshot mới; run mới thấy bản mới, run cũ giữ bản đã
-     * ghim. Nguồn chưa đọc được → `ok: false` + mã (không đổi trạng thái).
-     */
-    post: operations["refresh_corpus"];
   };
   "/api/v1/feedback": {
     /**
@@ -1595,6 +1568,21 @@ export interface paths {
      */
     get: operations["list_model_settings_revisions"];
   };
+  "/api/v1/settings/organization": {
+    /**
+     * Get Org Settings
+     * @description Múi giờ, giờ làm việc, ngày làm việc và hạn duyệt của tổ chức (giá trị hiệu lực, mặc định, trường đang theo mặc
+     * định); cùng quyền với thiết lập duyệt của tổ chức, từ space → 403.
+     */
+    get: operations["get_org_settings"];
+    /**
+     * Update Org Settings
+     * @description Trường không gửi = giữ, `null` = về mặc định; lệch `expected_version` → 409; giá trị sai → 422
+     * `invalid_org_setting`. Header `Idempotency-Key` theo quy ước mọi mutation; gửi lại cùng giá trị sau khi đã lưu → 409
+     * (version đã tăng). Audit `org_settings.updated`. Đề xuất ghi sau đó dùng hạn duyệt mới.
+     */
+    put: operations["update_org_settings"];
+  };
   "/api/v1/settings/provider-keys": {
     /**
      * List Provider Keys
@@ -1777,7 +1765,8 @@ export interface components {
      * @description Mục người gọi dùng được, cho giao diện ẩn/hiện (Spec 140 PR 8b); route vẫn tự kiểm quyền. Mỗi cờ = route tương ứng
      * không trả 403: `admin` (`/admin/overview`; cũng là `/admin/roles`, `/settings/usage`), `tickets` (`/tickets`: tạo hoặc
      * xử lý), `model_settings` (`/settings/model`), `provider_keys` (`/settings/provider-keys`), `connectors_admin`
-     * (`/connectors`), `data_export` (`/org/exports`), `computer_policy` (`/computer/policy`).
+     * (`/connectors`), `data_export` (`/org/exports`), `computer_policy` (`/computer/policy`), `org_settings`
+     * (`/settings/organization`).
      */
     AccessView: {
       /** Admin */
@@ -1790,6 +1779,8 @@ export interface components {
       data_export: boolean;
       /** Model Settings */
       model_settings: boolean;
+      /** Org Settings */
+      org_settings: boolean;
       /** Provider Keys */
       provider_keys: boolean;
       /** Tickets */
@@ -4483,6 +4474,23 @@ export interface components {
       /** Connector Id */
       connector_id: string;
     };
+    /** ConnectorAccountModeView */
+    ConnectorAccountModeView: {
+      /**
+       * Account Mode
+       * @enum {string}
+       */
+      account_mode: "personal" | "shared";
+      /** Account Mode Version */
+      account_mode_version: number;
+      /** Connector Id */
+      connector_id: string;
+      /**
+       * Previous Mode
+       * @enum {string}
+       */
+      previous_mode: "personal" | "shared";
+    };
     /**
      * ConnectorAccountView
      * @description Tài khoản của connector ở server có luồng OAuth: chỉ trạng thái và email, không bao giờ có token.
@@ -4490,6 +4498,10 @@ export interface components {
      * `kind: org` (Spec 018): account chung của org, `status`/`email`/`write_access` có nghĩa. `kind: user`
      * (Spec 032): connector cá nhân — admin view chỉ thấy `linked_accounts` (số user đã link; None = không hỏi
      * được server), trạng thái từng user nằm ở `/connectors/my`.
+     *
+     * Spec 175: mục có hai chế độ thì `kind` theo chế độ hiệu lực (`user` = Của từng người); `linked_accounts` có khi mục có
+     * chế độ Cá nhân, `status`/`email`/`accounts` của tài khoản tổ chức có khi mục có chế độ Dùng chung (ở chế độ Của từng
+     * người, tài khoản tổ chức còn kết nối không được dùng).
      */
     ConnectorAccountView: {
       /**
@@ -4845,6 +4857,23 @@ export interface components {
      */
     ConnectorView: {
       account?: components["schemas"]["ConnectorAccountView"] | null;
+      /** Account Mode */
+      account_mode?: ("personal" | "shared") | null;
+      /**
+       * Account Mode Editable
+       * @default false
+       */
+      account_mode_editable?: boolean;
+      /**
+       * Account Mode Version
+       * @default 0
+       */
+      account_mode_version?: number;
+      /**
+       * Account Modes
+       * @default []
+       */
+      account_modes?: ("personal" | "shared")[];
       /**
        * Agent Scopes
        * @default []
@@ -5110,102 +5139,12 @@ export interface components {
        */
       working?: boolean;
     };
-    /** CorpusErrorView */
-    CorpusErrorView: {
-      /** At */
-      at?: string | null;
-      /** Code */
-      code: string;
-      /** Hint */
-      hint?: string | null;
-      /** Message */
-      message: string;
-    };
-    /** CorpusListView */
-    CorpusListView: {
-      /** Corpora */
-      corpora: components["schemas"]["CorpusView"][];
-      /** Template Version */
-      template_version: number;
-    };
     /** CorpusOptionView */
     CorpusOptionView: {
       /** Corpus Id */
       corpus_id: string;
       /** Description */
       description: string;
-      /**
-       * Strategy
-       * @enum {string}
-       */
-      strategy: "full_context" | "indexed" | "outline";
-    };
-    /**
-     * CorpusRefreshReceipt
-     * @description Kết quả làm mới: `ok: false` = nguồn chưa đọc được (mã + gợi ý), trạng thái corpus giữ nguyên.
-     */
-    CorpusRefreshReceipt: {
-      /** Corpus Id */
-      corpus_id: string;
-      /**
-       * Created
-       * @default false
-       */
-      created?: boolean;
-      /** Documents */
-      documents?: number | null;
-      /** Error Code */
-      error_code?: string | null;
-      /** Hint */
-      hint?: string | null;
-      /** Message */
-      message?: string | null;
-      /** Ok */
-      ok: boolean;
-      /** Snapshot Id */
-      snapshot_id?: string | null;
-    };
-    /**
-     * CorpusSkippedView
-     * @description File trong thư mục không nạp được (`unsupported_file_type`, `too_many_files`, `listing_truncated`).
-     */
-    CorpusSkippedView: {
-      /** File Id */
-      file_id?: string | null;
-      /** Mime Type */
-      mime_type?: string | null;
-      /** Name */
-      name?: string | null;
-      /** Reason */
-      reason: string;
-    };
-    /** CorpusView */
-    CorpusView: {
-      /** Connector */
-      connector: string;
-      /** Corpus Id */
-      corpus_id: string;
-      /** Description */
-      description: string;
-      /** Documents */
-      documents?: number | null;
-      last_error?: components["schemas"]["CorpusErrorView"] | null;
-      /** Refreshable */
-      refreshable: boolean;
-      /** Refreshed At */
-      refreshed_at?: string | null;
-      /**
-       * Skipped
-       * @default []
-       */
-      skipped?: components["schemas"]["CorpusSkippedView"][];
-      /** Snapshot Id */
-      snapshot_id?: string | null;
-      /**
-       * Status
-       * @enum {string}
-       */
-      status: "pending" | "ready" | "static" | "legacy";
       /**
        * Strategy
        * @enum {string}
@@ -7233,10 +7172,17 @@ export interface components {
     };
     /**
      * MyConnectorView
-     * @description Một mục danh mục `user_oauth` nhìn từ phía người gọi: connector đã bật chưa + tài khoản của chính mình.
+     * @description Một mục danh mục có chế độ Cá nhân (Spec 175: chế độ hiệu lực Cá nhân, hoặc Dùng chung mà người gọi còn tài khoản
+     * cá nhân cũ) nhìn từ phía người gọi: connector đã bật chưa + tài khoản của chính mình.
      */
     MyConnectorView: {
       account: components["schemas"]["MyAccountView"];
+      /**
+       * Account Mode
+       * @default personal
+       * @enum {string}
+       */
+      account_mode?: "personal" | "shared";
       /**
        * Allow Write
        * @default false
@@ -7568,6 +7514,42 @@ export interface components {
       org_id: string;
       /** Parent Org Id */
       parent_org_id?: string | null;
+    };
+    /** OrgSettingsDefaultsView */
+    OrgSettingsDefaultsView: {
+      /** Approval Ttl Hours */
+      approval_ttl_hours: number;
+      /** Timezone */
+      timezone: string;
+      /** Workday End */
+      workday_end: string;
+      /** Workday Start */
+      workday_start: string;
+      /** Workdays */
+      workdays: number[];
+    };
+    /**
+     * OrgSettingsView
+     * @description Giá trị hiệu lực của tổ chức (org gốc): múi giờ IANA, giờ làm việc `HH:MM`, ngày làm việc ISO (1 = thứ Hai),
+     * hạn duyệt (giờ). `defaults`: mặc định trong code; `using_defaults`: trường chưa đặt (đang theo mặc định); `version`
+     * 0 = chưa đặt gì.
+     */
+    OrgSettingsView: {
+      /** Approval Ttl Hours */
+      approval_ttl_hours: number;
+      defaults: components["schemas"]["OrgSettingsDefaultsView"];
+      /** Timezone */
+      timezone: string;
+      /** Using Defaults */
+      using_defaults: ("timezone" | "workday_start" | "workday_end" | "workdays" | "approval_ttl_hours")[];
+      /** Version */
+      version: number;
+      /** Workday End */
+      workday_end: string;
+      /** Workday Start */
+      workday_start: string;
+      /** Workdays */
+      workdays: number[];
     };
     /** OrgTemplateCard */
     OrgTemplateCard: {
@@ -9027,6 +9009,19 @@ export interface components {
       /** Items */
       items: components["schemas"]["SessionView"][];
     };
+    /**
+     * SetAccountModeCommand
+     * @description Đổi chế độ tài khoản của connector cho org gốc (Spec 175 §5); `expected_version` lấy từ `account_mode_version`.
+     */
+    SetAccountModeCommand: {
+      /** Expected Version */
+      expected_version: number;
+      /**
+       * Mode
+       * @enum {string}
+       */
+      mode: "personal" | "shared";
+    };
     /** SetAgentStatusCommand */
     SetAgentStatusCommand: {
       /** Disabled */
@@ -9375,57 +9370,6 @@ export interface components {
       /** Title */
       title?: string | null;
     };
-    /**
-     * SpaceCorporaReceipt
-     * @description Kết quả làm mới corpus Drive của space (tóm tắt từng corpus, không có nội dung).
-     */
-    SpaceCorporaReceipt: {
-      /** Items */
-      items: components["schemas"]["CorpusRefreshReceipt"][];
-      /** Org Id */
-      org_id: string;
-    };
-    /** SpaceCorpusError */
-    SpaceCorpusError: {
-      /** At */
-      at?: string | null;
-      /**
-       * Code
-       * @description Mã lỗi lần nạp gần nhất (vd `google_reauth_required`)
-       */
-      code: string;
-      /**
-       * Hint
-       * @description Cách sửa cho admin
-       */
-      hint?: string | null;
-    };
-    /**
-     * SpaceCorpusView
-     * @description Trạng thái một corpus Drive của bản dựng hiện hành (Spec 093 §1); không tên file, không nội dung.
-     */
-    SpaceCorpusView: {
-      /**
-       * Attempted
-       * @description Đã thử nạp từ lúc có version hiện hành (false = đang chờ tự nạp)
-       */
-      attempted: boolean;
-      /** Corpus Id */
-      corpus_id: string;
-      /** Description */
-      description: string;
-      /**
-       * Documents
-       * @description Số tài liệu của snapshot hiện hành
-       */
-      documents?: number | null;
-      last_error?: components["schemas"]["SpaceCorpusError"] | null;
-      /**
-       * Status
-       * @enum {string}
-       */
-      status: "ready" | "pending";
-    };
     /** SpaceMemberInput */
     SpaceMemberInput: {
       /**
@@ -9522,11 +9466,6 @@ export interface components {
     };
     /** SpaceView */
     SpaceView: {
-      /**
-       * Corpora
-       * @description Corpus Drive của space (Spec 093 §1)
-       */
-      corpora?: components["schemas"]["SpaceCorpusView"][];
       /**
        * Disabled Agents
        * @description Agent tắt trong space: không ai giữ role giám sát
@@ -10869,6 +10808,25 @@ export interface components {
     UpdateMutedAgentsCommand: {
       /** Agent Ids */
       agent_ids: string[];
+    };
+    /**
+     * UpdateOrgSettingsCommand
+     * @description PUT: trường không gửi = giữ, gửi `null` = về mặc định; lệch `expected_version` → 409; giá trị sai → 422
+     * `invalid_org_setting` (message bắt đầu bằng tên trường).
+     */
+    UpdateOrgSettingsCommand: {
+      /** Approval Ttl Hours */
+      approval_ttl_hours?: number | null;
+      /** Expected Version */
+      expected_version: number;
+      /** Timezone */
+      timezone?: string | null;
+      /** Workday End */
+      workday_end?: string | null;
+      /** Workday Start */
+      workday_start?: string | null;
+      /** Workdays */
+      workdays?: number[] | null;
     };
     /**
      * UpdateRoleCommand
@@ -13388,59 +13346,6 @@ export interface operations {
     };
   };
   /**
-   * Refresh Space Corpora
-   * @description Nạp lại mọi corpus Drive của space bằng tài khoản Google của org gốc (§8); trả tóm tắt từng corpus (số tài liệu,
-   * lỗi), không trả nội dung. Audit `space.corpora_refreshed` ở cả hai org.
-   */
-  refresh_space_corpora: {
-    parameters: {
-      header?: {
-        "X-Dev-User"?: string | null;
-      };
-      path: {
-        org_id: string;
-      };
-    };
-    responses: {
-      /** @description Successful Response */
-      200: {
-        content: {
-          "application/json": components["schemas"]["SpaceCorporaReceipt"];
-        };
-      };
-      /** @description Unauthorized */
-      401: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Forbidden */
-      403: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Not Found */
-      404: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Conflict */
-      409: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Unprocessable Entity */
-      422: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-    };
-  };
-  /**
    * Export Space Bundle
    * @description Gói `space` (Spec 161): định nghĩa ở version space ghim + tên; giá trị slot và người (id, tên, role; không email) chỉ
    * khi chọn. Cần `space.manage` ở org gốc; audit `space.exported`.
@@ -15797,43 +15702,11 @@ export interface operations {
     };
   };
   /**
-   * Finish Calendar Chain
-   * @description Công khai (MCP server Google chuyển trình duyệt về sau bước kết nối Calendar nối tiếp đăng nhập): về `next`
-   * (đường dẫn tương đối của web; khác → `/`) kèm `calendar=connected` (đã kết nối), `skipped` (hủy/từ chối ở Google —
-   * vẫn vào cAI) hoặc `error` (+ `reason`, ví dụ `account_mismatch` khi chọn tài khoản Google khác tài khoản đăng
-   * nhập) và `connector`. Không đọc/ghi dữ liệu.
-   */
-  finish_calendar_chain: {
-    parameters: {
-      query?: {
-        next?: string | null;
-        oauth?: string | null;
-        reason?: string | null;
-        connector?: string | null;
-      };
-    };
-    responses: {
-      /** @description Chuyển trình duyệt (Location). */
-      302: {
-        content: never;
-      };
-      /** @description Validation Error */
-      422: {
-        content: {
-          "application/json": components["schemas"]["HTTPValidationError"];
-        };
-      };
-    };
-  };
-  /**
    * Finish Google Signin
    * @description Công khai (Google chuyển trình duyệt về): xác minh ID token, khớp người theo `sub`/email đã nhập, tạo phiên
    * cookie `cai_session` rồi về `next`. Không khớp → `/login?error=google_not_linked`; hủy ở Google →
-   * `google_cancelled`; lỗi khác (state hết hạn, đổi code lỗi, ID token sai) → `google_failed`.
-   *
-   * Sửa 06/10/2026: đăng nhập thành công mà org đã bật tài khoản Google cá nhân và người này chưa kết nối (hoặc cần
-   * kết nối lại) → chuyển tới màn đồng ý Calendar của Google với cùng tài khoản (`login_hint`), quay về qua
-   * `/google/calendar-return`; không đủ điều kiện hoặc lỗi → về `next` như trước.
+   * `google_cancelled`; lỗi khác (state hết hạn, đổi code lỗi, ID token sai) → `google_failed`. Spec 174: đăng nhập chỉ
+   * đăng nhập, không nối sang kết nối Google.
    */
   finish_google_signin: {
     parameters: {
@@ -17956,7 +17829,7 @@ export interface operations {
   };
   /**
    * List My Connectors
-   * @description Mục connector cá nhân (`user_oauth`) + trạng thái tài khoản Google của chính caller (Spec 032).
+   * @description Mục connector có chế độ Cá nhân + trạng thái tài khoản của chính caller (Spec 032, Spec 175 §5).
    */
   list_my_connectors: {
     parameters: {
@@ -18663,6 +18536,72 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["ConnectorAccountLinkView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Set Connector Account Mode
+   * @description Chế độ tài khoản của connector cho org gốc (Spec 175 §5): `personal` = agent dùng tài khoản của người hỏi, `shared`
+   * = tài khoản của tổ chức. Lệch version → 409; mục không có hai chế độ → 422 `account_mode_unsupported`; space → 403.
+   * Không ngắt tài khoản nào; audit `connector.account_mode_changed`.
+   */
+  set_connector_account_mode: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+      path: {
+        connector_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SetAccountModeCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ConnectorAccountModeView"];
         };
       };
       /** @description Unauthorized */
@@ -20211,120 +20150,6 @@ export interface operations {
       };
       /** @description Not Implemented */
       501: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-    };
-  };
-  /**
-   * List Corpora
-   * @description Corpus của Template hiện hành kèm trạng thái nạp (Drive: `pending`/`ready`, snapshot, lỗi gần nhất).
-   */
-  list_corpora: {
-    parameters: {
-      header?: {
-        "X-Dev-User"?: string | null;
-      };
-    };
-    responses: {
-      /** @description Successful Response */
-      200: {
-        content: {
-          "application/json": components["schemas"]["CorpusListView"];
-        };
-      };
-      /** @description Unauthorized */
-      401: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Forbidden */
-      403: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Not Found */
-      404: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Conflict */
-      409: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Unprocessable Entity */
-      422: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Service Unavailable */
-      503: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-    };
-  };
-  /**
-   * Refresh Corpus
-   * @description Nạp lại corpus Drive qua kết nối Google của org thành snapshot mới; run mới thấy bản mới, run cũ giữ bản đã
-   * ghim. Nguồn chưa đọc được → `ok: false` + mã (không đổi trạng thái).
-   */
-  refresh_corpus: {
-    parameters: {
-      header?: {
-        "X-Dev-User"?: string | null;
-      };
-      path: {
-        corpus_id: string;
-      };
-    };
-    responses: {
-      /** @description Successful Response */
-      200: {
-        content: {
-          "application/json": components["schemas"]["CorpusRefreshReceipt"];
-        };
-      };
-      /** @description Unauthorized */
-      401: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Forbidden */
-      403: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Not Found */
-      404: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Conflict */
-      409: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Unprocessable Entity */
-      422: {
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description Service Unavailable */
-      503: {
         content: {
           "application/json": components["schemas"]["ErrorBody"];
         };
@@ -24482,6 +24307,125 @@ export interface operations {
       422: {
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Get Org Settings
+   * @description Múi giờ, giờ làm việc, ngày làm việc và hạn duyệt của tổ chức (giá trị hiệu lực, mặc định, trường đang theo mặc
+   * định); cùng quyền với thiết lập duyệt của tổ chức, từ space → 403.
+   */
+  get_org_settings: {
+    parameters: {
+      header?: {
+        "X-Dev-User"?: string | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["OrgSettingsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  /**
+   * Update Org Settings
+   * @description Trường không gửi = giữ, `null` = về mặc định; lệch `expected_version` → 409; giá trị sai → 422
+   * `invalid_org_setting`. Header `Idempotency-Key` theo quy ước mọi mutation; gửi lại cùng giá trị sau khi đã lưu → 409
+   * (version đã tăng). Audit `org_settings.updated`. Đề xuất ghi sau đó dùng hạn duyệt mới.
+   */
+  update_org_settings: {
+    parameters: {
+      header: {
+        "Idempotency-Key": string;
+        "X-Dev-User"?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateOrgSettingsCommand"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        content: {
+          "application/json": components["schemas"]["OrgSettingsView"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
         };
       };
       /** @description Not Implemented */

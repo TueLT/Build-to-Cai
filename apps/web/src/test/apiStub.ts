@@ -35,6 +35,7 @@ type Handler = (url: string, init?: RequestInit) => Response | undefined;
 const ACCESS_ROUTES: Record<string, string[]> = {
   admin: ['/admin/overview', '/admin/roles', '/settings/usage'], model_settings: ['/settings/model'],
   provider_keys: ['/settings/provider-keys'], connectors_admin: ['/connectors'], data_export: ['/org/exports'],
+  org_settings: ['/settings/organization'],
 };
 
 /**

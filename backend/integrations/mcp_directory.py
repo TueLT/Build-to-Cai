@@ -18,6 +18,9 @@ connectors:
     auth_ref: env:MCP_GOOGLE_TOKEN        # tùy chọn: bearer token, giá trị đọc từ env lúc gọi
     risk_tier: RX                         # tier ghi vào binding khi bật (R | RX, mặc định RX)
     org_oauth: true                       # tùy chọn (Spec 018): server có luồng kết nối tài khoản theo org
+    user_oauth: true                      # tùy chọn (Spec 032): tài khoản riêng của từng người
+    default_account_mode: personal        # Spec 175: bắt buộc khi có cả org_oauth và user_oauth (personal | shared)
+    listed: true                          # Spec 175: false = ẩn khỏi trang Kết nối, chỉ cho binding cũ chạy tiếp
     internal: false                       # tùy chọn (Spec 130 §9): endpoint trong mạng riêng của deployment
     allow_write: false                    # tùy chọn (Spec 022): cho Template bind tool ghi W/X (mặc định false)
     preview_tool: sheets_preview_write    # tùy chọn (Spec 032): tool xem trước (dry-run) cho thẻ duyệt tool ghi
@@ -82,6 +85,12 @@ dữ liệu người dùng; đừng bật cho server bên ngoài.
 `integrations.mcp_account` (`/admin/oauth/start|status|disconnect` cùng origin với `url`, bearer `auth_ref` + header
 `X-Cai-Org-Id`). Bắt buộc có `auth_ref`: endpoint quản trị không được mở cho client không xác thực.
 
+Chế độ tài khoản (Spec 175 §1): `user_oauth: true` = mục có chế độ **Cá nhân** (agent dùng tài khoản của người hỏi),
+`org_oauth: true` = có chế độ **Dùng chung** (tài khoản của tổ chức). Mục có cả hai thì khai `default_account_mode`;
+admin của org gốc chọn chế độ (`org_connector_modes`), không chọn thì theo mặc định. Mục chỉ một cờ thì chế độ là cờ đó.
+`listed: false`: mục không hiện ở trang Kết nối và không bật được; chỉ để binding của Template version cũ đã ghim chạy tiếp
+(`google-personal` sau khi gộp vào `google-workspace`).
+
 URL không phải secret (credential chỉ qua `auth_ref`). Template tham chiếu một mục bằng
 `server_ref: directory:<connector_id>` (binding do trang "Kết nối" ghi); binding `env:NAME` cũ vẫn chạy
 nếu origin của URL nằm trong danh mục.
@@ -113,6 +122,12 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 MAX_ENTRIES = 50
 
 
+# Spec 175: chế độ tài khoản của connector.
+PERSONAL = "personal"
+SHARED = "shared"
+AccountMode = Literal["personal", "shared"]
+
+
 class DirectoryError(ValueError):
     """Danh mục sai cấu hình; message không chứa giá trị secret."""
 
@@ -124,7 +139,7 @@ RESERVED_SCOPE_HEADERS = frozenset({"x-cai-org-id"})
 class ResourceScopeDecl(BaseModel):
     """Loại phạm vi tài nguyên connector hỗ trợ (Spec 039) và cách cAI truyền phạm vi hiệu lực cho server.
 
-    `kind`: tên loại (ví dụ `folders` của Google, sau này `domains` của fleet-db) để hiển thị và kiểm cấu hình.
+    `kind`: tên loại (ví dụ `folders` của Google) để hiển thị và kiểm cấu hình.
     `header`: header HTTP mang danh sách id đã resolve, nối bằng dấu phẩy (bắt đầu `X-Cai-`, không trùng header platform);
     server tự kiểm tài nguyên của lời gọi nằm trong phạm vi. `required: true`: lời gọi không có phạm vi (agent không khai,
     binding không khai) bị từ chối thay vì gọi không giới hạn.
@@ -156,6 +171,10 @@ class DirectoryEntry(BaseModel):
     org_oauth: bool = False
     # Spec 032: connector có account Google cá nhân theo từng người dùng (token phía server theo (org, subject)).
     user_oauth: bool = False
+    # Spec 175 §1: chế độ mặc định khi mục có cả hai loại tài khoản; mục một loại thì là loại đó.
+    default_account_mode: AccountMode | None = None
+    # Spec 175 §1: false = ẩn khỏi trang Kết nối và không bật được (binding cũ đã ghim vẫn chạy).
+    listed: bool = True
     # Spec 022: trần ghi của deployment; Template không vượt được.
     allow_write: bool = False
     # Spec 130 §9.7: endpoint trong mạng riêng của deployment (bỏ chặn địa chỉ nội bộ và cho http với riêng mục này).
@@ -192,11 +211,29 @@ class DirectoryEntry(BaseModel):
     def _oauth_needs_auth(self) -> "DirectoryEntry":
         if (self.org_oauth or self.user_oauth) and self.auth_ref is None:
             raise ValueError("org_oauth/user_oauth: true cần auth_ref (bearer token tới endpoint quản trị của server)")
-        if self.org_oauth and self.user_oauth:
-            raise ValueError("mục connector chỉ được chọn một loại account: org_oauth hoặc user_oauth")
+        modes = self.account_modes
+        if len(modes) == 2 and self.default_account_mode is None:
+            raise ValueError("mục có cả org_oauth và user_oauth cần default_account_mode (personal | shared)")
+        if self.default_account_mode is not None and self.default_account_mode not in modes:
+            raise ValueError(f"default_account_mode '{self.default_account_mode}' cần "
+                             f"{'user_oauth' if self.default_account_mode == PERSONAL else 'org_oauth'}: true")
         if self.picker and not (self.org_oauth or self.user_oauth):
             raise ValueError("picker: true cần org_oauth hoặc user_oauth (chọn file theo tài khoản đã kết nối)")
         return self
+
+    @property
+    def account_modes(self) -> tuple[str, ...]:
+        """Chế độ tài khoản mục hỗ trợ (Spec 175 §1): `personal` (user_oauth), `shared` (org_oauth); rỗng = không có."""
+        return tuple(mode for mode, on in ((PERSONAL, self.user_oauth), (SHARED, self.org_oauth)) if on)
+
+    @property
+    def default_mode(self) -> str | None:
+        modes = self.account_modes
+        return self.default_account_mode or (modes[0] if modes else None)
+
+    def mode_for(self, chosen: str | None) -> str | None:
+        """Chế độ hiệu lực: chế độ admin đã chọn nếu mục còn hỗ trợ, không thì mặc định; None = mục không có tài khoản."""
+        return chosen if chosen in self.account_modes else self.default_mode
 
     @field_validator("url")
     @classmethod

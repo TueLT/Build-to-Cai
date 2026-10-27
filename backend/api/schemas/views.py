@@ -1182,7 +1182,7 @@ class MeetingInviteeView(ContractModel):
 class MeetingEffectView(ContractModel):
     """Phần hiển thị thẻ duyệt sự kiện (Spec 057 §5)."""
 
-    # Múi giờ hiển thị giờ họp của org (`CAI_MEETING_TIMEZONE`, mặc định Asia/Ho_Chi_Minh); None khi cấu hình lỗi.
+    # Múi giờ hiển thị giờ họp của tổ chức (Cài đặt › Tổ chức, mặc định Asia/Ho_Chi_Minh).
     timezone: str | None = None
     # Google sẽ tạo link Meet khi duyệt (`add_meet_link` của đối số, mặc định true).
     add_meet_link: bool = True

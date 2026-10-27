@@ -18,6 +18,7 @@ Hai cách xác thực với Google:
 - Scope (OAuth), theo hồ sơ `CAI_GOOGLE_DRIVE_SCOPE` ([ADR 025](../decisions/025-google-drive-scope.md)):
   - `full` (mặc định khi chưa cấu hình Google Picker): đọc `drive.readonly`, `spreadsheets.readonly`, `calendar.readonly` (bắt buộc, kèm `openid`, `email` để hiện email đã kết nối); ghi `spreadsheets` (sửa Sheets mà tài khoản có quyền Editor), `drive.file` (tạo file mới) và `calendar.events` — Spec 023/057. `drive.readonly` là scope *restricted*: app public cần đánh giá CASA hằng năm.
   - `picked`: đọc `drive.file` thay cho `drive.readonly` (chỉ file người dùng chọn cho cAI hoặc do cAI tạo), không cần CASA. Là mặc định khi server có đủ hai khóa Google Picker ([A6](#a6-chọn-file-cho-cai-bằng-google-picker-spec-131-5)); đặt `CAI_GOOGLE_DRIVE_SCOPE` thì giá trị đặt luôn thắng.
+  - Kết nối cá nhân (chế độ Của từng người, [Spec 175](../specs/175-personal-or-shared-connectors.md) §7) luôn xin `full` dù server có khóa Picker, để bản đồ tài liệu đọc được thư mục công ty người đó có quyền; chỉ `CAI_GOOGLE_DRIVE_SCOPE=picked` ép `picked` cho mọi kết nối. Vì vậy màn đồng ý OAuth phải có `drive.readonly` (bước 4 bên dưới).
   - Tool ghi chỉ chạy qua effect đã được con người duyệt (xem [Tool ghi](#tool-ghi-spec-023)).
 - Secret nằm **phía MCP server**: OAuth client secret, khóa mã hóa, khóa state OAuth, refresh token (kho token của connector kit: file mã hóa `.local/mcp_google/accounts.enc`, gitignored, hoặc AWS Secrets Manager khi `CAI_CONNECTOR_VAULT=aws`), hoặc key service account. Không commit, không gửi qua chat, không đặt vào `.env` của cAI. cAI chỉ biết trạng thái, nhãn (email) và sức khỏe của từng tài khoản.
 - **Nâng cấp từ server cũ:** file token cũ `.local/mcp_google/tokens.enc` (`CAI_GOOGLE_MCP_STORE_FILE`) được chép sang kho mới một lần khi server khởi động (cùng khóa `CAI_GOOGLE_MCP_STORE_KEY`) rồi đổi tên thành `tokens.enc.imported`; org không phải kết nối lại.
@@ -68,7 +69,7 @@ CAI_GOOGLE_MCP_SHARED_TOKEN=<token chia sẻ vừa tạo>
 # CAI_GOOGLE_MCP_REDIRECT_URI=http://127.0.0.1:8766/oauth/callback
 # CAI_GOOGLE_MCP_RETURN_URL=http://localhost:5173/connections
 # CAI_GOOGLE_MCP_ACCOUNTS_FILE=.local/mcp_google/accounts.enc
-# CAI_GOOGLE_DRIVE_SCOPE=full   (để trống: picked khi có hai khóa Picker bên dưới, full khi không)
+# CAI_GOOGLE_DRIVE_SCOPE=full   (để trống: picked khi có hai khóa Picker bên dưới, full khi không; kết nối cá nhân luôn full trừ khi đặt picked)
 # CAI_GOOGLE_PICKER_API_KEY=<API key của Picker, A6>
 # CAI_GOOGLE_PICKER_APP_ID=<số project Google Cloud, A6>
 ```
@@ -85,7 +86,7 @@ Trong `.env` của cAI đặt **cùng** `CAI_GOOGLE_MCP_SHARED_TOKEN=<token chia
 | `CAI_CONNECTOR_VAULT` | `file` (mặc định) \| `aws` (Secrets Manager, mỗi tài khoản một secret; bắt buộc khi `CAI_ENV=production`) \| `memory` |
 | `CAI_CONNECTOR_STATE_KEY` | Khóa Fernet niêm phong state OAuth (để trống ở máy dev: khóa ngẫu nhiên mỗi lần chạy) |
 | `CAI_CONNECTOR_LEDGER_DSN` | PostgreSQL cho sổ chống trùng lệnh ghi dùng chung giữa replica (trống: trong bộ nhớ) |
-| `CAI_GOOGLE_DRIVE_SCOPE` | `full` \| `picked`, xem ADR 025. Để trống: `picked` khi có đủ hai khóa Picker, `full` khi không |
+| `CAI_GOOGLE_DRIVE_SCOPE` | `full` \| `picked`, xem ADR 025. Để trống: kết nối của tổ chức `picked` khi có đủ hai khóa Picker, `full` khi không; kết nối cá nhân `full` (Spec 175 §7). `picked` ép mọi kết nối |
 | `CAI_GOOGLE_PICKER_API_KEY`, `CAI_GOOGLE_PICKER_APP_ID` | API key của Google Picker và số project Google Cloud (A6). Phải có cả hai hoặc không có cái nào; chỉ một, hoặc sai dạng, thì server dừng khởi động |
 | `CAI_GOOGLE_MCP_STORE_FILE` | File token của server cũ, chỉ để nhập một lần (mặc định `.local/mcp_google/tokens.enc`) |
 | `CAI_GOOGLE_MCP_REDIRECT_URI` | Phải trùng redirect URI đã khai ở A3 |
@@ -122,7 +123,7 @@ Hồ sơ `picked` chỉ xin `drive.file`: cAI đọc được file và thư mụ
 3. Lấy **Project number** (số, ở **IAM & Admin → Settings** hoặc trang chủ project): đây là *app id* của Picker. Không phải Project ID dạng chữ.
 4. OAuth client ở A3: thêm origin của server vào **Authorized JavaScript origins** (local `http://127.0.0.1:8766`).
 5. Env của server: `CAI_GOOGLE_PICKER_API_KEY=<API key>`, `CAI_GOOGLE_PICKER_APP_ID=<project number>`. Khởi động lại server; log ghi *hồ sơ scope Drive picked; Google Picker có*.
-6. Danh mục connector khai `picker: true` cho `google-workspace` và `google-personal` (danh mục local và AWS đã khai). Trang Kết nối hiện nút **Chọn file cho cAI** trên dòng tài khoản (chi tiết connector của admin, thẻ **Tài khoản của bạn**). Bấm → cửa sổ mới → đăng nhập Google nếu cần → chọn file và thư mục (chọn nhiều được, kể cả Drive dùng chung) → **Select**. Cửa sổ tự đóng, trang báo số mục đã thêm và mở sẵn danh sách mục đã chọn.
+6. Danh mục connector khai `picker: true` cho `google-workspace` (danh mục local, Railway và AWS đã khai). Trang Kết nối hiện nút **Chọn file cho cAI** trên dòng tài khoản (chi tiết connector của admin, thẻ **Tài khoản của bạn**). Bấm → cửa sổ mới → đăng nhập Google nếu cần → chọn file và thư mục (chọn nhiều được, kể cả Drive dùng chung) → **Select**. Cửa sổ tự đóng, trang báo số mục đã thêm và mở sẵn danh sách mục đã chọn.
 
 Ghi chú:
 
@@ -145,7 +146,7 @@ Ghi chú:
 
 ## Tool
 
-Đọc: `drive_search(query, max_results)`, `drive_read(file_id)`, `sheets_read(spreadsheet_id, range)`; liệt kê tài khoản đã kết nối: `google_list_accounts` (họ cá nhân `personal_google_list_accounts`). Mọi tool nhận đối số tùy chọn `account` (account_id hoặc email; trống = mặc định), và kết quả có `account: {account_id, label}`. Kết quả JSON có `source_id` ổn định (`gdrive:<file_id>@<modified_time>`, Sheets thêm `#<range>`), cắt ở 6000 ký tự / 500 ô / 25 file và báo `truncated: true`. Trang Kết nối chỉ bật được ba tool đọc này.
+Đọc: `drive_search(query, max_results)`, `drive_read(file_id)`, `sheets_read(spreadsheet_id, range)`; liệt kê tài khoản đã kết nối: `google_list_accounts` (chế độ của tổ chức chọn tài khoản cá nhân hay của tổ chức, Spec 175; `personal_google_list_accounts` chỉ còn là bí danh cho Template cũ). Mọi tool nhận đối số tùy chọn `account` (account_id hoặc email; trống = mặc định), và kết quả có `account: {account_id, label}`. Kết quả JSON có `source_id` ổn định (`gdrive:<file_id>@<modified_time>`, Sheets thêm `#<range>`), cắt ở 6000 ký tự / 500 ô / 25 file và báo `truncated: true`. Trang Kết nối chỉ bật được ba tool đọc này.
 
 ## Tool ghi (Spec 023)
 
@@ -176,7 +177,7 @@ Ghi chú:
 | Quay về đúng trang nhưng mất phiên đăng nhập cAI | `CAI_GOOGLE_MCP_RETURN_URL` khác origin đang mở web (localhost ↔ 127.0.0.1) |
 | "Phiên kết nối không hợp lệ" ở callback | State dùng một lần, hết hạn sau 10 phút; bấm Kết nối lại từ trang Kết nối |
 | Tool trả `account_reauth_required`, thẻ "Cần kết nối lại" | Refresh token hết hạn (7 ngày ở Testing) hoặc bị thu hồi: **Kết nối lại** đúng tài khoản đó |
-| Tool trả `account_not_connected` | Org (hoặc người dùng, với tool `personal_*`) chưa kết nối tài khoản, hoặc đã ngắt |
+| Tool trả `account_not_connected` | Org (chế độ Dùng chung) hoặc người hỏi (chế độ Của từng người) chưa kết nối tài khoản, hoặc đã ngắt |
 | Tool trả `account_not_found` | Đối số `account` không khớp tài khoản nào; chi tiết lỗi liệt kê tài khoản đã kết nối |
 | Tool trả `provider_unavailable` / `provider_error` | Google không phản hồi hoặc trả 5xx sau các lần thử lại; thử lại sau, sức khỏe tài khoản hiện *degraded* |
 | Tool trả `not_found` | File chưa được share cho tài khoản agent / service account, hoặc `file_id` sai |

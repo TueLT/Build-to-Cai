@@ -60,8 +60,8 @@ export function useRefDisplay(): (ref: string) => RefDisplay {
 }
 
 /**
- * Phản hồi #14: tooltip của tên (người, agent) là vai trò / mô tả, không bao giờ là id thô (`gsm-quan-ly-doi-xe`,
- * `user-fleet-workshop`). Agent: mô tả của `GET /agents`; người: vị trí (`position`) trong danh bạ. Không có thì chuỗi rỗng
+ * Phản hồi #14: tooltip của tên (người, agent) là vai trò / mô tả, không bao giờ là id thô (`ops-lead`,
+ * `user-ops-manager`). Agent: mô tả của `GET /agents`; người: vị trí (`position`) trong danh bạ. Không có thì chuỗi rỗng
  * (nơi dùng hiện tên hiển thị).
  */
 export function useRefDescription(): (ref: string) => string {

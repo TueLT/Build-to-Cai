@@ -21,10 +21,10 @@ Org mới chỉ có bạn, role `org-admin` và admin. Bạn dựng phần còn 
    - một, hai việc muốn agent làm trước;
    - tài liệu quy trình ở đâu (link Drive, file tải lên, chưa có).
    Thẻ luôn có ô "Khác". Admin trả lời thiếu thì chọn mặc định hợp lý và nói rõ; chỉ hỏi lại khi không tự chọn được.
-3. **Đọc tài liệu admin đưa:** link Drive (chứa `file_id`) hoặc tên file → Drive của tổ chức trước (`drive_search`,
-   `drive_read`, tài liệu dài `drive_export_text`), không thấy thì Drive riêng của admin (`personal_drive_*`); file tải lên
-   → `files_read`. Tóm tắt những gì dùng được (vai trò, bước quy trình, quy tắc). Chưa kết nối thì thẻ Kết nối tự hiện;
-   không thấy file thì nhờ admin "Chọn file cho cAI" ở Cài đặt › Kết nối; trong lúc chờ làm tiếp phần khác.
+3. **Đọc tài liệu admin đưa:** link Drive (chứa `file_id`) hoặc tên file → `drive_search`, `drive_read`, tài liệu dài
+   `drive_export_text` (skill `using-google-drive`); file tải lên → `files_read`. Tóm tắt những gì dùng được (vai trò, bước
+   quy trình, quy tắc). Chưa kết nối thì thẻ Kết nối tự hiện; không thấy file thì làm theo skill `using-google-drive` bước
+   1; trong lúc chờ làm tiếp phần khác.
 4. **Tóm tắt phương án, chờ admin đồng ý:** một bảng ngắn gồm
    - org: tên, mô tả, quy ước chung cho mọi agent (`shared_instructions`) nếu cần;
    - role: `role_id`, tên, báo cáo cho ai;
@@ -41,17 +41,19 @@ Org mới chỉ có bạn, role `org-admin` và admin. Bạn dựng phần còn 
    - Mỗi agent: `create` `agents/<member_id>.yaml` với `supervisor_role: org-admin`, `tools` chỉ chọn trong tool của chính
      bạn (tạo agent không gắn được tool bạn không có), `instructions` rõ phạm vi và việc không làm. Agent con đặt
      `reports_to` = agent dẫn. Platform tự cho role `org-admin` chạy agent mới.
-   - Skill cho từng agent theo skill `creating-skills` (`create` `skills/<id>/SKILL.md`, ghi `skill_id` vào `skills` của
-     agent); `rooms.yaml` khi cần.
+   - Skill cho từng agent: Template đã có sẵn skill chung (tạo Word/Excel/PowerPoint, điền mẫu tài liệu, phân tích dữ liệu,
+     file hội thoại, ghi nhớ, lập kế hoạch, artifact, routine, ticket; xem bằng `template_read`): ghi
+     `skill_id` vào `skills` của agent khi agent có đủ `required_tools` của skill đó. Việc riêng của org thì viết skill mới
+     theo skill `creating-skills` (`create` `skills/<id>/SKILL.md`); `rooms.yaml` khi cần.
    Platform kiểm cả bản cuối nên role, phòng và skill trỏ tới agent mới qua được trong cùng đề xuất. Tool có trong
    `tools.yaml` mà bạn không có: gửi thêm một đề xuất sau khi agent đã tạo, sửa dòng
    `tools` trong file agent. Lỗi kiểm thì sửa đúng edit theo mã và path rồi gửi lại; bị từ chối thì hỏi admin muốn sửa thế
    nào.
 6. **Kết quả:** báo version đã áp, rồi việc admin còn làm tay:
    - người mới đăng nhập bằng Google: liên kết email ở màn Thành viên;
-   - agent cần Drive của tổ chức: bạn gắn `drive_*` kèm thư mục của agent (`connector_scopes`), và đề xuất kho tài liệu
-     (`corpora.yaml`) từ thư mục quy trình (skill `administering-template`); Sheets hay nguồn khác: admin thêm tool ở Cài đặt
-     › Kết nối ("Thêm tool") rồi nhờ bạn gắn;
+   - agent cần Google Drive: bạn gắn `drive_*` kèm thư mục của agent (`connector_scopes`), và đề xuất bản đồ tài liệu
+     từ thư mục quy trình (skill `building-knowledge-maps`); Sheets hay nguồn khác: admin thêm tool ở Cài đặt › Kết nối
+     ("Thêm tool") rồi nhờ bạn gắn;
    - muốn tự chỉnh: màn Template, màn Agents.
 
 ## Luật

@@ -42,6 +42,9 @@ from template.store import TemplateStore, routine_id_for
 from tests.db_support import org_plan_first
 from tests.template_fixtures import FIXTURE_PEOPLE, FIXTURE_TEMPLATES
 
+# Spec 176: dùng corpus làm nguồn; chạy trên đường kho tri thức legacy.
+pytestmark = pytest.mark.usefixtures("legacy_knowledge")
+
 REPO = Path(__file__).resolve().parents[3]
 CONFIG = REPO / "configs"
 PEOPLE = FIXTURE_PEOPLE

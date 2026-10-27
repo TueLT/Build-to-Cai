@@ -13,7 +13,7 @@
           {
             "delegation_key": "drive",
             "target_agent_id": "kb-researcher",
-            "objective": "Tìm quy trình máy in trong Drive riêng của người yêu cầu bằng personal_drive_search (CONNECT-E2E-CHILD, dữ liệu tổng hợp)"
+            "objective": "Tìm quy trình máy in trong Drive riêng của người yêu cầu bằng drive_search (CONNECT-E2E-CHILD, dữ liệu tổng hợp)"
           }
         ]
       }

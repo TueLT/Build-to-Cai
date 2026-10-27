@@ -34,6 +34,7 @@ from integrations.mcp_account import AccountStatus, account_status
 from integrations.mcp_client import McpCallError, allowed_origins, directory_entry, entry_limits
 from integrations.mcp_directory import DirectoryEntry, DirectoryError, load_directory
 from integrations.mcp_probe import ConnectorProbe, ProbeResult
+from knowledge import legacy
 from knowledge.drive_corpus import HINTS, drive_corpora
 from persistence.audit import TOOL_CALL_EVENT, append_audit
 from persistence.orgs import root_org
@@ -109,9 +110,11 @@ ACCOUNT_HINTS = {"not_connected": "google_not_connected", "reauth_required": "go
 
 
 def _uses_server(content: dict[str, Any], ref: str) -> bool:
-    """Định nghĩa Template (nội dung version mới nhất) bind tool hoặc corpus vào `server_ref` này."""
+    """Định nghĩa Template (nội dung version mới nhất) bind tool hoặc corpus (Spec 176: chỉ khi kho tri thức legacy còn
+    nối) vào `server_ref` này."""
     params = [item.get("params") for item in content.get("tools") or []]
-    params += [(item.get("source") or {}).get("params") for item in content.get("corpora") or []]
+    if legacy.WIRED:
+        params += [(item.get("source") or {}).get("params") for item in content.get("corpora") or []]
     return any(isinstance(item, dict) and item.get("server_ref") == ref for item in params)
 
 
@@ -252,7 +255,10 @@ class AdminServices:
         }
 
     def _documents_attention(self, conn, org_id: str) -> list[dict[str, Any]]:
-        """Org đang xem và các space của nó có corpus Drive chưa sẵn sàng: số đếm + lỗi gần nhất (Spec 093 §2)."""
+        """Org đang xem và các space của nó có corpus Drive chưa sẵn sàng: số đếm + lỗi gần nhất (Spec 093 §2). Spec 176:
+        kho tri thức đã tháo, không còn mục này."""
+        if not legacy.WIRED:
+            return []
         rows = conn.execute(select(orgs.c.org_id, orgs.c.name).where(
             or_(orgs.c.org_id == org_id, orgs.c.parent_org_id == org_id), orgs.c.status == "active")
             .order_by(orgs.c.parent_org_id.is_not(None), orgs.c.created_at, orgs.c.org_id)).all()
@@ -291,7 +297,8 @@ class AdminServices:
         items = []
         for entry in entries:
             ref = f"{DIRECTORY_REF_PREFIX}{entry.connector_id}"
-            used = template is not None and (bool(owned_tool_ids(template, entry)) or any(
+            # Spec 176: corpus Drive không còn dùng kết nối (kho tri thức đã tháo).
+            used = template is not None and (bool(owned_tool_ids(template, entry)) or legacy.WIRED and any(
                 corpus.source.params.get("server_ref") == ref for corpus in drive_corpora(template)))
             if not used and not any(_uses_server(content, ref) for content in definitions):
                 continue

@@ -73,12 +73,12 @@ Quy ước chung cho mọi task:
 
 - **F:** F01, F05, F26, F28.
 - **Vấn đề:**
-  - Admin, tab Phê duyệt: `task_assign`, `run_…:proposal rev 1`, `template-admins:org-green-sm`.
+  - Admin, tab Phê duyệt: `task_assign`, `run_…:proposal rev 1`, `template-admins:<org>`.
   - Admin, tab Lượt chạy: slug agent (`gsm-quan-ly-doi-xe`) dù đã có display name; mã lỗi `model_call_failed`.
   - Dialog duyệt: "Effect của Template", "Loại effect: task_assign", "revision r{{revision}}", "worker", "handoff", "approver_ref".
   - Widget trang chính: "chỉ hiện với người có quyền agent.read".
   - Menu `/`: header "SKILL CỦA gsm-quan-ly-doi-xe".
-  - "Sửa lần cuối bởi user-fleet-admin".
+  - "Sửa lần cuối bởi <admin>".
   - "Phiếu approval" trái bảng thuật ngữ (đúng là "Yêu cầu duyệt").
   - Thời lượng "1h 33m" trên thanh ghim, kèm emoji ❓.
 - **Việc cần làm:**
@@ -92,7 +92,7 @@ Quy ước chung cho mọi task:
 - **Acceptance:**
   - Trên các màn đã liệt kê, không còn ID dạng `run_…`, `user-…` hay slug agent ở vị trí chính.
   - `i18n/keys.test.ts` pass. Có test cho bảng nhãn effect và định dạng thời lượng.
-- **Ngoài phạm vi:** đổi tên skill hoặc agent trong `templates/green_sm_fleet`; đổi payload API.
+- **Ngoài phạm vi:** đổi tên skill hoặc agent của Template; đổi payload API.
 
 ## T5 · Một nguồn duy nhất cho "Cần bạn xử lý" — P2
 

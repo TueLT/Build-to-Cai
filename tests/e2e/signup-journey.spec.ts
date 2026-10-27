@@ -49,16 +49,11 @@ test('J1: đăng nhập bằng Google, chọn Template, tạo tổ chức, vào 
   await form.getByLabel(t('Tên tổ chức')).fill(ORG_NAME);
   await form.getByRole('button', { name: tKey('auth.signup.submit') }).click();
 
-  // Template khởi đầu bật tài khoản Google cá nhân: như lần đăng nhập đầu, cAI mời kết nối Calendar cùng tài khoản
-  // (màn đồng ý giả của connector kit, Spec 131: không gọi Google). `login_hint` đưa tài khoản vừa đăng nhập lên đầu.
-  await expect(page.getByRole('heading', { name: 'Google Workspace (giả lập) — cho phép cAI truy cập' })).toBeVisible();
-  const allow = page.getByRole('link', { name: /^Cho phép bằng / });
-  await expect(allow.first()).toHaveText(`Cho phép bằng ${EMAIL}`);
-  await allow.first().click();
-
+  // Spec 174: đăng nhập chỉ để đăng nhập. Tạo tổ chức xong vào thẳng workspace, không qua màn đồng ý Calendar; kết nối
+  // Google làm riêng ở Cài đặt › Kết nối hoặc thẻ Kết nối trong hội thoại.
   // Người tạo là quản trị viên của tổ chức mới, phiên là cookie (không phải người mẫu).
   await expect(page).toHaveURL(/\/overview/);
-  await expect(page.getByText(t('Đã kết nối Google Calendar.'))).toBeVisible();
+  await expect(page.getByRole('link', { name: /^Cho phép bằng / })).toHaveCount(0);
   const account = page.getByRole('button', { name: t('Tài khoản: {{name}}', { name: NAME }) });
   await openNav(page);
   await expect(account).toBeVisible();
@@ -82,7 +77,6 @@ test('J1: đăng nhập bằng Google, chọn Template, tạo tổ chức, vào 
   await page.getByRole('menuitem', { name: t('Đăng xuất') }).click();
   await expect(page).toHaveURL(/\/login/);
   await signInWithGoogle(page, EMAIL, NAME);
-  // Calendar đã kết nối nên không hỏi lại.
   await expect(page).toHaveURL(/\/overview/);
   await openNav(page);
   await expect(page.getByRole('button', { name: t('Tài khoản: {{name}}', { name: NAME }) })).toBeVisible();

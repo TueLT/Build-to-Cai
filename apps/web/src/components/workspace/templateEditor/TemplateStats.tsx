@@ -17,7 +17,7 @@ function Kpi({ label, value, sub, tone }: { label: string; value: React.ReactNod
 /** Dải số liệu đầu màn: version, quy mô Template và hoạt động 24 giờ (số hoạt động chỉ có khi người xem có `admin.view`). */
 export function TemplateKpiStrip({ version, counts, stats, locale }: {
   version: number;
-  counts: { agents: number; corpora: number; tools: number };
+  counts: { agents: number; tools: number };
   stats: AdminAgentStatView[] | null;
   locale: string;
 }) {
@@ -29,7 +29,7 @@ export function TemplateKpiStrip({ version, counts, stats, locale }: {
   return (
     <section className="tp-kpis" aria-label={tr('Tổng quan Template')}>
       <Kpi label={tr('Version')} value={`v${version}`} sub={tr('Mỗi lần lưu tạo version mới')} />
-      <Kpi label={tr('Agent · Kho · Công cụ')} value={`${counts.agents} · ${counts.corpora} · ${counts.tools}`} sub={tr('Trong Template hiện hành')} />
+      <Kpi label={tr('Agent · Công cụ')} value={`${counts.agents} · ${counts.tools}`} sub={tr('Trong Template hiện hành')} />
       {stats ? (
         <>
           <Kpi label={tr('Chạy 24h')} value={total.toLocaleString(locale)}

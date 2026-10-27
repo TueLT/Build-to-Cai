@@ -411,7 +411,7 @@ def test_poisoned_resume_item_does_not_block_other_items(env):
     assert PgRunStore(e["engine"]).get(poisoned_run).failure["code"] == "attempts_exhausted"
 
 
-# --- Proposal hết hạn (CAI_APPROVAL_TTL_HOURS) ---
+# --- Proposal hết hạn (hạn duyệt của tổ chức, Spec 177) ---
 
 
 def test_expired_approval_closes_run_releases_slot_and_notifies_requester(env):

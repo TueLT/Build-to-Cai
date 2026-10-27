@@ -1,4 +1,4 @@
-"""Script của skill văn phòng Template Green SM: `creating-docx`, `creating-pptx`, `filling-document-templates`.
+"""Script của skill văn phòng (Template khởi đầu): `creating-docx`, `creating-pptx`, `filling-document-templates`.
 
 Nạp thẳng từ thư mục Template bằng importlib (không cần docker): khổ giấy và lề mặc định, tên file có/không ngày, nhãn
 trạng thái tùy ý, định dạng số/ngày theo locale. Skip khi backend venv thiếu python-docx / python-pptx / openpyxl (các
@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-SKILLS_DIR = Path(__file__).resolve().parents[3] / "templates" / "green_sm_fleet" / "skills"
+SKILLS_DIR = Path(__file__).resolve().parents[3] / "templates" / "starter" / "skills"
 
 
 def _load(name: str, relative: str):

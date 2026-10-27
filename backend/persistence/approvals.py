@@ -19,6 +19,7 @@ from persistence.schema import decisions, notifications, proposals, runs
 from persistence.notifications import next_notification_sequence
 from persistence.audit import append_audit
 from persistence.outbox import append_event
+from runtime_config import approval_ttl
 
 _STATUS_AFTER = {
     "approve": ProposalStatus.APPROVED,
@@ -81,11 +82,13 @@ class PgApprovalStore:
         preview: dict[str, Any] | None = None,
         auto_review: dict[str, Any] | None = None,
         notify: bool = True,
+        account_mode: str | None = None,
     ) -> ProposalRecord:
         """Ghi revision mới; revision trước còn pending bị superseded trong cùng transaction.
 
         Spec 054 slice 3: `auto_review` = kết luận của bộ duyệt tự động (ngoài digest); `notify=False` khi bộ duyệt đã duyệt
-        thay requester — không có thông báo/event "cần duyệt" (requester không phải làm gì)."""
+        thay requester — không có thông báo/event "cần duyệt" (requester không phải làm gì). `account_mode` (Spec 175 §3.5):
+        chế độ tài khoản của effect `kind: tool` lúc đề xuất (ngoài digest)."""
         with self._engine.begin() as conn:
             check_in(conn)  # Spec 044: lượt còn giữ lease (no-op ngoài lượt worker)
             conn.execute(
@@ -115,6 +118,7 @@ class PgApprovalStore:
                     recipient_candidates=list(recipient_candidates or []),
                     preview=preview,
                     auto_review=auto_review,
+                    account_mode=account_mode,
                 )
                 .on_conflict_do_nothing(index_elements=["proposal_id", "revision"])
                 .returning(proposals)
@@ -279,23 +283,27 @@ class PgProposalRecorder:
     """ProposalRecorder của orchestrator: ghi proposal harness vào bảng proposals.
 
     Approver là initiator của run (approval về human trực tiếp giao việc, policy 18/09).
-    approval_ttl là cấu hình bắt buộc, chưa có giá trị mặc định (T08).
+    Hạn duyệt (Spec 177 §3): `approval_ttl` None = theo thiết lập của tổ chức của run lúc ghi đề xuất
+    (`runtime_config.approval_ttl`); đề xuất đã ghi giữ hạn cũ. Test truyền hạn cố định.
     """
 
     def __init__(
         self,
         store: PgApprovalStore,
         *,
-        approval_ttl: timedelta,
+        approval_ttl: timedelta | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         preview: Callable[[Any, dict[str, Any]], dict[str, Any] | None] | None = None,
+        account_mode: Callable[[Any, dict[str, Any]], str | None] | None = None,
     ) -> None:
         """`preview(run, proposal)` (Spec 032 §3): bản xem trước của effect `kind: tool` lưu cùng proposal (ngoài
-        digest); None với effect khác. Chỉ gọi khi revision chưa được ghi (ghi lại cùng revision không gọi lại)."""
+        digest); None với effect khác. Chỉ gọi khi revision chưa được ghi (ghi lại cùng revision không gọi lại).
+        `account_mode(run, proposal)` (Spec 175 §3.5): chế độ tài khoản của effect `kind: tool` lúc đề xuất."""
         self._store = store
         self._ttl = approval_ttl
         self._clock = clock
         self._preview = preview
+        self._account_mode = account_mode
 
     def preview_for(self, run: Any, proposal: dict[str, Any]) -> dict[str, Any] | None:
         """Bản xem trước của effect tool (None với effect khác/không có previewer). Bộ duyệt tự động (Spec 054) dùng
@@ -307,11 +315,14 @@ class PgProposalRecorder:
         """`preview`: bản đã tính sẵn (bộ duyệt tự động); không truyền thì tính khi revision chưa được ghi.
         `auto_review`/`notify`: xem `PgApprovalStore.create_proposal`."""
         payload = proposal["payload"]
+        recorded = None
+        if preview is _UNSET or self._account_mode is not None:
+            recorded = self._store.get_proposal(run.org_id, proposal["proposal_id"], proposal["revision"])
         if preview is _UNSET:
             preview = None
-            if self._preview is not None and self._store.get_proposal(
-                    run.org_id, proposal["proposal_id"], proposal["revision"]) is None:
+            if self._preview is not None and recorded is None:
                 preview = self._preview(run, proposal)
+        mode = self._account_mode(run, proposal) if self._account_mode is not None and recorded is None else None
         self._store.create_proposal(
             org_id=run.org_id,
             proposal_id=proposal["proposal_id"],
@@ -324,9 +335,10 @@ class PgProposalRecorder:
             content_digest=proposal_content_digest(
                 action=proposal["action"], recipient_ref=proposal["recipient_ref"], canonical_payload=payload
             ),
-            expires_at=self._clock() + self._ttl,
+            expires_at=self._clock() + (self._ttl if self._ttl is not None else approval_ttl(run.org_id)),
             recipient_candidates=proposal.get("candidates", []),
             preview=preview,
             auto_review=auto_review,
             notify=notify,
+            account_mode=mode,
         )

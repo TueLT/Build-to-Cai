@@ -37,7 +37,7 @@ export default defineConfig({
       command: `${npm} run dev --workspace @cai/web -- --port ${webPort} --strictPort`,
       url: `http://127.0.0.1:${webPort}`,
       // Vite proxy /api tới API E2E (vite.config.ts đọc CAI_API_PROXY). VITE_CAI_TEST_PERSONAS=1: màn đăng nhập có
-      // thêm người của Template fixture test (apps/web/src/api/testPersonas.ts); sản phẩm chỉ có người GSM.
+      // thêm người của Template fixture test (apps/web/src/api/testPersonas.ts); sản phẩm chỉ có admin của org-new.
       env: { CAI_API_PROXY: `http://127.0.0.1:${apiPort}`, VITE_CAI_TEST_PERSONAS: '1' },
       reuseExistingServer: reuseServers,
       timeout: 60_000,

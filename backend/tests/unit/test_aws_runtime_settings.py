@@ -1,9 +1,12 @@
-"""Thông số bắt buộc trên AWS (Spec 125 §1): mọi `positive_number("X")` không có `default` trong code backend làm api/worker
-dừng khi khởi động nếu thiếu X, nên Terraform phải đặt X cho api, worker và task admin (`app_environment`)."""
+"""Biến của api, worker và task admin trên AWS (Spec 125 §1, Spec 177 §2): mọi `positive_number("X")` không truyền `default`
+lấy mặc định của `env_registry.py`, nên Terraform (`app_environment`) không phải đặt thông số tinh chỉnh; Terraform không
+đặt biến đã bỏ."""
 
 import ast
 import re
 from pathlib import Path
+
+from env_registry import ENV_VARS, REMOVED
 
 BACKEND = Path(__file__).resolve().parents[2]
 SERVICES_TF = BACKEND.parent / "infra/terraform/modules/platform/services.tf"
@@ -31,8 +34,14 @@ def app_environment() -> set[str]:
     return keys
 
 
-def test_terraform_sets_every_setting_the_backend_requires():
+def test_numbers_without_a_code_default_take_the_registry_default():
     required = required_settings()
     assert {"CAI_WORKER_POLL_SECONDS", "CAI_MODEL_TIMEOUT_SECONDS", "CAI_MODEL_MAX_OUTPUT_TOKENS",
-            "CAI_APPROVAL_TTL_HOURS", "CAI_OUTBOX_DISPATCH_BATCH"} <= required
-    assert required - app_environment() == set()
+            "CAI_OUTBOX_DISPATCH_BATCH"} <= required
+    assert [name for name in sorted(required) if ENV_VARS[name].default is None] == []
+
+
+def test_terraform_sets_no_removed_or_tuning_variable():
+    environment = app_environment()
+    assert environment & set(REMOVED) == set()
+    assert sorted(name for name in environment if name in ENV_VARS and ENV_VARS[name].kind == "tuning") == []

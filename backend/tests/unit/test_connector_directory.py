@@ -99,7 +99,7 @@ def test_directory_ref_resolves_url_from_directory_only(monkeypatch, tmp_path):
         McpParams(server_ref="directory:Khong_Hop_Le", remote_tool="x", risk_tier="R")
 
 
-def test_local_directory_lists_fixture_google_and_fleet_db(monkeypatch):
+def test_local_directory_lists_the_repo_servers(monkeypatch):
     monkeypatch.setenv("CAI_MCP_DIRECTORY_FILE", "configs/environments/local/mcp-directory.yaml")
     directory = load_directory()
     assert [(e.connector_id, e.origin) for e in directory.connectors] == [
@@ -108,19 +108,15 @@ def test_local_directory_lists_fixture_google_and_fleet_db(monkeypatch):
         ("meta-ads", "http://127.0.0.1:8770"), ("web", "http://127.0.0.1:8773"),
         ("tiktok-content", "http://127.0.0.1:8771"), ("tiktok-ads", "http://127.0.0.1:8771"),
         ("google-ads", "http://127.0.0.1:8772"), ("google-analytics", "http://127.0.0.1:8772"),
-        ("youtube", "http://127.0.0.1:8772"), ("search-console", "http://127.0.0.1:8772"),
-        ("fleet-db", "http://127.0.0.1:8768")]
-    # MCP server fleet-db (Spec 028, Template green_sm_fleet): bearer chia sẻ, chỉ đọc, không OAuth theo org; export lớn
-    # cần timeout riêng.
-    fleet = directory.get("fleet-db")
-    assert (fleet.org_oauth, fleet.auth_ref, fleet.risk_tier, fleet.timeout_seconds) == (
-        False, "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", "R", 60)
+        ("youtube", "http://127.0.0.1:8772"), ("search-console", "http://127.0.0.1:8772")]
     # Spec 018: Google kết nối tài khoản của org qua OAuth, server bắt buộc bearer chia sẻ.
     google = directory.get("google-workspace")
     assert (google.org_oauth, google.auth_ref, google.timeout_seconds) == (True, "env:CAI_GOOGLE_MCP_SHARED_TOKEN", 60)
-    # Spec 032: cùng server, tài khoản cá nhân của từng người (user_oauth).
+    # Spec 175: một mục Google hai chế độ (mặc định Của từng người); mục cá nhân cũ ẩn, chỉ cho binding đã ghim.
+    assert (google.account_modes, google.default_mode, google.listed) == (("personal", "shared"), "personal", True)
     personal = directory.get("google-personal")
-    assert (personal.user_oauth, personal.auth_ref) == (True, "env:CAI_GOOGLE_MCP_SHARED_TOKEN")
+    assert (personal.user_oauth, personal.auth_ref, personal.listed) == (True, "env:CAI_GOOGLE_MCP_SHARED_TOKEN", False)
+    assert personal.account_modes == ("personal",)
     assert directory.get("servicedesk").org_oauth is False
     # Spec 132: một server Meta, hai mục tách bằng tool_prefixes; tool ghi luôn qua người duyệt.
     pages, ads = directory.get("meta-pages"), directory.get("meta-ads")
@@ -139,6 +135,39 @@ def test_local_directory_lists_fixture_google_and_fleet_db(monkeypatch):
         ("google_ads_",), ("google_analytics_",), ("youtube_",), ("search_console_",)}
     assert [connector_id for connector_id, entry in marketing.items() if entry.allow_write] == ["google-ads", "youtube"]
     assert all(entry.human_approval for connector_id, entry in marketing.items() if entry.allow_write)
+
+
+def test_account_modes_follow_the_oauth_flags():
+    """Spec 175 §1: cờ tài khoản quyết chế độ hỗ trợ; có cả hai thì bắt buộc khai mặc định, mặc định phải được hỗ trợ."""
+    base = "connectors:\n  - {connector_id: g, name: G, url: 'http://127.0.0.1:1/mcp', auth_ref: 'env:T'"
+    both = parse_directory(base + ", org_oauth: true, user_oauth: true, default_account_mode: shared}\n").get("g")
+    assert (both.account_modes, both.default_mode) == (("personal", "shared"), "shared")
+    assert both.mode_for("personal") == "personal" and both.mode_for(None) == "shared"
+    org = parse_directory(base + ", org_oauth: true}\n").get("g")
+    assert (org.account_modes, org.default_mode, org.mode_for("personal")) == (("shared",), "shared", "shared")
+    user = parse_directory(base + ", user_oauth: true}\n").get("g")
+    assert (user.account_modes, user.default_mode, user.mode_for("shared")) == (("personal",), "personal", "personal")
+    plain = parse_directory("connectors: [{connector_id: s, name: S, url: 'http://127.0.0.1:1/mcp'}]").get("s")
+    assert (plain.account_modes, plain.default_mode, plain.listed) == ((), None, True)
+    with pytest.raises(DirectoryError, match="default_account_mode"):
+        parse_directory(base + ", org_oauth: true, user_oauth: true}\n")
+    with pytest.raises(DirectoryError, match="default_account_mode"):
+        parse_directory(base + ", org_oauth: true, default_account_mode: personal}\n")
+    with pytest.raises(DirectoryError):
+        parse_directory(base + ", org_oauth: true, user_oauth: true, default_account_mode: both}\n")
+
+
+def test_hidden_entry_still_resolves_for_pinned_bindings(monkeypatch, tmp_path):
+    """Spec 175 §6: mục `listed: false` vẫn trong allowlist (binding cũ gọi được); chỉ bind mới bị từ chối."""
+    from template.discovery import discover_manifest
+
+    use_directory(monkeypatch, tmp_path, {"google-personal": "http://127.0.0.1:8766/mcp"},
+                  **{"google-personal": {"auth_ref": "env:T", "user_oauth": True, "listed": False}})
+    params = McpParams(server_ref="directory:google-personal", remote_tool="personal_drive_search", risk_tier="RX")
+    assert resolve_server(params, environment="test").origin == "http://127.0.0.1:8766"
+    with pytest.raises(McpCallError) as error:
+        discover_manifest("personal_drive_search", params)
+    assert (error.value.code, error.value.field) == ("connector_not_listed", "server_ref")
 
 
 def test_org_oauth_entry_requires_auth_ref_and_org_header_is_sent(monkeypatch, tmp_path):

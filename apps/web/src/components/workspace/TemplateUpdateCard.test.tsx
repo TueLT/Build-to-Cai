@@ -25,11 +25,11 @@ describe('thẻ duyệt template_update (Spec 090 §6)', () => {
 
   it('Template của space (org không dùng) ghi tên Template và việc nâng version ở tab Spaces', () => {
     render(<TemplateUpdateCard update={{
-      status: 'ok', base_version: 4, template_id: 'green_sm_fleet', template_name: 'GSM Fleet Intelligence',
+      status: 'ok', base_version: 4, template_id: 'ops_team', template_name: 'Đội vận hành',
       files: [{ path: 'agents/a01.yaml', change: 'update', diff: '+instructions: ngắn hơn' }],
     }} />);
     const intro = screen.getByTestId('template-update').querySelector('p')?.textContent ?? '';
-    expect(intro).toContain('GSM Fleet Intelligence');
+    expect(intro).toContain('Đội vận hành');
     expect(intro).toContain('v4');
     expect(intro).toContain('Spaces');
   });

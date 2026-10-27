@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { apiAs } from './support/workspace';
+import { apiAs, setAccountMode } from './support/workspace';
 
 /**
  * Spec 164 (north star AG-13): agent cần dùng tài khoản riêng của người hỏi mà người đó chưa cho phép → cAI không gọi
@@ -11,10 +11,11 @@ import { apiAs } from './support/workspace';
  */
 const ADMIN = 'user-b-admin';
 const REQUESTER = 'user-b-desk-deputy';
-const PERSONAL = 'google-personal';
+// Spec 175: Google ở chế độ Của từng người, tool tên thường dùng tài khoản của người hỏi.
+const PERSONAL = 'google-workspace';
 const TRIAGE = 'Dẫn nhóm phân loại sự cố';
 const AGENT = 'Tra cứu sổ tay dịch vụ';
-const CONNECTOR = 'Google Workspace cá nhân';
+const CONNECTOR = 'Google Workspace';
 
 async function loginAs(page: Page, principalId: string): Promise<void> {
   await page.goto('/');
@@ -33,30 +34,31 @@ async function startConversation(page: Page, text: string): Promise<void> {
   await expect(page).toHaveURL(/\/conversations\/(?!new)[^/]+$/);
 }
 
-/** Admin bật tool tìm Drive cá nhân và gắn cho kb-researcher (bỏ qua phần đã có: connect-card.spec.ts cũng làm). */
+/** Admin bật tool tìm Drive và gắn cho kb-researcher (bỏ qua phần đã có: connect-card.spec.ts cũng làm). */
 async function attachPersonalSearch(admin: APIRequestContext): Promise<void> {
   const mine = (await (await admin.get('connectors')).json()).items.find((item: { connector_id: string }) =>
     item.connector_id === PERSONAL);
-  if (!mine?.enabled) {
+  if (!mine?.tools.some((tool: { tool_id: string }) => tool.tool_id === 'drive_search')) {
     const preview = await (await admin.get(`connectors/${PERSONAL}/tools`)).json();
     const enabled = await admin.post(`connectors/${PERSONAL}/enable`, { headers: { 'Idempotency-Key': randomUUID() }, data: {
       expected_template_version: preview.template_version, manifest_digest: preview.manifest_digest,
-      tools: ['personal_drive_search'] } });
+      tools: ['drive_search'] } });
     expect(enabled.status(), await enabled.text()).toBe(200);
   }
   const config = await (await admin.get('agents/kb-researcher/configuration')).json();
-  if (config.tool_ids.includes('personal_drive_search')) return;
+  if (config.tool_ids.includes('drive_search')) return;
   const revision = await admin.post('agents/kb-researcher/configuration-revisions', {
     headers: { 'Idempotency-Key': randomUUID() }, data: {
       name: config.name, description: config.description, role: config.role, instructions: config.instructions,
       model_ref: config.model_ref, skill_ids: config.skill_ids, delegate_agent_ids: config.delegate_agent_ids,
-      expected_version: config.version, tool_ids: [...config.tool_ids, 'personal_drive_search'] } });
+      expected_version: config.version, tool_ids: [...config.tool_ids, 'drive_search'] } });
   expect(revision.ok(), await revision.text()).toBe(true);
 }
 
 test('thẻ Cho phép: Chỉ lần này + Kết nối và cho phép → Làm tiếp chạy tool; Cài đặt thu hồi', {
   tag: ['@goal:H2', '@ns:AG-13'],
 }, async ({ page }) => {
+  await setAccountMode(ADMIN, PERSONAL, 'personal');
   await attachPersonalSearch(await apiAs(ADMIN));
   const requester = await apiAs(REQUESTER);
   // Test này đi nhánh "chưa có tài khoản": spec khác (connections-picker) có thể đã liên kết tài khoản riêng của cùng người
@@ -105,7 +107,7 @@ test('thẻ Cho phép: Chỉ lần này + Kết nối và cho phép → Làm ti�
     .sort((a: { enqueue_sequence: number }, b: { enqueue_sequence: number }) => a.enqueue_sequence - b.enqueue_sequence);
   const toolSteps = async (runId: string) => ((await (await requester.get(`runs/${runId}/activity`)).json()).items as
     { kind: string; tool_id: string; status: string; connection_needed: unknown }[])
-    .filter((item) => item.kind === 'tool_call' && item.tool_id === 'personal_drive_search');
+    .filter((item) => item.kind === 'tool_call' && item.tool_id === 'drive_search');
   expect(requests).toHaveLength(2);
   expect(await toolSteps(requests[0].run_id)).toMatchObject([{ status: 'error', connection_needed: {
     connector_id: PERSONAL, account: 'user', reason: 'consent', agent_id: 'kb-researcher', agent_name: AGENT } }]);

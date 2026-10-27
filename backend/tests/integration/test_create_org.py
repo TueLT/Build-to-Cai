@@ -1,9 +1,9 @@
 """Tạo org mới từ Template khởi đầu bằng `npm run org:create` (Spec 089) trên PostgreSQL + HTTP thật.
 
 Org vừa tạo chỉ có admin đầu tiên (role `org-admin`) và trợ lý quản trị; admin đăng nhập được ngay (email Google đã liên
-kết), thấy trợ lý trong danh bạ và tự thêm agent mới bằng tool của trợ lý (không escalation). Danh mục test có thêm mục
-`google-personal` cho tool `personal_drive_*` của trợ lý. Spec 163: trợ lý có sẵn Drive của tổ chức (`drive_*`, tài khoản
-Google của org, `unrestricted`). Không gọi model/network thật.
+kết), thấy trợ lý trong danh bạ và tự thêm agent mới bằng tool của trợ lý (không escalation). Spec 163: trợ lý có sẵn Drive
+(`drive_*`, `unrestricted`). Spec 175: mục Google của danh mục test có hai chế độ; org mới theo mặc định Của từng người (Drive
+của chính admin), org chọn Dùng chung thì dùng tài khoản Google của org. Không gọi model/network thật.
 
 Từ Spec 087 giai đoạn 2, principals có khóa `(principal_id, org_id)`: nhiều org tạo từ Template khởi đầu cùng có agent
 `admin-assistant`.
@@ -19,8 +19,7 @@ from harness.runtime.types import FinalOutcome, ToolCallOutcome
 from persistence.checkpoint import postgres_checkpointer
 from persistence.schema import audit_events, google_identities, principals, template_current
 from template import cli
-from tests.fleet_support import PERSONAL_ENTRY, PERSONAL_ID
-from tests.mcp_support import link_fake_account, use_directory
+from tests.mcp_support import GOOGLE_TWO_MODES, link_fake_account, use_directory
 from test_effect_routing import api, seed_template, worker_for  # noqa: F401  (fixture `api`)
 
 ORG = "org-starter-flow"
@@ -31,8 +30,8 @@ ASSISTANT = "admin-assistant"
 
 @pytest.fixture
 def org_cli(engine, database_url, monkeypatch, tmp_path, google_fake_server):
-    use_directory(monkeypatch, tmp_path, {"google-workspace": google_fake_server.url, PERSONAL_ID: google_fake_server.url},
-                  **{PERSONAL_ID: PERSONAL_ENTRY})
+    use_directory(monkeypatch, tmp_path, {"google-workspace": google_fake_server.url},
+                  **{"google-workspace": GOOGLE_TWO_MODES})
     monkeypatch.setenv("CAI_DATABASE_URL", database_url)
 
     def run(*args: str) -> int:
@@ -52,7 +51,7 @@ class StarterModel:
     def decide(self, c):
         type(self).contexts.append(c)
         if not c.tool_results:
-            return ToolCallOutcome(tool_id="personal_drive_search", args={"query": "quy trình", "max_results": 3})
+            return ToolCallOutcome(tool_id="drive_search", args={"query": "quy trình", "max_results": 3})
         codes = [result.error.message for result in c.tool_results if result.error]
         return FinalOutcome(summary=f"Chưa đọc được Drive ({', '.join(codes)}).")
 
@@ -88,8 +87,9 @@ def test_new_org_admin_has_the_assistant_and_can_build_from_scratch(api, engine,
     other = client.get("/api/v1/agents", headers=headers("user-sample-admin")).json()["items"]
     assert ASSISTANT not in {a["agent_id"] for a in other}
 
-    # Admin chat với trợ lý: model nhận tool Drive cá nhân; admin chưa cho trợ lý dùng tài khoản Google riêng (Spec 164)
-    # thì tool không gọi server, trả user_consent_required (không fallback tài khoản org) và run vẫn xong.
+    # Admin chat với trợ lý: org mới ở chế độ Của từng người (Spec 175) nên `drive_*` dùng tài khoản Google của chính admin;
+    # admin chưa cho trợ lý dùng tài khoản riêng (Spec 164) thì tool không gọi server, trả user_consent_required (không
+    # fallback tài khoản org) và run vẫn xong.
     StarterModel.contexts = []
     monkeypatch.setattr(runner, "OpenAIModelPort", StarterModel)
     conversation = client.post("/api/v1/conversations", json={"target_agent_id": ASSISTANT}, headers=headers(ADMIN))
@@ -102,10 +102,8 @@ def test_new_org_admin_has_the_assistant_and_can_build_from_scratch(api, engine,
     assert processed.status == "succeeded", processed
     first, last = StarterModel.contexts[0], StarterModel.contexts[-1]
     # `tools` của context là tool connector (built-in quản trị đi theo protocol; `administers_template` ở trên đã kiểm).
-    # Spec 163: cùng tool đọc Drive của tổ chức (tool ghi drive_create_file là effect, không nằm trong `tools`).
-    assert {tool.tool_id for tool in first.tools} == {"personal_drive_search", "personal_drive_list", "personal_drive_read",
-                                                       "personal_drive_export_text", "drive_search", "drive_list",
-                                                       "drive_read", "drive_export_text"}
+    # Spec 163/175: một họ tool đọc Drive (tool ghi drive_create_file là effect, không nằm trong `tools`).
+    assert {tool.tool_id for tool in first.tools} == {"drive_search", "drive_list", "drive_read", "drive_export_text"}
     (failed,) = [result for result in last.tool_results if result.error]
     assert failed.error.code == "user_consent_required"
     assert (failed.connection_needed.reason, failed.connection_needed.agent_id) == ("consent", ASSISTANT)
@@ -121,7 +119,7 @@ def test_new_org_admin_has_the_assistant_and_can_build_from_scratch(api, engine,
         "expected_template_version": 1, "member_id": "starter-flow-sales", "display_name": "Trợ lý bán hàng",
         "position": "Trả lời câu hỏi về sản phẩm", "responsibilities": "", "supervisor_role": "org-admin",
         "instructions": "Đọc tài liệu sản phẩm trên Drive của người hỏi rồi trả lời ngắn.",
-        "tools": ["personal_drive_search", "personal_drive_read", "files_read"], "delegates": [], "effects": [],
+        "tools": ["drive_search", "drive_read", "files_read"], "delegates": [], "effects": [],
         "reports_to": None})
     assert created.status_code == 201, created.text
     agents = client.get("/api/v1/agents", headers=headers(ADMIN)).json()["items"]
@@ -172,11 +170,16 @@ def ask_assistant(client, headers, engine, database_url, text):
 
 def test_assistant_reads_the_org_drive_and_keeps_it_when_another_agent_is_scoped(  # noqa: F811
         api, engine, database_url, org_cli, google_fake_server, monkeypatch):
-    """Spec 163 §1–§2: chưa kết nối tài khoản org → lời gọi báo cần kết nối (thẻ Kết nối); kết nối xong trợ lý đọc được.
-    Admin giới hạn thư mục cho một agent khác: trợ lý (`unrestricted`) vẫn đọc, agent dùng Drive mà không khai bị chặn."""
+    """Spec 163 §1–§2 ở chế độ Dùng chung (Spec 175, admin chọn): chưa kết nối tài khoản org → lời gọi báo cần kết nối (thẻ
+    Kết nối); kết nối xong trợ lý đọc được. Admin giới hạn thư mục cho một agent khác: trợ lý (`unrestricted`) vẫn đọc,
+    agent dùng Drive mà không khai bị chặn."""
     client, headers = api
     assert org_cli("--org", DRIVE_ORG, "--name", "Tổ chức Drive", "--admin", DRIVE_ADMIN, "--admin-name", "Quản trị Drive",
                    "--admin-email", "starter-drive-admin@example.test") == 0
+    shared = client.put("/api/v1/connectors/google-workspace/account-mode",
+                        headers=headers(DRIVE_ADMIN) | {"Idempotency-Key": "starter-drive-shared"},
+                        json={"mode": "shared", "expected_version": 0})
+    assert shared.status_code == 200, shared.text
     OrgDriveModel.contexts = []
     monkeypatch.setattr(runner, "OpenAIModelPort", OrgDriveModel)
     first = ask_assistant(client, headers, engine, database_url, "Tìm quy trình máy in trên Drive công ty.")

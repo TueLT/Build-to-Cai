@@ -22,9 +22,9 @@ const CONTENT = {
   title: { vi: 'Đội nội dung', en: 'Content team' }, summary: { vi: 'Viết bài và lịch đăng.', en: 'Posts.' },
 };
 const FLEET = {
-  ...STARTER, entry_id: 'green_sm_fleet', template_id: 'green_sm_fleet', category: 'operations', signup: false, sample: true,
+  ...STARTER, entry_id: 'ops_sample', template_id: 'ops_sample', category: 'operations', signup: false, sample: true,
   title: { vi: 'Quản lý đội xe', en: 'Fleet management' }, summary: { vi: 'Báo cáo đội xe.', en: 'Fleet reports.' },
-  counts: { agents: 6, skills: 24, routines: 3, apps: 2 }, in_org: { template_id: 'green_sm_fleet', version: 1, current: false },
+  counts: { agents: 6, skills: 24, routines: 3, apps: 2 }, in_org: { template_id: 'ops_sample', version: 1, current: false },
 };
 const RUNNING = {
   template_id: 'school', name: 'Trường học', description: 'Template đang chạy', version: 4, in_use: true, spaces: 2,
@@ -87,7 +87,7 @@ describe('LibraryView', () => {
     const catalog = screen.getByRole('region', { name: 'Danh mục cAI' });
     expect(within(catalog).getAllByRole('listitem').map((item) => item.getAttribute('aria-label')))
       .toEqual(['Khởi đầu với trợ lý quản trị', 'Đội nội dung', 'Quản lý đội xe']);
-    const fleet = screen.getByTestId('library-catalog-green_sm_fleet');
+    const fleet = screen.getByTestId('library-catalog-ops_sample');
     expect(fleet).toHaveTextContent('Mẫu');
     expect(fleet).toHaveTextContent('Có bản mới');
     const org = screen.getByRole('region', { name: 'Template của tổ chức' });
@@ -162,15 +162,15 @@ describe('LibraryCatalogDetail', () => {
 
   it('đã thêm nhưng danh mục có bản mới: nút Cập nhật xem trước trên đúng bản sao đã thêm', async () => {
     const stub = stubFetch((url) => {
-      if (url.endsWith('/admin/library/catalog/green_sm_fleet')) {
+      if (url.endsWith('/admin/library/catalog/ops_sample')) {
         return jsonResponse({ ...FLEET, ...SECTIONS, in_org: { template_id: 'fleet-copy', version: 2, current: false }, name: 'Fleet', description: '' });
       }
-      if (url.endsWith('/catalog/green_sm_fleet/preview')) {
-        return jsonResponse({ ...PREVIEW, template_id: 'fleet-copy', source_template_id: 'green_sm_fleet', mode: 'new_version', current_version: 2, next_version: 3 });
+      if (url.endsWith('/catalog/ops_sample/preview')) {
+        return jsonResponse({ ...PREVIEW, template_id: 'fleet-copy', source_template_id: 'ops_sample', mode: 'new_version', current_version: 2, next_version: 3 });
       }
       return undefined;
     });
-    renderAt('/library/catalog/green_sm_fleet');
+    renderAt('/library/catalog/ops_sample');
     expect(await screen.findByText(/Mẫu minh họa/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Cập nhật lên bản mới' }));
     const dialog = await screen.findByRole('dialog');
@@ -179,16 +179,16 @@ describe('LibraryCatalogDetail', () => {
   });
 
   it('mục chưa thêm được (connector thiếu): lỗi trùng gộp một dòng kèm vị trí, nút thêm khóa', async () => {
-    const missing = 'connector fleet-db không có trong danh mục';
+    const missing = 'connector ops-db không có trong danh mục';
     stubFetch((url) => {
-      if (url.endsWith('/admin/library/catalog/green_sm_fleet')) return jsonResponse({ ...FLEET, ...SECTIONS, in_org: null, name: 'Fleet', description: '' });
-      if (url.endsWith('/catalog/green_sm_fleet/preview')) {
-        return jsonResponse({ ...PREVIEW, template_id: 'green_sm_fleet', mode: 'invalid', next_version: 1, issues: [0, 1, 2, 3, 4]
+      if (url.endsWith('/admin/library/catalog/ops_sample')) return jsonResponse({ ...FLEET, ...SECTIONS, in_org: null, name: 'Fleet', description: '' });
+      if (url.endsWith('/catalog/ops_sample/preview')) {
+        return jsonResponse({ ...PREVIEW, template_id: 'ops_sample', mode: 'invalid', next_version: 1, issues: [0, 1, 2, 3, 4]
           .map((index) => ({ file: 'tools.yaml', path: `tools[${index}].params.server_ref`, message: missing })) });
       }
       return undefined;
     });
-    renderAt('/library/catalog/green_sm_fleet');
+    renderAt('/library/catalog/ops_sample');
     fireEvent.click(await screen.findByRole('button', { name: 'Thêm vào tổ chức' }));
     const dialog = await screen.findByRole('dialog');
     const alert = await within(dialog).findByRole('alert');

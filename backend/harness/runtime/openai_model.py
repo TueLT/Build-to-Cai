@@ -67,21 +67,19 @@ from harness.runtime.sandbox.runtime import SandboxRuntime, SandboxTurn
 from harness.runtime.skills import shared_block, skill_block, skill_list_block
 from harness.runtime.guardrails import PLATFORM_GUARDRAILS, PLATFORM_GUARDRAIL_CHECK
 from domain.sources import sandbox_source_id
-from runtime_config import ConfigurationError, org_timezone
+from runtime_config import org_timezone
 from template.validate import agent_skills_max_tokens
 
 logger = logging.getLogger("cai.model")
 
 
 def timezone_line() -> str:
-    """Múi giờ của org cho model (`CAI_MEETING_TIMEZONE`): skill/Template không ghi cứng múi giờ; tool cần IANA timezone
-    (lịch họp, lịch chạy) dùng giá trị này. Ổn định theo deployment nên vẫn nằm trong prefix của prompt cache."""
-    try:
-        return (f"Múi giờ của org: {org_timezone()} (giờ viết cho bạn theo múi giờ này). Đối số timezone của tool (lịch "
-                "chạy, giờ hẹn) dùng requester_timezone trong message của yêu cầu nếu có (múi giờ requester đã chọn), "
-                "không có thì dùng múi giờ của org; requester nói khác thì theo lời requester.\n")
-    except ConfigurationError:
-        return ""
+    """Múi giờ của tổ chức của run cho model (Cài đặt › Tổ chức, Spec 177): skill/Template không ghi cứng múi giờ; tool
+    cần IANA timezone (lịch họp, lịch chạy) dùng giá trị này. Ổn định theo tổ chức nên vẫn nằm trong prefix của prompt
+    cache."""
+    return (f"Múi giờ của org: {org_timezone()} (giờ viết cho bạn theo múi giờ này). Đối số timezone của tool (lịch "
+            "chạy, giờ hẹn) dùng requester_timezone trong message của yêu cầu nếu có (múi giờ requester đã chọn), "
+            "không có thì dùng múi giờ của org; requester nói khác thì theo lời requester.\n")
 
 
 class UsageSink(Protocol):

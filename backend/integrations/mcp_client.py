@@ -21,9 +21,11 @@ cAI kết nối trực tiếp từng MCP server bằng SDK chính thức; mọi 
   log hay kết quả.
 - Org của lời gọi đi trong header `X-Cai-Org-Id` (Spec 018 §2) khi caller biết org: server dùng chung cho nhiều org
   (ví dụ MCP server Google giữ token OAuth theo org) chọn credential theo org. Org ID không phải secret.
-- Subject của lời gọi đi trong header `X-Cai-Subject-Id` (Spec 032) khi binding khai `account: user`: server
+- Subject của lời gọi đi trong header `X-Cai-Subject-Id` (Spec 032) khi lời gọi dùng tài khoản cá nhân: server
   chọn credential cá nhân của requester (initiator của run, cAI suy ra từ run — model không truyền). Subject ID
   không phải secret; server chỉ tin header vì request đã qua bearer của cAI.
+- Chế độ tài khoản đi trong header `X-Cai-Account-Mode` (`personal` | `shared`, Spec 175 §3) cho mọi lời gọi tới mục
+  danh mục có tài khoản; tool tên thường của server ở chế độ `personal` dùng tài khoản của subject.
 - Binding khai `allowed_folders` (Spec 032 §2): id thư mục đã resolve đi trong header `X-Cai-Allowed-Folders` của mọi
   request của phiên; server Google tự kiểm. Biến `env:` chưa đặt → `config_error`, không gọi (`resolve_drive_refs`).
   Spec 039: phạm vi hiệu lực (agent ∩ binding) do `integrations.tool_scopes` tính, gửi trong header của mục danh mục.
@@ -76,6 +78,9 @@ SUBJECT_HEADER = "X-Cai-Subject-Id"
 SUBJECT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,126}$")
 # Header mang thư mục được phép của binding (Spec 032 §2); do cAI đặt, model không điều khiển được.
 ALLOWED_FOLDERS_HEADER = "X-Cai-Allowed-Folders"
+# Spec 175 §3: chế độ tài khoản của lời gọi tới mục có tài khoản (`personal` | `shared`).
+ACCOUNT_MODE_HEADER = "X-Cai-Account-Mode"
+ACCOUNT_MODES = frozenset({"personal", "shared"})
 # Khóa trong `_meta` của `tools/call` mang `effect_key` của effect tool ghi (Spec 022 §2).
 IDEMPOTENCY_META_KEY = "cai/idempotency_key"
 
@@ -262,18 +267,21 @@ def resolve_drive_refs(refs: tuple[str, ...] | list[str], *, field: str = "allow
 def resolve_server(params: McpParams, *, environment: str | None = None, with_credentials: bool = True,
                    org_id: str | None = None, subject_id: str | None = None,
                    allowed_folders: tuple[str, ...] | None = None,
-                   scope_header: str = ALLOWED_FOLDERS_HEADER) -> McpTarget:
+                   scope_header: str = ALLOWED_FOLDERS_HEADER, account_mode: str | None = None) -> McpTarget:
     """Lấy URL server từ env và kiểm luật tĩnh (URL, HTTPS, allowlist); chưa kết nối gì.
 
     `org_id` (nếu có) đi trong header `X-Cai-Org-Id` của mọi request của phiên. `subject_id` (nếu có) đi trong
     header `X-Cai-Subject-Id` (Spec 032, binding `account: user`); sai định dạng → lỗi `invalid_argument`.
     `allowed_folders` (Spec 032 §2, id đã resolve) đi trong header `scope_header` (mặc định
     `X-Cai-Allowed-Folders`; Spec 039: header do mục danh mục khai trong `resource_scope`); None = không gửi
-    (không giới hạn).
+    (không giới hạn). `account_mode` (Spec 175 §3) đi trong header `X-Cai-Account-Mode`; None = không gửi (mục không có
+    tài khoản).
     """
     environment = environment or deployment_environment()
     if subject_id is not None and not SUBJECT_ID_RE.match(subject_id):
         raise McpCallError("invalid_argument", "subject_id không hợp lệ")
+    if account_mode is not None and account_mode not in ACCOUNT_MODES:
+        raise McpCallError("invalid_argument", "account_mode không hợp lệ")
     url, name = _server_url(params.server_ref)
     parts = urlsplit(url)
     if parts.username or parts.password or parts.query or parts.fragment:
@@ -302,6 +310,8 @@ def resolve_server(params: McpParams, *, environment: str | None = None, with_cr
         headers[ORG_HEADER] = org_id
     if subject_id:
         headers[SUBJECT_HEADER] = subject_id
+    if account_mode is not None:
+        headers[ACCOUNT_MODE_HEADER] = account_mode
     if allowed_folders is not None:
         headers[scope_header] = ",".join(allowed_folders)
     port = parts.port or (443 if scheme == "https" else 80)

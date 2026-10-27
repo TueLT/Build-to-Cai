@@ -1,6 +1,6 @@
 """Đưa org demo về trạng thái sạch để chạy lại kịch bản từ đầu (chỉ `CAI_ENV=local|test`).
 
-Với mỗi org được chọn (mặc định: `org-green-sm`, các space con của nó, `org-new`), làm lần lượt:
+Với mỗi org được chọn (mặc định: `org-new` và các space con của nó), làm lần lượt:
 1. Hội thoại: như `npm run dev:clear-chats -- --org <org> --drop-conversations` — tin nhắn, run, việc giao, đề xuất/duyệt/
    effect, task, file, thông báo; hội thoại riêng bị xóa khỏi thanh bên (phòng và hội thoại của routine được giữ).
 2. Dữ liệu người dùng tạo khi demo, không gắn với hội thoại nên `dev:clear-chats` không chạm tới:
@@ -11,8 +11,7 @@ Với mỗi org được chọn (mặc định: `org-green-sm`, các space con c
    sửa Template. Bản gốc mặc định = version mới nhất do CLI tạo (`template-cli` seed, `org-cli` tạo org, `reset-template`);
    org chưa có version nào như vậy (space mở từ UI) giữ version 1. Ghi đè bằng `--base` (chỉ khi chọn đúng một org).
 
-Giữ lại: org, người, role, routine, nhật ký audit. Đồng hồ mô phỏng của DB đội xe không thuộc DB này: `npm run dev:reset-test`
-đóng băng lại nó ở mốc demo.
+Giữ lại: org, người, role, routine, nhật ký audit.
 
 Mặc định chỉ in số dòng (dry run); thêm `--yes` để thực hiện. Từ chối khi còn run đang chạy (dừng worker hoặc `--force`).
     npm run dev:reset-demo                               # dry run, org mặc định
@@ -34,7 +33,7 @@ from scripts.clear_conversations import ALLOWED_ENVIRONMENTS, _add_rows, _close
 from scripts.reset_template_tests import _delete
 from persistence.tenancy import system_entry
 
-DEFAULT_ROOT_ORGS = ("org-green-sm", "org-new")
+DEFAULT_ROOT_ORGS = ("org-new",)
 # Version do CLI tạo là bản gốc; version do người tạo trên UI (trợ lý quản trị, màn Template) là thay đổi khi test.
 BASE_CREATORS = ("template-cli", "org-cli", "reset-template")
 # Bảng theo org mà `dev:clear-chats` không chạm tới (không có foreign key về hội thoại).

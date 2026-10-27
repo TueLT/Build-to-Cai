@@ -37,7 +37,7 @@ READ_UNIT, WRITE_UNIT = "env:MCP_SERVICEDESK_URL", "directory:servicedesk"
     ("my_events", {"server_ref": "directory:google-personal", "remote_tool": "personal_calendar_list_events"}, "google:calendar"),
     ("docs_read", {"server_ref": "env:SOME_URL"}, "google:docs"),
     ("classroom_list", {"server_ref": "directory:google-workspace"}, "google:classroom"),
-    ("fleet_get_readiness", {"server_ref": "directory:fleet-db"}, "directory:fleet-db"),
+    ("fleet_get_readiness", {"server_ref": "directory:ops-db"}, "directory:ops-db"),
     # Google marketing (Spec 134): mỗi mục danh mục là một dịch vụ Google, kể cả mục không có chữ "google" trong id.
     ("google_ads_update_budget", {"server_ref": "directory:google-ads"}, "google:ads"),
     ("google_analytics_report", {"server_ref": "directory:google-analytics"}, "google:analytics"),
@@ -49,10 +49,10 @@ def test_unit_of_groups_google_by_service_and_others_by_server(tool_id, params, 
 
 
 def test_unit_label_and_order():
-    units = ["directory:fleet-db", "google:classroom", "google:gmail", "google:drive"]
-    assert sorted(units, key=unit_order) == ["google:drive", "google:gmail", "google:classroom", "directory:fleet-db"]
-    assert [unit_label(u) for u in ["google:drive", "google:classroom", "directory:fleet-db"]] == [
-        "Google Drive", "Google Classroom", "fleet-db"]
+    units = ["directory:ops-db", "google:classroom", "google:gmail", "google:drive"]
+    assert sorted(units, key=unit_order) == ["google:drive", "google:gmail", "google:classroom", "directory:ops-db"]
+    assert [unit_label(u) for u in ["google:drive", "google:classroom", "directory:ops-db"]] == [
+        "Google Drive", "Google Classroom", "ops-db"]
     assert [unit_label(u) for u in ["google:ads", "google:youtube", "google:searchconsole"]] == [
         "Google Ads", "YouTube", "Google Search Console"]
 

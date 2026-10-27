@@ -24,12 +24,12 @@ org trong file, phải có người giữ `org-admin`; dev local dùng `people-n
 (`--skip-existing`: exit 0, không bao giờ seed lại để giữ Template admin đã dựng).
 
 Spec 087 §11 (sửa 19/10/2026): org gốc chỉ chạy Template quản trị, Template làm việc là định nghĩa cho space.
-`--replace-template <template_id>`: org đang chạy đúng Template đó (vd org-green-sm chạy `green_sm_fleet` trước thay đổi này)
+`--replace-template <template_id>`: org đang chạy đúng Template đó (org gốc chạy Template làm việc từ trước thay đổi này)
 thì chuyển sang Template khởi đầu bằng một version mới; Template cũ ở lại làm định nghĩa org sở hữu (mở/nâng space từ nó),
 agent của nó tắt ở org gốc, dữ liệu không bị xóa. Org đang chạy Template khác → như `--skip-existing`/lỗi ở trên.
 
 People file lấy từ `--people`, không có thì từ env CAI_PEOPLE_FILE (môi trường thật để file ngoài
-git); demo local là `configs/environments/local/people-green-sm.yaml`. Đường dẫn tương đối tính theo thư mục
+git); local là `configs/environments/local/people-new-org.yaml`. Đường dẫn tương đối tính theo thư mục
 gọi lệnh (npm đặt INIT_CWD vì `uv --directory` đổi cwd sang backend/).
 """
 

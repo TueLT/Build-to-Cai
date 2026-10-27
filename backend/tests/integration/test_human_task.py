@@ -388,7 +388,7 @@ def test_template_summary_is_filtered_by_permission(api, engine):
     assert tools["ticket_lookup"] == {"tool_id": "ticket_lookup", "description": tools["ticket_lookup"]["description"],
                                       "connector": "mcp", "remote_tool": "lookup_ticket", "risk_tier": "R", "builtin": False,
                                       "connector_id": None, "connector_name": None, "connector_description": None}
-    assert tools["knowledge_search"]["builtin"] and tools["knowledge_search"]["risk_tier"] == "R"
+    assert "knowledge_search" not in tools  # Spec 176: tool kho tri thức đã ngừng, version cũ còn binding cũng không hiện
     assert "127.0.0.1" not in str(head["tools"]) and body["tools"] == []
     # Người nhận effect thấy effect gửi tới role của mình.
     ops = client.get("/api/v1/templates/current", headers=headers(OPS_LEAD)).json()

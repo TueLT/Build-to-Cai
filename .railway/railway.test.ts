@@ -157,3 +157,16 @@ test("thiếu domain thì dừng với hướng dẫn", () => {
     process.env.CAI_PUBLIC_HOST = saved;
   }
 });
+
+test("api và worker không đặt biến đã bỏ hay thông số tinh chỉnh (Spec 177 §2)", () => {
+  const registry = read("backend/env_registry.py");
+  const removedBlock = registry.split("REMOVED: dict[str, str] = {", 2)[1].split("\n}", 1)[0];
+  const removed = [...removedBlock.matchAll(/^\s+"([A-Z][A-Z0-9_]+)":/gm)].map((match) => match[1]);
+  const tuning = [...registry.matchAll(/^\s+([A-Z][A-Z0-9_]+)=_tuning\(/gm)].map((match) => match[1]);
+  assert.ok(removed.includes("CAI_APPROVAL_TTL_HOURS") && tuning.includes("CAI_WORKER_POLL_SECONDS"));
+  for (const name of ["api", "worker"]) {
+    const variables = Object.keys(byName.get(name)?.variables ?? {});
+    assert.deepEqual(variables.filter((key) => removed.includes(key) || tuning.includes(key)), [], name);
+    for (const required of ["CAI_ENV", "CAI_DATABASE_URL", "OPENAI_API_KEY"]) assert.ok(variables.includes(required), `${name}: ${required}`);
+  }
+});

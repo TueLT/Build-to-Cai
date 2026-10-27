@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { expect, t, test, tKey, tPattern } from './support/journey';
-import { apiAs, loginAs, openConnections, toasts } from './support/workspace';
+import { apiAs, loginAs, openConnections, setAccountMode, toasts } from './support/workspace';
 
 /**
  * Spec 131 §5 (north star AP-1, AP-2; hành trình J2) trên server Google chế độ fake (OAuth giả, trang Picker giả, không
- * gọi Google), org `_sample_b`: thành viên kết nối Google Workspace cá nhân ở Cài đặt › Kết nối → dòng tài khoản mời
+ * gọi Google), org `_sample_b`, Google ở chế độ Của từng người (Spec 175): thành viên kết nối tài khoản Google của mình ở
+ * Cài đặt › Kết nối → dòng tài khoản mời
  * "Chọn file cho cAI" → trang chọn file mở ở cửa sổ con → đánh dấu một file và một thư mục, bấm Chọn → cửa sổ con tự
  * đóng, thông báo số mục đã thêm → danh sách tài sản mở sẵn với file Drive, thư mục Drive "cAI đọc cả thư mục" và link
  * mở file ở Google Drive. API `/my/{connector}/assets` trả đúng các mục đó. Người dùng chưa có tài khoản cá nhân nào
@@ -13,16 +14,18 @@ import { apiAs, loginAs, openConnections, toasts } from './support/workspace';
  */
 const ADMIN = 'user-b-admin';
 const MEMBER = 'user-b-desk-deputy';
-const PERSONAL = 'google-personal';
+const PERSONAL = 'google-workspace';
 /** Tên connector lấy từ danh mục connector của deployment (dữ liệu, không dịch). */
-const NAME = 'Google Workspace cá nhân';
+const NAME = 'Google Workspace';
 const DOC = 'Quy trình xử lý sự cố máy in mạng (tổng hợp)';
 const FOLDER = 'GSM (thư mục tổng hợp)';
 
 test('thành viên chọn file Google Drive cho cAI bằng trang chọn file (Google Picker giả)', {
   tag: ['@goal:J2', '@ns:AP-1', '@ns:AP-2'],
 }, async ({ page }) => {
-  // Chuẩn bị (API): admin bật Google cá nhân nếu spec trước chưa bật (danh mục E2E khai `picker: true`).
+  // Chuẩn bị (API): Google ở chế độ Của từng người; admin bật Google nếu spec trước chưa bật (danh mục E2E khai
+  // `picker: true`).
+  await setAccountMode(ADMIN, PERSONAL, 'personal');
   const admin = await apiAs(ADMIN);
   const listing = (await (await admin.get('connectors')).json()).items as { connector_id: string; enabled: boolean;
     picker: boolean }[];
@@ -32,7 +35,7 @@ test('thành viên chọn file Google Drive cho cAI bằng trang chọn file (Go
     const preview = await (await admin.get(`connectors/${PERSONAL}/tools`)).json();
     const enabled = await admin.post(`connectors/${PERSONAL}/enable`, { headers: { 'Idempotency-Key': randomUUID() },
       data: { expected_template_version: preview.template_version, manifest_digest: preview.manifest_digest,
-        tools: ['personal_drive_search'] } });
+        tools: ['drive_search'] } });
     expect(enabled.status(), await enabled.text()).toBe(200);
   }
 

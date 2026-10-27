@@ -51,11 +51,6 @@ PUBLIC_ROUTES: dict[tuple[str, str], str] = {
     ("GET", "/api/v1/auth/google/callback"): "Google chuyển trình duyệt về; danh tính chỉ có sau khi xác minh ID token.",
     ("POST", "/api/v1/auth/logout"): ("Chỉ thu hồi phiên của cookie chính request gửi; có phiên hợp lệ → authorize "
                                       "identity.link trên chính mình (owner rule S2, có audit); không có → chỉ xóa cookie."),
-    # Spec 057 (sửa 06/10/2026): MCP server Google chuyển trình duyệt về sau bước kết nối Calendar nối tiếp đăng nhập.
-    # Bước bắt đầu đã authorize identity.link trên chính người đăng nhập (trong callback); route này chỉ đổi tham số
-    # kết quả thành `calendar=…` và chuyển về đường dẫn tương đối của web.
-    ("GET", "/api/v1/auth/google/calendar-return"): ("Chỉ chuyển trình duyệt về `next` (đường dẫn tương đối) kèm "
-                                                     "calendar=connected|skipped|error; không đọc/ghi dữ liệu."),
     # Spec 098: danh tính là cookie `cai_signup` ký từ ID token Google đã xác minh (chưa liên kết với ai); chưa có phiên
     # hay dữ liệu org nào để kiểm grant. Chỉ tạo org MỚI (giới hạn mỗi ngày), audit `org.self_signup`; quyền của admin
     # sau đó sinh từ Template khởi đầu như org tạo bằng lệnh.
@@ -85,7 +80,6 @@ PUBLIC_ROUTES: dict[tuple[str, str], str] = {
 PUBLIC_STATUS: dict[tuple[str, str], int] = {
     ("GET", "/api/v1/auth/google/start"): 404,
     ("GET", "/api/v1/auth/google/callback"): 404,
-    ("GET", "/api/v1/auth/google/calendar-return"): 302,
     # Đăng nhập Google chưa cấu hình → 404 `signup_disabled`; POST thiếu Idempotency-Key và body → 422 (luồng thật ở
     # tests/integration/test_self_signup.py).
     ("GET", "/api/v1/auth/signup"): 404,
@@ -324,6 +318,10 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     ("GET", f"{V1}/settings/model/revisions"): Expectation(403, f"{V1}/settings/model/revisions"),
     ("PUT", f"{V1}/settings/model"): Expectation(
         403, f"{V1}/settings/model", {"expected_version": 0, "max_output_tokens": 1000, "model_ref": None}),
+    # Spec 177 §3: thiết lập của tổ chức, cùng quyền với thiết lập duyệt của tổ chức (agent.configure trên mọi agent).
+    ("GET", f"{V1}/settings/organization"): Expectation(403, f"{V1}/settings/organization"),
+    ("PUT", f"{V1}/settings/organization"): Expectation(
+        403, f"{V1}/settings/organization", {"expected_version": 0, "timezone": "Asia/Tokyo"}),
     # --- Routine ---
     ("GET", f"{V1}/routines"):Expectation(200, f"{V1}/routines", reason=OWN_ITEMS),
     ("GET", f"{V1}/routines/{{routine_id}}"): Expectation(404, f"{V1}/routines/{{routine_id}}", reason=HIDDEN),
@@ -429,8 +427,6 @@ ROUTES: dict[tuple[str, str], Expectation] = {
         403, f"{V1}/admin/spaces/org-sample-space", {"name": "Tên mới", "expected_template_version": 1}),
     ("PUT", f"{V1}/admin/spaces/{{org_id}}/members"): Expectation(
         403, f"{V1}/admin/spaces/org-sample-space/members", {"members": [], "expected_template_version": 1}),
-    ("POST", f"{V1}/admin/spaces/{{org_id}}/corpora/refresh"): Expectation(
-        403, f"{V1}/admin/spaces/org-sample-space/corpora/refresh"),
     ("GET", f"{V1}/admin/spaces/{{org_id}}/export"): Expectation(403, f"{V1}/admin/spaces/org-sample-space/export"),
     # --- Yêu cầu sửa Template (Spec 058): gửi cần template.propose; danh sách cần admin.view hoặc template.propose ---
     ("GET", f"{V1}/template-changes"): Expectation(403, f"{V1}/template-changes"),
@@ -472,6 +468,9 @@ ROUTES: dict[tuple[str, str], Expectation] = {
     # Spec 135: trần chi tiêu của tài khoản quảng cáo — connector.manage, kiểm trước khi gọi server.
     ("PUT", f"{V1}/connectors/{{connector_id}}/spend-caps/{{ad_account_id}}"): Expectation(
         403, f"{V1}/connectors/google-workspace/spend-caps/act_1001", {"monthly_cap": 5000000}),
+    # Spec 175 §5: chế độ tài khoản — connector.manage trên org gốc, kiểm trước khi tra danh mục.
+    ("PUT", f"{V1}/connectors/{{connector_id}}/account-mode"): Expectation(
+        403, f"{V1}/connectors/google-workspace/account-mode", {"mode": "personal", "expected_version": 0}),
     ("POST", f"{V1}/connectors/{{connector_id}}/enable"): Expectation(
         403, f"{V1}/connectors/servicedesk/enable",
         {"expected_template_version": 1, "manifest_digest": "sha256:x", "tools": ["lookup_ticket"]}),
@@ -522,9 +521,6 @@ ROUTES: dict[tuple[str, str], Expectation] = {
             "404: owner rule S2 — chỉ thu hồi đồng ý của chính mình; đồng ý không có (hoặc của người khác) → che tồn tại.")),
     ("DELETE", f"{V1}/connectors/my/consents"): Expectation(200, f"{V1}/connectors/my/consents", reason=(
         "200: owner rule S2 — thu hồi mọi đồng ý của chính mình; chưa có thì không xóa gì (revoked = 0).")),
-    # --- Corpus nguồn Drive (Spec 032 §1): connector.manage trên org của viewer, kiểm trước khi đọc Template ---
-    ("GET", f"{V1}/corpora"): Expectation(403, f"{V1}/corpora"),
-    ("POST", f"{V1}/corpora/{{corpus_id}}/refresh"): Expectation(403, f"{V1}/corpora/handbook/refresh"),
     # --- Máy tính của agent (Spec 171 §6, Spec 172 §4): chủ phiên = identity.read/link trên chính mình (owner rule S2),
     # phiên của người khác → 404; admin = connector.manage trên org. Websocket live view không nằm trong bảng (không phải
     # route HTTP): vé do `live-ticket` cấp sau khi kiểm chủ phiên, kiểm ở tests/integration/test_computer_api.py. ---

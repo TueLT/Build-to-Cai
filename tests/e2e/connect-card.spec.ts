@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, t, test, tKey, tPattern } from './support/journey';
-import { apiAs, loginAs, startConversation } from './support/workspace';
+import { apiAs, loginAs, setAccountMode, startConversation } from './support/workspace';
 
 /**
  * Spec 137 (north star AP-4, hành trình J2): agent cần tài khoản riêng của người yêu cầu mà người đó chưa kết nối → thẻ
@@ -10,28 +10,37 @@ import { apiAs, loginAs, startConversation } from './support/workspace';
  */
 const ADMIN = 'user-b-admin';
 const REQUESTER = 'user-b-desk-head';
-const PERSONAL = 'google-personal';
+// Spec 175: Google ở chế độ Của từng người (mặc định của danh mục E2E), tool tên thường dùng tài khoản của người hỏi.
+const PERSONAL = 'google-workspace';
 /** Tên connector lấy từ danh mục connector của deployment (dữ liệu, không dịch). */
-const PERSONAL_NAME = 'Google Workspace cá nhân';
+const PERSONAL_NAME = 'Google Workspace';
 const TRIAGE = 'Dẫn nhóm phân loại sự cố';
 
 test('thẻ Kết nối dưới câu trả lời → đăng nhập ở cửa sổ con → Làm tiếp chạy được tool', {
   tag: ['@goal:J2', '@goal:H2', '@ns:AP-4'],
 }, async ({ page }) => {
-  // Chuẩn bị (API): admin bật tool tìm Drive cá nhân và gắn cho kb-researcher; người yêu cầu chưa kết nối tài khoản.
+  // Chuẩn bị (API): Google ở chế độ Của từng người; admin bật tool tìm Drive (spec trước chưa bật) và gắn cho kb-researcher;
+  // người yêu cầu chưa kết nối tài khoản.
+  await setAccountMode(ADMIN, PERSONAL, 'personal');
   const admin = await apiAs(ADMIN);
-  const preview = await (await admin.get(`connectors/${PERSONAL}/tools`)).json();
-  const enabled = await admin.post(`connectors/${PERSONAL}/enable`, { headers: { 'Idempotency-Key': randomUUID() }, data: {
-    expected_template_version: preview.template_version, manifest_digest: preview.manifest_digest,
-    tools: ['personal_drive_search'] } });
-  expect(enabled.status(), await enabled.text()).toBe(200);
+  const mine = (await (await admin.get('connectors')).json()).items.find((item: { connector_id: string }) =>
+    item.connector_id === PERSONAL);
+  if (!mine?.tools.some((tool: { tool_id: string }) => tool.tool_id === 'drive_search')) {
+    const preview = await (await admin.get(`connectors/${PERSONAL}/tools`)).json();
+    const enabled = await admin.post(`connectors/${PERSONAL}/enable`, { headers: { 'Idempotency-Key': randomUUID() }, data: {
+      expected_template_version: preview.template_version, manifest_digest: preview.manifest_digest,
+      tools: ['drive_search'] } });
+    expect(enabled.status(), await enabled.text()).toBe(200);
+  }
   const config = await (await admin.get('agents/kb-researcher/configuration')).json();
-  const revision = await admin.post('agents/kb-researcher/configuration-revisions', {
-    headers: { 'Idempotency-Key': randomUUID() }, data: {
-    name: config.name, description: config.description, role: config.role, instructions: config.instructions,
-    model_ref: config.model_ref, skill_ids: config.skill_ids, delegate_agent_ids: config.delegate_agent_ids,
-    expected_version: config.version, tool_ids: [...config.tool_ids, 'personal_drive_search'] } });
-  expect(revision.ok(), await revision.text()).toBe(true);
+  if (!config.tool_ids.includes('drive_search')) {
+    const revision = await admin.post('agents/kb-researcher/configuration-revisions', {
+      headers: { 'Idempotency-Key': randomUUID() }, data: {
+      name: config.name, description: config.description, role: config.role, instructions: config.instructions,
+      model_ref: config.model_ref, skill_ids: config.skill_ids, delegate_agent_ids: config.delegate_agent_ids,
+      expected_version: config.version, tool_ids: [...config.tool_ids, 'drive_search'] } });
+    expect(revision.ok(), await revision.text()).toBe(true);
+  }
   // Spec 164: người yêu cầu đã luôn cho kb-researcher dùng tài khoản riêng (thẻ "Cho phép" ở consent-card.spec.ts);
   // thu hồi ở cuối để không lọt sang spec khác.
   const requester = await apiAs(REQUESTER);
@@ -86,7 +95,7 @@ test('thẻ Kết nối dưới câu trả lời → đăng nhập ở cửa s�
     .sort((a: { enqueue_sequence: number }, b: { enqueue_sequence: number }) => a.enqueue_sequence - b.enqueue_sequence);
   const toolSteps = async (runId: string) => ((await (await requester.get(`runs/${runId}/activity`)).json()).items as
     { kind: string; tool_id: string; status: string; connection_needed: unknown }[])
-    .filter((item) => item.kind === 'tool_call' && item.tool_id === 'personal_drive_search');
+    .filter((item) => item.kind === 'tool_call' && item.tool_id === 'drive_search');
   expect(requests).toHaveLength(2);
   expect(await toolSteps(requests[0].run_id)).toMatchObject([{ status: 'error', connection_needed: {
     connector_id: PERSONAL, account: 'user', reason: 'not_connected' } }]);

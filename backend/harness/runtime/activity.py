@@ -250,7 +250,7 @@ _STATUS = re.compile(r'"status"\s*:\s*"([^"]{1,64})"')
 def tool_result_facts(result: dict[str, Any] | None) -> tuple[ToolStatus, str | None, str | None, int | None]:
     """(status, quality_flag, status nghiệp vụ, số ký tự kết quả) của kết quả tool, không giữ nội dung kết quả.
 
-    `quality_flag`/`status` nghiệp vụ đọc từ đầu payload tool nếu có (ví dụ `meta` trong tóm tắt file của `fleet-db`);
+    `quality_flag`/`status` nghiệp vụ đọc từ đầu payload tool nếu có;
     cờ khác `ok` hoặc status nghiệp vụ khác `OK` → `warning`. Kết quả metrics/knowledge dùng status của chính kết quả.
     """
     if not result:

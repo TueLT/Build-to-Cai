@@ -1,9 +1,0 @@
-# Phòng của Template (Spec 055 §1): nhóm chat chung của người giữ role và các agent. Thành viên = người đang giữ một role
-# dưới đây (theo Template hiện hành) và còn quyền đọc hội thoại; tin không nhắc @ đi tới lead. Phòng không cấp quyền:
-# hỏi agent nào vẫn cần agent.execute trên agent đó (roles.yaml), mỗi request chạy dưới quyền người gửi.
-rooms:
-  - id: dieu-hanh-doi-xe
-    name: Điều hành đội xe
-    roles: [quan-ly-doi-xe, truong-xuong]
-    agents: [gsm-quan-ly-doi-xe, gsm-tinh-trang-xe, gsm-ha-tang-sac, gsm-nhu-cau-khu-vuc]
-    lead: gsm-quan-ly-doi-xe

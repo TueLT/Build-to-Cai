@@ -189,7 +189,7 @@ def test_denied_agent_never_receives_a_memo(template, monkeypatch):
 def test_directory_switch_is_per_tool_and_validated():
     from integrations.mcp_directory import DirectoryEntry
 
-    base = {"connector_id": "fleet-db", "name": "x", "url": "http://127.0.0.1:1/mcp"}
+    base = {"connector_id": "ops-db", "name": "x", "url": "http://127.0.0.1:1/mcp"}
     assert DirectoryEntry(**base).reuse_tools == ()
     assert DirectoryEntry(**base, reuse_tools=["fleet_export_kpi"]).reuse_tools == ("fleet_export_kpi",)
     with pytest.raises(ValueError):
@@ -293,7 +293,7 @@ def test_covering_needs_directory_cover_args_and_untruncated_original(cover_temp
 def test_directory_cover_args_are_validated():
     from integrations.mcp_directory import DirectoryEntry
 
-    base = {"connector_id": "fleet-db", "name": "x", "url": "http://127.0.0.1:1/mcp"}
+    base = {"connector_id": "ops-db", "name": "x", "url": "http://127.0.0.1:1/mcp"}
     assert DirectoryEntry(**base).reuse_cover_args == {}
     assert DirectoryEntry(**base, reuse_cover_args=COVER).reuse_cover_args == COVER
     with pytest.raises(ValueError):

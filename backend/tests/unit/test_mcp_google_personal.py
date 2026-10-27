@@ -31,8 +31,8 @@ def linked(google_fake_server):
     assert link_fake_account(google_fake_server, ORG, subject=USER_B).status_code == 303
 
 
-def call(tool: str, args: dict, *, subject: str | None = None, meta: dict | None = None):
-    target = resolve_server(PARAMS, environment="test", org_id=ORG, subject_id=subject)
+def call(tool: str, args: dict, *, subject: str | None = None, meta: dict | None = None, mode: str | None = None):
+    target = resolve_server(PARAMS, environment="test", org_id=ORG, subject_id=subject, account_mode=mode)
     result = call_tool(target, SETTINGS, tool, args, meta=meta)
     text, _ = result_text(result)
     return result.is_error, json.loads(text)
@@ -59,6 +59,38 @@ def test_org_tool_ignores_subject_header(google_fake_server):
     # Họ org luôn dùng account của org; subject (kể cả của user chưa link) bị bỏ qua.
     error, _ = call("drive_search", {"query": "báo cáo", "max_results": 3}, subject=USER_NONE)
     assert not error
+
+
+# --- Spec 175 §4: tool tên thường theo chế độ tài khoản (`X-Cai-Account-Mode`) ---
+
+
+def test_personal_mode_needs_a_subject_and_never_falls_back(google_fake_server):
+    error, body = call("drive_search", {"query": "báo cáo", "max_results": 3}, mode="personal")
+    assert error and body["error"]["code"] == "subject_missing"
+    error, body = call("drive_search", {"query": "báo cáo", "max_results": 3}, subject=USER_NONE, mode="personal")
+    assert error and body["error"]["code"] == "account_not_connected"
+    # Dùng chung (hoặc cAI cũ không gửi header): tài khoản của org, bỏ qua subject.
+    assert not call("drive_search", {"query": "báo cáo", "max_results": 3}, subject=USER_NONE, mode="shared")[0]
+
+
+def test_personal_mode_and_the_old_personal_alias_use_the_same_account(google_fake_server):
+    """Tool tên thường ở chế độ Cá nhân dùng tài khoản của subject; `personal_*` (Template cũ) là bí danh của nó."""
+    event = {"summary": "Họp chế độ cá nhân", "start": "2026-10-22T10:00:00+07:00", "end": "2026-10-22T11:00:00+07:00",
+             "calendar_id": "", "description": "", "location": "", "attendees": "[]", "timezone": ""}
+    error, created = call("calendar_create_event", event, subject=USER_A, mode="personal")
+    assert not error and created["event_id"]
+    window = {"calendar_id": "", "time_min": "", "time_max": "", "max_results": 25}
+    _, alias = call("personal_calendar_list_events", window, subject=USER_A)
+    assert "Họp chế độ cá nhân" in {item["summary"] for item in alias["events"]}
+    _, org = call("calendar_list_events", window, mode="shared")
+    _, other = call("calendar_list_events", window, subject=USER_B, mode="personal")
+    assert "Họp chế độ cá nhân" not in {item["summary"] for item in org["events"] + other["events"]}
+
+
+def test_bearer_guard_rejects_a_bad_account_mode_header(google_fake_server):
+    response = httpx2.get(f"{google_fake_server.origin}/admin/oauth/status",
+                          headers={**auth_headers(google_fake_server), "X-Cai-Account-Mode": "everyone"})
+    assert response.status_code == 400 and response.json()["error"]["code"] == "invalid_account_mode"
 
 
 def test_bearer_guard_rejects_malformed_subject_header(google_fake_server):

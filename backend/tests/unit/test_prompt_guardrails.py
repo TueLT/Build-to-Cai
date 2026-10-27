@@ -15,9 +15,12 @@ AGENTS = [(path.parent.name, agent.stem) for path in sorted((ROOT / "templates")
 
 
 @pytest.fixture(scope="module")
-def registries(tmp_path_factory):
-    from tests.fleet_support import fleet_db_session
-    with fleet_db_session(tmp_path_factory.mktemp("guardrail-fixture")):
+def registries(tmp_path_factory, google_fake_server):
+    from tests.mcp_support import PERSONAL_ENTRY, PERSONAL_ID, use_directory
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        use_directory(monkeypatch, tmp_path_factory.mktemp("guardrail-fixture"),
+                      {"google-workspace": google_fake_server.url, PERSONAL_ID: google_fake_server.url},
+                      **{PERSONAL_ID: PERSONAL_ENTRY})
         yield list(file_registries())
 
 

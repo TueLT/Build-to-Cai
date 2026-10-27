@@ -20,6 +20,7 @@ from api.schemas.connectors import (
     AccountLinkCommand,
     AccountUnlinkOneReceipt,
     ConnectorAccountLinkView,
+    ConnectorAccountModeView,
     ConnectorAccountsView,
     ConnectorAssetsView,
     ConnectorDirectoryView,
@@ -32,6 +33,7 @@ from api.schemas.connectors import (
     MyAccountLinkView,
     MyAccountUnlinkReceipt,
     MyConnectorsView,
+    SetAccountModeCommand,
     SpendCapCommand,
 )
 from task_services.connectors import ConnectorServices
@@ -50,7 +52,7 @@ ERRORS: dict[int | str, dict[str, Any]] = {code: {"model": ErrorBody} for code i
 
 @router.get("/my", response_model=MyConnectorsView, responses=ERRORS)
 def list_my_connectors(caller: Caller, services: Services) -> MyConnectorsView:
-    """Mục connector cá nhân (`user_oauth`) + trạng thái tài khoản Google của chính caller (Spec 032)."""
+    """Mục connector có chế độ Cá nhân + trạng thái tài khoản của chính caller (Spec 032, Spec 175 §5)."""
     return MyConnectorsView.model_validate(ConnectorServices(services).my_listing(caller))
 
 
@@ -186,6 +188,16 @@ def start_connector_picker_link(connector_id: ConnectorId, account_id: AccountId
     `connector.picker_opened`. Mục đã chọn thành tài sản của tài khoản (`GET …/assets`)."""
     return ConnectorPickerLinkView.model_validate(
         ConnectorServices(services).picker_link(caller, connector_id, account_id))
+
+
+@router.put("/{connector_id}/account-mode", response_model=ConnectorAccountModeView, responses=ERRORS)
+def set_connector_account_mode(connector_id: ConnectorId, body: SetAccountModeCommand, idempotency_key: IdempotencyKey,
+                               caller: Caller, services: Services) -> ConnectorAccountModeView:
+    """Chế độ tài khoản của connector cho org gốc (Spec 175 §5): `personal` = agent dùng tài khoản của người hỏi, `shared`
+    = tài khoản của tổ chức. Lệch version → 409; mục không có hai chế độ → 422 `account_mode_unsupported`; space → 403.
+    Không ngắt tài khoản nào; audit `connector.account_mode_changed`."""
+    return ConnectorAccountModeView.model_validate(
+        ConnectorServices(services).set_account_mode(caller, connector_id, body, idempotency_key))
 
 
 @router.post("/{connector_id}/enable", response_model=ConnectorReceipt, responses=ERRORS)

@@ -5,8 +5,8 @@ SSE replay có thứ tự bền (Spec 003 §6).
 
 Nhiều process worker chạy song song được (Spec 029 §1, `CAI_WORKER_COUNT` của `npm run dev:all`): claim/reclaim/
 resume dùng khóa hàng + lease, routine tick khóa hàng routine (`SKIP LOCKED`), outbox khóa advisory theo
-transaction. Việc định kỳ còn lại (dọn sandbox trên provider, proposal hết hạn, retire graph version, tự nạp corpus
-Drive của Spec 093 §3) chỉ chạy ở worker leader (`persistence.leader.WorkerLeader`, advisory lock phiên PostgreSQL).
+transaction. Việc định kỳ còn lại (dọn sandbox trên provider, proposal hết hạn, retire graph version) chỉ chạy ở worker
+leader (`persistence.leader.WorkerLeader`, advisory lock phiên PostgreSQL).
 
 Mọi thông số vận hành (budget, timeout, nhịp poll, hạn approval, lô outbox) đọc từ biến môi trường và
 giá trị khởi điểm tại .env.example; thiếu/sai config thì dừng khởi động.
@@ -28,8 +28,10 @@ from typing import Any
 from openai import OpenAI
 from sqlalchemy import select
 from governance.auth.actions import Action, ResourceType
+from env_registry import warn_removed
 from governance.crypto import envelope_from_env
 from persistence import connector_consents as consents
+from persistence.connector_modes import mode_reader
 from persistence.orgs import root_org
 from persistence.provider_keys import CACHE_SECONDS, ProviderKeyring
 from persistence.usage_ledger import UsageLedger
@@ -121,7 +123,7 @@ from task_services.task_join import PgTaskJoin
 from task_services.task_context import PgTaskContext, task_messages_limit
 from task_services.template_changes import TemplateChangeToolPort
 from integrations.source_registry import TemplateSources
-from knowledge.corpus_autoload import CorpusAutoloader, CorpusAutoloadLoop, autoload_interval_from_env
+from knowledge import legacy
 from knowledge.embedding import OpenAIEmbedder, load_embedding_config
 from knowledge.retrieval import RetrievalPipeline, openai_reranker
 from memory.model import MemorySettings
@@ -135,6 +137,7 @@ from persistence.auto_approvals import PgAutoApprover, requester_texts
 from persistence.audit import PgToolCallAudit
 from persistence.blobs import BlobGarbageCollector, default_blob_store
 from persistence.org_deletion import retry_connector_forgets, run_next_purge
+from persistence.org_settings import install as install_org_settings
 from persistence.org_export import expire_exports, run_next_export
 from persistence.checkpoint import postgres_checkpointer
 from persistence.conversation_files import PgRunAttachments
@@ -157,7 +160,6 @@ from persistence.source_handles import PgSourceHandleStore
 from persistence.tool_memos import PgToolMemos, purge_finished_memos
 from persistence.tasks import PgInvestigationTaskSink
 from task_services.human_tasks import PgHumanAssignmentPort
-from task_services.corpora import embedder_from_env
 from task_services.platform import PlatformServices, Denied
 from task_services.routines import RoutineServices
 from task_services.task_result_turns import TaskResultTurns
@@ -307,11 +309,13 @@ def _required(name: str) -> str:
 class RunnerSettings:
     # Chỉ cấp catalog model `models.json` (và pin embedding); agent/policy/nguồn lấy từ Template.
     config_dir: Path
+    # Spec 177: `from_env` không đọc org (worker phục vụ mọi org); test dựng tay để giới hạn worker vào một org.
     org_id: str | None
     poll_seconds: float
     model_timeout_seconds: float
     max_output_tokens: int
-    approval_ttl: timedelta
+    # None = hạn duyệt theo thiết lập của tổ chức của run (Spec 177 §3); test truyền hạn cố định.
+    approval_ttl: timedelta | None
     outbox_batch_size: int
     # Spec 009 §6: dispatch song song (CAI_DISPATCH_MAX_CONCURRENCY) và loop budget B4
     # (CAI_RUN_MAX_MODEL_STEPS: số lượt model/tool tối đa mỗi run).
@@ -375,11 +379,11 @@ class RunnerSettings:
         debate_max_rounds()  # Spec 019 (D3): trần số vòng tranh luận sai/thiếu thì dừng khởi động
         return cls(
             config_dir=Path(os.environ.get("CAI_CONFIG_DIR", REPO_ROOT / "configs")),
-            org_id=os.environ.get("CAI_ORG_ID") or None,
+            org_id=None,
             poll_seconds=poll_seconds,
             model_timeout_seconds=positive_number("CAI_MODEL_TIMEOUT_SECONDS"),
             max_output_tokens=positive_number("CAI_MODEL_MAX_OUTPUT_TOKENS", integer=True),
-            approval_ttl=timedelta(hours=positive_number("CAI_APPROVAL_TTL_HOURS")),
+            approval_ttl=None,
             outbox_batch_size=positive_number("CAI_OUTBOX_DISPATCH_BATCH", integer=True),
             dispatch_max_concurrency=dispatch_concurrency_from_env(),
             max_model_steps=max_model_steps,
@@ -527,7 +531,10 @@ def unavailable_embedder():
 
 def template_sources(engine, template, guard, embedder, corpus_pins: dict[str, str] | None = None,
                      retrieval: RetrievalPipeline | None = None) -> TemplateSources:
-    """Nguồn của Template version run đã pin; corpus Drive đọc snapshot run đã ghim (Spec 032 §1)."""
+    """Nguồn của Template version run đã pin; corpus Drive đọc snapshot run đã ghim (Spec 032 §1). Spec 176: kho tri thức
+    đã tháo, `corpora.yaml` của version cũ bị bỏ qua (không nạp full_context/outline đầu run, không truy xuất)."""
+    if template.corpora and not legacy.WIRED:
+        template = template.model_copy(update={"corpora": []})
     return TemplateSources(template, engine=engine, access_check=guard.permits, embedder=embedder,
                            drive_loader=drive_loader_from_env(), corpus_pins=dict(corpus_pins or {}),
                            retrieval=retrieval)
@@ -643,20 +650,38 @@ def tool_effect_previewer(engine, guard):
     return preview
 
 
+def tool_effect_account_mode(engine, guard):
+    """Chế độ tài khoản của effect `kind: tool` lúc ghi proposal (Spec 175 §3.5), theo Template version run đã pin; lúc
+    thực thi chế độ khác thì effect `account_mode_changed`. None với effect khác hoặc tool không có tài khoản."""
+    from template.effects import pinned_effect
+
+    def mode(run, proposal: dict[str, Any]) -> str | None:
+        with engine.connect() as conn:
+            pinned = pinned_effect(conn, run.run_id, proposal.get("action", ""))
+        if pinned is None or pinned[1].kind != "tool" or pinned[1].tool is None:
+            return None
+        template, effect = pinned
+        return tool_gateway(engine, template, guard).tool_account_mode(effect.tool)
+
+    return mode
+
+
 def tool_gateway(engine, template, guard, files=None) -> McpToolGateway:
     """Gate `tool.execute` cho tool connector của Template version run đã pin (Spec 012 §4).
 
     `files`: kho file của run cho binding `result: file` (Spec 024 §2). `subject_of`: run_id → initiator, cho
     binding `account: user` (Spec 032) — server chọn token cá nhân theo requester; `consent_of`: người đó đã cho agent
     dùng tài khoản riêng chưa (Spec 164, đồng ý theo org của Template, space có đồng ý riêng). `requester_texts`: chữ
-    do người viết của cây run, cho kiểm URL đã thấy (Spec 111 §6)."""
+    do người viết của cây run, cho kiểm URL đã thấy (Spec 111 §6). `mode_of`: chế độ tài khoản admin của org gốc chọn cho
+    connector (Spec 175 §2)."""
     with engine.connect() as conn:
         connection = root_org(conn, template.org_id)  # Spec 087 §8: space dùng tài khoản kết nối của org gốc
     # Spec 052 B2: memo kết quả tool đọc trong một request (công tắc theo tool ở danh mục connector).
     return McpToolGateway(template, permits=guard.permits, audit=PgToolCallAudit(engine), files=files,
                           subject_of=run_initiator_of(engine), memos=PgToolMemos(engine), connection_org=connection,
                           requester_texts=run_requester_texts_of(engine),
-                          consent_of=consent_checker(engine, template.org_id))
+                          consent_of=consent_checker(engine, template.org_id),
+                          mode_of=mode_reader(engine, template.org_id))
 
 
 def source_catalog_for(engine, template, agent_names: dict[str, str]):
@@ -903,7 +928,7 @@ def tool_effect_caller(engine, guard, services=None):
             return template_call(request)
         return tool_gateway(engine, request.template, guard).call_write_tool(
             request.tool_id, request.args, run_id=request.run_id, agent_id=request.agent_id,
-            scope_ref=request.scope_ref, effect_key=request.effect_key)
+            scope_ref=request.scope_ref, effect_key=request.effect_key, account_mode=request.account_mode)
 
     return call
 
@@ -1019,6 +1044,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
     # Policy sinh từ Template version hiện hành; org chưa có Template fail closed (Spec 009 §9).
     policies = policy_repository(engine)
     services = PlatformServices(engine, policies=policies)
+    # Spec 177 §3: múi giờ, giờ làm việc và hạn duyệt theo tổ chức của run.
+    install_org_settings(engine)
     guard = CurrentToolAccess(services)
     if settings.model_provider == "scripted":
         # Model giả lập của E2E: kiểm lại môi trường ở đây vì build_worker có thể được gọi trực tiếp.
@@ -1061,6 +1088,7 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
     effect_catalog = PgEffectCatalog(engine, tool_permits=tool_effect_permits(engine, guard))
     approvals = PgApprovalStore(engine)
     previewer = tool_effect_previewer(engine, guard)
+    effect_mode = tool_effect_account_mode(engine, guard)
     classifier = approval_classifier(settings, provider_client, tracer, rate_limiter, transient, router=router)
     compaction = None
     if settings.history_compaction:
@@ -1124,9 +1152,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
 
     def family(snapshot: RuntimeSnapshot, *, run_id: str | None = None):
         # Graph code/adapter hiện hành; prompt, model, budget và topology lấy từ run bundle.
-        # Nguồn từ binding của Template version đã pin, corpus full_context nạp đầu run, evidence
-        # rule của Template. Snapshot không pin Template (run cũ) hoặc pin phiên bản graph khác
-        # (Spec 015 §3) không chạy tiếp được.
+        # Nguồn từ binding của Template version đã pin, evidence rule của Template. Snapshot không pin Template (run cũ)
+        # hoặc pin phiên bản graph khác (Spec 015 §3) không chạy tiếp được.
         if snapshot.graph_version != GRAPH_VERSION:
             raise GraphVersionRetired(f"snapshot pin graph_version={snapshot.graph_version}, hiện hành {GRAPH_VERSION}")
         if snapshot.template is None:
@@ -1173,7 +1200,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
             template = template_version(conn, snapshot.template.org_id, snapshot.template.version)
         sources = template_sources(engine, template, guard, embedder, corpus_pins=snapshot.corpus_snapshots,
                                    retrieval=retrieval)
-        model = CorpusContextModel(model, sources.corpus_options)
+        if legacy.WIRED:
+            model = CorpusContextModel(model, sources.corpus_options)
         tools = tool_gateway(engine, template, guard, files=run_files)
         # Spec 057 §4: built-in calendar_find_free_slots theo binding của Template version đã pin (mục danh mục Google cá nhân).
         meeting = meeting_time_port(engine, guard, template)
@@ -1236,13 +1264,13 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
                          if isinstance(sandbox_exec_port, SandboxExecRuntime) else sandbox_exec_port)
 
         def agent_graph(config):
-            # Một graph cho mọi agent (Spec 015); port theo binding của agent. Router corpus vừa là
-            # KnowledgePort vừa mang luật duyệt truy xuất của Template (Phase H).
+            # Một graph cho mọi agent (Spec 015); port theo binding của agent.
             bound = effective_tools(config)
             # Spec 038: port tool bọc span tracing (tracer tắt trả nguyên port).
             traced = tracer.wrap_tool_port
-            # Spec 063 §2: `knowledge_search` và `knowledge_read` dùng chung router corpus của agent.
-            knowledge_tools = KNOWLEDGE_TOOL_IDS.intersection(bound)
+            # Spec 063 §2: `knowledge_search` và `knowledge_read` dùng chung router corpus của agent. Spec 176: kho tri thức
+            # đã tháo; snapshot pin trước đó còn `knowledge_*` cũng không có port.
+            knowledge_tools = KNOWLEDGE_TOOL_IDS.intersection(bound) if legacy.WIRED else frozenset()
             files_tools = FILES_TOOL_IDS.intersection(bound)
             knowledge = traced(sources.knowledge_port(config.agent_id)) if knowledge_tools else None
             agent_steps, agent_tokens = agent_run_limits(config, steps, run_tokens, settings.agent_limits)
@@ -1317,7 +1345,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
             if hasattr(type(graph), "note_build"):
                 graph.note_build(build_ms)
         delegates = {agent_id: tuple(config.delegate_agent_ids) for agent_id, config in agents.items()}
-        recorder = PgProposalRecorder(approvals, approval_ttl=settings.approval_ttl, preview=previewer)
+        recorder = PgProposalRecorder(approvals, approval_ttl=settings.approval_ttl, preview=previewer,
+                                      account_mode=effect_mode)
         # Spec 054 §7: bộ duyệt tự động dùng chung recorder (bản xem trước tính một lần); token vào cây run của request.
         auto_approver = (PgAutoApprover(engine, classifier=classifier, recorder=recorder, store=approvals,
                                         budget=tree_budget, tracer=tracer) if classifier is not None else None)
@@ -1429,6 +1458,8 @@ def run_stage(name: str, step: Callable[[], Any], default: Any = None) -> Any:
 def main() -> None:
     # Spec 103 §1: log chữ như cũ ở local, JSON (trace_id, che secret) khi CAI_LOG_FORMAT=json.
     configure_logging("worker")
+    # Spec 177: biến đã bỏ còn đặt thì chỉ cảnh báo (giá trị bị bỏ qua).
+    warn_removed()
     settings = RunnerSettings.from_env()
     # Spec 112 §7: giới hạn request theo tenant (routine đến hạn đếm theo nó) sai thì worker cũng không chạy.
     org_requests_per_hour()
@@ -1474,9 +1505,6 @@ def main() -> None:
     # Spec 168: push/email cho thông báo chưa đọc; khóa VAPID hay base URL sai thì dừng worker ngay (ADR 007).
     notifier = dispatcher_from_env(engine)
     leading_now = threading.Event()
-    # Spec 093 §3: corpus Drive chưa nạp tự nạp ở thread nền (cùng loader/embedder với nút làm mới).
-    corpus_autoload = CorpusAutoloadLoop(
-        CorpusAutoloader(engine, embedder=embedder_from_env(engine), org_id=settings.org_id), autoload_interval_from_env())
     last_cleanup = 0.0
     last_memo_purge = 0.0
     leader = WorkerLeader(engine)
@@ -1488,7 +1516,7 @@ def main() -> None:
     tracer = tracer_from_env(engine)
     with postgres_checkpointer(database_url()) as checkpointer:
         worker = build_worker(engine, checkpointer, settings, tracer=tracer)
-        logger.info("worker sẵn sàng (org=%s, poll=%ss)", settings.org_id or "tất cả", settings.poll_seconds)
+        logger.info("worker sẵn sàng (poll=%ss)", settings.poll_seconds)
 
         def summary_loop() -> None:
             # Spec 055 §7: tóm tắt hội thoại nền chạy riêng một thread để lời gọi model tóm tắt không chặn vòng claim
@@ -1559,8 +1587,6 @@ def main() -> None:
             if leading and time.monotonic() - last_memo_purge >= MEMO_PURGE_INTERVAL_SECONDS:
                 last_memo_purge = time.monotonic()
                 run_stage("purge tool memos", lambda: purge_finished_memos(engine), 0)
-            if leading:
-                run_stage("corpus autoload", corpus_autoload.tick, False)
             # Mỗi bước độc lập: lỗi của một bước (hoặc một item — worker tự xử lý lỗi từng lượt,
             # B5) không chặn routine tick, request khác hay việc phát outbox.
             run_stage("routine tick", lambda: routines.tick(org_id=settings.org_id))

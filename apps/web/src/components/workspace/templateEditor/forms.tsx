@@ -40,7 +40,6 @@ function useLists() {
     roleOpts: (): Opt[] => arr(draft.roles, 'roles').map((r): Opt => [r.role_id, r.title ? `${r.title} · ${r.role_id}` : r.role_id]),
     roleIds: (): string[] => arr(draft.roles, 'roles').map((r) => r.role_id),
     toolIds: (): string[] => arr(draft.tools, 'tools').map((t) => t.tool_id),
-    corpusIds: (): string[] => arr(draft.corpora, 'corpora').map((c) => c.corpus_id),
     effectIds: (): string[] => arr(draft.effects, 'effects').map((f) => f.effect_type),
     agentName,
   };
@@ -109,7 +108,6 @@ export function AgentForm({ id }: { id: string }) {
           <Sel e={e} p="reasoning_effort" label={tr('Mức suy nghĩ')} opts={REASONING} allowEmpty emptyNull emptyLabel="Theo model" />
         </Grid2>
         <Checklist e={e} p="tools" label={tr('Công cụ (tools)')} opts={L.toolIds().map((t): Opt => [t, t])} empty={tr('Chưa bind công cụ nào.')} />
-        <Checklist e={e} p="corpora" label={tr('Kho tri thức (corpora)')} opts={L.corpusIds().map((c): Opt => [c, c])} empty={tr('Chưa có kho tri thức nào.')} />
         <Checklist e={e} p="skills" label={tr('Kỹ năng (skills)')} opts={model.skillIds.map((s): Opt => [s, s])} empty={tr('Chưa có kỹ năng nào.')} />
         <Checklist e={e} p="effects" label={tr('Hành động cần duyệt (effects)')} opts={L.effectIds().map((x): Opt => [x, x])} empty={tr('Chưa có hành động nào.')} />
       </Section>
@@ -275,9 +273,9 @@ export function CorporaForm() {
   });
   return (
     <Section title={tr('Kho tri thức')}>
-      <p className="help">{tr('Mỗi corpus là một nguồn tri thức. Chiến lược quyết định cách agent đọc: theo mục lục, tìm đoạn hoặc nạp cả tài liệu.')}</p>
+      {/* Spec 176: không thêm corpus mới; corpus cũ còn đây để xem và xóa, agent không đọc nữa. */}
+      <p className="help" role="note">{tr('Kho tri thức đã ngừng; dùng bản đồ tài liệu (skill trỏ thư mục Drive). Agent không còn đọc các corpus dưới đây; xóa khi không cần giữ.')}</p>
       <div className="items">{items}</div>
-      <AddBtn e={e} lp={lp} label={tr('Thêm corpus')} make={() => ({ corpus_id: freeId('corpus-moi', arr(draft[e], lp).map((c) => c.corpus_id)), description: '', source: { connector: 'fixture_file', params: {} }, strategy: 'full_context', max_tokens: 20000, readers: [], requires_approval: false })} />
     </Section>
   );
 }

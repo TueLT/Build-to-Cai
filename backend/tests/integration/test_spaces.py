@@ -34,8 +34,7 @@ from template.loader import load_definition_dir
 from template.people import MemberProfile
 from template.repository import current_pin, load_template, policy_repository
 from template.store import TemplateStore
-from tests.fleet_support import PERSONAL_ENTRY, PERSONAL_ID
-from tests.mcp_support import use_directory
+from tests.mcp_support import PERSONAL_ENTRY, PERSONAL_ID, use_directory
 from tests.template_fixtures import FIXTURE_TEMPLATES
 
 REPO = Path(__file__).resolve().parents[3]
@@ -213,11 +212,11 @@ def test_spaces_file_opens_each_space_once(root, engine, tmp_path):
         "members": [{"member_id": TEACHER_A, "role_ids": ["ops-manager"]}]}]}, allow_unicode=True), encoding="utf-8")
     spec, slots = load_spaces_file(path)
     space = f"{org}-lop-tu-file"
-    assert open_spaces(engine, spec, slots, skip_existing=True, refresh=False) == [space]
+    assert open_spaces(engine, spec, slots, skip_existing=True) == [space]
     assert analyst_reads(engine, space) == ["folder-file"]
-    assert open_spaces(engine, spec, slots, skip_existing=True, refresh=False) == []
+    assert open_spaces(engine, spec, slots, skip_existing=True) == []
     with pytest.raises(Conflict):
-        open_spaces(engine, spec, slots, skip_existing=False, refresh=False)
+        open_spaces(engine, spec, slots, skip_existing=False)
     with engine.connect() as conn:
         assert conn.execute(select(orgs.c.org_id).where(orgs.c.parent_org_id == org)).scalars().all() == [space]
         events = conn.execute(select(audit_events.c.org_id, audit_events.c.actor_id).where(
@@ -374,7 +373,10 @@ def test_space_ticket_goes_to_the_parent_queue(two_spaces, engine):
 
 
 def test_space_uses_the_root_org_connection_and_refreshes_its_corpus(two_spaces, engine, monkeypatch):
-    """§8: MCP của space gửi org gốc (token org và token cá nhân ở org gốc); corpus Drive của space đọc thư mục của slot."""
+    """§8: MCP của space gửi org gốc (token org và token cá nhân ở org gốc); corpus Drive của space đọc thư mục của slot.
+    Spec 176: route làm mới corpus của space không còn (404); `refresh_corpora` legacy gọi thẳng service."""
+    from task_services.spaces import SpaceServices
+
     client, org, (a, _) = two_spaces
     loads: list[tuple[str, str | None]] = []
 
@@ -385,10 +387,10 @@ def test_space_uses_the_root_org_connection_and_refreshes_its_corpus(two_spaces,
                             entries=[{"name": "Đề cương"}], skipped=[])
 
     monkeypatch.setattr(WorkspaceDriveLoader, "load", fake_load)
-    assert client.post(f"{V1}/{a['org_id']}/corpora/refresh", headers=h(TEACHER_A, a["org_id"])).status_code == 403
-    refreshed = client.post(f"{V1}/{a['org_id']}/corpora/refresh", headers=h(ADMIN, org))
-    assert refreshed.status_code == 200, refreshed.text
-    assert [(item["corpus_id"], item["ok"], item["documents"]) for item in refreshed.json()["items"]] == [(CORPUS, True, 1)]
+    assert client.post(f"{V1}/{a['org_id']}/corpora/refresh", headers=h(ADMIN, org)).status_code == 404
+    with acting_in_org(org):
+        refreshed = SpaceServices(client.app.state.services).refresh_corpora(ADMIN, a["org_id"])
+    assert [(item["corpus_id"], item["ok"], item["documents"]) for item in refreshed["items"]] == [(CORPUS, True, 1)]
     assert loads == [(org, "folder-a")]
     with engine.connect() as conn:
         assert conn.execute(select(corpus_states.c.status).where(
@@ -418,6 +420,7 @@ def unused_definition(tmp_path: Path):
     return directory
 
 
+@pytest.mark.usefixtures("legacy_knowledge")  # Spec 176: cảnh báo corpus chỉ còn ở kho tri thức legacy
 def test_space_template_change_warns_about_access_gaps(root, engine, tmp_path):
     """Spec 095 AC4: đề xuất cho định nghĩa org gốc sở hữu mà không dùng (`template_id`) cũng có cảnh báo: field-tech
     chạy được kb-researcher nhưng chưa đọc được service-handbook (đã là reader của service-glossary)."""
@@ -661,7 +664,7 @@ def test_root_switches_to_the_admin_template_and_spaces_file_upgrades(root, engi
         "name": "Lớp từ file", "template_id": "_sample", "slots": "slots.yaml",
         "members": [{"member_id": TEACHER_A, "role_ids": ["ops-manager"]}]}]}, allow_unicode=True), encoding="utf-8")
     spec, slots = load_spaces_file(spaces)
-    (space,) = open_spaces(engine, spec, slots, skip_existing=True, refresh=False)
+    (space,) = open_spaces(engine, spec, slots, skip_existing=True)
     # Người không giữ role ở org gốc chỉ thấy space (org của test khác có thể còn trong danh sách).
     listed = [m["org_id"] for m in root[0].get("/api/v1/auth/memberships", headers=h(TEACHER_A)).json()["items"]]
     assert space in listed and org not in listed
@@ -671,10 +674,10 @@ def test_root_switches_to_the_admin_template_and_spaces_file_upgrades(root, engi
         conn.execute(template_defs.insert().values(owner_org_id=org, template_id="_sample", version=2,
                                                    content={**latest, "name": "Bản 2"}, digest="sha256:test-v2",
                                                    created_by="test"))
-    assert open_spaces(engine, spec, slots, skip_existing=True, refresh=False) == []
+    assert open_spaces(engine, spec, slots, skip_existing=True) == []
     with engine.connect() as conn:
         assert conn.execute(select(orgs.c.template_version).where(orgs.c.org_id == space)).scalar_one() == 1
-    assert open_spaces(engine, spec, slots, skip_existing=True, refresh=False, upgrade=True) == []
+    assert open_spaces(engine, spec, slots, skip_existing=True, upgrade=True) == []
     with engine.connect() as conn:
         assert conn.execute(select(orgs.c.template_version).where(orgs.c.org_id == space)).scalar_one() == 2
         assert load_template(conn, space, current_pin(conn, space).version).name == "Bản 2"

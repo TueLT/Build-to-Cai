@@ -94,8 +94,6 @@ READ_ROUTES = [
     ("get", "/api/v1/admin/spaces"),
     # Lời mời vào tổ chức (Spec 114): `role.manage` ở org gốc; tạo và thu hồi trong MUTATIONS.
     ("get", "/api/v1/admin/invites"),
-    # Làm mới corpus của space (Spec 087 §6): lặp lại là làm mới lần nữa, không cần Idempotency-Key.
-    ("post", "/api/v1/admin/spaces/{org_id}/corpora/refresh"),
     # Yêu cầu sửa Template (Spec 058): danh sách cần admin.view hoặc template.propose.
     ("get", "/api/v1/template-changes"),
     # Spec 058: Ẩn/bỏ ẩn yêu cầu đã xử lý là idempotent, không cần Idempotency-Key.
@@ -124,6 +122,7 @@ READ_ROUTES = [
     ("get", "/api/v1/connectors/{connector_id}/assets"),
     ("post", "/api/v1/connectors/{connector_id}/accounts/{account_id}/picker-link"),
     ("put", "/api/v1/connectors/{connector_id}/spend-caps/{ad_account_id}"),
+    ("put", "/api/v1/connectors/{connector_id}/account-mode"),
     ("get", "/api/v1/connectors"),
     ("get", "/api/v1/connectors/{connector_id}/tools"),
     ("post", "/api/v1/connectors/{connector_id}/account-link"),
@@ -164,6 +163,9 @@ READ_ROUTES = [
     ("get", "/api/v1/settings/model"),
     ("get", "/api/v1/settings/model/revisions"),
     ("put", "/api/v1/settings/model"),
+    # Thiết lập của tổ chức (Spec 177 §3): múi giờ, giờ làm việc, hạn duyệt.
+    ("get", "/api/v1/settings/organization"),
+    ("put", "/api/v1/settings/organization"),
     # Khóa API riêng của org (Spec 121): đọc; PUT/DELETE trong MUTATIONS.
     ("get", "/api/v1/settings/provider-keys"),
     # Chi phí và hạn mức tháng (Spec 122): chỉ đọc; hạn mức đổi bằng lệnh của owner nền tảng.
@@ -178,9 +180,6 @@ READ_ROUTES = [
     ("get", "/api/v1/org/deletion"),
     ("post", "/api/v1/org/deletion"),
     ("delete", "/api/v1/org/deletion"),
-    # Corpus nguồn Drive (Spec 032): trạng thái + làm mới (làm mới lặp lại an toàn, không cần Idempotency-Key).
-    ("get", "/api/v1/corpora"),
-    ("post", "/api/v1/corpora/{corpus_id}/refresh"),
     # Workspace theo người (Spec 068): đọc; PUT bố cục/state và PATCH artifact lưu đè có expected_version (hoặc idempotent),
     # không cần Idempotency-Key.
     ("get", "/api/v1/me/workspace"),
@@ -420,8 +419,6 @@ AUTH_ROUTES = [
     ("post", "/api/v1/auth/logout"),
     ("get", "/api/v1/auth/google/start"),
     ("get", "/api/v1/auth/google/callback"),
-    # Sửa 06/10/2026: MCP server Google đưa trình duyệt về sau bước kết nối Calendar nối tiếp đăng nhập (công khai).
-    ("get", "/api/v1/auth/google/calendar-return"),
     # Spec 098: tự đăng ký org theo cookie `cai_signup` (công khai; POST cần Idempotency-Key).
     ("get", "/api/v1/auth/signup"),
     ("post", "/api/v1/auth/signup/orgs"),
@@ -515,7 +512,6 @@ IMPLEMENTED = {
     ("post", "/api/v1/admin/spaces"),
     ("patch", "/api/v1/admin/spaces/{org_id}"),
     ("put", "/api/v1/admin/spaces/{org_id}/members"),
-    ("post", "/api/v1/admin/spaces/{org_id}/corpora/refresh"),
     ("get", "/api/v1/admin/invites"),
     ("post", "/api/v1/admin/invites"),
     ("delete", "/api/v1/admin/invites/{invite_id}"),
@@ -664,6 +660,13 @@ def test_openapi_has_exactly_spec_routes(openapi):
     }
     assert actual == expected
     assert "/api/health" in openapi["paths"]
+
+
+def test_knowledge_base_routes_are_not_mounted(client):
+    """Spec 176: kho tri thức đã tháo; `api.corpora` và route làm mới corpus của space không gắn vào app."""
+    assert client.get("/api/v1/corpora").status_code == 404
+    assert client.post("/api/v1/corpora/handbook/refresh").status_code == 404
+    assert client.post("/api/v1/admin/spaces/org-sample-space/corpora/refresh").status_code == 404
 
 
 def test_no_webhooks_for_sse(openapi):

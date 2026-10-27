@@ -54,7 +54,6 @@ class TemplateChangeModel:
 @pytest.fixture
 def flow(api, engine, database_url, monkeypatch):  # noqa: F811
     client, headers = api
-    monkeypatch.setenv("CAI_APPROVAL_TTL_HOURS", "24")
     seed_template(engine, "_sample", ORG)
     TemplateChangeModel.results = []
     monkeypatch.setattr(runner, "OpenAIModelPort", TemplateChangeModel)

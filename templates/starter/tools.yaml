@@ -1,6 +1,6 @@
 # Tool của Template khởi đầu (Spec 089 §1). Màn sửa Template và template_update không thêm được binding
 # (`tool_binding_locked`), tab Kết nối chỉ thêm tool connector, nên mọi built-in org có thể cần đều khai sẵn ở đây.
-# Drive của tổ chức (Spec 163 §1) bind sẵn cho trợ lý quản trị; tool connector khác của org (Sheets…) admin thêm ở tab
+# Google Drive (Spec 163 §1, tài khoản theo chế độ của tổ chức, Spec 175) bind sẵn cho trợ lý quản trị; tool connector khác của org (Sheets…) admin thêm ở tab
 # Kết nối ("Thêm tool").
 tools:
   # Built-in quản trị (Spec 065): quyền theo requester — template_read/template_update cần role.manage, công cụ đọc của
@@ -58,64 +58,36 @@ tools:
     description: Gửi thông báo chuông ngắn cho requester (run của routine - người tạo routine)
   - tool_id: sandbox_run
     description: Chạy Python (pandas) không mạng trên file của run để tính số liệu (cite sandbox:)
-  # Gắn được cho agent khi org có corpus (corpora.yaml) mà người tạo đọc được.
-  - tool_id: knowledge_search
-    description: Tìm đoạn trích trong tài liệu (corpus indexed của agent; query là câu hỏi cụ thể) để trích dẫn
-  - tool_id: knowledge_read
-    description: Đọc nguyên văn section tài liệu theo mục lục (section_refs) để trích dẫn
 
-  # Drive bằng tài khoản Google CÁ NHÂN của người đang chat (connector google-personal, Spec 032, `account: user`): server
-  # dùng token của chính người đó, không bao giờ dùng tài khoản org; chưa liên kết → user_account_not_connected. Chỉ đọc.
-  # Người đăng nhập bằng Google được liên kết luôn (Spec 057); người khác liên kết ở Cài đặt › Kết nối.
-  - tool_id: personal_drive_search
-    description: Tìm file trên Google Drive của chính người đang chat (tên hoặc nội dung)
-    connector: mcp
-    params: {server_ref: "directory:google-personal", remote_tool: personal_drive_search, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX, account: user}
-    source: {kind: lookup, title: "Tìm file trên Drive của bạn"}
-  - tool_id: personal_drive_list
-    description: Liệt kê file trong một thư mục Drive của chính người đang chat
-    connector: mcp
-    params: {server_ref: "directory:google-personal", remote_tool: personal_drive_list, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX, account: user}
-    source: {kind: lookup, title: "Danh sách file trên Drive của bạn"}
-  - tool_id: personal_drive_read
-    description: Đọc Google Docs / giá trị Sheets / file text trên Drive của chính người đang chat (theo file_id)
-    connector: mcp
-    params: {server_ref: "directory:google-personal", remote_tool: personal_drive_read, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX, account: user}
-    source: {kind: document, title: "Tài liệu trên Drive của bạn"}
-  - tool_id: personal_drive_export_text
-    description: Đọc toàn văn một file Drive của chính người đang chat (Docs thành Markdown) khi cần đọc cả tài liệu dài
-    connector: mcp
-    params: {server_ref: "directory:google-personal", remote_tool: personal_drive_export_text, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX, account: user}
-    source: {kind: document, title: "Tài liệu trên Drive của bạn"}
-
-  # Drive của TỔ CHỨC (connector google-workspace, tài khoản Google của org do admin kết nối ở Cài đặt › Kết nối; Spec 163
-  # §1). Hồ sơ `picked` (ADR 025): tài khoản org chỉ thấy file và thư mục admin chọn ("Chọn file cho cAI") và file cAI tạo.
+  # Google Drive (connector google-workspace). Tài khoản theo chế độ của tổ chức (Spec 175, admin chọn ở Cài đặt › Kết nối):
+  # Của từng người (mặc định) → Drive của chính người đang chat (họ tự kết nối, đọc được mọi file họ thấy, Spec 175 §7);
+  # Dùng chung → tài khoản Google của tổ chức (hồ sơ `picked`, ADR 025: chỉ thấy file admin chọn cho cAI và file cAI tạo).
   # Chưa kết nối → thẻ Kết nối trong hội thoại (Spec 137). Trợ lý quản trị khai `unrestricted` cho connector này (Spec 163
   # §2); agent khác dùng các tool này thì khai `connector_scopes.google-workspace` (thư mục của agent đó).
   - tool_id: drive_search
-    description: Tìm file (tên hoặc nội dung) trên Google Drive của tổ chức, trong những gì tài khoản Google của tổ chức thấy
+    description: Tìm file (tên hoặc nội dung) trên Google Drive, trong những gì tài khoản Google đang dùng thấy
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: drive_search, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX}
-    source: {kind: lookup, title: "Tìm file trên Drive của tổ chức"}
+    source: {kind: lookup, title: "Tìm file trên Google Drive"}
   - tool_id: drive_list
-    description: Liệt kê file trong một thư mục Google Drive của tổ chức (theo folder_id; không đoán id)
+    description: Liệt kê file trong một thư mục Google Drive (theo folder_id; không đoán id)
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: drive_list, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX}
-    source: {kind: lookup, title: "Danh sách file trên Drive của tổ chức"}
+    source: {kind: lookup, title: "Danh sách file trên Google Drive"}
   - tool_id: drive_read
-    description: Đọc Google Docs / giá trị Sheets / file text trên Google Drive của tổ chức (theo file_id)
+    description: Đọc Google Docs / giá trị Sheets / file text trên Google Drive (theo file_id)
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: drive_read, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX}
-    source: {kind: document, title: "Tài liệu trên Drive của tổ chức"}
+    source: {kind: document, title: "Tài liệu trên Google Drive"}
   - tool_id: drive_export_text
-    description: Đọc toàn văn một file trên Google Drive của tổ chức (Docs thành Markdown, Sheets thành bảng) khi cần cả tài liệu dài
+    description: Đọc toàn văn một file trên Google Drive (Docs thành Markdown, Sheets thành bảng) khi cần cả tài liệu dài
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: drive_export_text, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN", risk_tier: RX}
-    source: {kind: document, title: "Tài liệu trên Drive của tổ chức"}
+    source: {kind: document, title: "Tài liệu trên Google Drive"}
   # Tool ghi (Spec 091): agent liệt kê trong `tools` thì đề xuất được (effect ngầm), chạy sau khi duyệt. `approval: human`:
   # mọi thay đổi trợ lý quản trị làm đều chờ admin duyệt, kể cả chế độ Tự động. Chỉ tạo file mới, không ghi đè.
   - tool_id: drive_create_file
-    description: Tạo file mới (Google Docs, Google Sheets hoặc file text) trên Google Drive của tổ chức; chỉ khi admin nhờ lưu, thẻ duyệt hiện tên và nội dung
+    description: Tạo file mới (Google Docs, Google Sheets hoặc file text) trên Google Drive; chỉ khi admin nhờ lưu, thẻ duyệt hiện tên và nội dung
     connector: mcp
     params: {server_ref: "directory:google-workspace", remote_tool: drive_create_file, auth_ref: "env:CAI_GOOGLE_MCP_SHARED_TOKEN"}
     approval: human

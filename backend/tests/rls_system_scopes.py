@@ -116,5 +116,4 @@ SYSTEM_SCOPES: dict[str, tuple[str, ...]] = {
     # Spec 113 §3: người vận hành xem/lên lịch/hủy/đẩy nhanh/chạy lại lịch xóa tổ chức (yêu cầu gửi qua hỗ trợ).
     "task_services/org_deletion_admin.py": ("cli: lịch xóa tổ chức của mọi org",),
     "tools/google/ingest_demo_corpus.py": ("cli: nạp corpus demo cho org được chọn",),
-    "tools/demo/reset_onboard_demo.py": ("cli: dọn org demo onboarding",),
 }

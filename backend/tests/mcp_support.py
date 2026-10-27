@@ -23,6 +23,12 @@ GOOGLE_ENTRY = {"auth_ref": f"env:{GOOGLE_TOKEN_ENV}", "org_oauth": True, "allow
                 # Spec 039: phạm vi thư mục theo agent (`connector_scopes`) đi trong header server Google tự kiểm.
                 "resource_scope": {"kind": "folders", "header": "X-Cai-Allowed-Folders"}}
 SERVICEDESK_ENTRY = {"allow_write": True}
+# Spec 175: mục Google như danh mục thật — hai chế độ tài khoản, mặc định Của từng người (tool tên thường dùng tài khoản của
+# người hỏi khi org chưa chọn Dùng chung).
+GOOGLE_TWO_MODES = {**GOOGLE_ENTRY, "user_oauth": True, "default_account_mode": "personal"}
+# Spec 032: mục Google tài khoản cá nhân cũ (tool `personal_*`); Spec 175 ẩn nó (`listed: false`) trong danh mục thật.
+PERSONAL_ID = "google-personal"
+PERSONAL_ENTRY = {"auth_ref": f"env:{GOOGLE_TOKEN_ENV}", "user_oauth": True, "risk_tier": "RX", "allow_write": True}
 
 
 def directory_yaml(urls: dict[str, str], **extra: dict) -> str:
@@ -72,9 +78,9 @@ def link_fake_account(server, org_id: str, *, subject: str | None = None, hint: 
     started = httpx2.post(f"{server.origin}/admin/oauth/start", json=body, headers=headers)
     assert started.status_code == 200, started.text
     state = urllib.parse.parse_qs(urllib.parse.urlsplit(started.json()["authorization_url"]).query)["state"][0]
-    code = server.workspace.code_for(email, write=write)
+    code = server.workspace.code_for(email, write=write, subject=subject)
     return httpx2.get(f"{server.origin}/oauth/callback", params={"state": state, "code": code})
 
 
-__all__ = ["DIRECTORY_FILE_ENV", "GOOGLE_ENTRY", "SERVICEDESK_ENTRY", "GOOGLE_TOKEN_ENV", "directory_yaml", "link_fake_account",
+__all__ = ["DIRECTORY_FILE_ENV", "GOOGLE_ENTRY", "GOOGLE_TWO_MODES", "SERVICEDESK_ENTRY", "GOOGLE_TOKEN_ENV", "directory_yaml", "link_fake_account",
            "load_google_server", "use_directory"]

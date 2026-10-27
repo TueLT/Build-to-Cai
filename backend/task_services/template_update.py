@@ -199,7 +199,12 @@ def _file_items(state: _State, org: str, candidate, people: dict[str, Any], crea
 
 
 def access_warnings(base, candidate) -> list[dict[str, str]]:
-    """Spec 095 §1: khoảng hở của bản cuối không có ở base, sắp theo (role, agent, corpus), kèm tên để thẻ duyệt hiện."""
+    """Spec 095 §1: khoảng hở của bản cuối không có ở base, sắp theo (role, agent, corpus), kèm tên để thẻ duyệt hiện.
+    Spec 176: kho tri thức đã tháo, không còn khoảng hở corpus để cảnh báo."""
+    from knowledge import legacy
+
+    if not legacy.WIRED:
+        return []
     roles = {role.role_id: role.title for role in candidate.roles}
     agents = {agent.member_id: agent.display_name for agent in candidate.agents}
     corpora = {corpus.corpus_id: corpus.description for corpus in candidate.corpora}

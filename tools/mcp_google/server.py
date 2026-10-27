@@ -2,10 +2,11 @@
 trên loopback, theo chuẩn connector (Spec 130, Spec 131): tài khoản, token, state OAuth, sổ chống trùng và endpoint quản
 trị dùng chung `tools/connector_kit`.
 
-Mọi tool có **hai họ** (Spec 032): họ org (tên thường, dùng account Google của org — Spec 018) và họ cá nhân
-(prefix `personal_`, dùng account Google cá nhân của requester — cAI gửi principal trong header
-`X-Cai-Subject-Id`; tool personal không có subject → lỗi `subject_missing`, subject chưa link →
-`account_not_connected`; không bao giờ fallback sang org token). Mỗi org/người có thể nối nhiều tài khoản Google có
+Tool tên thường dùng tài khoản theo **chế độ** cAI gửi trong header `X-Cai-Account-Mode` (Spec 175 §4): `shared` (hoặc
+thiếu header, cAI cũ) → account Google của org (Spec 018); `personal` → account Google cá nhân của requester (cAI gửi
+principal trong header `X-Cai-Subject-Id`; không có subject → lỗi `subject_missing`, subject chưa link →
+`account_not_connected`; không bao giờ fallback sang org token). Họ `personal_*` (Spec 032) giữ làm bí danh của tool tên
+thường ở chế độ `personal`, cho Template version cũ; tool mới không thêm bí danh. Mỗi org/người có thể nối nhiều tài khoản Google có
 nhãn (Spec 130 §3): tool dùng tài khoản mặc định, hoặc tài khoản `account_id` do cAI gửi trong header `X-Cai-Account-Id`.
 
 Tool đọc (`readOnlyHint: true`):
@@ -134,14 +135,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 # trùng `accounts` của connector khác khi test nạp nhiều server trong một process).
 from google_accounts import (  # noqa: E402 — module cùng thư mục
     DEFAULT_PROFILE, FAKE_ACCOUNT_EMAIL, PRODUCT_ID, GoogleOAuthProvider, GoogleOAuthSim, KitOpener, StaticToken,
-    backend_error, import_legacy_store, oauth_config, product_config, provider_client, scope_profile,
+    backend_error, import_legacy_store, oauth_config, personal_scope_profile, product_config, provider_client,
+    scope_profile,
 )
 from connector_kit import errors  # noqa: E402
 from connector_kit.accounts import (  # noqa: E402
-    ORG_ID_RE, SUBJECT_ID_RE, AccessSession, AccountManager, StateSealer, check_org, check_subject,
+    ORG_ID_RE, SUBJECT_ID_RE, AccessSession, AccountManager, ProductConfig, StateSealer, check_org, check_subject,
 )
 from connector_kit.app import (  # noqa: E402
-    AccountArg, BearerGuard, CallContext, ConnectorApp, check_bind_host, check_runtime, load_env_file, required_env,
+    ACCOUNT_MODE_HEADER, AccountArg, BearerGuard, CallContext, ConnectorApp, check_bind_host, check_runtime, load_env_file, required_env,
     sealer_from_env,
 )
 from connector_kit.errors import ConnectorError  # noqa: E402
@@ -303,10 +305,12 @@ class KitWorkspace(Workspace):
     mode = "oauth"
 
     def __init__(self, manager: AccountManager, client: ProviderClient, *, profile: str = DEFAULT_PROFILE,
-                 picker: PickerKeys | None = None) -> None:
+                 picker: PickerKeys | None = None, personal_profile: str | None = None) -> None:
         self.manager = manager
         self.client = client
         self.profile = profile
+        # Spec 175 §7: hồ sơ scope của kết nối cá nhân (None = như của tổ chức).
+        self.personal_profile = personal_profile or profile
         self.picker_keys = picker
 
     @property
@@ -355,14 +359,16 @@ class FakeWorkspace(KitWorkspace):
 
     mode = "fake"
 
-    def __init__(self, public_origin: str = f"http://127.0.0.1:{DEFAULT_PORT}", *, profile: str = DEFAULT_PROFILE) -> None:
+    def __init__(self, public_origin: str = f"http://127.0.0.1:{DEFAULT_PORT}", *, profile: str = DEFAULT_PROFILE,
+                 personal_profile: str | None = None) -> None:
         self.sim = GoogleOAuthSim()
         client = provider_client(self.sim)
-        product = product_config(profile)
+        product, personal = scope_products(profile, personal_profile)
         self.provider = GoogleOAuthProvider(oauth_config("fake-client", "fake-secret", f"{public_origin}/oauth/callback",
                                                          authorize_url=f"{public_origin}/oauth/fake-consent"),
-                                            client, product)
-        super().__init__(AccountManager(product, self.provider, MemoryVault(), StateSealer()), client, profile=profile)
+                                            client, product, personal_product=personal)
+        super().__init__(AccountManager(product, self.provider, MemoryVault(), StateSealer(), personal_product=personal),
+                         client, profile=profile, personal_profile=personal_profile)
         self.data = FakeBackend()
         self._user_data: dict[tuple[str, str], FakeBackend] = {}
         self._created: dict[str, set[str]] = {}  # hồ sơ `picked`: file cAI tạo, theo tài khoản
@@ -387,7 +393,7 @@ class FakeWorkspace(KitWorkspace):
     def backend(self, session: AccessSession, org_id: str, subject: str | None) -> Any:
         self.manager.note_ok(session.key)
         data = self.picker_source(session, org_id, subject)
-        if self.profile != "picked":
+        if (self.personal_profile if subject else self.profile) != "picked":
             return data
         # `drive.file` giả: chỉ thấy mục đã chọn bằng Picker và file cAI tạo (Google tự giới hạn ở chế độ thật).
         with self._lock:
@@ -406,14 +412,20 @@ class FakeWorkspace(KitWorkspace):
         """Backend fake của một người (test dùng để kiểm state ghi theo subject)."""
         return self._user_data.get((check_org(org_id), subject))
 
-    def code_for(self, email_address: str | None = None, *, write: bool = True) -> str:
+    def code_for(self, email_address: str | None = None, *, write: bool = True, subject: str | None = None) -> str:
         """Code của màn đồng ý giả cho `email_address` (mặc định tài khoản demo); `write=False` = người dùng bỏ chọn
-        quyền ghi."""
-        product = self.manager.product
+        quyền ghi; `subject` = kết nối cá nhân (bộ scope cá nhân, Spec 175 §7)."""
+        product = self.manager.product_for(subject)
         scopes = product.scopes if write else tuple(scope for scope in product.scopes
                                                     if scope not in product.write_scopes)
         identity = self.sim.identity_for(email_address or FAKE_ACCOUNT_EMAIL)
         return self.sim.issue_code(product.product_id, identity, scopes)
+
+
+def scope_products(profile: str, personal_profile: str | None) -> tuple[ProductConfig, ProductConfig | None]:
+    """(bộ scope của tổ chức, bộ scope cá nhân hoặc None khi hai hồ sơ như nhau), Spec 175 §7."""
+    personal = personal_profile or profile
+    return product_config(profile), (product_config(personal) if personal != profile else None)
 
 
 class ServiceAccountWorkspace(Workspace):
@@ -565,6 +577,7 @@ def build_server(workspace: Workspace, *, return_url: str = DEFAULT_RETURN_URL,
         return (ctx.headers or {}).get(ORG_HEADER)
 
     def fetch(ctx: Context, *, personal: bool = False, write: bool = False, account: str = "") -> Any:
+        personal = personal or (ctx.headers or {}).get(ACCOUNT_MODE_HEADER) == "personal"  # Spec 175 §4
         if personal and check_subject((ctx.headers or {}).get(SUBJECT_HEADER)) is None:
             raise BackendError("subject_missing", "tool Google cá nhân cần người dùng đã kết nối tài khoản của mình; "
                                                   "cAI phải gửi header X-Cai-Subject-Id")
@@ -590,7 +603,7 @@ def build_server(workspace: Workspace, *, return_url: str = DEFAULT_RETURN_URL,
     _flatten_schemas(server)
     return server
 
-# --- Đăng ký tool: mỗi tool có hai họ org (tên thường) và cá nhân (prefix personal_, Spec 032) ---
+# --- Đăng ký tool: tên thường (tài khoản theo chế độ, Spec 175) và bí danh cá nhân personal_* (Spec 032) ---
 
 FetchFn = Callable[..., Any]
 WriteFn = Callable[..., CallToolResult]
@@ -987,7 +1000,7 @@ def spreadsheet(source: Any, spreadsheet_id: str) -> dict[str, Any]:
 
 
 def _flatten_schemas(server: MCPServer) -> None:
-    """Bỏ `default` khỏi inputSchema (cAI chỉ nhận tập con không `default`, như fleet-db); tham số tùy chọn vẫn không
+    """Bỏ `default` khỏi inputSchema (cAI chỉ nhận tập con không `default`); tham số tùy chọn vẫn không
     nằm trong `required`."""
     for tool in server._tool_manager.list_tools():  # noqa: SLF001 — SDK không có API công khai để sửa schema
         for spec in tool.parameters.get("properties", {}).values():
@@ -1622,10 +1635,12 @@ def _repo_path(raw: str, default: Path) -> Path:
 
 def workspace_from_env(mode: str, *, port: int = DEFAULT_PORT, key_file: str | None = None) -> Workspace:
     picker = keys_from_env() if mode == "oauth" else None
-    # ADR 025: có Google Picker thì mặc định `picked` (chỉ `drive.file`); chưa có thì `full` như phần 1.
+    # ADR 025: có Google Picker thì mặc định `picked` (chỉ `drive.file`); chưa có thì `full` như phần 1. Spec 175 §7: kết
+    # nối cá nhân xin `full` trừ khi biến ép `picked`.
     profile = scope_profile(picker=picker is not None)
+    personal_profile = personal_scope_profile()
     if mode == "fake":
-        return FakeWorkspace(f"http://127.0.0.1:{port}", profile=profile)
+        return FakeWorkspace(f"http://127.0.0.1:{port}", profile=profile, personal_profile=personal_profile)
     if mode == "service_account":
         path = key_file or _required(KEY_FILE_ENV)
         try:
@@ -1635,17 +1650,17 @@ def workspace_from_env(mode: str, *, port: int = DEFAULT_PORT, key_file: str | N
         print(f"[mcp-google] service account: {token.client_email}", file=sys.stderr)
         return ServiceAccountWorkspace(GoogleApiBackend(token), token.client_email)
     client = provider_client()
-    product = product_config(profile)
+    product, personal = scope_products(profile, personal_profile)
     provider = GoogleOAuthProvider(oauth_config(_required(CLIENT_ID_ENV), _required(CLIENT_SECRET_ENV),
                                                 os.environ.get(REDIRECT_URI_ENV, "").strip() or DEFAULT_REDIRECT_URI),
-                                   client, product)
+                                   client, product, personal_product=personal)
     vault = vault_from_env(PRODUCT_ID, file_env=ACCOUNTS_FILE_ENV, key_env=STORE_KEY_ENV,
                            default_file=DEFAULT_ACCOUNTS_FILE, repo_root=REPO_ROOT)
-    manager = AccountManager(product, provider, vault, sealer_from_env())
+    manager = AccountManager(product, provider, vault, sealer_from_env(), personal_product=personal)
     legacy = _repo_path(os.environ.get(STORE_FILE_ENV, "").strip(), DEFAULT_STORE_FILE)
     if legacy.is_file():
         import_legacy_store(legacy, _required(STORE_KEY_ENV), manager)
-    return KitWorkspace(manager, client, profile=profile, picker=picker)
+    return KitWorkspace(manager, client, profile=profile, picker=picker, personal_profile=personal_profile)
 
 
 def backend_from_env(*, fake: bool = False, key_file: str | None = None) -> Any:

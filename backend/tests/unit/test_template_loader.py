@@ -125,8 +125,6 @@ CASES = [
      "agents/stock-analyst.yaml: model_ref: model_ref 'model-x' không có trong configs/models.json"),
     ("_sample", "agents/stock-analyst.yaml", _set(tools=["knowledge_search"]),
      "agents/stock-analyst.yaml: tools[0]: tool 'knowledge_search' chưa được binding"),
-    ("_sample", "agents/policy-reader.yaml", _set(corpora=["missing"]),
-     "agents/policy-reader.yaml: corpora[0]: corpus 'missing' không tồn tại"),
     ("_sample", "agents/policy-reader.yaml", _set(member_id="other-name"),
      "agents/policy-reader.yaml: member_id: member_id 'other-name' phải trùng tên file"),
     # Format 2 (Spec 015): khối `delegation` cũ là field lạ.
@@ -151,22 +149,8 @@ CASES = [
     # Spec 016 §4: quyền dùng tool không khai theo role (sinh từ agent.execute trên agent bind tool).
     ("_sample", "roles.yaml", lambda d: d["roles"][1]["permissions"].append({"action": "tool.execute", "resource": "tool:metrics_query"}),
      "roles.yaml: roles[1].permissions[11].resource: tool.execute không khai theo role"),
-    ("_sample", "corpora.yaml", lambda d: d["corpora"][0].update(readers=["ops-manager", "ghost"]),
-     "corpora.yaml: corpora[0].readers[1]: role 'ghost' không tồn tại"),
-    ("_sample", "corpora.yaml", lambda d: d["corpora"][0].update(max_tokens=10),
-     "corpora.yaml: corpora[0].max_tokens: nội dung 'fixtures/stock-policy.md' ước lượng"),
-    ("_sample", "corpora.yaml", lambda d: d["corpora"][0].update(max_tokens=900000),
-     "corpora.yaml: corpora[0].max_tokens: max_tokens 900000 vượt mức tối đa của platform 50000"),
     ("_sample", "corpora.yaml", lambda d: d["corpora"][0].update(strategy="indexed"),
      "corpora.yaml: corpora[0]: Value error, indexed cần top_k"),
-    ("_sample", "corpora.yaml", lambda d: d["corpora"][0]["source"].update(connector="sharepoint"),
-     "corpora.yaml: corpora[0].source.connector: connector 'sharepoint' không có trong connector library"),
-    ("_sample", "corpora.yaml", lambda d: d["corpora"][0]["source"].update(params={"path": "fixtures/missing.md"}),
-     "corpora.yaml: corpora[0].source.params.path: file fixture 'fixtures/missing.md' không tồn tại"),
-    ("_sample", "corpora.yaml", lambda d: d["corpora"][0]["source"].update(params={"path": "../secrets.md"}),
-     "corpora.yaml: corpora[0].source.params.path: Value error, path phải là đường dẫn tương đối trong fixtures/"),
-    ("_sample", "corpora.yaml", lambda d: d["corpora"][0]["source"].update(connector="google_drive", params={"folder_ref": "1AbCdEf"}),
-     "corpora.yaml: corpora[0].source.params.folder_ref: String should match pattern"),
     ("_sample", "tools.yaml", lambda d: d["tools"][0].update(connector="google_drive", params={"folder_ref": "env:X"}),
      "tools.yaml: tools[0].connector: connector 'google_drive' không dùng được cho metrics"),
     ("_sample", "tools.yaml", lambda d: d["tools"][0].update(connector="google_sheets", params={"spreadsheet_ref": "env:SHEET", "sheet": "x"}),
@@ -225,8 +209,6 @@ CASES = [
     ("_sample", "rules.yaml", lambda d: d["approval_rules"].append({"kind": "assign_to_role", "role": "reviewer",
                                                                     "requires": "all"}),
      "rules.yaml: approval_rules[1].requires: Extra inputs are not permitted"),
-    ("_sample", "corpora.yaml", lambda d: d["corpora"][0].update(requires_approval=True),
-     "corpora.yaml: corpora[0].requires_approval: requires_approval chỉ hỗ trợ corpus indexed"),
     ("_sample_b", "corpora.yaml", lambda d: d["corpora"][0].update(requires_approval="sometimes"),
      "corpora.yaml: corpora[0].requires_approval: Input should be a valid boolean"),
 ]
@@ -361,9 +343,24 @@ def test_agent_may_combine_tools_effects_and_delegates(tmp_path):
     assert analyst.effects == ("assign_task",)
 
 
-def test_platform_max_from_environment(tmp_path, monkeypatch):
+def test_retired_knowledge_base_only_warns(tmp_path, monkeypatch):
+    """Spec 176: kho tri thức đã tháo; corpus sai (thiếu tham chiếu, vượt cap, connector lạ) không chặn nạp Template, chỉ
+    còn cảnh báo cho `corpora.yaml`, `corpora` của agent và tool `knowledge_*`."""
+    from template.validate import template_warnings
+
     monkeypatch.setenv("CAI_TEMPLATE_FULL_CONTEXT_MAX_TOKENS", "1000")
-    assert "corpora.yaml: corpora[0].max_tokens: max_tokens 4000 vượt mức tối đa của platform 1000" in errors(TEMPLATES / "_sample")
+    directory = copy_sample(tmp_path, "_sample")
+    edit(directory / "agents/policy-reader.yaml", _set(corpora=["missing"]))
+    edit(directory / "corpora.yaml", lambda d: d["corpora"][0].update(readers=["ghost"], requires_approval=True))
+    template = load_template_dir(directory)
+    warnings = [str(issue) for issue in template_warnings(template)]
+    assert "corpora.yaml: corpora: kho tri thức đã ngừng (Spec 176): runtime bỏ qua; dùng bản đồ tài liệu (skill trỏ thư mục " \
+           "Drive)" in warnings
+    assert any(warning.startswith("agents/policy-reader.yaml: corpora: kho tri thức đã ngừng") for warning in warnings)
+    sample_b = [str(issue) for issue in template_warnings(load_template_dir(TEMPLATES / "_sample_b"))]
+    assert "tools.yaml: tools[0].tool_id: tool 'knowledge_search': kho tri thức đã ngừng (Spec 176): runtime bỏ qua; dùng " \
+           "bản đồ tài liệu (skill trỏ thư mục Drive)" in sample_b
+    assert any(warning.startswith("agents/kb-researcher.yaml: tools[0]: tool 'knowledge_search'") for warning in sample_b)
 
 
 def test_env_reference_is_accepted(tmp_path):

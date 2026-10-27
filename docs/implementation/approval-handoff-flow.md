@@ -8,7 +8,7 @@
 
 - Tạo proposal revision mới → lưu notification cho **human approver trực tiếp** và hai outbox event `approval.requested`, `notification.created` trong cùng transaction. Không broadcast cấp trên, không gửi HR trước khi duyệt. Notification chỉ chứa lời nhắc và proposal ID; đọc nội dung vẫn qua policy của API approval.
 - Retry ghi cùng revision không tạo thêm notification. Revision mới có notification mới; mở notification luôn tải revision hiện hành để review, không tự approve nội dung cũ. Decision ghi `approval.decided` cùng transaction.
-- FE tự cập nhật notification và task theo `VITE_CAI_POLL_INTERVAL_MS`, không chồng request khi API chậm; đổi persona/unmount hủy request cũ. Đây vẫn là polling, chưa phải SSE FE.
+- FE tự cập nhật notification và task theo `runtimeConfig.pollIntervalMs` (hằng số, Spec 177), không chồng request khi API chậm; đổi persona/unmount hủy request cũ. Đây vẫn là polling, chưa phải SSE FE.
 - Phiếu không còn pending hoặc đã hết hạn không cho gửi quyết định từ UI. Backend cũng chặn decision hết hạn bằng thời gian DB. Approve chỉ là tiếp nhận quyết định; worker tiếp tục kiểm binding/quyền rồi tạo task HR + notification + receipt.
 - Reject không tạo HR effect; revise sinh revision mới và phải duyệt lại. Handoff idempotent giữ một task/notification HR; task HR vẫn open, demo dừng tại đó.
 

@@ -13,11 +13,11 @@ Làm ba việc trong MỘT transaction:
    đã xóa vẫn còn; org ghim định nghĩa trùng `--base` (dùng lại version mới nhất nếu trùng digest, không thì version mới).
 
 Không đụng hội thoại/phòng: dùng `npm run dev:clear-chats`. Run/hội thoại còn ghim version đã xóa sẽ mồ côi, nên xóa chat
-trước hoặc cùng lúc (`npm run dev:reset-test`).
+trước hoặc cùng lúc (`npm run dev:reset-demo`).
 
 Mặc định chỉ in số dòng (dry run); thêm `--yes` để thực hiện thật.
-    npm run dev:reset-template -- --org org-green-sm --base 15          # dry run
-    npm run dev:reset-template -- --org org-green-sm --base 15 --yes
+    npm run dev:reset-template -- --org org-new --base 1          # dry run
+    npm run dev:reset-template -- --org org-new --base 1 --yes
 """
 
 import argparse

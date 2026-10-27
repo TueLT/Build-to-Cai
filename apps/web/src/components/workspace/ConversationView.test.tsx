@@ -2164,7 +2164,7 @@ describe('ConversationView — phòng vòng 2 (mục B, D, E, F, G)', () => {
     expect(onSendMessage).toHaveBeenCalledWith('Mình đã kết nối Google Drive của bạn, làm tiếp việc vừa rồi nhé.',
       [`agent:${AGENT}`]);
     // Người khác xem cùng hội thoại không thấy thẻ tài khoản riêng của người yêu cầu.
-    update({ ...initial, currentPersona: DEV_PERSONAS['user-fleet-manager'] });
+    update({ ...initial, currentPersona: DEV_PERSONAS['user-sample-reviewer-1'] });
     await waitFor(() => expect(screen.queryByTestId('connect-card')).toBeNull());
   });
 

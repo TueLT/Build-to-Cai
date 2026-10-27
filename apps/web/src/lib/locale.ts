@@ -111,6 +111,17 @@ export function calendarDaysBetween(date: Date, now: Date = new Date()): number 
   return Math.round((utcDay(now) - utcDay(date)) / 86_400_000);
 }
 
+/** Múi giờ IANA trình duyệt biết; trình duyệt cũ không có `supportedValuesOf` thì vài múi giờ hay dùng. */
+export function knownTimeZones(): string[] {
+  const intl = Intl as typeof Intl & { supportedValuesOf?: (key: 'timeZone') => string[] };
+  try {
+    const zones = intl.supportedValuesOf?.('timeZone');
+    if (zones?.length) return zones;
+  } catch { /* trình duyệt cũ */ }
+  return ['Asia/Ho_Chi_Minh', 'Asia/Bangkok', 'Asia/Singapore', 'Asia/Tokyo', 'Australia/Sydney', 'Europe/London',
+    'Europe/Paris', 'America/New_York', 'America/Los_Angeles', 'UTC'];
+}
+
 /** Độ lệch so với UTC của một múi giờ lúc này, dạng "UTC+7", "UTC−3:30", "UTC". */
 export function timeZoneOffsetLabel(timeZone: string, at: Date = new Date()): string {
   try {

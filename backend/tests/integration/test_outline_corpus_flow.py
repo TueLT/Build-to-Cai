@@ -24,6 +24,9 @@ from template.store import TemplateStore
 from test_effect_routing import api, start_chat, worker_for  # noqa: F401
 from tests.template_fixtures import FIXTURE_TEMPLATES
 
+# Spec 176: dùng corpus làm nguồn; chạy trên đường kho tri thức legacy.
+pytestmark = pytest.mark.usefixtures("legacy_knowledge")
+
 REPO = Path(__file__).resolve().parents[3]
 ORG = "org-outline-test"
 MANAGER = "user-outline-manager"

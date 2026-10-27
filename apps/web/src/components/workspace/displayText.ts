@@ -2,9 +2,9 @@
  * Làm sạch văn bản do agent/platform viết trước khi hiển thị cho người dùng nghiệp vụ (review hành vi agent 01/10/2026):
  *
  * - `stripCitations`: bỏ mã trích dẫn thô model chèn vào văn bản tự do (phạm vi, giả định, câu hỏi mở của kế hoạch), ví dụ
- *   `[51c3…:0]`, `[gsm-ke-hoach/1o4m…#Mục 4]`, `[mcp:fleet_export_kpi:…]`. Nguồn thật của phiếu/tin nhắn vẫn hiện ở khối nguồn
+ *   `[51c3…:0]`, `[ke-hoach/1o4m…#Mục 4]`, `[mcp:ops_export_orders:…]`. Nguồn thật của phiếu/tin nhắn vẫn hiện ở khối nguồn
  *   (source_refs), không phụ thuộc chữ trong văn bản.
- * - `replaceRefs`: thay id agent/member (ví dụ `gsm-quan-ly-doi-xe` trong tiêu đề phiếu do platform dựng) bằng tên hiển
+ * - `replaceRefs`: thay id agent/member (ví dụ `ops-lead` trong tiêu đề phiếu do platform dựng) bằng tên hiển
  *   thị lấy từ danh bạ; id không có trong danh bạ giữ nguyên (không bịa tên).
  * - `previewText` (Spec 097): chữ xem trước một dòng, không còn markdown, cắt ở ranh giới từ.
  */

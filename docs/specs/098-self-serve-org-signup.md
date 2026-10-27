@@ -133,7 +133,8 @@ sequenceDiagram
   - Template khởi đầu discover tool MCP (`google-personal`) trước khi khóa; MCP server không trả lời → 503
     `signup_unavailable`.
 - Thành công: xóa `cai_signup`, tạo phiên `cai_session` như `callback` (`_new_session`), trả `next`: URL đồng ý của Google
-  từ `ConnectorServices.chain_link_after_signin` nếu org bật tài khoản cá nhân, nếu không thì `/overview`. Người mới vì vậy
+  từ `ConnectorServices.chain_link_after_signin` nếu org bật tài khoản cá nhân, nếu không thì `/overview`. (Sửa bởi
+  [Spec 174](174-google-sign-in-only-signs-in.md): luôn `/overview`.) Người mới vì vậy
   đi đúng đường của một lần đăng nhập đầu.
 
 ### 4. Ảnh hưởng tới Google

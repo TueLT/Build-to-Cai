@@ -10,17 +10,7 @@ x-backend: &backend
     CAI_DATABASE_URL: postgresql://cai:cai-container-local-only@postgres:5432/cai
     CAI_ENV: local
     CAI_DEV_IDENTITY: "1"
-    # Trống = worker xử lý mọi org đã seed Template (org-sample, org-sample-b).
-    CAI_ORG_ID: ${CAI_ORG_ID:-}
-    CAI_PAGE_DEFAULT_LIMIT: ${CAI_PAGE_DEFAULT_LIMIT:-50}
-    CAI_PAGE_MAX_LIMIT: ${CAI_PAGE_MAX_LIMIT:-100}
-    CAI_CONTEXT_HISTORY_MESSAGES: ${CAI_CONTEXT_HISTORY_MESSAGES:-40}
-    CAI_CONTEXT_HISTORY_CHARS: ${CAI_CONTEXT_HISTORY_CHARS:-40000}
-    CAI_STREAM_HEARTBEAT_SECONDS: ${CAI_STREAM_HEARTBEAT_SECONDS:-15}
-    CAI_STREAM_POLL_SECONDS: ${CAI_STREAM_POLL_SECONDS:-1}
-    CAI_STREAM_MAX_DURATION_SECONDS: ${CAI_STREAM_MAX_DURATION_SECONDS:-900}
-    CAI_STREAM_RETENTION_SECONDS: ${CAI_STREAM_RETENTION_SECONDS:-86400}
-    CAI_STREAM_BATCH_LIMIT: ${CAI_STREAM_BATCH_LIMIT:-200}
+    # Spec 177: chỉ biến của deployment; thông số tinh chỉnh (stream, phân trang, history…) là mặc định trong code.
     # Spec 064: byte của file (blob) + run files area của sandbox trên named volume `cai-data`, chung cho api và worker.
     CAI_DATA_DIR: /data
 
@@ -80,11 +70,6 @@ services:
     environment:
       <<: *backend-env
       OPENAI_API_KEY: ${OPENAI_API_KEY:?Điền OPENAI_API_KEY trong .env trước khi chạy}
-      CAI_WORKER_POLL_SECONDS: ${CAI_WORKER_POLL_SECONDS:-1}
-      CAI_MODEL_TIMEOUT_SECONDS: ${CAI_MODEL_TIMEOUT_SECONDS:-120}
-      CAI_MODEL_MAX_OUTPUT_TOKENS: ${CAI_MODEL_MAX_OUTPUT_TOKENS:-25000}
-      CAI_APPROVAL_TTL_HOURS: ${CAI_APPROVAL_TTL_HOURS:-24}
-      CAI_OUTBOX_DISPATCH_BATCH: ${CAI_OUTBOX_DISPATCH_BATCH:-100}
     depends_on:
       seed:
         condition: service_completed_successfully
@@ -93,9 +78,6 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.web
-      args:
-        VITE_CAI_POLL_INTERVAL_MS: ${VITE_CAI_POLL_INTERVAL_MS:-3000}
-        VITE_CAI_POLL_MAX_ATTEMPTS: ${VITE_CAI_POLL_MAX_ATTEMPTS:-40}
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:

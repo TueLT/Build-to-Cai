@@ -20,7 +20,7 @@ async function seriousViolations(page: Page) {
 const MEMBER_PAGES = ['/workspace', '/inbox', '/conversations/new', '/tasks', '/activity', '/members', '/settings/profile',
   '/settings/preferences', '/settings/notifications', '/settings/connectors', '/settings/approval', '/tickets',
   '/help#help-gettingStarted', '/khong-co-trang-nay'];
-const ADMIN_PAGES = ['/overview', '/admin', '/template', '/library', '/library/catalog/green_sm_fleet', '/tickets',
+const ADMIN_PAGES = ['/overview', '/admin', '/template', '/library', '/library/catalog/ops_sample', '/tickets',
   '/settings/model', '/settings/providers', '/settings/usage', '/settings/data', '/help'];
 
 test('trang đăng nhập', { tag: ['@goal:E4'] }, async ({ page }) => {

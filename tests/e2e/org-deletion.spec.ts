@@ -55,13 +55,12 @@ test('J6: xuất dữ liệu tổ chức, lên lịch xóa, hủy, lên lịch l
   { tag: ['@goal:B6', '@ns:DA-2', '@ns:AV-10'] }, async ({ page }, testInfo) => {
     test.setTimeout(180_000);
 
-    // Khách mới: Google → tạo tổ chức với Template khởi đầu → cho phép Calendar.
+    // Khách mới: Google → tạo tổ chức với Template khởi đầu → vào thẳng workspace (Spec 174).
     await signInWithGoogle(page);
     await expect(page).toHaveURL(/\/signup$/);
     const form = page.getByRole('form', { name: tKey('auth.signup.title') });
     await form.getByLabel(t('Tên tổ chức')).fill(ORG_NAME);
     await form.getByRole('button', { name: tKey('auth.signup.submit') }).click();
-    await page.getByRole('link', { name: /^Cho phép bằng / }).first().click();
     await expect(page).toHaveURL(/\/overview/);
 
     // Xuất và tải toàn bộ dữ liệu.

@@ -1,5 +1,7 @@
 # SPEC 163 — Trợ lý quản trị dùng Google Drive của tổ chức
 
+- **Sửa bởi [Spec 175](175-personal-or-shared-connectors.md):** Drive của trợ lý dùng tài khoản theo chế độ của tổ chức (org mới: Của từng người, Drive của chính admin); Template khởi đầu bỏ `personal_drive_*`, skill `using-org-drive` đổi thành `using-google-drive`.
+- **Sửa bởi [Spec 176](176-knowledge-maps-replace-knowledge-bases.md):** phần "kho tri thức từ thư mục Drive" thay bằng bản đồ tài liệu (skill `building-knowledge-maps` của Template khởi đầu); trợ lý không còn đề xuất `corpora.yaml`.
 - Trạng thái: **Approved** 22/10/2026, quyết định dưới sự chấp thuận chung của owner ngày 21/10/2026 cho vòng 1 của kế
   hoạch production (`/mnt/project-files/plans/streams/README.md`, quy tắc 1: Q&A của rule 6 được miễn; mọi quyết định ghi ở
   mục [Quyết định](#quyết-định)).

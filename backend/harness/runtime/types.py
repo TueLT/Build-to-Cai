@@ -129,7 +129,9 @@ class ToolCallError(_Model):
                   # Spec 111 §6: URL của đối số `url_args` chưa có trong tin requester/dữ liệu đã đọc (không gọi server).
                   "url_not_seen",
                   # Spec 135: connector server từ chối lệnh ghi có khoản chi vượt trần admin đặt (không gọi nền tảng).
-                  "spend_cap_exceeded"]
+                  "spend_cap_exceeded",
+                  # Spec 175 §3.5: effect đề xuất ở chế độ tài khoản khác chế độ lúc thực thi (không gọi server).
+                  "account_mode_changed"]
     message: str
 
 

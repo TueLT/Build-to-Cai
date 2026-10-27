@@ -336,7 +336,8 @@ export function TemplateEditorView({ devUser, focus, openTemplate }: {
     // Chỉ sắp thứ tự hiển thị theo tên (A01 → A05); thứ tự trong template.yaml giữ nguyên.
     { title: 'Agent', ids: model.agentIds.map((f) => `agent:${f}`)
       .sort((a, b) => titleOf(a).localeCompare(titleOf(b), undefined, { numeric: true })) },
-    { title: tr('Tri thức và công cụ'), ids: ['corpora', 'tools'] },
+    // Spec 176: kho tri thức đã tháo; mục Kho tri thức chỉ còn khi version còn corpus cũ (để đọc dòng báo và xóa).
+    { title: tr('Tri thức và công cụ'), ids: [...(arr(draft.corpora, 'corpora').length ? ['corpora'] : []), 'tools'] },
     { title: tr('Hành động và quyền'), ids: ['effects', 'roles'] },
     { title: tr('Phòng, quy tắc, lịch'), ids: ['rooms', 'rules', 'triggers'] },
     // Nhóm Kỹ năng luôn có (kể cả rỗng) để có lối "Nhập kỹ năng" (Spec 160); space chỉ xem nên ẩn khi rỗng.

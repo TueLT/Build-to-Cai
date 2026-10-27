@@ -85,7 +85,7 @@
       },
       "AccessView": {
         "additionalProperties": false,
-        "description": "Mục người gọi dùng được, cho giao diện ẩn/hiện (Spec 140 PR 8b); route vẫn tự kiểm quyền. Mỗi cờ = route tương ứng\nkhông trả 403: `admin` (`/admin/overview`; cũng là `/admin/roles`, `/settings/usage`), `tickets` (`/tickets`: tạo hoặc\nxử lý), `model_settings` (`/settings/model`), `provider_keys` (`/settings/provider-keys`), `connectors_admin`\n(`/connectors`), `data_export` (`/org/exports`), `computer_policy` (`/computer/policy`).",
+        "description": "Mục người gọi dùng được, cho giao diện ẩn/hiện (Spec 140 PR 8b); route vẫn tự kiểm quyền. Mỗi cờ = route tương ứng\nkhông trả 403: `admin` (`/admin/overview`; cũng là `/admin/roles`, `/settings/usage`), `tickets` (`/tickets`: tạo hoặc\nxử lý), `model_settings` (`/settings/model`), `provider_keys` (`/settings/provider-keys`), `connectors_admin`\n(`/connectors`), `data_export` (`/org/exports`), `computer_policy` (`/computer/policy`), `org_settings`\n(`/settings/organization`).",
         "properties": {
           "admin": {
             "title": "Admin",
@@ -107,6 +107,10 @@
             "title": "Model Settings",
             "type": "boolean"
           },
+          "org_settings": {
+            "title": "Org Settings",
+            "type": "boolean"
+          },
           "provider_keys": {
             "title": "Provider Keys",
             "type": "boolean"
@@ -123,7 +127,8 @@
           "provider_keys",
           "connectors_admin",
           "data_export",
-          "computer_policy"
+          "computer_policy",
+          "org_settings"
         ],
         "title": "AccessView",
         "type": "object"
@@ -7257,9 +7262,48 @@
         "title": "ConnectorAccountLinkView",
         "type": "object"
       },
+      "ConnectorAccountModeView": {
+        "additionalProperties": false,
+        "properties": {
+          "account_mode": {
+            "enum": [
+              "personal",
+              "shared"
+            ],
+            "title": "Account Mode",
+            "type": "string"
+          },
+          "account_mode_version": {
+            "minimum": 1.0,
+            "title": "Account Mode Version",
+            "type": "integer"
+          },
+          "connector_id": {
+            "minLength": 1,
+            "title": "Connector Id",
+            "type": "string"
+          },
+          "previous_mode": {
+            "enum": [
+              "personal",
+              "shared"
+            ],
+            "title": "Previous Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connector_id",
+          "account_mode",
+          "account_mode_version",
+          "previous_mode"
+        ],
+        "title": "ConnectorAccountModeView",
+        "type": "object"
+      },
       "ConnectorAccountView": {
         "additionalProperties": false,
-        "description": "Tài khoản của connector ở server có luồng OAuth: chỉ trạng thái và email, không bao giờ có token.\n\n`kind: org` (Spec 018): account chung của org, `status`/`email`/`write_access` có nghĩa. `kind: user`\n(Spec 032): connector cá nhân — admin view chỉ thấy `linked_accounts` (số user đã link; None = không hỏi\nđược server), trạng thái từng user nằm ở `/connectors/my`.",
+        "description": "Tài khoản của connector ở server có luồng OAuth: chỉ trạng thái và email, không bao giờ có token.\n\n`kind: org` (Spec 018): account chung của org, `status`/`email`/`write_access` có nghĩa. `kind: user`\n(Spec 032): connector cá nhân — admin view chỉ thấy `linked_accounts` (số user đã link; None = không hỏi\nđược server), trạng thái từng user nằm ở `/connectors/my`.\n\nSpec 175: mục có hai chế độ thì `kind` theo chế độ hiệu lực (`user` = Của từng người); `linked_accounts` có khi mục có\nchế độ Cá nhân, `status`/`email`/`accounts` của tài khoản tổ chức có khi mục có chế độ Dùng chung (ở chế độ Của từng\nngười, tài khoản tổ chức còn kết nối không được dùng).",
         "properties": {
           "accounts": {
             "default": [],
@@ -8275,6 +8319,44 @@
               }
             ]
           },
+          "account_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "personal",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Mode"
+          },
+          "account_mode_editable": {
+            "default": false,
+            "title": "Account Mode Editable",
+            "type": "boolean"
+          },
+          "account_mode_version": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Account Mode Version",
+            "type": "integer"
+          },
+          "account_modes": {
+            "default": [],
+            "items": {
+              "enum": [
+                "personal",
+                "shared"
+              ],
+              "type": "string"
+            },
+            "title": "Account Modes",
+            "type": "array"
+          },
           "agent_scopes": {
             "default": [],
             "items": {
@@ -8957,71 +9039,6 @@
         "title": "ConversationView",
         "type": "object"
       },
-      "CorpusErrorView": {
-        "additionalProperties": false,
-        "properties": {
-          "at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "At"
-          },
-          "code": {
-            "title": "Code",
-            "type": "string"
-          },
-          "hint": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Hint"
-          },
-          "message": {
-            "title": "Message",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code",
-          "message"
-        ],
-        "title": "CorpusErrorView",
-        "type": "object"
-      },
-      "CorpusListView": {
-        "additionalProperties": false,
-        "properties": {
-          "corpora": {
-            "items": {
-              "$ref": "#/components/schemas/CorpusView"
-            },
-            "title": "Corpora",
-            "type": "array"
-          },
-          "template_version": {
-            "minimum": 0.0,
-            "title": "Template Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "template_version",
-          "corpora"
-        ],
-        "title": "CorpusListView",
-        "type": "object"
-      },
       "CorpusOptionView": {
         "additionalProperties": false,
         "properties": {
@@ -9050,238 +9067,6 @@
           "strategy"
         ],
         "title": "CorpusOptionView",
-        "type": "object"
-      },
-      "CorpusRefreshReceipt": {
-        "additionalProperties": false,
-        "description": "Kết quả làm mới: `ok: false` = nguồn chưa đọc được (mã + gợi ý), trạng thái corpus giữ nguyên.",
-        "properties": {
-          "corpus_id": {
-            "minLength": 1,
-            "title": "Corpus Id",
-            "type": "string"
-          },
-          "created": {
-            "default": false,
-            "title": "Created",
-            "type": "boolean"
-          },
-          "documents": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Documents"
-          },
-          "error_code": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Error Code"
-          },
-          "hint": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Hint"
-          },
-          "message": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Message"
-          },
-          "ok": {
-            "title": "Ok",
-            "type": "boolean"
-          },
-          "snapshot_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Snapshot Id"
-          }
-        },
-        "required": [
-          "corpus_id",
-          "ok"
-        ],
-        "title": "CorpusRefreshReceipt",
-        "type": "object"
-      },
-      "CorpusSkippedView": {
-        "additionalProperties": false,
-        "description": "File trong thư mục không nạp được (`unsupported_file_type`, `too_many_files`, `listing_truncated`).",
-        "properties": {
-          "file_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "File Id"
-          },
-          "mime_type": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mime Type"
-          },
-          "name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Name"
-          },
-          "reason": {
-            "title": "Reason",
-            "type": "string"
-          }
-        },
-        "required": [
-          "reason"
-        ],
-        "title": "CorpusSkippedView",
-        "type": "object"
-      },
-      "CorpusView": {
-        "additionalProperties": false,
-        "properties": {
-          "connector": {
-            "title": "Connector",
-            "type": "string"
-          },
-          "corpus_id": {
-            "minLength": 1,
-            "title": "Corpus Id",
-            "type": "string"
-          },
-          "description": {
-            "title": "Description",
-            "type": "string"
-          },
-          "documents": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Documents"
-          },
-          "last_error": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CorpusErrorView"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "refreshable": {
-            "title": "Refreshable",
-            "type": "boolean"
-          },
-          "refreshed_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Refreshed At"
-          },
-          "skipped": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/CorpusSkippedView"
-            },
-            "title": "Skipped",
-            "type": "array"
-          },
-          "snapshot_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Snapshot Id"
-          },
-          "status": {
-            "enum": [
-              "pending",
-              "ready",
-              "static",
-              "legacy"
-            ],
-            "title": "Status",
-            "type": "string"
-          },
-          "strategy": {
-            "enum": [
-              "full_context",
-              "indexed",
-              "outline"
-            ],
-            "title": "Strategy",
-            "type": "string"
-          }
-        },
-        "required": [
-          "corpus_id",
-          "description",
-          "strategy",
-          "connector",
-          "refreshable",
-          "status"
-        ],
-        "title": "CorpusView",
         "type": "object"
       },
       "CreateAgentCommand": {
@@ -14730,10 +14515,19 @@
       },
       "MyConnectorView": {
         "additionalProperties": false,
-        "description": "Một mục danh mục `user_oauth` nhìn từ phía người gọi: connector đã bật chưa + tài khoản của chính mình.",
+        "description": "Một mục danh mục có chế độ Cá nhân (Spec 175: chế độ hiệu lực Cá nhân, hoặc Dùng chung mà người gọi còn tài khoản\ncá nhân cũ) nhìn từ phía người gọi: connector đã bật chưa + tài khoản của chính mình.",
         "properties": {
           "account": {
             "$ref": "#/components/schemas/MyAccountView"
+          },
+          "account_mode": {
+            "default": "personal",
+            "enum": [
+              "personal",
+              "shared"
+            ],
+            "title": "Account Mode",
+            "type": "string"
           },
           "allow_write": {
             "default": false,
@@ -15601,6 +15395,106 @@
           "current"
         ],
         "title": "OrgMembershipView",
+        "type": "object"
+      },
+      "OrgSettingsDefaultsView": {
+        "additionalProperties": false,
+        "properties": {
+          "approval_ttl_hours": {
+            "title": "Approval Ttl Hours",
+            "type": "integer"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "workday_end": {
+            "title": "Workday End",
+            "type": "string"
+          },
+          "workday_start": {
+            "title": "Workday Start",
+            "type": "string"
+          },
+          "workdays": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Workdays",
+            "type": "array"
+          }
+        },
+        "required": [
+          "timezone",
+          "workday_start",
+          "workday_end",
+          "workdays",
+          "approval_ttl_hours"
+        ],
+        "title": "OrgSettingsDefaultsView",
+        "type": "object"
+      },
+      "OrgSettingsView": {
+        "additionalProperties": false,
+        "description": "Giá trị hiệu lực của tổ chức (org gốc): múi giờ IANA, giờ làm việc `HH:MM`, ngày làm việc ISO (1 = thứ Hai),\nhạn duyệt (giờ). `defaults`: mặc định trong code; `using_defaults`: trường chưa đặt (đang theo mặc định); `version`\n0 = chưa đặt gì.",
+        "properties": {
+          "approval_ttl_hours": {
+            "title": "Approval Ttl Hours",
+            "type": "integer"
+          },
+          "defaults": {
+            "$ref": "#/components/schemas/OrgSettingsDefaultsView"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "using_defaults": {
+            "items": {
+              "enum": [
+                "timezone",
+                "workday_start",
+                "workday_end",
+                "workdays",
+                "approval_ttl_hours"
+              ],
+              "type": "string"
+            },
+            "title": "Using Defaults",
+            "type": "array"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          },
+          "workday_end": {
+            "title": "Workday End",
+            "type": "string"
+          },
+          "workday_start": {
+            "title": "Workday Start",
+            "type": "string"
+          },
+          "workdays": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Workdays",
+            "type": "array"
+          }
+        },
+        "required": [
+          "timezone",
+          "workday_start",
+          "workday_end",
+          "workdays",
+          "approval_ttl_hours",
+          "defaults",
+          "using_defaults",
+          "version"
+        ],
+        "title": "OrgSettingsView",
         "type": "object"
       },
       "OrgTemplateCard": {
@@ -19492,6 +19386,31 @@
         "title": "SessionsView",
         "type": "object"
       },
+      "SetAccountModeCommand": {
+        "additionalProperties": false,
+        "description": "Đổi chế độ tài khoản của connector cho org gốc (Spec 175 §5); `expected_version` lấy từ `account_mode_version`.",
+        "properties": {
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "mode": {
+            "enum": [
+              "personal",
+              "shared"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "expected_version"
+        ],
+        "title": "SetAccountModeCommand",
+        "type": "object"
+      },
       "SetAgentStatusCommand": {
         "additionalProperties": false,
         "properties": {
@@ -20372,127 +20291,6 @@
         "title": "SourceRef",
         "type": "object"
       },
-      "SpaceCorporaReceipt": {
-        "additionalProperties": false,
-        "description": "Kết quả làm mới corpus Drive của space (tóm tắt từng corpus, không có nội dung).",
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/CorpusRefreshReceipt"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "org_id": {
-            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
-            "title": "Org Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "org_id",
-          "items"
-        ],
-        "title": "SpaceCorporaReceipt",
-        "type": "object"
-      },
-      "SpaceCorpusError": {
-        "additionalProperties": false,
-        "properties": {
-          "at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "At"
-          },
-          "code": {
-            "description": "Mã lỗi lần nạp gần nhất (vd `google_reauth_required`)",
-            "title": "Code",
-            "type": "string"
-          },
-          "hint": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Cách sửa cho admin",
-            "title": "Hint"
-          }
-        },
-        "required": [
-          "code"
-        ],
-        "title": "SpaceCorpusError",
-        "type": "object"
-      },
-      "SpaceCorpusView": {
-        "additionalProperties": false,
-        "description": "Trạng thái một corpus Drive của bản dựng hiện hành (Spec 093 §1); không tên file, không nội dung.",
-        "properties": {
-          "attempted": {
-            "description": "Đã thử nạp từ lúc có version hiện hành (false = đang chờ tự nạp)",
-            "title": "Attempted",
-            "type": "boolean"
-          },
-          "corpus_id": {
-            "title": "Corpus Id",
-            "type": "string"
-          },
-          "description": {
-            "title": "Description",
-            "type": "string"
-          },
-          "documents": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Số tài liệu của snapshot hiện hành",
-            "title": "Documents"
-          },
-          "last_error": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SpaceCorpusError"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "status": {
-            "enum": [
-              "ready",
-              "pending"
-            ],
-            "title": "Status",
-            "type": "string"
-          }
-        },
-        "required": [
-          "corpus_id",
-          "description",
-          "status",
-          "attempted"
-        ],
-        "title": "SpaceCorpusView",
-        "type": "object"
-      },
       "SpaceMemberInput": {
         "additionalProperties": false,
         "properties": {
@@ -20741,14 +20539,6 @@
       "SpaceView": {
         "additionalProperties": false,
         "properties": {
-          "corpora": {
-            "description": "Corpus Drive của space (Spec 093 §1)",
-            "items": {
-              "$ref": "#/components/schemas/SpaceCorpusView"
-            },
-            "title": "Corpora",
-            "type": "array"
-          },
           "disabled_agents": {
             "description": "Agent tắt trong space: không ai giữ role giám sát",
             "items": {
@@ -24290,6 +24080,84 @@
           "agent_ids"
         ],
         "title": "UpdateMutedAgentsCommand",
+        "type": "object"
+      },
+      "UpdateOrgSettingsCommand": {
+        "additionalProperties": false,
+        "description": "PUT: trường không gửi = giữ, gửi `null` = về mặc định; lệch `expected_version` → 409; giá trị sai → 422\n`invalid_org_setting` (message bắt đầu bằng tên trường).",
+        "properties": {
+          "approval_ttl_hours": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Ttl Hours"
+          },
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
+          },
+          "workday_end": {
+            "anyOf": [
+              {
+                "maxLength": 5,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workday End"
+          },
+          "workday_start": {
+            "anyOf": [
+              {
+                "maxLength": 5,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workday Start"
+          },
+          "workdays": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "maxItems": 7,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workdays"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "UpdateOrgSettingsCommand",
         "type": "object"
       },
       "UpdateRoleCommand": {
@@ -30052,108 +29920,6 @@
         ]
       }
     },
-    "/api/v1/admin/spaces/{org_id}/corpora/refresh": {
-      "post": {
-        "description": "Nạp lại mọi corpus Drive của space bằng tài khoản Google của org gốc (§8); trả tóm tắt từng corpus (số tài liệu,\nlỗi), không trả nội dung. Audit `space.corpora_refreshed` ở cả hai org.",
-        "operationId": "refresh_space_corpora",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "org_id",
-            "required": true,
-            "schema": {
-              "maxLength": 63,
-              "minLength": 1,
-              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
-              "title": "Org Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "X-Dev-User",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SpaceCorporaReceipt"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          }
-        },
-        "summary": "Refresh Space Corpora",
-        "tags": [
-          "admin"
-        ]
-      }
-    },
     "/api/v1/admin/spaces/{org_id}/export": {
       "get": {
         "description": "Gói `space` (Spec 161): định nghĩa ở version space ghim + tên; giá trị slot và người (id, tên, role; không email) chỉ\nkhi chọn. Cần `space.manage` ở org gốc; audit `space.exported`.",
@@ -34869,104 +34635,9 @@
         ]
       }
     },
-    "/api/v1/auth/google/calendar-return": {
-      "get": {
-        "description": "Công khai (MCP server Google chuyển trình duyệt về sau bước kết nối Calendar nối tiếp đăng nhập): về `next`\n(đường dẫn tương đối của web; khác → `/`) kèm `calendar=connected` (đã kết nối), `skipped` (hủy/từ chối ở Google —\nvẫn vào cAI) hoặc `error` (+ `reason`, ví dụ `account_mismatch` khi chọn tài khoản Google khác tài khoản đăng\nnhập) và `connector`. Không đọc/ghi dữ liệu.",
-        "operationId": "finish_calendar_chain",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "next",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 512,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Next"
-            }
-          },
-          {
-            "in": "query",
-            "name": "oauth",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 32,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Oauth"
-            }
-          },
-          {
-            "in": "query",
-            "name": "reason",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 64,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Reason"
-            }
-          },
-          {
-            "in": "query",
-            "name": "connector",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 63,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Connector"
-            }
-          }
-        ],
-        "responses": {
-          "302": {
-            "description": "Chuyển trình duyệt (Location)."
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Finish Calendar Chain",
-        "tags": [
-          "auth"
-        ]
-      }
-    },
     "/api/v1/auth/google/callback": {
       "get": {
-        "description": "Công khai (Google chuyển trình duyệt về): xác minh ID token, khớp người theo `sub`/email đã nhập, tạo phiên\ncookie `cai_session` rồi về `next`. Không khớp → `/login?error=google_not_linked`; hủy ở Google →\n`google_cancelled`; lỗi khác (state hết hạn, đổi code lỗi, ID token sai) → `google_failed`.\n\nSửa 06/10/2026: đăng nhập thành công mà org đã bật tài khoản Google cá nhân và người này chưa kết nối (hoặc cần\nkết nối lại) → chuyển tới màn đồng ý Calendar của Google với cùng tài khoản (`login_hint`), quay về qua\n`/google/calendar-return`; không đủ điều kiện hoặc lỗi → về `next` như trước.",
+        "description": "Công khai (Google chuyển trình duyệt về): xác minh ID token, khớp người theo `sub`/email đã nhập, tạo phiên\ncookie `cai_session` rồi về `next`. Không khớp → `/login?error=google_not_linked`; hủy ở Google →\n`google_cancelled`; lỗi khác (state hết hạn, đổi code lỗi, ID token sai) → `google_failed`. Spec 174: đăng nhập chỉ\nđăng nhập, không nối sang kết nối Google.",
         "operationId": "finish_google_signin",
         "parameters": [
           {
@@ -38940,7 +38611,7 @@
     },
     "/api/v1/connectors/my": {
       "get": {
-        "description": "Mục connector cá nhân (`user_oauth`) + trạng thái tài khoản Google của chính caller (Spec 032).",
+        "description": "Mục connector có chế độ Cá nhân + trạng thái tài khoản của chính caller (Spec 032, Spec 175 §5).",
         "operationId": "list_my_connectors",
         "parameters": [
           {
@@ -40437,6 +40108,138 @@
           }
         },
         "summary": "Start Connector Account Link",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
+    "/api/v1/connectors/{connector_id}/account-mode": {
+      "put": {
+        "description": "Chế độ tài khoản của connector cho org gốc (Spec 175 §5): `personal` = agent dùng tài khoản của người hỏi, `shared`\n= tài khoản của tổ chức. Lệch version → 409; mục không có hai chế độ → 422 `account_mode_unsupported`; space → 403.\nKhông ngắt tài khoản nào; audit `connector.account_mode_changed`.",
+        "operationId": "set_connector_account_mode",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector_id",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "minLength": 1,
+              "pattern": "^[a-z][a-z0-9-]{0,62}$",
+              "title": "Connector Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAccountModeCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorAccountModeView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Set Connector Account Mode",
         "tags": [
           "connectors"
         ]
@@ -43565,218 +43368,6 @@
         "summary": "Set Typing",
         "tags": [
           "conversations"
-        ]
-      }
-    },
-    "/api/v1/corpora": {
-      "get": {
-        "description": "Corpus của Template hiện hành kèm trạng thái nạp (Drive: `pending`/`ready`, snapshot, lỗi gần nhất).",
-        "operationId": "list_corpora",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "X-Dev-User",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CorpusListView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "summary": "List Corpora",
-        "tags": [
-          "corpora"
-        ]
-      }
-    },
-    "/api/v1/corpora/{corpus_id}/refresh": {
-      "post": {
-        "description": "Nạp lại corpus Drive qua kết nối Google của org thành snapshot mới; run mới thấy bản mới, run cũ giữ bản đã\nghim. Nguồn chưa đọc được → `ok: false` + mã (không đổi trạng thái).",
-        "operationId": "refresh_corpus",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "corpus_id",
-            "required": true,
-            "schema": {
-              "maxLength": 63,
-              "minLength": 1,
-              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
-              "title": "Corpus Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "X-Dev-User",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CorpusRefreshReceipt"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "summary": "Refresh Corpus",
-        "tags": [
-          "corpora"
         ]
       }
     },
@@ -51777,6 +51368,224 @@
           }
         },
         "summary": "List Model Settings Revisions",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/organization": {
+      "get": {
+        "description": "Múi giờ, giờ làm việc, ngày làm việc và hạn duyệt của tổ chức (giá trị hiệu lực, mặc định, trường đang theo mặc\nđịnh); cùng quyền với thiết lập duyệt của tổ chức, từ space → 403.",
+        "operationId": "get_org_settings",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgSettingsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Get Org Settings",
+        "tags": [
+          "settings"
+        ]
+      },
+      "put": {
+        "description": "Trường không gửi = giữ, `null` = về mặc định; lệch `expected_version` → 409; giá trị sai → 422\n`invalid_org_setting`. Header `Idempotency-Key` theo quy ước mọi mutation; gửi lại cùng giá trị sau khi đã lưu → 409\n(version đã tăng). Audit `org_settings.updated`. Đề xuất ghi sau đó dùng hạn duyệt mới.",
+        "operationId": "update_org_settings",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateOrgSettingsCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgSettingsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "summary": "Update Org Settings",
         "tags": [
           "settings"
         ]

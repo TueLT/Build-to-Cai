@@ -12,13 +12,16 @@ Dữ liệu tổng hợp; không gọi model/network thật.
 """
 
 import uuid
+from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 from api.main import create_app
-from persistence.schema import audit_events, template_versions
+from persistence import org_settings as org_settings_store
+from persistence.schema import audit_events, proposals, template_versions
+from runtime_config import use_org_settings
 from task_services.platform import PlatformServices
 from task_services.template_changes import TemplateChangeServices
 from template.repository import policy_repository
@@ -39,7 +42,6 @@ def env(engine, database_url):
         monkeypatch.setenv("CAI_DEV_IDENTITY", "1")
         monkeypatch.setenv("CAI_ENV", "test")
         monkeypatch.setenv("CAI_CONFIG_DIR", str(CONFIG))
-        monkeypatch.setenv("CAI_APPROVAL_TTL_HOURS", "24")
         monkeypatch.setenv("OPENAI_API_KEY", "test-only-not-sent")
         seed_template(engine, "_sample", ORG)
         app = create_app()
@@ -403,3 +405,29 @@ def test_supervisor_sends_ticket_instead_of_saving_and_both_sides_are_notified(e
     final = client.get(f"{V1}/agents/{ORCH}/configuration", headers=headers(ADMIN)).json()
     assert client.post(f"{V1}/agents/{ORCH}/configuration-revisions", headers=headers(ADMIN),
                        json=_agent_body(final, reasoning_effort=None)).status_code == 201
+
+
+def test_new_requests_take_the_org_approval_window_and_earlier_ones_keep_theirs(env):
+    """Spec 177 §3: hạn duyệt tính lúc ghi đề xuất theo Cài đặt › Tổ chức (thay `CAI_APPROVAL_TTL_HOURS`)."""
+    client, _, engine = env
+    org_settings_store.install(engine)
+    url = f"{V1}/settings/organization"
+    try:
+        first = submit_role_update(client, "Chuyên viên rà soát (hạn mặc định)")
+        assert first.status_code == 201, first.text
+        version = client.get(url, headers=headers(ADMIN)).json()["version"]
+        saved = client.put(url, headers=headers(ADMIN), json={"expected_version": version, "approval_ttl_hours": 2})
+        assert saved.status_code == 200, saved.text
+        second = submit_role_update(client, "Chuyên viên rà soát (hạn 2 giờ)")
+        assert second.status_code == 201, second.text
+        with engine.connect() as conn:
+            windows = dict(conn.execute(select(proposals.c.proposal_id, proposals.c.expires_at - proposals.c.created_at)
+                                        .where(proposals.c.proposal_id.in_([first.json()["proposal_id"],
+                                                                            second.json()["proposal_id"]]))).all())
+        assert abs(windows[first.json()["proposal_id"]] - timedelta(hours=24)) < timedelta(minutes=1)
+        assert abs(windows[second.json()["proposal_id"]] - timedelta(hours=2)) < timedelta(minutes=1)
+    finally:
+        current = client.get(url, headers=headers(ADMIN)).json()["version"]
+        client.put(url, headers=headers(ADMIN), json={"expected_version": current, "approval_ttl_hours": None})
+        org_settings_store.forget()
+        use_org_settings(None)

@@ -1,10 +1,21 @@
-"""Đọc thông số vận hành từ environment; uv nạp .env, không tự đọc secret ở đây."""
+"""Đọc thông số vận hành từ environment; uv nạp .env, không tự đọc secret ở đây.
 
+Tên biến, loại và mặc định nằm ở `env_registry` (Spec 177); thiết lập của tổ chức (múi giờ, giờ làm việc, hạn duyệt) đọc
+từ `org_settings` qua nguồn API/worker gắn lúc khởi động (`use_org_settings`), không từ env."""
+
+import logging
 import math
 import os
 import re
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import timedelta
+from typing import Any
 from urllib.parse import quote, urlsplit
+
+from env_registry import default_of
+
+logger = logging.getLogger("cai.config")
 
 
 class ConfigurationError(RuntimeError):
@@ -12,9 +23,10 @@ class ConfigurationError(RuntimeError):
 
 
 def positive_number(name: str, *, integer: bool = False, default: str | None = None):
-    raw = os.environ.get(name, default)
+    """Số dương hữu hạn từ env; không truyền `default` thì lấy mặc định của registry (Spec 177 §2)."""
+    raw = os.environ.get(name, default if default is not None else default_of(name))
     if raw is None:
-        raise ConfigurationError(f"Chưa đặt {name}; xem .env.example")
+        raise ConfigurationError(f"Chưa đặt {name}; xem docs/deployment/environment.md")
     try:
         value = int(raw) if integer else float(raw)
         if not math.isfinite(value) or value <= 0:
@@ -890,17 +902,44 @@ def allowed_origins() -> frozenset[str]:
     return origins
 
 
-# --- Tìm giờ họp (Spec 057 §4): cấu hình org mặc định, không hardcode trong code nghiệp vụ ---
+# --- Thiết lập của tổ chức (Spec 177 §3; giờ họp Spec 057 §4) ---
 
-MEETING_TIMEZONE_ENV = "CAI_MEETING_TIMEZONE"
-MEETING_WORKDAY_START_ENV = "CAI_MEETING_WORKDAY_START"
-MEETING_WORKDAY_END_ENV = "CAI_MEETING_WORKDAY_END"
-MEETING_WORKDAYS_ENV = "CAI_MEETING_WORKDAYS"
-DEFAULT_MEETING_TIMEZONE = "Asia/Ho_Chi_Minh"
-DEFAULT_MEETING_WORKDAY_START = "09:30"
-DEFAULT_MEETING_WORKDAY_END = "17:30"
-DEFAULT_MEETING_WORKDAYS = "1,2,3,4,5"
+# Mặc định trong code khi org gốc chưa đặt (cột NULL hoặc không có dòng `org_settings`); env không ghi đè.
+DEFAULT_ORG_TIMEZONE = "Asia/Ho_Chi_Minh"
+DEFAULT_WORKDAY_START = "09:30"
+DEFAULT_WORKDAY_END = "17:30"
+DEFAULT_WORKDAYS = (1, 2, 3, 4, 5)
+DEFAULT_APPROVAL_TTL_HOURS = 24
+APPROVAL_TTL_HOURS_MAX = 168
 _CLOCK_TIME = re.compile(r"^([01][0-9]|2[0-3]):([0-5][0-9])$")
+
+# Nguồn đọc thiết lập của org gốc của một org (`persistence.org_settings.install`); None = mặc định trong code (unit test,
+# lệnh quản trị không gắn nguồn).
+_org_settings_reader: Callable[[str], Mapping[str, Any]] | None = None
+
+
+def use_org_settings(reader: Callable[[str], Mapping[str, Any]] | None) -> None:
+    global _org_settings_reader
+    _org_settings_reader = reader
+
+
+def org_settings_values(org_id: str | None = None) -> Mapping[str, Any]:
+    """Cột đã đặt của `org_settings` cho org gốc của `org_id` (mặc định: org của phạm vi hiện hành — lượt worker của run,
+    request của người xem). Không có nguồn, không biết org hay đọc lỗi → {} (mặc định trong code, lỗi chỉ log)."""
+    reader = _org_settings_reader
+    if reader is None:
+        return {}
+    if org_id is None:
+        from persistence.tenancy import current_org
+
+        org_id = current_org()
+    if not org_id:
+        return {}
+    try:
+        return reader(org_id)
+    except Exception:  # thiết lập của org không được làm hỏng lượt model hay request
+        logger.warning("không đọc được thiết lập của org %s; dùng mặc định", org_id, exc_info=True)
+        return {}
 
 
 @dataclass(frozen=True)
@@ -921,37 +960,29 @@ def clock_minutes(name: str, value: str) -> int:
     return int(match.group(1)) * 60 + int(match.group(2))
 
 
-def org_timezone() -> str:
-    """Múi giờ của org (`CAI_MEETING_TIMEZONE`, IANA, mặc định Asia/Ho_Chi_Minh): giờ họp và giờ hiển thị cho model (mốc
-    file hội thoại, việc đã giao — issue #186). Sai tên múi giờ → `ConfigurationError` (API kiểm lúc khởi động)."""
-    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-
-    timezone = os.environ.get(MEETING_TIMEZONE_ENV, "").strip() or DEFAULT_MEETING_TIMEZONE
-    try:
-        ZoneInfo(timezone)
-    except (ZoneInfoNotFoundError, ValueError):
-        raise ConfigurationError(f"{MEETING_TIMEZONE_ENV} phải là IANA timezone (vd Asia/Ho_Chi_Minh)") from None
-    return timezone
+def org_timezone(org_id: str | None = None) -> str:
+    """Múi giờ của tổ chức (IANA, Cài đặt › Tổ chức, mặc định Asia/Ho_Chi_Minh): giờ họp và giờ viết cho model (mốc file
+    hội thoại, việc đã giao — issue #186). Múi giờ riêng của người dùng (Spec 140 §8c) đứng trước ở chỗ có requester."""
+    return org_settings_values(org_id).get("timezone") or DEFAULT_ORG_TIMEZONE
 
 
-def meeting_settings() -> MeetingSettings:
-    """`CAI_MEETING_TIMEZONE` (`org_timezone`), `CAI_MEETING_WORKDAY_START`/`_END` (HH:MM, mặc định 09:30–17:30, Q11),
-    `CAI_MEETING_WORKDAYS` (số ISO cách dấu phẩy, mặc định 1–5 = thứ Hai–thứ Sáu)."""
-    timezone = org_timezone()
-    start = clock_minutes(MEETING_WORKDAY_START_ENV,
-                          os.environ.get(MEETING_WORKDAY_START_ENV, "").strip() or DEFAULT_MEETING_WORKDAY_START)
-    end = clock_minutes(MEETING_WORKDAY_END_ENV,
-                        os.environ.get(MEETING_WORKDAY_END_ENV, "").strip() or DEFAULT_MEETING_WORKDAY_END)
+def meeting_settings(org_id: str | None = None) -> MeetingSettings:
+    """Múi giờ, giờ làm việc (mặc định 09:30–17:30, Q11) và ngày làm việc (mặc định thứ Hai–thứ Sáu) của tổ chức khi tìm
+    giờ họp. Giá trị đã kiểm lúc lưu (API và ràng buộc của bảng)."""
+    values = org_settings_values(org_id)
+    start = clock_minutes("workday_start", values.get("workday_start") or DEFAULT_WORKDAY_START)
+    end = clock_minutes("workday_end", values.get("workday_end") or DEFAULT_WORKDAY_END)
     if start >= end:
-        raise ConfigurationError(f"{MEETING_WORKDAY_START_ENV} phải trước {MEETING_WORKDAY_END_ENV}")
-    raw_days = os.environ.get(MEETING_WORKDAYS_ENV, "").strip() or DEFAULT_MEETING_WORKDAYS
-    try:
-        days = frozenset(int(item) for item in raw_days.split(","))
-    except ValueError:
-        raise ConfigurationError(f"{MEETING_WORKDAYS_ENV} phải là số 1..7 cách nhau bằng dấu phẩy") from None
-    if not days or not days <= frozenset(range(1, 8)):
-        raise ConfigurationError(f"{MEETING_WORKDAYS_ENV} phải là số 1..7 cách nhau bằng dấu phẩy")
-    return MeetingSettings(timezone=timezone, workday_start_minutes=start, workday_end_minutes=end, workdays=days)
+        raise ConfigurationError("Giờ bắt đầu làm việc phải trước giờ kết thúc")
+    days = frozenset(values.get("workdays") or DEFAULT_WORKDAYS)
+    return MeetingSettings(timezone=values.get("timezone") or DEFAULT_ORG_TIMEZONE, workday_start_minutes=start,
+                           workday_end_minutes=end, workdays=days)
+
+
+def approval_ttl(org_id: str | None = None) -> timedelta:
+    """Hạn duyệt của đề xuất mới (Cài đặt › Tổ chức, 1–168 giờ, mặc định 24): tính lúc ghi đề xuất, đề xuất đã ghi giữ
+    hạn cũ."""
+    return timedelta(hours=org_settings_values(org_id).get("approval_ttl_hours") or DEFAULT_APPROVAL_TTL_HOURS)
 
 
 # --- Kho file của platform (Spec 064) ---

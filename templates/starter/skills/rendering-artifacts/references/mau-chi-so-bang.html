@@ -1,0 +1,16 @@
+<!-- Mẫu đã duyệt "chỉ số + bảng" (Trạm sạc): một dòng chỉ số, rồi vài dòng nhiều trường (tối đa 6 dòng, 5 cột).
+     Chép nguyên (bỏ chú thích này), chỉ đổi nhãn và bind theo JSON thật của tool; gọi artifact_render với
+     data: [{"key": "stations", "source_id": "<nguồn mcp:<tool>:… do agent chuyên môn cite>"}], title "Trạm sạc".
+     Cột chip: chips tô màu theo giá trị thô, names đổi giá trị thô thành chữ hiện (mã, true/false). -->
+<k-stats>
+  <k-stat label="Trạm nghẽn" bind="stations.tong.tram_nghen.length" of="stations.tong.so_tram" unit="trạm" better="down"></k-stat>
+  <k-stat label="Cổng lỗi" bind="stations.tong.cong_loi" of="stations.tong.cong_tong" unit="cổng" better="down"></k-stat>
+  <k-stat label="Xe chờ" bind="stations.tong.dang_cho" unit="xe" better="down"></k-stat>
+</k-stats>
+<k-table bind="stations.tram">
+  <k-col key="station_id" label="Trạm"></k-col>
+  <k-col key="tai_moc.nghen" label="Tình trạng" names="true:Nghẽn,false:Ổn" chips="true:bad,false:good"></k-col>
+  <k-col key="cong.hoat_dong" label="Cổng" text="{cong.hoat_dong}/{cong.tong}"></k-col>
+  <k-col key="tai_moc.dang_cho" label="Xe chờ" num></k-col>
+  <k-col key="tai_moc.cho_tb_phut" label="Chờ TB" num unit="phút"></k-col>
+</k-table>

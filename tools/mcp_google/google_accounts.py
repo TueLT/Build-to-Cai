@@ -5,7 +5,9 @@
   Manager ở production), state OAuth niêm phong dùng được ở mọi replica.
 - **Hồ sơ scope** (`CAI_GOOGLE_DRIVE_SCOPE`, ADR 025): `picked` = Drive chỉ qua `drive.file` (file người dùng chọn bằng
   Google Picker hoặc do cAI tạo; non-sensitive); `full` = thêm `drive.readonly` (restricted: cần CASA, hoặc app Internal
-  / được admin Workspace tin cậy). Sheets và Calendar như nhau ở hai hồ sơ.
+  / được admin Workspace tin cậy). Sheets và Calendar như nhau ở hai hồ sơ. Spec 175 §7: kết nối **cá nhân** luôn xin
+  `full` (bản đồ tài liệu đọc được thư mục công ty người đó có quyền), trừ khi biến đặt `picked` (ép mọi kết nối);
+  kết nối của tổ chức giữ mặc định ADR 025.
 - **Danh tính** tài khoản = email (chữ thường) trong id_token: khớp cách cAI liên kết người dùng với Google (Spec 057) và
   bản ghi cũ (chỉ có email) nhập lại đúng tài khoản. id_token nhận trực tiếp từ token endpoint qua TLS nên không cần kiểm
   chữ ký (OIDC Core §3.1.3.7).
@@ -84,6 +86,13 @@ def scope_profile(value: str | None = None, *, picker: bool = False) -> str:
     return profile
 
 
+def personal_scope_profile(value: str | None = None) -> str:
+    """Hồ sơ scope của kết nối cá nhân (Spec 175 §7): `full` dù server có Google Picker; `picked` chỉ khi người vận hành
+    đặt `CAI_GOOGLE_DRIVE_SCOPE=picked`."""
+    raw = (value if value is not None else os.environ.get(SCOPE_PROFILE_ENV, "")).strip().lower()
+    return "picked" if raw == "picked" else "full"
+
+
 def product_config(profile: str = DEFAULT_PROFILE) -> ProductConfig:
     """Scope theo hồ sơ (ADR 025): đọc bắt buộc, ghi (thiếu thì tool ghi trả `insufficient_scope`), danh tính."""
     if profile == "picked":
@@ -94,11 +103,13 @@ def product_config(profile: str = DEFAULT_PROFILE) -> ProductConfig:
                          optional_scopes=IDENTITY_SCOPES)
 
 
-def granted_scopes(scopes: tuple[str, ...] | list[str], product: ProductConfig) -> tuple[str, ...]:
-    """Scope đã cấp, cộng scope đọc suy ra, chỉ giữ scope của product (không lưu `openid`/`email`)."""
+def granted_scopes(scopes: tuple[str, ...] | list[str], *products: ProductConfig) -> tuple[str, ...]:
+    """Scope đã cấp, cộng scope đọc suy ra, chỉ giữ scope của các bộ scope của product (không lưu `openid`/`email`)."""
     granted = set(scopes)
     granted |= {read for write, read in IMPLIED_READ.items() if write in granted}
-    known = set(product.required_scopes) | set(product.write_scopes) | set(IMPLIED_READ.values())
+    known = set(IMPLIED_READ.values())
+    for product in products:
+        known |= set(product.required_scopes) | set(product.write_scopes)
     return tuple(sorted(granted & known))
 
 
@@ -123,9 +134,11 @@ class GoogleOAuthProvider(StandardOAuth2Provider):
     """OAuth 2.0 + PKCE của Google; danh tính = email trong id_token; scope đã cấp chuẩn hóa theo `granted_scopes`."""
 
     def __init__(self, config: OAuth2Config, client: ProviderClient, product: ProductConfig, *,
-                 clock: Callable[[], float] = time.time) -> None:
+                 clock: Callable[[], float] = time.time, personal_product: ProductConfig | None = None) -> None:
         super().__init__(config, client, self._identify, clock=clock)
         self.product = product
+        # Spec 175 §7: scope của kết nối cá nhân có thể rộng hơn (drive.readonly); giữ cả hai bộ khi chuẩn hóa.
+        self.products = (product,) if personal_product is None else (product, personal_product)
 
     def _identify(self, access_token: str, payload: dict[str, Any]) -> tuple[str, str]:
         found = id_token_email(str(payload.get("id_token") or ""))
@@ -137,7 +150,7 @@ class GoogleOAuthProvider(StandardOAuth2Provider):
 
     def exchange(self, *, code: str, verifier: str, scopes: tuple[str, ...]) -> Grant:
         grant = super().exchange(code=code, verifier=verifier, scopes=scopes)
-        return dataclasses.replace(grant, scopes=granted_scopes(grant.scopes, self.product))
+        return dataclasses.replace(grant, scopes=granted_scopes(grant.scopes, *self.products))
 
 
 def google_rate_limited(response: HttpResponse) -> RateSignal | None:
@@ -262,7 +275,7 @@ def import_legacy_store(path: Path, key: str, manager: AccountManager, *, clock:
         when = float(old.get("updated_at") or now)
         record = {"account_id": account_id, "provider_user_id": email_value, "label": email_value,
                   "status": STATUS_CONNECTED if connected else STATUS_REAUTH,
-                  "scopes": list(granted_scopes(tuple(scopes), manager.product)),
+                  "scopes": list(granted_scopes(tuple(scopes), manager.product_for(subject or None))),
                   "credentials": {"refresh_token": str(old["refresh_token"])} if connected else {},
                   "refresh_expires_at": None, "connected_at": when, "updated_at": now, "last_ok_at": when,
                   "imported_from": "legacy_store"}

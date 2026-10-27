@@ -17,7 +17,7 @@ SERVER = "directory:google-workspace"
 
 
 def test_workspace_drive_params_need_exactly_one_source():
-    assert WorkspaceDriveParams(server_ref=SERVER, folder_id="env:GSM_DRIVE_X").folder_id
+    assert WorkspaceDriveParams(server_ref=SERVER, folder_id="env:DRIVE_FOLDER_X").folder_id
     assert WorkspaceDriveParams(server_ref=SERVER, file_ids=["abc", "env:FILE_B"]).file_ids == ("abc", "env:FILE_B")
     for bad in ({}, {"folder_id": "a", "file_ids": ["b"]}, {"file_ids": ["b"], "recursive": True},
                 {"folder_id": "không hợp lệ"}, {"folder_id": "a", "extra": 1}):

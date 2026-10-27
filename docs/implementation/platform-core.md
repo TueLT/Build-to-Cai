@@ -2,6 +2,9 @@
 
 Tài liệu mô tả core **đang chạy** sau Spec 009 phase A–F (nhánh `feat/platform-core`, 25/09/2026, chờ merge) graph agent hợp nhất của [Spec 015](../specs/015-unified-agent-graph.md) (§16), tạo/tắt agent của [Spec 014](../specs/014-agent-create-disable.md) (§17), Google Drive/Sheets qua MCP + danh mục connector của [Spec 016](../specs/016-google-workspace-mcp-and-connector-directory.md) (§18), tranh luận có điều phối của [Spec 019](../specs/019-moderated-debate.md) (§20) và sandbox chạy code của [Spec 024](../specs/024-agent-code-sandbox.md) (§24); DB mock đội xe + connector fleet-db của [Spec 028](../specs/028-fleet-mock-db-connector-and-sandbox-template.md) (§27); nhiều worker, hàng chờ của [Spec 029](../specs/029-parallel-workers-and-queue-status.md)/[Spec 030](../specs/030-optimization-backlog.md) (§28); trao đổi giữa agent của [Spec 037](../specs/037-agent-threads.md) (§33). Quyết định nền: [ADR 009](../decisions/009-platform-first-scope-reset.md), [ADR 010](../decisions/010-knowledge-retrieval-strategies.md), [Spec 009](../specs/009-platform-core.md). Các file khác trong `docs/implementation/` mô tả giai đoạn GSM v0 và chỉ còn giá trị tham khảo.
 
+Template GSM (`green_sm_fleet`), DB mock đội xe và connector `fleet-db` đã xóa ở [Spec 178](../specs/178-delete-gsm-template.md);
+các mục dưới nhắc tới chúng (§27 và các ghi chú Template GSM) giữ làm lịch sử.
+
 **Nguyên tắc:** một use case/org = một Template dữ liệu. Core không có ID, câu chữ hay luật riêng của kịch bản nào (kiểm bằng `backend/tests/unit/test_core_isolation.py`). Org chưa có Template hiện hành bị từ chối ở mọi đường: API trả 409 `template_not_configured`, worker kết thúc request/run với lý do rõ ràng; không có fallback sang cấu hình file.
 
 ## 1. Template
@@ -36,7 +39,7 @@ thử định nghĩa cho org `cai-org-self` với giá trị slot giả để d�
 (định dạng 2, có `org_id`) — đúng nội dung `template_versions` như trước, runtime không đổi. Thiếu slot bắt buộc →
 `SlotError` `slot_missing`, giá trị sai → `slot_invalid`. Thư mục định dạng 2 bị từ chối kèm cách đổi.
 
-`templates/` chỉ chứa Template thật `green_sm_fleet`. Các Template mẫu là fixture test của platform, nằm ở `backend/tests/fixtures/templates/` (người tổng hợp ở `backend/tests/fixtures/people/people.yaml`; đường dẫn chung cho test: `backend/tests/template_fixtures.py`). Hai mẫu chính cố ý khác nhau:
+`templates/` chỉ chứa Template khởi đầu `starter` (Spec 089). Các Template mẫu là fixture test của platform, nằm ở `backend/tests/fixtures/templates/` (người tổng hợp ở `backend/tests/fixtures/people/people.yaml`; đường dẫn chung cho test: `backend/tests/template_fixtures.py`). Hai mẫu chính cố ý khác nhau:
 
 | | `_sample` (`org-sample`) | `_sample_b` (`org-sample-b`) |
 | --- | --- | --- |
@@ -107,7 +110,7 @@ Skill (F17, Project Lead chốt 25/09/2026 — [ADR 009, bổ sung 25/09](../dec
   Quy ước TP-4 (`catalog._convention_issues`): mục danh mục cần agent đang bật và agent đang bật nào cũng có `starters` hoặc
   skill, không thì mục bị bỏ như mục lỗi; trang chi tiết trả `team[].starters` ("Việc đầu tiên nên thử") và ghi mỗi việc tự
   chạy "Bắt đầu tắt" (routine của Template bắt đầu tắt, Spec 165).
-- Người được gắn vào role bằng **people file** theo môi trường: local là `configs/environments/local/people-green-sm.yaml` (org-green-sm, Template thật); Template fixture test dùng `backend/tests/fixtures/people/people.yaml` (người mẫu không kịch bản); môi trường thật dùng file ngoài git qua `--people` hoặc `CAI_PEOPLE_FILE`. Người giám sát agent là người duy nhất giữ `supervisor_role`; role có nhiều người thì phải chỉ định trong `supervisors` của people file, thiếu là lỗi (S3).
+- Người được gắn vào role bằng **people file** theo môi trường: local là `configs/environments/local/people-new-org.yaml` (admin của org trống org-new); Template fixture test dùng `backend/tests/fixtures/people/people.yaml` (người mẫu không kịch bản); môi trường thật dùng file ngoài git qua `--people` hoặc `CAI_PEOPLE_FILE`. Người giám sát agent là người duy nhất giữ `supervisor_role`; role có nhiều người thì phải chỉ định trong `supervisors` của people file, thiếu là lỗi (S3).
 - `GET /members`, `GET /members/{id}`: trường danh bạ (tên, vị trí, trách nhiệm, role, tuyến báo cáo, người giám sát, khả dụng) cho mọi member của org; chi tiết agent (instructions, model, tools, corpora, effects, delegation) chỉ khi viewer có `agent.read`. `GET /templates/current`: role, agent, `investigate_gate`; corpus/effect/chi tiết agent lọc theo quyền.
 - Context Builder (`backend/harness/runtime/member_context.py`) chỉ đưa vào context profile danh bạ của requester (cũng là người duyệt), delegate, ứng viên người nhận effect và người agent được giao việc (`task_candidate`), theo Template version run đã pin. Instructions/model/tools của agent khác không bao giờ vào context.
 
@@ -194,7 +197,6 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 | `CAI_FREE_TIER_MONTHLY_CAP_USD` | 10 | Hạn mức chi tiêu tháng (UTC) mặc định của mỗi org gốc, USD, chỉ tính chi phí model trên khóa của platform (Spec 122 §4). Đặt cho API và worker. Trống = 10; owner đổi hoặc bỏ giới hạn theo từng org bằng `npm run usage:cap` (bảng `org_usage_caps`) |
 | `CAI_MODEL_PROVIDER` | `openai` | `scripted` = model giả lập tất định cho E2E (Spec 011 §5), **chỉ khi `CAI_ENV=test`**; môi trường khác thì worker từ chối khởi động. Không có embedding: corpus `indexed` báo lỗi |
 | `CAI_MODEL_SCRIPT` | — | Bắt buộc khi `scripted`: file JSON hoặc thư mục các file JSON kịch bản (E2E dùng `tests/e2e/model-scripts`); thiếu/sai thì worker từ chối khởi động |
-| `CAI_ORG_ID` | trống = mọi org | Giới hạn worker/scheduler vào một org |
 | `CAI_PEOPLE_FILE` | — | People file khi `template:seed` không có `--people` |
 | `CAI_TEMPLATE_FULL_CONTEXT_MAX_TOKENS` | 50000 | Trần token của corpus `full_context` và `outline` (Spec 053) |
 | `CAI_TEMPLATE_SKILL_MAX_TOKENS` | 2000 (duyệt 25/09/2026) | Trần token (ước lượng) của một skill |
@@ -209,9 +211,9 @@ Gọi API bằng `X-Dev-User` (ví dụ `user-sample-manager` → `sample-orches
 | `CAI_WORKER_LEASE_SECONDS` | 600 (duyệt 25/09/2026; phải lớn hơn nhịp poll) | Lease của một lượt xử lý request (B3); heartbeat gia hạn mỗi 1/3 lease |
 | `CAI_WORKER_MAX_ATTEMPTS` | 3 (duyệt 25/09/2026; trần 10) | Số lượt xử lý liên tiếp tối đa trước dead letter (B5) |
 | `CAI_WORKER_RETRY_BACKOFF_SECONDS` | `30,120,480` (duyệt 25/09/2026) | Backoff trước lượt thử kế tiếp của request (§12); giá trị dương, không giảm, mỗi giá trị ≤ 3600, tối đa 10 phần tử |
-| `CAI_WORKER_POLL_SECONDS`, `CAI_MODEL_TIMEOUT_SECONDS`, `CAI_MODEL_MAX_OUTPUT_TOKENS`, `CAI_APPROVAL_TTL_HOURS`, `CAI_OUTBOX_DISPATCH_BATCH` | theo `.env.example` (T08); trần output 25000 và timeout là thời gian im lặng của stream từ Spec 125 | Worker và API; thiếu thì không khởi động. AWS đặt trong `app_environment` của Terraform, test `test_aws_runtime_settings` kiểm mọi thông số bắt buộc |
-| `CAI_STREAM_*` | theo `.env.example` (T08) | SSE `GET /api/v1/stream` |
-| `CAI_ANSWER_STREAMING` | không đặt: bật ở `CAI_ENV=local`, tắt ở môi trường khác; `.env.example` đặt `true` | Stream chữ câu trả lời cuối của run gốc (Spec 021, §21); `true`/`false`, giá trị khác thì API và worker từ chối khởi động; API và worker phải cùng giá trị |
+| `CAI_WORKER_POLL_SECONDS`, `CAI_MODEL_TIMEOUT_SECONDS`, `CAI_MODEL_MAX_OUTPUT_TOKENS`, `CAI_OUTBOX_DISPATCH_BATCH` | 1 / 120 / 25000 / 100 (mặc định trong `backend/env_registry.py`, Spec 177); trần output 25000 và timeout là thời gian im lặng của stream từ Spec 125 | Worker và API; env chỉ ghi đè để test hoặc xử lý sự cố. Hạn duyệt (trước là `CAI_APPROVAL_TTL_HOURS`) ở Cài đặt › Tổ chức |
+| `CAI_STREAM_*` | 15 / 1 / 900 / 86400 / 200 (mặc định trong `backend/env_registry.py`, Spec 177) | SSE `GET /api/v1/stream` |
+| `CAI_ANSWER_STREAMING` | không đặt: bật ở `CAI_ENV=local`, tắt ở môi trường khác; E2E và kiểm tải đặt `true` | Stream chữ câu trả lời cuối của run gốc (Spec 021, §21); `true`/`false`, giá trị khác thì API và worker từ chối khởi động; API và worker phải cùng giá trị |
 | `CAI_PAGE_DEFAULT_LIMIT`, `CAI_PAGE_MAX_LIMIT` | 50 / 100 | Phân trang |
 | `CAI_TRACING_ENABLED` | `false` | Tracing LangSmith (Spec 038, §31): `false` không gửi gì ra ngoài; `true` chỉ ở `local`/`test`/`demo` và cần `LANGSMITH_API_KEY` (thiếu, hoặc `production` → API/worker từ chối khởi động). Tracing tự động của LangChain luôn bị ép tắt |
 | `LANGSMITH_API_KEY`, `LANGSMITH_ENDPOINT`, `LANGSMITH_PROJECT`, `LANGSMITH_WORKSPACE_ID` | —, `https://api.smith.langchain.com`, `cai-<CAI_ENV>`, rỗng | Exporter LangSmith (§31); endpoint phải https |
@@ -312,7 +314,7 @@ Chọn runtime cho corpus vì mọi kiểm quyền đọc nguồn (`AuthorizedCo
 
 ### Proposal hết hạn
 
-Project Lead chốt 25/09/2026: run chờ duyệt không chờ mãi. Mỗi vòng worker (`Worker.expire_approvals`, bước "expire approvals" của `runner.py`) tìm run `waiting_human`/`approval` mà proposal đúng revision đang chờ còn `pending`, quá `expires_at` (= lúc ghi + `CAI_APPROVAL_TTL_HOURS`) và chưa có decision. Dưới khóa request gốc (bỏ qua nếu một lượt khác đang giữ lease): mọi run chưa kết thúc trong cây của run gốc `failed` với `approval_expired` (effect/bước không được áp dụng; human task do các run đó giao bị hủy như khi run cha dừng), request `failed` cùng `failure_code` (giải phóng slot conversation), occurrence routine `failed`, audit `worker.approval_expired`, notification `request.failed` cho requester (target = conversation, câu `approval.expired` trong catalog). Decision trên proposal hết hạn vẫn 409. Kiểm bằng `test_worker_hardening::test_expired_approval_*`.
+Project Lead chốt 25/09/2026: run chờ duyệt không chờ mãi. Mỗi vòng worker (`Worker.expire_approvals`, bước "expire approvals" của `runner.py`) tìm run `waiting_human`/`approval` mà proposal đúng revision đang chờ còn `pending`, quá `expires_at` (= lúc ghi + hạn duyệt của tổ chức ở Cài đặt › Tổ chức, mặc định 24 giờ, Spec 177) và chưa có decision. Dưới khóa request gốc (bỏ qua nếu một lượt khác đang giữ lease): mọi run chưa kết thúc trong cây của run gốc `failed` với `approval_expired` (effect/bước không được áp dụng; human task do các run đó giao bị hủy như khi run cha dừng), request `failed` cùng `failure_code` (giải phóng slot conversation), occurrence routine `failed`, audit `worker.approval_expired`, notification `request.failed` cho requester (target = conversation, câu `approval.expired` trong catalog). Decision trên proposal hết hạn vẫn 409. Kiểm bằng `test_worker_hardening::test_expired_approval_*`.
 
 ### Backoff giữa các lượt thử
 
@@ -328,7 +330,7 @@ Migration 0018: `turn_requests.next_attempt_at`. Lượt lỗi (trong tiến tr�
 
 | Phần | Cài đặt | API |
 | --- | --- | --- |
-| Đăng nhập / persona | `api/identities.ts` chép tay người mẫu của `configs/environments/local/people-green-sm.yaml` (danh sách sản phẩm, chỉ org-green-sm); `api/testPersonas.ts` chép tay người của Template fixture test (`backend/tests/fixtures/people/people.yaml`, kể cả `user-sample-no-role`, `user-b-no-role`), chỉ thêm vào khi `MODE=test` (Vitest) hoặc `VITE_CAI_TEST_PERSONAS=1` (E2E); nhóm theo org; `identities.test.ts` đối chiếu hai danh sách với hai people file. Chép tay vì màn đăng nhập cần danh sách trước khi có danh tính để gọi API. Bỏ nút Google giả | — |
+| Đăng nhập / persona | `api/identities.ts` chép tay người mẫu của `configs/environments/local/people-new-org.yaml` (danh sách sản phẩm, chỉ org-new); `api/testPersonas.ts` chép tay người của Template fixture test (`backend/tests/fixtures/people/people.yaml`, kể cả `user-sample-no-role`, `user-b-no-role`), chỉ thêm vào khi `MODE=test` (Vitest) hoặc `VITE_CAI_TEST_PERSONAS=1` (E2E); nhóm theo org; `identities.test.ts` đối chiếu hai danh sách với hai people file. Chép tay vì màn đăng nhập cần danh sách trước khi có danh tính để gọi API. Bỏ nút Google giả | — |
 | Danh bạ dùng chung | `api/useDirectory.ts`: member (tên/avatar mọi `*_ref`) và agent đích; `GET /agents` bị 403 (production) thì lấy agent từ `GET /members?kind=agent` | `GET /members`, `GET /agents` |
 | Không gian làm việc `/` | Việc mở của tôi (được giao + tôi yêu cầu), phê duyệt đang chờ (notification `approval.requested` đọc lại `GET /approvals/{id}`, chỉ giữ `pending` chưa hết hạn), hội thoại gần đây | `/tasks`, `/notifications`, `/approvals/{id}`, `/conversations` |
 | Nhiệm vụ `/tasks` | Lọc *giao cho tôi / tôi yêu cầu / tất cả được xem* (phía FE, API chưa có tham số lọc), loại người nhận, trạng thái; cột Loại theo `assignee_kind`. Inspector: human task "Gửi kết quả" (assignee), "Hủy" (requester), kết quả đã ghi | `/tasks/{id}`, `/tasks/{id}/detail`, `/tasks/{id}/result`, `/tasks/{id}/cancel` |
@@ -684,6 +686,26 @@ Trang "Kết nối" (`/connections`, `ConnectionsView.tsx`): chỉ hiện khi `G
 - **Kiểm.** Khoản cam kết = `monthly_max`, không có thì `lifetime_budget`, không có thì `daily_budget` × 30,4 (khối `spend`, Spec 132 §4); vượt hoặc khác tiền tệ → `spend_cap_exceeded`. Bản xem trước thêm `spend.cai_monthly_cap` và `blocked`; lúc ghi, org có trần thì kit dựng lại bản xem trước rồi chặn, trong sổ chống trùng (replay giữ kết quả cũ, từ chối giải phóng slot). Mỗi thay đổi kiểm riêng, không cộng dồn tài khoản.
 - **Effect.** Gateway giữ mã `spend_cap_exceeded` (thất bại chắc chắn, không `unconfirmed`, lời server trong `limitations`); thẻ duyệt hiện trần, câu "vượt trần" và lý do thất bại bằng chữ.
 - **Test.** `test_connector_spend_caps.py` (Google Ads, Meta, TikTok giả), `test_mcp_write_tools.py`, `test_connectors_google_marketing.py` (PostgreSQL + HTTP); web `ConnectionsView.test.tsx`, `ConnectedAccounts.test.tsx`, `ApprovalPanel.test.tsx`; E2E `connections-google-marketing.spec.ts`.
+
+### Chế độ tài khoản Của từng người / Dùng chung (Spec 175)
+
+- Danh mục: `user_oauth` = có chế độ Của từng người, `org_oauth` = có Dùng chung; mục có cả hai bắt buộc
+  `default_account_mode`. `listed: false` ẩn mục (không liệt kê, không xem trước/bật/đổi chế độ, binding mới bị validator
+  từ chối `connector_not_listed`); `google-personal` giữ ẩn cho Template version cũ. `google-workspace` có hai chế độ, mặc
+  định Của từng người.
+- Bảng `org_connector_modes` (migration `0101`, RLS): một dòng mỗi (org gốc, connector), có `version`. Org gốc có trước
+  migration được ghi `shared`; không có dòng → mặc định của danh mục. Space dùng chế độ của org gốc.
+- Gateway đọc chế độ mỗi lời gọi: binding `account: user` cũ luôn Của từng người; còn lại theo `org_connector_modes`. Của
+  từng người: subject = initiator, kiểm đồng ý (Spec 164), không fallback tài khoản org. Header `X-Cai-Account-Mode`
+  (`personal` \| `shared`) gửi cho mọi lời gọi tới mục có tài khoản; audit `tool_call` và `proposals` ghi `account_mode`.
+  Effect thực thi ở chế độ khác lúc đề xuất → `account_mode_changed`, không gọi server.
+- API: `PUT /connectors/{id}/account-mode` (`connector.manage`, org gốc, `expected_version`, Idempotency-Key; 409 lệch
+  version, 422 `account_mode_unsupported`, 403 `account_mode_root_only` từ space); audit `connector.account_mode_changed`.
+  Listing thêm `account_modes`, `account_mode`, `account_mode_version`, `account_mode_editable`. Bật ở chế độ Của từng người
+  không cần tài khoản org; `/connectors/my` liệt kê mục ở chế độ Của từng người (Dùng chung chỉ khi người gọi còn tài khoản
+  cá nhân cũ, để ngắt).
+- Server Google: tool tên thường đọc header; `personal_*` là bí danh ở chế độ `personal`. Kết nối cá nhân dùng hồ sơ scope
+  `full` (`drive.readonly`) trừ khi `CAI_GOOGLE_DRIVE_SCOPE=picked`.
 
 ## 19. Độ bền harness (Spec 017)
 
@@ -1082,6 +1104,8 @@ Giá trị sai → route trả 503 `dependency_unavailable` (API) / worker dừn
 - Không quét virus, không PDF/DOCX, không xem trước file ngoài ảnh, không object storage (ngoài phạm vi Spec 026).
 
 ## 27. DB mock đội xe và connector fleet-db (Spec 028, Spec 035)
+
+Đã xóa ở Spec 178 (giữ làm lịch sử).
 
 [Spec 028](../specs/028-fleet-mock-db-connector-and-sandbox-template.md); bộ sinh v3 của team AI:
 [Spec 035](../specs/035-fleet-db-generator-v3.md). Template `green_sm_fleet` kéo dữ liệu **động** mock từ PostgreSQL qua
@@ -3044,6 +3068,9 @@ Vận hành Google Cloud: [google-workspace-setup.md §11](../guides/google-work
 
 ### Kết nối Calendar cùng tài khoản, ngay khi đăng nhập (sửa 06/10/2026)
 
+Phần mời kết nối ngay sau đăng nhập (`chain_link_after_signin`, `calendar-return`, `CalendarChainNotice`) đã gỡ ở
+[Spec 174](../specs/174-google-sign-in-only-signs-in.md); luật cùng tài khoản (`expected_email`) giữ nguyên.
+
 Bug Project Lead phát hiện: đăng nhập tài khoản A, kết nối Calendar bằng tài khoản B → họp tạo trên lịch của B. Sửa theo
 phương án A (Spec 057 "Sửa đổi 06/10/2026"):
 
@@ -3094,7 +3121,7 @@ phương án A (Spec 057 "Sửa đổi 06/10/2026"):
   "directory:<mục user_oauth>"}`, không connector. Grant `source.read` trên `calendar_find_free_slots` (DERIVATION_VERSION 13).
 - Mỗi lời gọi: `source.read` qua scope của run → người được mời phải là user active của org có email Google (`not_invitable`
   kèm lý do) → subject = requester + người đã bật chia sẻ và đã kết nối (`/admin/oauth/subjects`) → `/admin/calendar/
-  freebusy` → tối đa 5 khung trống chung, lưới 30 phút, trong giờ làm việc (`CAI_MEETING_*`, mặc định Asia/Ho_Chi_Minh
+  freebusy` → tối đa 5 khung trống chung, lưới 30 phút, trong giờ làm việc (Cài đặt › Tổ chức, Spec 177; mặc định Asia/Ho_Chi_Minh
   09:30–17:30, thứ Hai–Sáu), không trước bây giờ. Kết quả JSON (`limitations[0]`): `now`, `slots`, `attendees`
   (`availability_known`), `not_invitable`, `notes`; không có khối bận của ai. Audit `calendar.freebusy_checked`
   (`subjects_<n>`).
@@ -3477,7 +3504,7 @@ Code:
 - Danh sách việc ở sidebar vẫn liệt kê từng việc của chuỗi (mở việc nào cũng hiện cả chuỗi); "hỏi tiếp" trong luồng của
   chuỗi gắn với đoạn mới nhất và history của lượt hỏi tiếp chỉ có đoạn đó (`_follow_up_history` không đổi).
 - Giờ trong `handed_tasks` và mốc file hội thoại theo múi giờ của org (`runtime_config.org_timezone`, env
-  `CAI_MEETING_TIMEZONE`, mặc định Asia/Ho_Chi_Minh — issue #186).
+  múi giờ của tổ chức ở Cài đặt › Tổ chức, mặc định Asia/Ho_Chi_Minh — issue #186, Spec 177).
 
 ## 59. Gộp trang Agent vào trang Thành viên (13/10/2026)
 

@@ -187,6 +187,8 @@ const CODE_MESSAGES = new Set([
   'root_org_only',
   // Spec 131 §5: trang chọn file của connector.
   'connector_picker_not_configured', 'connector_account_not_connected',
+  // Spec 175 §5: chế độ tài khoản của connector.
+  'account_mode_unsupported', 'account_mode_root_only',
 ]);
 /** Spec 112 §7: lỗi 429 nói rõ bao lâu nữa thử lại được (theo `Retry-After`). */
 const WAIT_MESSAGES = new Set(['rate_limited', 'org_request_limit_reached']);
@@ -1007,17 +1009,16 @@ export type ConnectorPickerLinkView = Schemas['ConnectorPickerLinkView'];
  * `expires_in` giây. Chọn xong server đưa trình duyệt về trang Kết nối `?connector=…&picker=picked&count=…`. */
 export const startConnectorPicker = (scope: 'org' | 'my', id: string, accountId: string, options: CallOptions) =>
   request<ConnectorPickerLinkView>(`${accountPath(scope, id, accountId)}/picker-link`, { ...options, method: 'POST' });
+export type AccountMode = NonNullable<ConnectorView['account_mode']>;
+export type ConnectorAccountModeView = Schemas['ConnectorAccountModeView'];
+/** Spec 175 §5: chế độ tài khoản (Của từng người / Dùng chung) của connector có cả hai loại tài khoản, đặt ở org gốc;
+ * `expected_version` = `account_mode_version` đang thấy (0 = chưa chọn), lệch → 409. */
+export const setConnectorAccountMode = (id: string, body: Schemas['SetAccountModeCommand'], options: CallOptions) =>
+  request<ConnectorAccountModeView>(`/connectors/${encodeURIComponent(id)}/account-mode`, { ...options, method: 'PUT', body });
 export const enableConnector = (id: string, body: Schemas['EnableConnectorCommand'], options: CallOptions) =>
   request<ConnectorReceipt>(`/connectors/${encodeURIComponent(id)}/enable`, { ...options, method: 'POST', body });
 export const disableConnector = (id: string, body: Schemas['DisableConnectorCommand'], options: CallOptions) =>
   request<ConnectorReceipt>(`/connectors/${encodeURIComponent(id)}/disable`, { ...options, method: 'POST', body });
-// Spec 032 §1: trạng thái nạp corpus (Drive qua kết nối của org) và làm mới; cần connector.manage như trang Kết nối.
-export type CorpusListView = Schemas['CorpusListView'];
-export type CorpusView = Schemas['CorpusView'];
-export type CorpusRefreshReceipt = Schemas['CorpusRefreshReceipt'];
-export const listCorpora = (options: CallOptions) => request<CorpusListView>('/corpora', options);
-export const refreshCorpus = (id: string, options: CallOptions) =>
-  request<CorpusRefreshReceipt>(`/corpora/${encodeURIComponent(id)}/refresh`, { ...options, method: 'POST' });
 
 // --- Thiết lập model của org (Spec 033): cần agent.configure trên mọi agent; 403 = ẩn mục "Cài đặt" ---
 export type ModelSettingsView = Schemas['ModelSettingsView'];
@@ -1030,6 +1031,15 @@ export const listModelSettingsRevisions = (options: CallOptions) =>
   request<Schemas['ModelSettingsRevisionPage']>('/settings/model/revisions', options);
 export const updateModelSettings = (body: UpdateModelSettingsCommand, options: CallOptions) =>
   request<ModelSettingsView>('/settings/model', { ...options, method: 'PUT', body });
+
+// --- Thiết lập của tổ chức (Spec 177 §3): múi giờ, giờ làm việc, hạn duyệt; admin ở org gốc, 403 = ẩn mục "Tổ chức" ---
+export type OrgSettingsView = Schemas['OrgSettingsView'];
+export type UpdateOrgSettingsCommand = Schemas['UpdateOrgSettingsCommand'];
+export type OrgSettingField = Schemas['OrgSettingsView']['using_defaults'][number];
+export const getOrgSettings = (options: CallOptions) => request<OrgSettingsView>('/settings/organization', options);
+/** Trường không gửi = giữ, `null` = về mặc định; lệch `expected_version` → 409. */
+export const updateOrgSettings = (body: UpdateOrgSettingsCommand, options: CallOptions) =>
+  request<OrgSettingsView>('/settings/organization', { ...options, method: 'PUT', body });
 
 // --- Khóa API riêng của org (BYOK, Spec 121): connector.manage ở org gốc; 403 = ẩn mục "Nhà cung cấp model" ---
 export type ProviderKeysView = Schemas['ProviderKeysView'];
@@ -1417,13 +1427,11 @@ export const addLibraryTemplate = (entryId: string, body: LibraryAddCommand, opt
 
 export type SpacesView = Schemas['SpacesView'];
 export type SpaceView = Schemas['SpaceView'];
-export type SpaceCorpusView = Schemas['SpaceCorpusView'];
 export type SpaceTemplateOption = Schemas['SpaceTemplateOption'];
 export type SpaceMemberInput = Schemas['SpaceMemberInput'];
 export type OpenSpaceCommand = Schemas['OpenSpaceCommand'];
 export type UpdateSpaceCommand = Schemas['UpdateSpaceCommand'];
 export type SpaceReceipt = Schemas['SpaceReceipt'];
-export type SpaceCorporaReceipt = Schemas['SpaceCorporaReceipt'];
 
 /** Space của org gốc (cấu hình + số đếm, không có nội dung) và lựa chọn cho form mở space. */
 export const getSpaces = (options: CallOptions) => request<SpacesView>('/admin/spaces', options);
@@ -1437,9 +1445,6 @@ export const putSpaceMembers = (orgId: string, members: SpaceMemberInput[], expe
   request<SpaceReceipt>(`/admin/spaces/${encodeURIComponent(orgId)}/members`, {
     ...options, method: 'PUT', body: { members, expected_template_version: expectedTemplateVersion },
   });
-/** Làm mới corpus Drive của space bằng kết nối của org gốc; chỉ trả tóm tắt từng corpus (Spec 087 §6, §8). */
-export const refreshSpaceCorpora = (orgId: string, options: CallOptions) =>
-  request<SpaceCorporaReceipt>(`/admin/spaces/${encodeURIComponent(orgId)}/corpora/refresh`, { ...options, method: 'POST' });
 
 // --- Yêu cầu sửa Template (Spec 058): người không có quyền ghi gửi yêu cầu; admin duyệt qua route decision chung ---
 

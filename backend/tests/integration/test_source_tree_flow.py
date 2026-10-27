@@ -31,6 +31,9 @@ from test_effect_routing import REPO, api, worker_for  # noqa: F401  (fixture `a
 from test_template_platform import PEOPLE
 from tests.template_fixtures import FIXTURE_TEMPLATES
 
+# Spec 176: dùng corpus làm nguồn; chạy trên đường kho tri thức legacy.
+pytestmark = pytest.mark.usefixtures("legacy_knowledge")
+
 ORG = "org-sample-sandbox"
 OWNER = "user-sandbox-owner"
 LEAD, ANALYST = "data-lead", "ticket-analyst"

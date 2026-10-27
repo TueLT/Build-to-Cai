@@ -6,6 +6,7 @@ Dữ liệu tổng hợp; model giả (không gọi model/network thật).
 import threading
 import uuid
 
+import pytest
 from sqlalchemy import insert, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
@@ -19,6 +20,9 @@ from persistence.source_handles import PgSourceHandleStore, conversation_handles
 from test_agent_threads import ROOT_TEXT, ThreadFlowModel, _conversation_of, _start, _worker
 from test_template_platform import MANAGER, ORCH, ORG, sample, seed  # noqa: F401
 from persistence.tenancy import in_current_scope
+
+# Spec 176: dùng corpus làm nguồn; chạy trên đường kho tri thức legacy.
+pytestmark = pytest.mark.usefixtures("legacy_knowledge")
 
 STORE_ORG = "org-source-handles"
 

@@ -526,7 +526,7 @@ def test_denied_tool_result_is_not_exported():
 
 def test_masker_hides_secret_keys_env_secret_values_and_images():
     masker = Masker(secret_values_from_env({"OPENAI_API_KEY": "sk-fixture-value-123456", "CAI_ENV": "test",
-                                            "CAI_FLEET_DB_MCP_SHARED_TOKEN": "shared-fixture-token",
+                                            "CAI_GOOGLE_MCP_SHARED_TOKEN": "shared-fixture-token",
                                             "CAI_MODEL_MAX_OUTPUT_TOKENS": "16000000"}))
     masked = masker({
         "headers": {"Authorization": "Bearer abcdefghijklmnop", "Content-Type": "application/json"},
@@ -685,27 +685,6 @@ def test_full_queue_drops_spans_without_blocking():
     root = world.start(world.process(tracer))
     assert world.runs.get(root.run_id).status == "succeeded"
     assert tracer.dropped > 0 and tracer.export_pending() == 2
-
-
-# --- 7. fleet-db: nhật ký gọi tool tắt khi tracing bật ---
-
-
-def test_fleet_db_call_log_turns_off_when_tracing_is_on(monkeypatch, tmp_path):
-    from tests.fleet_support import load_fleet_db_server
-
-    server = load_fleet_db_server()
-    monkeypatch.delenv("CAI_TRACING_ENABLED", raising=False)
-    monkeypatch.setenv("CAI_FLEET_DB_CALL_LOG", str(tmp_path / "calls.jsonl"))
-    assert server.call_log_from_env().path == tmp_path / "calls.jsonl"
-    monkeypatch.delenv("CAI_FLEET_DB_CALL_LOG")
-    assert server.call_log_from_env().path == server.DEFAULT_CALL_LOG
-    monkeypatch.setenv("CAI_TRACING_ENABLED", "true")
-    assert server.call_log_from_env().path is None
-    monkeypatch.setenv("CAI_FLEET_DB_CALL_LOG", str(tmp_path / "calls.jsonl"))
-    assert server.call_log_from_env().path is None
-    monkeypatch.setenv("CAI_TRACING_ENABLED", "false")
-    monkeypatch.setenv("CAI_FLEET_DB_CALL_LOG", "off")
-    assert server.call_log_from_env().path is None
 
 
 def test_split_builtin_tools_name_their_span_by_the_tool_the_model_called():

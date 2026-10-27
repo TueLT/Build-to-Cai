@@ -184,7 +184,6 @@ class NeverClassifier:
 @pytest.fixture
 def flow(api, engine, database_url, monkeypatch):  # noqa: F811
     client, headers = api
-    monkeypatch.setenv("CAI_APPROVAL_TTL_HOURS", "24")
     seed_with_tickets(engine)
     TicketModel.results = []
     classifier = NeverClassifier()
@@ -643,6 +642,7 @@ def test_onboarding_a_team_is_one_card_and_one_version(flow, engine):
     assert note == "Onboard tổ kho"
 
 
+@pytest.mark.usefixtures("legacy_knowledge")  # Spec 176: cảnh báo corpus chỉ còn ở kho tri thức legacy
 def test_card_warns_when_a_role_can_run_an_agent_but_not_read_its_corpus(flow, engine):
     """Spec 095 AC1, AC5: PA cho area-director chạy policy-reader (corpus stock-policy, area-director không là reader) →
     thẻ duyệt có đúng một cảnh báo; duyệt vẫn áp như cũ và kết quả trả model một câu nêu khoảng hở."""
@@ -670,6 +670,7 @@ def test_card_warns_when_a_role_can_run_an_agent_but_not_read_its_corpus(flow, e
     assert "corpus stock-policy" in applied.limitations[1] and "readers" in applied.limitations[1]
 
 
+@pytest.mark.usefixtures("legacy_knowledge")
 def test_access_warnings_report_only_new_gaps_and_none_when_readers_are_granted_too(flow, engine):
     """Spec 095 AC2, AC3: cấp luôn `readers` trong cùng đề xuất → không cảnh báo; khoảng hở đã có ở version hiện hành
     không báo lại (sửa khác không cảnh báo, khoảng hở mới chỉ báo cái mới); đề xuất không cảnh báo thì preview không có
@@ -695,6 +696,15 @@ def test_access_warnings_report_only_new_gaps_and_none_when_readers_are_granted_
     plan = plan_update(engine, ORG, _fields(fewer), ADMIN)
     assert [(item["role_id"], item["agent_id"], item["corpus_id"]) for item in plan.preview()["access_warnings"]] == [
         ("ops-manager", READER, "stock-policy")]
+
+
+def test_no_corpus_access_warning_once_knowledge_is_unwired(flow, engine):
+    """Spec 176: kho tri thức đã tháo; cho role chạy agent có `corpora` (version cũ) không còn cảnh báo `readers`."""
+    from task_services.template_update import plan_update
+
+    client, *_ = flow
+    grant = _grant(_file(client.app.state.services, "roles.yaml"), "area-director", READER)
+    assert "access_warnings" not in plan_update(engine, ORG, _fields(grant), ADMIN).preview()
 
 
 def test_failed_apply_writes_nothing(flow, engine):

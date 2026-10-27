@@ -284,3 +284,29 @@ def test_picker_keys_and_default_profile_from_env(monkeypatch):
         picker.keys_from_env()
     monkeypatch.setenv(picker.APP_ID_ENV, "123456789012")
     assert picker.keys_from_env() == picker.PickerKeys("AIza" + "z" * 35, "123456789012")
+
+
+def test_personal_connections_read_the_whole_drive_while_the_org_sees_picked_files(monkeypatch, tmp_path):
+    """Spec 175 §7: kết nối của tổ chức ở hồ sơ `picked`, kết nối cá nhân xin `full` (drive.readonly) nên thấy mọi file
+    của người đó mà không cần chọn; tool tên thường theo header chế độ (`X-Cai-Account-Mode`)."""
+    monkeypatch.delenv(google_accounts.SCOPE_PROFILE_ENV, raising=False)
+    assert google_accounts.personal_scope_profile() == "full"
+    assert google_accounts.personal_scope_profile("picked") == "picked"  # người vận hành ép `picked` cho mọi kết nối
+    running = server.start_in_thread(server.FakeWorkspace(profile="picked", personal_profile="full"),
+                                     return_url=RETURN_URL)
+    use_directory(monkeypatch, tmp_path, {"google-workspace": running.url})
+    try:
+        link_fake_account(running, ORG)
+        link_fake_account(running, ORG, subject="user-a", hint="google-personal")
+        org_scopes = httpx2.get(f"{running.origin}/admin/accounts", headers=auth(running)).json()["accounts"][0]["scopes"]
+        mine = httpx2.get(f"{running.origin}/admin/accounts", params={"subject": "user-a"},
+                          headers=auth(running)).json()["accounts"][0]["scopes"]
+        assert google_accounts.DRIVE_READONLY in mine and google_accounts.DRIVE_READONLY not in org_scopes
+        assert call("drive_search", {"query": "quy", "max_results": 10})[1]["files"] == []
+        params = McpParams(server_ref="directory:google-workspace", remote_tool="drive_read", risk_tier="RX",
+                           auth_ref=f"env:{GOOGLE_TOKEN_ENV}")
+        target = resolve_server(params, environment="test", org_id=ORG, subject_id="user-a", account_mode="personal")
+        result = call_tool(target, SETTINGS, "drive_read", {"file_id": DOC})
+        assert not result.is_error
+    finally:
+        running.stop()

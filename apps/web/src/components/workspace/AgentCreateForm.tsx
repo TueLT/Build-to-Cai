@@ -15,7 +15,7 @@ import { ChipField, fieldClass, ModelSelect, sectionClass, sectionHeadingClass, 
 import { dateOptions } from '../../lib/locale';
 
 
-type ListField = 'tools' | 'corpora' | 'skills' | 'delegates' | 'effects';
+type ListField = 'tools' | 'skills' | 'delegates' | 'effects';
 
 function emptyDraft(options: AgentCreationOptions): CreateAgentCommand {
   return {
@@ -170,8 +170,6 @@ export function AgentCreateForm({ devUser, options, onCreated, onCancel, draftKe
             options={options.tool_options.map(tool => toolChipOption(tool))} />
           {chips('skills', t('agents.skills'), t('agents.pickSkills'), options.skill_options.map(skill => ({
             id: skill.skill_id, name: skill.name, description: skill.description })))}
-          {chips('corpora', t('agents.corpora'), t('agents.pickCorpora'), options.corpus_options.map(corpus => ({
-            id: corpus.corpus_id, name: corpus.corpus_id, description: corpus.description })))}
           {chips('effects', t('agents.effects'), t('agents.pickEffects'), options.effect_options.map(effect => ({
             id: effect.effect_type, name: effect.effect_type, description: effect.description })))}
         </div>

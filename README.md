@@ -1,6 +1,6 @@
 # cAI — Nền tảng cộng tác đa agent
 
-> Giai đoạn platform (ADR 009): core chạy theo Template dữ liệu, có PostgreSQL, gọi model thật, policy/RBAC sinh từ Template; `templates/` chỉ chứa Template thật `green_sm_fleet`, các Template mẫu `_sample*` là fixture test (`backend/tests/fixtures/templates/`). Chưa có vertical nghiệp vụ (GSM v1), SSO hay CD. Các lựa chọn đã xác nhận được phân biệt với đề xuất trong từng tài liệu.
+> Giai đoạn platform (ADR 009): core chạy theo Template dữ liệu, có PostgreSQL, gọi model thật, policy/RBAC sinh từ Template; `templates/` chỉ chứa Template khởi đầu `starter` (Template GSM đã xóa, Spec 178), các Template mẫu `_sample*` là fixture test (`backend/tests/fixtures/templates/`). Chưa có vertical nghiệp vụ (GSM v1), SSO hay CD. Các lựa chọn đã xác nhận được phân biệt với đề xuất trong từng tài liệu.
 
 cAI giúp các nhóm trong doanh nghiệp giao việc cho AI agent, phối hợp giữa coordinator và specialist, sử dụng dữ liệu được phép truy cập, yêu cầu con người phê duyệt và theo dõi kết quả cùng nguồn dẫn chứng. Người dùng có thể trò chuyện với một agent hoặc giao một công việc cho nhóm agent.
 
@@ -86,7 +86,7 @@ Cần Docker Desktop đang chạy.
 copy .env.example .env         # rồi điền OPENAI_API_KEY
 npm run db:up                  # PostgreSQL + pgvector, cổng 5433
 npm run db:migrate             # tới head (0016)
-# Template green_sm_fleet → org-green-sm: npm run dev:all tự seed (mục 5)
+# Org trống org-new từ Template khởi đầu: npm run dev:all tự tạo (mục 5)
 npm run test:db                # test integration trên DB thật
 ```
 
@@ -94,7 +94,7 @@ Chi tiết, ví dụ gọi API và ingest corpus: [hướng dẫn local](docs/de
 
 ### 5. Chạy ứng dụng
 
-Chạy `npm run dev:all` (fixture MCP server, API, worker và web trong một lệnh; Ctrl+C dừng tất cả), hoặc mở từng terminal: `npm run mcp:fixture`, `npm run dev:api`, `npm run dev:worker`, `npm run dev:web`. UI tại http://127.0.0.1:5173, API docs tại http://127.0.0.1:8000/docs. Đăng nhập demo chọn người mẫu của people file local (ví dụ `user-sample-manager`, `user-b-desk-head`).
+Chạy `npm run dev:all` (fixture MCP server, API, worker và web trong một lệnh; Ctrl+C dừng tất cả), hoặc mở từng terminal: `npm run mcp:fixture`, `npm run dev:api`, `npm run dev:worker`, `npm run dev:web`. UI tại http://127.0.0.1:5173, API docs tại http://127.0.0.1:8000/docs. Đăng nhập demo chọn người mẫu của people file local (ví dụ `user-new-admin`, admin của org trống `org-new`).
 
 ### 6. Quy tắc khi code hằng ngày
 

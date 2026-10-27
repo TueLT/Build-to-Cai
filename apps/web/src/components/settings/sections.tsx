@@ -1,5 +1,5 @@
 import { lazy, type ReactNode } from 'react';
-import { Bell, ChartColumn, Cpu, Database, Globe, KeyRound, ListChecks, MessageSquare, Monitor, MonitorSmartphone, Plug, SlidersHorizontal, UserRound, type IconNode } from 'lucide';
+import { Bell, Building2, ChartColumn, Cpu, Database, Globe, KeyRound, ListChecks, MessageSquare, Monitor, MonitorSmartphone, Plug, SlidersHorizontal, UserRound, type IconNode } from 'lucide';
 import { useAccessFlag } from '../../api/useAccess';
 import { useAccount } from './accountContext';
 
@@ -21,6 +21,7 @@ const ProviderKeySettings = lazy(() => import('./ProviderKeySettings').then((m) 
 const UsageSettings = lazy(() => import('./UsageSettings').then((m) => ({ default: m.UsageSettings })));
 const DataSettings = lazy(() => import('./DataSettings').then((m) => ({ default: m.DataSettings })));
 const ApprovalRulesSettings = lazy(() => import('./ApprovalRulesSettings').then((m) => ({ default: m.ApprovalRulesSettings })));
+const OrgSettings = lazy(() => import('./OrgSettings').then((m) => ({ default: m.OrgSettings })));
 
 export type SettingsGroup = 'personal' | 'org';
 
@@ -48,6 +49,7 @@ function useProviderKeysAccess(devUser: string) { return useAccessFlag(devUser, 
 function useUsageAccess(devUser: string) { return useAccessFlag(devUser, 'admin'); }
 function useDataSettingsAccess(devUser: string) { return useAccessFlag(devUser, 'data_export'); }
 function useComputerPolicyAccess(devUser: string) { return useAccessFlag(devUser, 'computer_policy'); }
+function useOrgSettingsAccess(devUser: string) { return useAccessFlag(devUser, 'org_settings'); }
 
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   { id: 'profile', path: 'profile', group: 'personal', icon: UserRound, render: () => <ProfileSettings /> },
@@ -66,6 +68,9 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   // Spec 112 §4: phiên đăng nhập chỉ có với đăng nhập Google (người mẫu không có dòng phiên).
   { id: 'sessions', path: 'sessions', group: 'personal', icon: MonitorSmartphone, render: () => <SessionsSettings />,
     useVisible: useGoogleSession },
+  // Spec 177 §3: múi giờ, giờ làm việc, hạn duyệt của tổ chức, chỉ admin ở org gốc (GET /settings/organization trả 200).
+  { id: 'organization', path: 'organization', group: 'org', icon: Building2,
+    render: ({ devUser }) => <OrgSettings devUser={devUser} />, useVisible: useOrgSettingsAccess },
   // Spec 033: thiết lập model của org, chỉ khi GET /settings/model trả 200 (`agent.configure` trên mọi agent).
   { id: 'model', path: 'model', group: 'org', icon: Cpu, render: ({ devUser }) => <ModelSettingsPanel devUser={devUser} />,
     useVisible: useModelSettingsAccess },

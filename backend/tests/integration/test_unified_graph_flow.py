@@ -9,6 +9,7 @@ dữ liệu tổng hợp của Template; không gọi model/network thật.
 from dataclasses import replace
 from datetime import timedelta
 
+import pytest
 from sqlalchemy import select
 
 from harness.coordination import runner
@@ -21,6 +22,9 @@ from tests.template_fixtures import load_template_dir
 from test_effect_routing import start_chat
 from test_template_platform import ANALYST, CONFIG, MANAGER, ORCH, ORG, READER, REPO, sample, seed  # noqa: F401
 from tests.template_fixtures import FIXTURE_TEMPLATES
+
+# Spec 176: dùng corpus làm nguồn; chạy trên đường kho tri thức legacy.
+pytestmark = pytest.mark.usefixtures("legacy_knowledge")
 
 
 def analyst_delegates_template():
@@ -143,7 +147,6 @@ def test_tree_budget_setting_is_validated(monkeypatch):
     monkeypatch.delenv("CAI_RUN_MAX_MODEL_STEPS", raising=False)
     assert runner.run_budgets_from_env() == (16, 48)
     monkeypatch.setenv("CAI_RUN_TREE_MAX_MODEL_STEPS", "10")
-    import pytest
     with pytest.raises(ConfigurationError):
         runner.run_budgets_from_env()  # nhỏ hơn budget một run
     for bad in ("0", "-1", "abc"):

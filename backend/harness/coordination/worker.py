@@ -26,7 +26,7 @@ tới điểm ổn định (run gốc chờ human/children hoặc kết thúc) t
   Run bị đóng mà không resume
   (dead letter, proposal hết hạn, graph ngừng dùng, thiếu cấu hình) có effect tool còn `executing` →
   effect `unconfirmed`, không gọi lại.
-- Proposal hết hạn (`CAI_APPROVAL_TTL_HOURS`): run chờ duyệt không chờ mãi — `expire_approvals` đóng cả
+- Proposal hết hạn (hạn duyệt ở Cài đặt › Tổ chức, Spec 177): run chờ duyệt không chờ mãi — `expire_approvals` đóng cả
   cây run (`approval_expired`, effect/bước không được áp dụng), giải phóng slot request/conversation và
   báo requester bằng notification `request.failed`. Decision trên proposal hết hạn vẫn 409 ở API.
 - Backoff (Phase H): lượt thử kế tiếp của request (xếp lại hoặc resume lỗi) không bắt đầu trước

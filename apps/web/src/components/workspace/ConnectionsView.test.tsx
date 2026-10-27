@@ -306,7 +306,7 @@ describe('ConnectionsView — tài khoản của org (Spec 018)', () => {
   it('Spec 092: Ngắt kết nối chỉ ngắt tài khoản, liệt kê nơi đang dùng; thông báo không nói version mới', async () => {
     const google = { ...googleWith({ status: 'connected', email: EMAIL }, true),
       tools: [{ tool_id: 'drive_search', remote_tool: 'drive_search', bound_agents: ['kb-researcher'] }],
-      used_elsewhere: [{ template_id: 'green_sm_fleet', name: 'Ban Quản lý đội xe', version: 5,
+      used_elsewhere: [{ template_id: 'ops_team', name: 'Ban Quản lý đội xe', version: 5,
         agents: [{ agent_id: 'a01', name: 'Điều phối đội xe' }], spaces: ['Ban Quản lý đội xe'] }] };
     const stub = stubFetch((url, init) => {
       if (url.endsWith('/api/v1/connectors')) return jsonResponse(listingWith(google));
@@ -350,7 +350,7 @@ describe('ConnectionsView — tài khoản của org (Spec 018)', () => {
 });
 
 /** Spec 092: org gốc chạy Template quản trị; định nghĩa của space (GSM) dùng Google — tổng hợp, không phải dữ liệu thật. */
-const USED_ELSEWHERE = [{ template_id: 'green_sm_fleet', name: 'Ban Quản lý đội xe', version: 5,
+const USED_ELSEWHERE = [{ template_id: 'ops_team', name: 'Ban Quản lý đội xe', version: 5,
   agents: [{ agent_id: 'a01', name: 'Điều phối đội xe' }, { agent_id: 'a02', name: 'Theo dõi bảo dưỡng' }],
   spaces: ['Ban Quản lý đội xe'] }];
 const usedElsewhere = (account: Record<string, unknown>) => ({ ...googleWith(account), used_elsewhere: USED_ELSEWHERE });
@@ -517,60 +517,13 @@ describe('ConnectionsView — tool ghi của Google (Spec 023)', () => {
       tools: ['drive_search', 'sheets_append_rows'] });
   });
 
-  it('Corpus (Spec 032): trạng thái nạp, lỗi gần nhất kèm gợi ý, Làm mới gọi API rồi tải lại', async () => {
-    let refreshed = false;
-    const corpus = (status: string) => ({ corpus_id: 'gsm-chung', description: 'Tài liệu dùng chung (tổng hợp)',
-      strategy: 'full_context', connector: 'workspace_drive', refreshable: true, status,
-      snapshot_id: status === 'ready' ? 'cs_1' : null, documents: status === 'ready' ? 3 : null,
-      skipped: status === 'ready' ? [{ file_id: 'f-pdf', name: 'Báo cáo.pdf', mime_type: 'application/pdf',
-        reason: 'unsupported_file_type' }] : [],
-      refreshed_at: status === 'ready' ? T0 : null,
-      last_error: status === 'pending' ? { code: 'google_not_connected', message: 'x', hint: 'Kết nối Google trước.', at: T0 } : null });
-    const stub = stubFetch((url, init) => {
-      if (url.endsWith('/api/v1/corpora')) {
-        return jsonResponse({ template_version: 4, corpora: [corpus(refreshed ? 'ready' : 'pending'),
-          { corpus_id: 'glossary', description: 'Thuật ngữ', strategy: 'full_context', connector: 'fixture_file',
-            refreshable: false, status: 'static', snapshot_id: null, documents: null, skipped: [], refreshed_at: null,
-            last_error: null }] });
-      }
-      if (url.includes('/corpora/gsm-chung/refresh') && init?.method === 'POST') {
-        refreshed = true;
-        return jsonResponse({ corpus_id: 'gsm-chung', ok: true, snapshot_id: 'cs_1', created: true, documents: 3,
-          error_code: null, message: null, hint: null });
-      }
-      return handler(url, init);
-    });
+  it('Spec 176: không còn phần Kho tài liệu, trang Kết nối không gọi /corpora', async () => {
+    const stub = stubFetch(handler);
     renderWithToaster(<ConnectionsView devUser={ADMIN} />);
-    const item = await screen.findByTestId('corpus-gsm-chung');
-    expect(item).toHaveTextContent('Chưa nạp');
-    expect(item).toHaveTextContent('google_not_connected');
-    expect(item).toHaveTextContent('Kết nối Google trước.');
-    const fixed = screen.getByTestId('corpus-glossary');
-    expect(fixed).toHaveTextContent('Cố định trong Template');
-    expect(within(fixed).queryByRole('button')).not.toBeInTheDocument();
-    fireEvent.click(within(item).getByRole('button', { name: 'Làm mới corpus gsm-chung' }));
-    expect(await screen.findByText('Đã làm mới gsm-chung: 3 tài liệu.')).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByTestId('corpus-gsm-chung')).toHaveTextContent('Đã nạp'));
-    expect(screen.getByTestId('corpus-gsm-chung')).toHaveTextContent('Bỏ qua: Báo cáo.pdf');
-    expect(stub.callsTo('/corpora/gsm-chung/refresh')).toHaveLength(1);
-  });
-
-  it('Corpus: nhiều corpus cùng mã lỗi → một thông báo chung phía trên, thẻ không lặp lỗi và gợi ý', async () => {
-    const pending = (id: string) => ({ corpus_id: id, description: `Thư mục ${id}`, strategy: 'indexed',
-      connector: 'workspace_drive', refreshable: true, status: 'pending', snapshot_id: null, documents: null, skipped: [],
-      refreshed_at: null, last_error: { code: 'google_not_connected', message: 'x', hint: 'Kết nối Google trước.', at: T0 } });
-    stubFetch((url, init) => url.endsWith('/api/v1/corpora')
-      ? jsonResponse({ template_version: 4, corpora: [pending('a'), pending('b'), pending('c')] }) : handler(url, init));
-    renderWithToaster(<ConnectionsView devUser={ADMIN} />);
-    const shared = await screen.findByTestId('corpora-shared-error');
-    expect(shared).toHaveTextContent('3 corpus chưa làm mới được (google_not_connected).');
-    expect(shared).toHaveTextContent('Kết nối Google trước.');
-    for (const id of ['a', 'b', 'c']) {
-      const item = screen.getByTestId(`corpus-${id}`);
-      expect(item).toHaveTextContent('Chưa nạp');
-      expect(item).not.toHaveTextContent('google_not_connected');
-      expect(item).not.toHaveTextContent('Kết nối Google trước.');
-    }
+    await screen.findByRole('tab', { name: 'Khám phá' });
+    await waitFor(() => expect(stub.callsTo('/api/v1/connectors')).not.toHaveLength(0));
+    expect(screen.queryByTestId(/^corpus-/)).not.toBeInTheDocument();
+    expect(stub.callsTo('/api/v1/corpora')).toHaveLength(0);
   });
 });
 
@@ -614,15 +567,15 @@ describe('ConnectionsView — phạm vi theo agent (Spec 039)', () => {
       tools: [{ tool_id: 'drive_read', remote_tool: 'drive_read', bound_agents: ['gsm-ha-tang-sac', 'gsm-noti-bot'],
         risk_tier: 'RX', bound_effects: [], binding_scope: [] }],
       scope_kind: 'folders', scope_required: false, agent_scopes: [
-        { agent_id: 'gsm-ha-tang-sac', read: ['env:GSM_DRIVE_TRAM_SAC'], write: ['env:GSM_DRIVE_BAO_CAO'] },
-        { agent_id: 'gsm-noti-bot', read: ['env:GSM_DRIVE_CANH_BAO'], write: [] }] };
+        { agent_id: 'gsm-ha-tang-sac', read: ['env:DRIVE_TRAM_SAC'], write: ['env:DRIVE_BAO_CAO'] },
+        { agent_id: 'gsm-noti-bot', read: ['env:DRIVE_CANH_BAO'], write: [] }] };
     stubFetch((url, init) => url.endsWith('/api/v1/connectors') ? jsonResponse(listingWith(google)) : handler(url, init));
     renderWithToaster(<ConnectionsView devUser={ADMIN} />);
     const details = await openDetails(await discover('Google Drive và Sheets'), 'Google Drive và Sheets');
     expect(details).toHaveTextContent('Agent đang dùng: gsm-ha-tang-sac, gsm-noti-bot');
     expect(details).toHaveTextContent('Phạm vi theo agent (folders)');
-    expect(details).toHaveTextContent('gsm-ha-tang-sac — đọc: env:GSM_DRIVE_TRAM_SAC; ghi: env:GSM_DRIVE_BAO_CAO');
-    expect(details).toHaveTextContent('gsm-noti-bot — đọc: env:GSM_DRIVE_CANH_BAO; ghi: không');
+    expect(details).toHaveTextContent('gsm-ha-tang-sac — đọc: env:DRIVE_TRAM_SAC; ghi: env:DRIVE_BAO_CAO');
+    expect(details).toHaveTextContent('gsm-noti-bot — đọc: env:DRIVE_CANH_BAO; ghi: không');
   });
 });
 
@@ -1087,5 +1040,94 @@ describe('ConnectionsView — chọn file cho cAI (Spec 131 §5)', () => {
     const card = await screen.findByRole('region', { name: 'Google Workspace cá nhân' });
     expect(within(card).getByRole('note')).toHaveTextContent('Quản trị viên chưa bật connector này cho tổ chức');
     expect(within(card).queryByRole('button', { name: 'Kết nối' })).not.toBeInTheDocument();
+  });
+});
+
+/** Spec 175 §5: Google có cả hai loại tài khoản — admin của org gốc chọn agent dùng tài khoản nào. */
+const ORG_EMAIL = 'drive@company.example.test';
+const twoModes = (overrides: Record<string, unknown> = {}) => ({
+  ...LISTING,
+  items: [LISTING.items[0], {
+    ...LISTING.items[1], name: 'Google Workspace', reachability: 'reachable', error_code: null,
+    account_modes: ['personal', 'shared'], account_mode: 'personal', account_mode_version: 0, account_mode_editable: true,
+    account: { kind: 'user', linked_accounts: 3, status: 'connected', email: ORG_EMAIL, error_code: null, write_access: true,
+      accounts: [{ account_id: 'acct-org-1', label: ORG_EMAIL, default: true, status: 'connected', health: 'ok', problems: [],
+        action: null, write_access: true, missing_scopes: [] }], health: 'ok' },
+    ...overrides }],
+});
+
+describe('ConnectionsView — chế độ tài khoản (Spec 175)', () => {
+  it('Của từng người: đếm người đã kết nối, tài khoản tổ chức không dùng; đổi sang Dùng chung qua hộp xác nhận', async () => {
+    let body: Record<string, unknown> | null = null;
+    const stub = stubFetch((url, init) => {
+      if (url.endsWith('/api/v1/connectors')) return jsonResponse(twoModes());
+      if (url.includes('/connectors/google-workspace/account-mode') && init?.method === 'PUT') {
+        body = JSON.parse(String(init.body));
+        return jsonResponse({ connector_id: 'google-workspace', account_mode: 'shared', account_mode_version: 1,
+          previous_mode: 'personal' });
+      }
+      return handler(url, init);
+    });
+    renderWithToaster(<ConnectionsView devUser={ADMIN} />);
+    const card = await screen.findByRole('region', { name: 'Google Workspace' });
+    expect(card).toHaveTextContent('Của từng người');
+    const details = await openDetails(card, 'Google Workspace');
+    const choice = within(details).getByRole('group', { name: 'Agent dùng tài khoản nào' });
+    expect(within(choice).getByRole('radio', { name: /Của từng người/ })).toBeChecked();
+    expect(choice).toHaveTextContent(`thấy và làm được những gì tài khoản ${ORG_EMAIL} làm được`);
+    expect(details).toHaveTextContent('3 người đã kết nối');
+    const unused = within(details).getByTestId('unused-org-account');
+    expect(unused).toHaveTextContent('Tài khoản của tổ chức (không dùng ở chế độ Của từng người)');
+    expect(unused).toHaveTextContent(ORG_EMAIL);
+    fireEvent.click(within(choice).getByRole('radio', { name: /Dùng chung của tổ chức/ }));
+    const confirm = await screen.findByRole('dialog', { name: 'Đổi sang "Dùng chung của tổ chức"?' });
+    expect(confirm).toHaveTextContent('kể cả file người hỏi không được xem');
+    expect(confirm).toHaveTextContent('Đề xuất đang chờ duyệt vẫn chạy theo chế độ lúc đề xuất');
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Đổi chế độ' }));
+    expect(await toasts().findByText('Đã đổi sang "Dùng chung của tổ chức".')).toBeInTheDocument();
+    expect(body).toEqual({ mode: 'shared', expected_version: 0 });
+    expect(stub.callsTo('/connectors/google-workspace/account-mode')[0].headers['Idempotency-Key']).toBeTruthy();
+  });
+
+  it('ngắt tài khoản tổ chức không dùng ở chế độ Của từng người: DELETE từng tài khoản của org', async () => {
+    const stub = stubFetch((url, init) => {
+      if (url.endsWith('/api/v1/connectors')) return jsonResponse(twoModes());
+      if (url.includes('/connectors/google-workspace/accounts/acct-org-1') && init?.method === 'DELETE') {
+        return jsonResponse({ connector_id: 'google-workspace', account_id: 'acct-org-1', had_account: true, revoked: true });
+      }
+      return handler(url, init);
+    });
+    renderWithToaster(<ConnectionsView devUser={ADMIN} />);
+    const details = await openDetails(await screen.findByRole('region', { name: 'Google Workspace' }), 'Google Workspace');
+    fireEvent.click(within(within(details).getByTestId('unused-org-account')).getByRole('button', { name: 'Ngắt kết nối' }));
+    await waitFor(() => expect(stub.callsTo('/connectors/google-workspace/accounts/acct-org-1')).toHaveLength(1));
+  });
+
+  it('space: chế độ của org gốc chỉ xem, không đổi được', async () => {
+    stubFetch((url, init) => url.endsWith('/api/v1/connectors')
+      ? jsonResponse(twoModes({ account_mode: 'shared', account_mode_editable: false,
+        account: { kind: 'org', linked_accounts: 0, status: 'connected', email: ORG_EMAIL, error_code: null, write_access: true,
+          accounts: [], health: 'ok' } }))
+      : handler(url, init));
+    renderWithToaster(<ConnectionsView devUser={ADMIN} />);
+    const details = await openDetails(await screen.findByRole('region', { name: 'Google Workspace' }), 'Google Workspace');
+    const choice = within(details).getByRole('group', { name: 'Agent dùng tài khoản nào' });
+    expect(within(choice).getByRole('radio', { name: /Dùng chung của tổ chức/ })).toBeChecked();
+    for (const radio of within(choice).getAllByRole('radio')) expect(radio).toBeDisabled();
+    expect(choice).toHaveTextContent('Chế độ do tổ chức gốc chọn.');
+  });
+
+  it('Tài khoản của bạn ở chế độ Dùng chung: nói tài khoản riêng không được dùng, chỉ còn Ngắt kết nối', async () => {
+    stubFetch((url, init) => url.endsWith('/api/v1/connectors/my') ? jsonResponse({ template_version: 4, subject: ADMIN, items: [
+      { connector_id: 'google-workspace', name: 'Google Workspace', description: 'Drive, Sheets, Calendar', risk_tier: 'RX',
+        allow_write: true, enabled: true, tool_ids: ['drive_search'], account_mode: 'shared',
+        account: { kind: 'user', status: 'connected', email: MY_EMAIL, error_code: null, write_access: true } }] })
+      : handler(url, init));
+    renderWithToaster(<ConnectionsView devUser={ADMIN} />);
+    const card = await screen.findByRole('region', { name: 'Google Workspace' });
+    expect(within(card).getByRole('note')).toHaveTextContent('Tổ chức đang dùng tài khoản chung; tài khoản của bạn không được dùng.');
+    expect(within(card).getByRole('button', { name: 'Ngắt kết nối' })).toBeInTheDocument();
+    expect(within(card).queryByRole('button', { name: 'Kết nối' })).not.toBeInTheDocument();
+    expect(card).not.toHaveTextContent('drive_search');
   });
 });

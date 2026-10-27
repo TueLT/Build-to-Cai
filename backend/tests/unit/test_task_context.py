@@ -359,10 +359,9 @@ def test_continue_task_from_another_requester_is_ignored_when_recording_assignme
         continue_task=x.assignment_id)) == ([x.assignment_id], x.assignment_id)
 
 
-def test_handed_task_time_uses_org_timezone(monkeypatch):
+def test_handed_task_time_uses_org_timezone(org_settings):
     # Issue #186: giờ của việc đã giao (handed_tasks) theo múi giờ của org, mặc định giờ Việt Nam.
     created = datetime(2026, 10, 6, 7, 20, tzinfo=UTC)
-    monkeypatch.delenv("CAI_MEETING_TIMEZONE", raising=False)
     assert _local_time(created) == "14:20 06/10"
-    monkeypatch.setenv("CAI_MEETING_TIMEZONE", "Asia/Tokyo")
+    org_settings["timezone"] = "Asia/Tokyo"
     assert _local_time(created) == "16:20 06/10"

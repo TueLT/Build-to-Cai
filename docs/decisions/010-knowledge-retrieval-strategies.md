@@ -1,5 +1,6 @@
 # ADR 010 — Knowledge: chiến lược truy xuất theo corpus
 
+- **Legacy** — kho tri thức đã tháo khỏi sản phẩm theo [Spec 176](../specs/176-knowledge-maps-replace-knowledge-bases.md): agent không còn `knowledge_search` / `knowledge_read`, Template không nạp `corpora.yaml`; code và bảng giữ lại để tham khảo.
 - Trạng thái: Accepted — Project Lead chốt trong trao đổi ngày 24/09/2026. **Sửa đổi 01/10/2026** (§5, §9: baseline
   truy xuất `indexed` là hybrid + rerank) — xem [cuối file](#sửa-đổi-01102026--baseline-hybrid--rerank).
 - Ngày soạn: 24/09/2026

@@ -93,12 +93,14 @@ describe('MembersView', () => {
     expect(onSelect).toHaveBeenCalledWith(REVIEWER);
   });
 
-  it('Template: role, agent, corpus, effect của version hiện hành; lỗi API hiển thị rõ', async () => {
+  it('Template: role, agent, effect của version hiện hành; corpus cũ chỉ còn dòng báo (Spec 176); lỗi API hiển thị rõ', async () => {
     stubFetch(membersHandler);
     const onSelect = renderMembers();
     fireEvent.click(screen.getByRole('tab', { name: 'Template' }));
     expect(await screen.findByText('Template mẫu')).toBeInTheDocument();
-    expect(screen.getByText('stock-policy')).toBeInTheDocument();
+    expect(screen.queryByText('stock-policy')).not.toBeInTheDocument();
+    expect(screen.getByRole('note')).toHaveTextContent('Kho tri thức đã ngừng');
+    expect(screen.getByRole('note')).toHaveTextContent('còn 1 corpus cũ');
     expect(screen.getByText('assign_task')).toBeInTheDocument();
     expect(screen.getByText('Chuyên viên rà soát')).toBeInTheDocument();
     // Role hiển thị bằng tên thay vì id (effect assign_task gửi cho role reviewer), trong pop-up của effect.
@@ -468,13 +470,14 @@ describe('MembersView — hồ sơ agent', () => {
     expect(screen.queryByRole('tab', { name: 'Cấu hình' })).not.toBeInTheDocument();
   });
 
-  it('có tab Cấu hình thì Tổng quan chỉ còn corpus và effect; tab Memory hiện kho memory', async () => {
+  it('có tab Cấu hình thì Tổng quan chỉ còn effect (Spec 176: không còn corpus); tab Memory hiện kho memory', async () => {
     stubFetch(agentHandler());
     renderAgent();
     expect(await screen.findByRole('tab', { name: 'Cấu hình' })).toBeInTheDocument();
     const profile = profileOf('Điều phối mẫu');
-    expect(await within(profile).findByRole('heading', { name: 'Tri thức và effect' })).toBeInTheDocument();
-    expect(await within(profile).findByText('stock-policy')).toBeInTheDocument();
+    expect(await within(profile).findByRole('heading', { name: 'Effect' })).toBeInTheDocument();
+    expect(await within(profile).findByText('assign_task')).toBeInTheDocument();
+    expect(within(profile).queryByText('stock-policy')).not.toBeInTheDocument();
     expect(within(profile).queryByText('metrics_query')).not.toBeInTheDocument();
     expect(within(profile).queryByRole('button', { name: 'Xem instructions' })).not.toBeInTheDocument();
     // Không còn nút "Cấu hình" sang trang khác.

@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from harness.runtime.types import ToolCallOutcome
-from integrations.mcp_client import McpSettings, resolve_server
+from integrations.mcp_client import McpCallError, McpSettings, resolve_server
 from integrations.mcp_gateway import McpToolGateway, ToolCallAudit
 from template.connectors import McpParams
 from tests.template_fixtures import load_template_dir
@@ -183,3 +183,115 @@ def test_consent_is_not_asked_without_a_catalog_connector_or_for_org_bindings(sa
         gateway, _ = consent_gateway(template, consents)
         result = call(gateway)
         assert result.status == "ok" and consents.asked == []
+
+
+# --- Spec 175 §3: chế độ tài khoản của connector (Của từng người / Dùng chung) ---
+
+WRITE_TOOL = "update_desk_ticket"
+
+
+@pytest.fixture
+def two_modes(monkeypatch, tmp_path, mcp_fixture_server, sample) -> Template:
+    """Mục `servicedesk` có cả hai loại tài khoản (mặc định Cá nhân); binding tên thường, không `account: user`."""
+    monkeypatch.setenv("SERVICEDESK_TOKEN", "t" * 32)
+    use_directory(monkeypatch, tmp_path, {"servicedesk": mcp_fixture_server.url}, servicedesk={
+        "risk_tier": "R", "auth_ref": "env:SERVICEDESK_TOKEN", "org_oauth": True, "user_oauth": True,
+        "default_account_mode": "personal", "allow_write": True})
+    tools = [binding.model_dump() for binding in sample.tools]
+    for dump in tools:
+        if dump["tool_id"] == TOOL:
+            dump["params"] = {**dump["params"], "server_ref": "directory:servicedesk"}
+    return Template.model_validate(sample.model_dump() | {"tools": tools})
+
+
+@pytest.fixture
+def sent_modes(monkeypatch):
+    """`account_mode` gateway truyền cho `resolve_server` (thành header `X-Cai-Account-Mode`)."""
+    from integrations import mcp_gateway
+
+    seen: list[str | None] = []
+    real = mcp_gateway.resolve_server
+
+    def spy(*args, **kwargs):
+        seen.append(kwargs.get("account_mode"))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(mcp_gateway, "resolve_server", spy)
+    return seen
+
+
+def mode_gateway(template: Template, *, mode=None, subject="user-abc", consent=True):
+    audit = Audit()
+    gateway = McpToolGateway(template, permits=lambda scope, action, rtype, rid: True, audit=audit, settings=SETTINGS,
+                             environment="test", subject_of=lambda run_id: subject, consent_of=Consents(consent),
+                             mode_of=lambda connector_id: mode if connector_id == "servicedesk" else None)
+    return gateway, audit
+
+
+def test_resolve_server_sets_the_account_mode_header():
+    params = McpParams(server_ref="directory:google-workspace", remote_tool="drive_read", risk_tier="RX",
+                       auth_ref=f"env:{GOOGLE_TOKEN_ENV}")
+    assert resolve_server(params, environment="test", account_mode="shared").headers["X-Cai-Account-Mode"] == "shared"
+    assert "X-Cai-Account-Mode" not in resolve_server(params, environment="test").headers
+    with pytest.raises(McpCallError):
+        resolve_server(params, environment="test", account_mode="both")
+
+
+def test_default_personal_mode_needs_the_initiator(two_modes, mcp_fixture_server, sent_modes):
+    """Không có dòng chế độ → mặc định của danh mục (Cá nhân): như binding `account: user`, thiếu subject thì không gọi."""
+    gateway, audit = mode_gateway(two_modes, mode=None, subject=None)
+    before = len(mcp_fixture_server.requests)
+    result = call(gateway)
+    assert result.status == "error" and result.error.code == "subject_missing"
+    assert len(mcp_fixture_server.requests) == before and sent_modes == []
+    assert [(r.result, r.account_mode) for r in audit.records] == [("subject_missing", "personal")]
+
+
+def test_personal_mode_sends_subject_and_mode(two_modes, sent_modes):
+    gateway, audit = mode_gateway(two_modes, mode="personal")
+    assert call(gateway).status == "ok"
+    (record,) = audit.records
+    assert (record.subject_id, record.account_mode) == ("user-abc", "personal") and sent_modes == ["personal"]
+
+
+def test_personal_mode_asks_for_consent(two_modes, mcp_fixture_server):
+    gateway, audit = mode_gateway(two_modes, mode="personal", consent=False)
+    before = len(mcp_fixture_server.requests)
+    result = call(gateway)
+    assert result.error.code == "user_consent_required" and len(mcp_fixture_server.requests) == before
+    assert result.connection_needed.account == "user"
+
+
+def test_shared_mode_uses_the_org_account(two_modes, sent_modes):
+    """Dùng chung: không subject, không hỏi đồng ý (như tool của org trước Spec 175)."""
+    gateway, audit = mode_gateway(two_modes, mode="shared", subject=None, consent=False)
+    assert call(gateway).status == "ok"
+    (record,) = audit.records
+    assert (record.subject_id, record.account_mode) == (None, "shared") and sent_modes == ["shared"]
+
+
+def test_legacy_user_binding_stays_personal_whatever_the_org_chose(two_modes, sent_modes):
+    tools = [binding.model_dump() for binding in user_template(two_modes).tools]
+    gateway, audit = mode_gateway(Template.model_validate(two_modes.model_dump() | {"tools": tools}), mode="shared")
+    assert call(gateway).status == "ok"
+    assert [(r.subject_id, r.account_mode) for r in audit.records] == [("user-abc", "personal")]
+    assert sent_modes == ["personal"]
+
+
+def test_entry_without_accounts_has_no_mode(sample, sent_modes):
+    gateway, audit = mode_gateway(sample, mode="shared")
+    assert call(gateway).status == "ok"
+    assert [r.account_mode for r in audit.records] == [None] and sent_modes == [None]
+    assert gateway.tool_account_mode(TOOL) is None
+
+
+def test_effect_proposed_in_another_mode_is_not_sent(two_modes, mcp_fixture_server):
+    """Spec 175 §3.5: effect `kind: tool` ghi chế độ lúc đề xuất; admin đổi chế độ trước khi chạy → không gửi server."""
+    gateway, audit = mode_gateway(two_modes, mode="personal")
+    assert gateway.tool_account_mode(WRITE_TOOL) == "personal"
+    before = len(mcp_fixture_server.requests)
+    outcome = gateway.call_write_tool(WRITE_TOOL, {"ticket_id": "TCK-1002", "status": "closed"}, run_id="run-1",
+                                      agent_id=AGENT, scope_ref="scope-1", effect_key="k-1", account_mode="shared")
+    assert outcome.result.error.code == "account_mode_changed" and not outcome.dispatched
+    assert len(mcp_fixture_server.requests) == before
+    assert [(r.result, r.account_mode) for r in audit.records] == [("account_mode_changed", "personal")]

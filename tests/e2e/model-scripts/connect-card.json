@@ -13,7 +13,7 @@
           {
             "delegation_key": "drive",
             "target_agent_id": "kb-researcher",
-            "objective": "Tìm quy trình máy in trong Drive riêng của người yêu cầu bằng personal_drive_search (CONNECT-E2E-CHILD, dữ liệu tổng hợp)"
+            "objective": "Tìm quy trình máy in trong Drive riêng của người yêu cầu bằng drive_search (CONNECT-E2E-CHILD, dữ liệu tổng hợp)"
           }
         ]
       }
@@ -30,7 +30,7 @@
           {
             "delegation_key": "drive",
             "target_agent_id": "kb-researcher",
-            "objective": "Tìm quy trình máy in trong Drive riêng của người yêu cầu bằng personal_drive_search (CONNECT-E2E-CHILD, dữ liệu tổng hợp)"
+            "objective": "Tìm quy trình máy in trong Drive riêng của người yêu cầu bằng drive_search (CONNECT-E2E-CHILD, dữ liệu tổng hợp)"
           }
         ]
       }
@@ -47,7 +47,7 @@
           {
             "delegation_key": "drive",
             "target_agent_id": "kb-researcher",
-            "objective": "Tìm quy trình máy in trong Drive riêng của người yêu cầu bằng personal_drive_search (CONNECT-E2E-CHILD, dữ liệu tổng hợp)"
+            "objective": "Tìm quy trình máy in trong Drive riêng của người yêu cầu bằng drive_search (CONNECT-E2E-CHILD, dữ liệu tổng hợp)"
           }
         ]
       }
@@ -93,7 +93,7 @@
       ],
       "outcome": {
         "outcome_kind": "tool_call",
-        "tool_id": "personal_drive_search",
+        "tool_id": "drive_search",
         "args": {
           "query": "máy in",
           "max_results": 3
@@ -108,7 +108,7 @@
       ],
       "outcome": {
         "outcome_kind": "final",
-        "summary": "Đã gọi personal_drive_search (E2E)."
+        "summary": "Đã gọi drive_search (E2E)."
       }
     }
   ]

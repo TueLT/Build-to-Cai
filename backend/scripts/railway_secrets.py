@@ -2,7 +2,8 @@
 
     uv run --directory backend python -m scripts.railway_secrets [--service api] [--rotate NAME] [--redeploy]
 
-Danh sách nằm ở .railway/secrets.json (service giữ secret → tên biến → cách có giá trị). Với mỗi biến service chưa có:
+Danh sách nằm ở .railway/secrets.json (service giữ secret → tên biến → cách có giá trị); mọi biến của deployment ở
+docs/deployment/environment.md (Spec 177). Với mỗi biến service chưa có:
 `generate` thì sinh ngẫu nhiên (hex32, fernet, base64-32), `provide` thì hỏi owner (không hiện ký tự gõ; `optional` để
 trống thì bỏ qua). Biến đã có giữ nguyên, trừ khi nêu ở `--rotate`. Giá trị đi qua stdin của
 `railway variable set --stdin --skip-deploys`, không nằm trong tham số dòng lệnh, file hay log; script chỉ in tên biến.

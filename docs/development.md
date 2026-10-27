@@ -1,6 +1,6 @@
 # Chạy platform local
 
-Core chạy theo **Template** (Spec 009): mỗi org là một Template dữ liệu trong `templates/<name>/`, seed vào PostgreSQL rồi DB là nguồn sự thật. `templates/` chứa Template thật `green_sm_fleet` (org `org-green-sm`, người demo tổng hợp ở `configs/environments/local/people-green-sm.yaml`) và Template khởi đầu `starter` của org mới (Spec 089, xem mục "Org mới" bên dưới). Các Template mẫu `_sample` (org `org-sample`), `_sample_b` (org `org-sample-b`), `_sample_debate`, `_sample_files`, `_sample_sandbox` là fixture test của platform ở `backend/tests/fixtures/templates/` (người tổng hợp ở `backend/tests/fixtures/people/people.yaml`), dùng cho pytest và E2E; nội dung GSM v0 đã chuyển sang nhánh `legacy/full-scope`. Cách core hoạt động: [platform core](implementation/platform-core.md).
+Core chạy theo **Template** (Spec 009): mỗi org là một Template dữ liệu trong `templates/<name>/`, seed vào PostgreSQL rồi DB là nguồn sự thật. `templates/` chỉ chứa Template khởi đầu `starter` của org mới (Spec 089, xem mục "Org mới" bên dưới); Template GSM đã xóa (Spec 178). Các Template mẫu `_sample` (org `org-sample`), `_sample_b` (org `org-sample-b`), `_sample_debate`, `_sample_files`, `_sample_sandbox` là fixture test của platform ở `backend/tests/fixtures/templates/` (người tổng hợp ở `backend/tests/fixtures/people/people.yaml`), dùng cho pytest và E2E; nội dung GSM v0 đã chuyển sang nhánh `legacy/full-scope`. Cách core hoạt động: [platform core](implementation/platform-core.md).
 
 ## Môi trường
 
@@ -28,6 +28,10 @@ uv sync --directory backend --locked
 copy .env.example .env      # rồi điền OPENAI_API_KEY (worker gọi model thật)
 ```
 
+`.env.example` chỉ có biến của deployment (Spec 177); bảng đầy đủ, giới hạn ghi đè được và biến đã bỏ ở
+[docs/deployment/environment.md](deployment/environment.md) (sinh từ `backend/env_registry.py`). Thông số tinh chỉnh là
+mặc định trong code. Múi giờ, giờ làm việc và hạn duyệt của tổ chức: admin đặt ở Cài đặt › Tổ chức trong app.
+
 HTTPX là dependency test cho FastAPI TestClient; Uvicorn chạy ASGI server. `@testing-library/jest-dom` chỉ cung cấp matcher cho Vitest, không cài Jest runner. Không có ESLint, Prettier hoặc Ruff.
 
 ## Quick start
@@ -35,28 +39,27 @@ HTTPX là dependency test cho FastAPI TestClient; Uvicorn chạy ASGI server. `@
 ```shell
 npm run db:up                  # PostgreSQL 17 + pgvector ở cổng 5433 (database cai và cai_test)
 npm run db:migrate             # migrate tới head (0021)
-npm run dev:all                # org gốc org-green-sm (Template quản trị) + định nghĩa green_sm_fleet + space, rồi chạy cả platform
+npm run dev:all                # org trống org-new (Template khởi đầu) lần đầu, rồi chạy cả platform
 ```
 
-`npm run dev:all` chuẩn bị org gốc `org-green-sm` theo Spec 087 §11 (sửa 19/10/2026): org gốc chỉ chạy Template quản trị (`templates/starter`) với people file `CAI_PEOPLE_FILE` (`.env.example`: `configs/environments/local/people-green-sm.yaml`), bằng `npm run org:create -- --org org-green-sm --name "Green SM" --people <file> --skip-existing --replace-template green_sm_fleet` (org gốc cũ đang chạy GSM được chuyển một lần, GSM ở lại làm định nghĩa; không xóa dữ liệu). Rồi nó seed `templates/green_sm_fleet` làm định nghĩa của org gốc (`--definition-only`) khi file Template đổi. Seed tay (cần `mcp:fleet-db` và DB mock đội xe, xem đoạn Green SM bên dưới): `npm run template:seed -- templates/green_sm_fleet --org org-green-sm --definition-only`.
-
-Sau đó `dev:all` mở space "Ban Quản lý đội xe" (`org-green-sm-ban-quan-ly-doi-xe`) của org-green-sm từ `configs/environments/local/spaces-green-sm.yaml` một lần (`npm run space:open -- <file> --skip-existing`, thêm `--upgrade` khi vừa seed version GSM mới; tắt bằng `CAI_DEV_SPACES=off`, khi đó GSM không chạy ở đâu): mọi việc đội xe chạy trong space. Tổng giám đốc, Quản lý đội xe và Trưởng xưởng không giữ role ở org gốc nên đăng nhập là vào thẳng space; admin ở org gốc quản lý space ở tab Spaces và sửa GSM qua trình sửa Template (bộ chọn Template) hoặc Admin assistant (`template_id`). Space ghim version Template lúc mở: sửa xong admin bấm "Nâng lên vN". Seed bỏ qua org đã có Template khi có `--skip-existing`: sau lần seed đầu, sửa agent qua config editor tạo Template version mới trong DB, không bị file ghi đè. Muốn chủ động tạo version mới từ file (`--force-new-version`), hoặc ghi version hiện hành ra thư mục rỗng:
+`npm run dev:all` tạo org trống `org-new` (admin `user-new-admin`, people file `configs/environments/local/people-new-org.yaml`) từ `templates/starter` một lần, khi org đó chưa có Template; tắt bằng `CAI_DEV_NEW_ORG=off` hoặc `--no-seed`. Template khác seed tay bằng `npm run template:seed -- <dir> --org <org>`. Seed bỏ qua org đã có Template khi có `--skip-existing`: sau lần seed đầu, sửa agent qua config editor tạo Template version mới trong DB, không bị file ghi đè. Muốn chủ động tạo version mới từ file (`--force-new-version`), hoặc ghi version hiện hành ra thư mục rỗng:
 
 ```shell
-npm run template:export -- --org org-green-sm out/green-sm
+npm run template:export -- --org org-new out/org-new
 ```
 
 Org gốc còn sở hữu được Template mà chính nó không dùng, để mở space (Spec 087 §5): `npm run template:seed -- <dir> --org
-org-green-sm --definition-only` chỉ ghi định nghĩa (không ghim, không dựng, không cần `--people`/`--slots`); tab Spaces
+org-new --definition-only` chỉ ghi định nghĩa (không ghim, không dựng, không cần `--people`/`--slots`); tab Spaces
 chọn được nó khi mở space, và màn Template sửa nó qua bộ chọn Template ở đầu trang (lưu = version định nghĩa mới, space
-đang dùng chỉ đổi khi admin nâng version). Export định nghĩa đó: `npm run template:export -- --org org-green-sm --template
+đang dùng chỉ đổi khi admin nâng version). Export định nghĩa đó: `npm run template:export -- --org org-new --template
 <template_id> <dir>`.
 
 ### Org mới từ Template khởi đầu (Spec 089)
 
 Org mới bắt đầu từ `templates/starter`: chỉ có role `org-admin`, admin đầu tiên và trợ lý quản trị (`admin-assistant`, skill
-`setting-up-org` dựng Template từ đầu bằng trò chuyện, đọc tài liệu trên Drive bằng tài khoản Google của chính admin). Tạo org
-(cần `mcp:google` đang chạy để discover tool `personal_drive_*`, và mục `google-personal` trong danh mục connector):
+`setting-up-org` dựng Template từ đầu bằng trò chuyện, đọc tài liệu trên Drive bằng tài khoản Google theo chế độ của tổ
+chức: org mới ở Của từng người, tức Drive của chính admin, Spec 175). Tạo org (cần `mcp:google` đang chạy để discover tool
+`drive_*`, và mục `google-workspace` trong danh mục connector):
 
 ```shell
 npm run org:create -- --org org-acme --name "Acme" --admin user-acme-admin --admin-name "Quản trị Acme" --admin-email admin@acme.example
@@ -91,14 +94,14 @@ npm run mcp:fixture              # terminal riêng: fixture MCP server cho _samp
 npm run template:seed-fixtures   # seed _sample → org-sample và _sample_b → org-sample-b (people file fixture)
 ```
 
-`_sample_b` bind một tool MCP (`ticket_lookup`, Spec 012) nên seed/validate cần MCP server truy cập được: `.env.example` đặt `MCP_SERVICEDESK_URL` trỏ fixture MCP server ở cổng 8765 và `CAI_MCP_DIRECTORY_FILE` trỏ danh mục connector local (`configs/environments/local/mcp-directory.yaml`, allowlist server — Spec 016); worker cũng gọi server này khi agent dùng tool. Màn đăng nhập của sản phẩm chỉ liệt kê người GSM; đăng nhập người fixture (`user-sample-*`, `user-b-*`) bằng `X-Dev-User` qua API, hoặc chạy web với `VITE_CAI_TEST_PERSONAS=1` (như E2E) để danh sách có thêm người fixture.
+`_sample_b` bind một tool MCP (`ticket_lookup`, Spec 012) nên seed/validate cần MCP server truy cập được: thêm `MCP_SERVICEDESK_URL=http://127.0.0.1:8765/mcp` (fixture MCP server) vào `.env`; `.env.example` đặt `CAI_MCP_DIRECTORY_FILE` trỏ danh mục connector local (`configs/environments/local/mcp-directory.yaml`, allowlist server — Spec 016); worker cũng gọi server này khi agent dùng tool. Màn đăng nhập của sản phẩm chỉ liệt kê admin của `org-new` (và người các org gốc trong DB); đăng nhập người fixture (`user-sample-*`, `user-b-*`) bằng `X-Dev-User` qua API, hoặc chạy web với `VITE_CAI_TEST_PERSONAS=1` (như E2E) để danh sách có thêm người fixture.
 
-Corpus `service-handbook` (`indexed`) của `_sample_b` cần ingest trước khi truy xuất: `npm run google:ingest -- --org org-sample-b --corpus service-handbook` (nguồn `fixture_file` nằm trong Template, không cần Google; cần `OPENAI_API_KEY` để embed). Corpus `full_context` không cần ingest.
+`_sample` và `_sample_b` còn `corpora.yaml` như một Template version cũ: kho tri thức đã tháo ([Spec 176](specs/176-knowledge-maps-replace-knowledge-bases.md)), nên validator chỉ cảnh báo và run bỏ qua corpus; không cần ingest. Tài liệu Drive dùng bản đồ tài liệu (skill `building-knowledge-maps` của Template khởi đầu).
 
 Ba terminal (các lệnh đọc `.env` qua `uv run --env-file`):
 
 ```shell
-npm run dev:all      # một lệnh: mcp:fixture + mcp:google (khi có CAI_GOOGLE_MCP_SHARED_TOKEN và một chế độ: CAI_GOOGLE_MCP_CLIENT_ID / CAI_GOOGLE_SA_KEY_FILE / CAI_GOOGLE_MCP_FAKE=1) + dev:api + CAI_WORKER_COUNT × dev:worker (Spec 029; mặc định 2 ở CAI_ENV=local, log [worker-1], [worker-2]…) + dev:web; Ctrl+C dừng tất cả (`-- --no-mcp`, `-- --no-google` để bỏ). Trước khi chạy, dev:all tự chuẩn bị (mỗi bước nhanh khi không có gì để làm): dừng tiến trình dev còn sót của phiên trước (chỉ tiến trình có command line của repo: uvicorn API, Vite, MCP server của repo, worker), `db:up` + `db:migrate`, dựng DB mock đội xe lần đầu nếu chưa có, và seed Template trong `CAI_DEV_SEED` khi file Template đổi so với lần dev:all seed trước (`.local/dev/seeded.json`; org đã có Template thì tạo version mới — sửa trên UI được giữ tới khi file Template đổi). `-- --dry-run` in việc sẽ làm mà không làm; `-- --no-prepare`, `-- --no-cleanup`, `-- --no-seed` để bỏ từng phần
+npm run dev:all      # một lệnh: mcp:fixture + mcp:google (khi có CAI_GOOGLE_MCP_SHARED_TOKEN và một chế độ: CAI_GOOGLE_MCP_CLIENT_ID / CAI_GOOGLE_SA_KEY_FILE / CAI_GOOGLE_MCP_FAKE=1) + dev:api + CAI_WORKER_COUNT × dev:worker (Spec 029; mặc định 2 ở CAI_ENV=local, log [worker-1], [worker-2]…) + dev:web; Ctrl+C dừng tất cả (`-- --no-mcp`, `-- --no-google` để bỏ). Trước khi chạy, dev:all tự chuẩn bị (mỗi bước nhanh khi không có gì để làm): dừng tiến trình dev còn sót của phiên trước (chỉ tiến trình có command line của repo: uvicorn API, Vite, MCP server của repo, worker), `db:up` + `db:migrate`, và tạo org trống `org-new` từ Template khởi đầu khi org đó chưa có Template. `-- --dry-run` in việc sẽ làm mà không làm; `-- --no-prepare`, `-- --no-cleanup`, `-- --no-seed` để bỏ từng phần
 # hoặc chạy từng tiến trình trong terminal riêng:
 npm run dev:api      # FastAPI, http://127.0.0.1:8000 (Swagger /docs)
 npm run dev:worker   # một worker: queue, run, routine scheduler, outbox dispatcher (chạy thêm terminal để có nhiều worker)
@@ -106,8 +109,6 @@ npm run dev:web      # Vite, http://127.0.0.1:5173
 ```
 
 Telegram gateway (Spec 027) là legacy từ 16/10/2026: đã tháo khỏi app (không route API, không trang web, không script dev), code còn ở `backend/gateways/telegram/` để tham khảo.
-
-Agent Green SM lấy dữ liệu động qua connector `fleet-db` (`mcp:fleet-db`, Spec 028/033) từ DB mock đội xe — dựng một lần bằng `npm run fleet:db:setup && npm run fleet:db:verify` (xem [tools/fleet_db/README.md](../tools/fleet_db/README.md)), đặt `CAI_FLEET_DB_MCP_SHARED_TOKEN` (`npm run dev:all` tự dâng server này khi có token); cron `npm run fleet:db:shift-cron` tự dời ngày tình huống về hôm nay mỗi ngày (03:30 giờ VN, đổi bằng `CAI_FLEET_DB_SHIFT_AT`); Template bind `sandbox_run` nên cần sandbox bật (mặc định ở `CAI_ENV=local`).
 
 Gọi thử bằng nhận diện tạm (`X-Dev-User`, xem mục dưới), ví dụ trưởng vận hành của Template fixture `_sample` (đã seed bằng `template:seed-fixtures`) chat với orchestrator:
 
@@ -120,7 +121,7 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/v1/conversations/
 
 Worker chạy orchestrator, giao song song hai specialist, rồi dừng ở `waiting_human` với proposal có ứng viên người nhận theo role. Đọc approval qua `GET /api/v1/approvals/{proposal_id}` (ID từ RunView/notification), duyệt bằng `POST .../decisions`; worker áp dụng effect tạo task + notification cho người được chọn. Với `_sample_b` (`user-b-desk-head` → `desk-orchestrator`), orchestrator hỏi "có điều tra không?" trước khi giao việc, và `triage-lead` có thể giao việc cho kỹ thuật viên; người nhận gửi kết quả qua `POST /api/v1/tasks/{id}/result`.
 
-**Frontend (Spec 011):** màn đăng nhập liệt kê người mẫu của `configs/environments/local/people-green-sm.yaml` (`user-fleet-*`, `apps/web/src/api/identities.ts`); người của Template fixture test (`backend/tests/fixtures/people/people.yaml`, gồm tài khoản không role `user-sample-no-role`, `user-b-no-role`) chỉ thêm vào khi chạy Vitest hoặc E2E (`VITE_CAI_TEST_PERSONAS=1`, `apps/web/src/api/testPersonas.ts`); các trang Không gian làm việc, Nhiệm vụ, Thành viên (gồm hồ sơ và cấu hình agent) đọc API thật. Chi tiết: [platform-core §13](implementation/platform-core.md#13-frontend-spec-011).
+**Frontend (Spec 011):** màn đăng nhập liệt kê người mẫu của các org gốc trong DB (`GET /auth/dev-personas`; dự phòng chép tay: admin `org-new` của `configs/environments/local/people-new-org.yaml`, `apps/web/src/api/identities.ts`); người của Template fixture test (`backend/tests/fixtures/people/people.yaml`, gồm tài khoản không role `user-sample-no-role`, `user-b-no-role`) chỉ thêm vào khi chạy Vitest hoặc E2E (`VITE_CAI_TEST_PERSONAS=1`, `apps/web/src/api/testPersonas.ts`); các trang Không gian làm việc, Nhiệm vụ, Thành viên (gồm hồ sơ và cấu hình agent) đọc API thật. Chi tiết: [platform-core §13](implementation/platform-core.md#13-frontend-spec-011).
 
 ## Fixture MCP server (Spec 012)
 
@@ -130,7 +131,7 @@ Worker chạy orchestrator, giao song song hai specialist, rồi dừng ở `wai
 npm run mcp:fixture    # = uv run --directory backend python ../tools/mcp_fixture/servicedesk_server.py --port 8765
 ```
 
-Endpoint `http://127.0.0.1:8765/mcp`. Tool: `lookup_ticket`, `search_tickets` (chỉ đọc), `close_ticket` (tự khai `destructiveHint`, để test bind bị từ chối), `slow_lookup`/`bulk_export` (test timeout và trần kích thước), tool ghi `update_ticket_status`/`slow_update_ticket` (Spec 022, dữ liệu trong bộ nhớ; `_sample_b` gọi qua effect đã duyệt, mục danh mục `servicedesk` cần `allow_write: true`). Biến liên quan trong `.env.example`: `CAI_MCP_DIRECTORY_FILE` (danh mục connector = allowlist origin; không đặt = không server nào; thay `CAI_MCP_ALLOWED_SERVERS` cũ), `MCP_SERVICEDESK_URL` (URL mà `_sample_b` tham chiếu bằng `env:`), `CAI_MCP_TIMEOUT_SECONDS`, `CAI_MCP_MAX_RESPONSE_BYTES`, `CAI_MCP_MAX_OUTPUT_CHARS` (và trần `CAI_MCP_*_CEILING` cho giới hạn theo mục danh mục, Spec 022). `http://` chỉ được nhận cho localhost khi `CAI_ENV=local|test`. Kiểm Template mà không ghi DB: `npm run template:validate -- backend/tests/fixtures/templates/_sample_b`. pytest tự chạy fixture trên cổng trống (`backend/tests/conftest.py`), không cần lệnh trên; E2E tự chạy ở cổng `CAI_E2E_MCP_PORT` (mặc định 8765). Chi tiết gate: [platform-core §14](implementation/platform-core.md#14-tool-connector-mcp-chỉ-đọc-spec-012-m1).
+Endpoint `http://127.0.0.1:8765/mcp`. Tool: `lookup_ticket`, `search_tickets` (chỉ đọc), `close_ticket` (tự khai `destructiveHint`, để test bind bị từ chối), `slow_lookup`/`bulk_export` (test timeout và trần kích thước), tool ghi `update_ticket_status`/`slow_update_ticket` (Spec 022, dữ liệu trong bộ nhớ; `_sample_b` gọi qua effect đã duyệt, mục danh mục `servicedesk` cần `allow_write: true`). Biến liên quan: `CAI_MCP_DIRECTORY_FILE` (`.env.example`; danh mục connector = allowlist origin; không đặt = không server nào; thay `CAI_MCP_ALLOWED_SERVERS` cũ), `MCP_SERVICEDESK_URL` (đặt trong `.env`; URL mà `_sample_b` tham chiếu bằng `env:`), giới hạn `CAI_MCP_TIMEOUT_SECONDS`, `CAI_MCP_MAX_RESPONSE_BYTES`, `CAI_MCP_MAX_OUTPUT_CHARS` (và trần `CAI_MCP_*_CEILING` cho giới hạn theo mục danh mục, Spec 022) có mặc định trong code. `http://` chỉ được nhận cho localhost khi `CAI_ENV=local|test`. Kiểm Template mà không ghi DB: `npm run template:validate -- backend/tests/fixtures/templates/_sample_b`. pytest tự chạy fixture trên cổng trống (`backend/tests/conftest.py`), không cần lệnh trên; E2E tự chạy ở cổng `CAI_E2E_MCP_PORT` (mặc định 8765). Chi tiết gate: [platform-core §14](implementation/platform-core.md#14-tool-connector-mcp-chỉ-đọc-spec-012-m1).
 
 ## MCP server Google Drive/Sheets và trang Kết nối (Spec 016, Spec 018)
 
@@ -143,7 +144,7 @@ npm run mcp:google             # mặc định OAuth của org: cần OAuth clie
 
 Biến của server (`CAI_GOOGLE_MCP_AUTH`, `CAI_GOOGLE_MCP_CLIENT_ID`, `CAI_GOOGLE_MCP_CLIENT_SECRET`, `CAI_GOOGLE_MCP_STORE_KEY`, `CAI_GOOGLE_MCP_REDIRECT_URI`, `CAI_GOOGLE_MCP_RETURN_URL`, `CAI_GOOGLE_MCP_STORE_FILE`, `CAI_GOOGLE_SA_KEY_FILE`, `CAI_GOOGLE_MCP_FAKE`) đặt trong shell hoặc file env riêng của server `.local/mcp_google/server.env` (gitignored, server tự đọc); server không đọc `.env` của cAI để client secret/khóa không đi qua cAI. `npm run dev:all` lấy token chia sẻ từ shell, file đó hoặc `.env`. Tạo OAuth client (External, Testing): [google-drive-mcp-setup](guides/google-drive-mcp-setup.md).
 
-Kết nối: đăng nhập `user-fleet-admin` (`org-admin` của org-green-sm, có `connector.manage`; E2E/fixture: `user-b-admin`, `user-sample-admin`) → mục **Kết nối** → **Google Drive và Sheets** → **Kết nối** → đọc cảnh báo tài khoản dùng chung → **Tiếp tục đăng nhập** → màn đăng nhập Google (chế độ fake: trang "Cho phép" của server) → quay về trang Kết nối, "Đã kết nối với <email>" → xác nhận danh sách tool. Người giám sát agent gắn tool ở **Thành viên** → hồ sơ agent → tab **Cấu hình**. Chỉ `local`/`test`/`demo`. Chi tiết: [platform core §18](implementation/platform-core.md#18-google-drivesheets-qua-mcp-và-danh-mục-connector-spec-016). pytest tự chạy server fake trên cổng trống (token chia sẻ ngẫu nhiên của phiên test); E2E chạy ở cổng `CAI_E2E_GOOGLE_PORT` (mặc định 8766), token ngẫu nhiên mỗi lần chạy, trang trả về theo `CAI_E2E_WEB_PORT`.
+Kết nối: đăng nhập `user-new-admin` (`org-admin` của org-new, có `connector.manage`; E2E/fixture: `user-b-admin`, `user-sample-admin`) → mục **Kết nối** → **Google Drive và Sheets** → **Kết nối** → đọc cảnh báo tài khoản dùng chung → **Tiếp tục đăng nhập** → màn đăng nhập Google (chế độ fake: trang "Cho phép" của server) → quay về trang Kết nối, "Đã kết nối với <email>" → xác nhận danh sách tool. Người giám sát agent gắn tool ở **Thành viên** → hồ sơ agent → tab **Cấu hình**. Chỉ `local`/`test`/`demo`. Chi tiết: [platform core §18](implementation/platform-core.md#18-google-drivesheets-qua-mcp-và-danh-mục-connector-spec-016). pytest tự chạy server fake trên cổng trống (token chia sẻ ngẫu nhiên của phiên test); E2E chạy ở cổng `CAI_E2E_GOOGLE_PORT` (mặc định 8766), token ngẫu nhiên mỗi lần chạy, trang trả về theo `CAI_E2E_WEB_PORT`.
 
 Corpus Drive chưa nạp tự nạp trong worker (Spec 093 §3): worker leader mỗi `CAI_CORPUS_AUTOLOAD_SECONDS` giây (mặc định `60`, `0` = tắt) nạp corpus mới (mở/nâng space, version Template mới) và corpus lỗi vì Google chưa kết nối khi tài khoản Google của org gốc đã `connected` (lỗi khác thử lại sau 15 phút). Corpus đã sẵn sàng không đồng bộ lại; bản sửa trên Drive vẫn cần **Làm mới corpus**. Trạng thái tài liệu của space hiện ở **Quản trị › Spaces** (ô **Tài liệu**) và mục **Cần chú ý** của **Tổng quan**.
 
@@ -170,8 +171,8 @@ SSO chưa có (T05) nên local dùng **nhận diện tạm**: header `X-Dev-User
 
 - Model: `configs/models.json` (catalog model và pin embedding của platform).
 - Agent, role, quyền, corpus, tool binding, effect, rule, trigger: file trong `templates/<name>/` (xem platform core).
-- Người demo gắn vào role qua people file: local là `configs/environments/local/people-green-sm.yaml` (người của org-green-sm); Template fixture test dùng `backend/tests/fixtures/people/people.yaml`; môi trường thật đặt file ngoài git và trỏ `CAI_PEOPLE_FILE`.
-- Thông số vận hành đọc từ `.env` (bảng đầy đủ trong platform core). `GET /api/v1/stream` là SSE; worker gán `delivery_seq` cho event đã commit mỗi lượt, nên **phải chạy worker thì stream mới có event**.
+- Người demo gắn vào role qua people file: local là `configs/environments/local/people-new-org.yaml` (admin của org-new); Template fixture test dùng `backend/tests/fixtures/people/people.yaml`; môi trường thật đặt file ngoài git và trỏ `CAI_PEOPLE_FILE`.
+- Biến của deployment đọc từ `.env` ([docs/deployment/environment.md](deployment/environment.md)); thông số tinh chỉnh là mặc định trong code (`backend/env_registry.py`). `GET /api/v1/stream` là SSE; worker gán `delivery_seq` cho event đã commit mỗi lượt, nên **phải chạy worker thì stream mới có event**.
 
 ## Tracing LangSmith (Spec 038)
 
@@ -188,7 +189,6 @@ Mặc định tắt (`CAI_TRACING_ENABLED=false`): không gửi gì ra ngoài. B
    ```
 
 2. Khởi động lại API và worker (`npm run dev:all`). Thiếu key thì cả hai từ chối khởi động. Mỗi yêu cầu chat là một trace trong project `cai-local`; agent con nằm dưới span `delegation:<key>`.
-3. Khi tracing bật, nhật ký gọi tool của fleet-db (`.local/observations/fleet_db_calls.jsonl`) tự tắt; args/kết quả tool xem trong trace.
 
 Lỗi gửi trace chỉ log ở worker (`cai.tracing`), không làm hỏng run. Chi tiết: [platform core §31](implementation/platform-core.md#31-tracing-cây-run-lên-langsmith-spec-038).
 
@@ -341,7 +341,8 @@ Yêu cầu: PostgreSQL compose local đang chạy (`npm run db:up`), cổng 8000
 | `MCP_SERVICEDESK_URL` | fixture MCP server của E2E: `http://127.0.0.1:<CAI_E2E_MCP_PORT>/mcp` |
 | `CAI_MCP_DIRECTORY_FILE` | `.local/e2e/mcp-directory.yaml` do script ghi: `servicedesk` (cổng MCP E2E) và `google-workspace` (cổng Google E2E, server fake `CAI_GOOGLE_MCP_AUTH=fake` với OAuth giả, `auth_ref: env:CAI_GOOGLE_MCP_SHARED_TOKEN` + `org_oauth: true`; token ngẫu nhiên mỗi lần chạy) |
 | `CAI_SESSION_SECRET` | ngẫu nhiên mỗi lần chạy, ghi `.local/e2e/session-secret` để `tools/e2e/seed_session.py` chèn phiên Google cho test phiên đăng nhập (Spec 112, E2E không có đăng nhập Google thật) |
-| Thông số vận hành khác | giá trị khởi điểm trong `.env.example`; `OPENAI_API_KEY` bị xóa khỏi môi trường API/worker |
+| `CAI_ANSWER_STREAMING` | `true` (mặc định chỉ bật ở local) |
+| Biến khác | biến của deployment lấy giá trị khởi điểm trong `.env.example`, thông số tinh chỉnh theo mặc định trong code; `OPENAI_API_KEY` bị xóa khỏi môi trường API/worker |
 
 **Model scripted** (`backend/harness/runtime/scripted_model.py`) thay `OpenAIModelPort` ở seam ModelPort của runner, chỉ khi `CAI_MODEL_PROVIDER=scripted` **và** `CAI_ENV=test` (môi trường khác, thiếu hoặc sai kịch bản → worker từ chối khởi động). Kịch bản là JSON theo agent/phase (`tests/e2e/model-scripts/*.json`, nối theo tên file: `agent-lifecycle.json`, `google-sample-b.json`, `mcp-sample-b.json`, `sample-b.json`, `sample.json`): rule đầu tiên khớp `agent`, `phase`, `objective_contains` (objective chứa chuỗi), `when`/`unless` (field context khác rỗng/rỗng) trả outcome (kể cả `tool_call` gọi tool MCP); ứng viên effect, người nhận human task (`task_candidate`), source_id của `metrics_query` (`$metric_source_ids`) và của evidence tool MCP (`$tool_source_ids`) lấy từ context do harness dựng, không ghi cứng. Không rule nào khớp → run `failed` với `script_no_match`. Model scripted không có embedding: corpus `indexed` báo lỗi, nên kịch bản không truy xuất sổ tay của `_sample_b`.
 

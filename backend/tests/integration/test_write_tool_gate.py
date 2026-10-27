@@ -73,11 +73,12 @@ class Audit(list):
 
 
 def write_entries() -> dict[str, dict]:
-    """Mục `allow_write: true` của mọi danh mục deployment trong repo, theo connector_id (mục trùng phải giống nhau)."""
+    """Mục `allow_write: true` của mọi danh mục deployment trong repo, theo connector_id (mục trùng phải giống nhau). Bỏ
+    mục ẩn (`listed: false`, Spec 175 §1: không bật được; `google-personal` cũ dùng chung server với `google-workspace`)."""
     entries: dict[str, dict] = {}
     for path in DIRECTORIES:
         for entry in yaml.safe_load(path.read_text(encoding="utf-8"))["connectors"]:
-            if entry.get("allow_write"):
+            if entry.get("allow_write") and entry.get("listed", True):
                 entries.setdefault(entry["connector_id"], entry)
                 assert entries[entry["connector_id"]].get("human_approval") == entry.get("human_approval"), entry
     return entries

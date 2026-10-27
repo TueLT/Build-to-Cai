@@ -15,7 +15,8 @@ Trạng thái: implementation để review trên `infra/vultr-deploy`, chưa ph�
 
 ## Chạy từ root repository (PowerShell)
 
-Giữ `.env` hiện có; không ghi đè key. Compose chỉ truyền OpenAI key vào worker.
+Giữ `.env` hiện có; không ghi đè key. Compose chỉ truyền OpenAI key vào worker. Compose chỉ đặt biến của deployment
+([docs/deployment/environment.md](environment.md)); thông số tinh chỉnh theo mặc định trong code (Spec 177).
 Không chạy `docker compose config` không có `--quiet` vì output có thể chứa key.
 
 ```powershell

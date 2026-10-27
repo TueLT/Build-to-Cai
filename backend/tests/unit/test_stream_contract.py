@@ -210,10 +210,18 @@ def test_settings_require_every_env(monkeypatch):
     assert settings.retention.total_seconds() == 900
 
 
-@pytest.mark.parametrize("missing", sorted(SETTING_ENVS))
-def test_missing_setting_khong_co_default(monkeypatch, missing):
+def test_khong_dat_env_thi_dung_mac_dinh_trong_code(monkeypatch):
+    """Spec 177 §2: thông số stream là tinh chỉnh, mặc định ở `env_registry.py`."""
+    for name in SETTING_ENVS:
+        monkeypatch.delenv(name, raising=False)
+    settings = StreamSettings.from_env()
+    assert (settings.heartbeat_seconds, settings.poll_seconds, settings.max_duration_seconds) == (15, 1, 900)
+    assert settings.retention.total_seconds() == 86400 and settings.batch_limit == 200
+
+
+def test_gia_tri_sai_van_tu_choi(monkeypatch):
     for name, value in SETTING_ENVS.items():
         monkeypatch.setenv(name, value)
-    monkeypatch.delenv(missing)
-    with pytest.raises(MissingStreamSetting, match=missing):
+    monkeypatch.setenv("CAI_STREAM_BATCH_LIMIT", "0")
+    with pytest.raises(MissingStreamSetting, match="CAI_STREAM_BATCH_LIMIT"):
         StreamSettings.from_env()
