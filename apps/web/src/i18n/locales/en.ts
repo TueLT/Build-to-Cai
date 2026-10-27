@@ -4401,11 +4401,5 @@ export const en: Translations = {
       taken: 'This Google account already belongs to an organization on cAI. Choose another Google account.',
       outdated: 'The roles or space in this invitation have changed. Ask an admin for a new one.',
     },
-    calendar: {
-      connected: 'Google Calendar connected.',
-      skipped: 'Google Calendar is not connected — agents cannot schedule meetings for you',
-      error: 'Could not connect Google Calendar ({{reason}}).',
-      connect: 'Connect',
-    },
   },
 };

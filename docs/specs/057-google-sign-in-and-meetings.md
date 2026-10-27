@@ -55,6 +55,9 @@ tài khoản Google ở demo (chỉ dùng bộ chọn người mẫu; không m�
 
 ### Sửa đổi 06/10/2026 — kết nối Calendar ngay khi đăng nhập, cùng tài khoản (Q4)
 
+> Phần "mời kết nối ngay sau đăng nhập" bị thay bởi [Spec 174](174-google-sign-in-only-signs-in.md): đăng nhập chỉ đăng
+> nhập, kết nối ở Cài đặt › Kết nối hoặc thẻ Kết nối trong hội thoại. Luật cùng tài khoản (`expected_email`) giữ nguyên.
+
 Project Lead phát hiện: người đăng nhập bằng tài khoản A nhưng kết nối Calendar bằng tài khoản B (không có gì chặn), nên
 cuộc họp được tạo trên lịch của B. Project Lead duyệt phương án A:
 

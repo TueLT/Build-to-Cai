@@ -9,8 +9,8 @@
   `SignupEmailTaken` (409). Còn lại: `org-<slug tên org>` (thêm `-2`, `-3`… khi trùng), admin `user-<slug>-admin` (duy
   nhất trên cả deployment vì người mẫu/`viewer` tìm org theo principal), seed Template đã chọn (mục danh mục `signup`,
   mặc định `starter`; Spec 162) với `template_defs.source` của mục đó, admin giữ `org-admin`,
-  liên kết email và `sub` trong cùng transaction, audit `org.self_signup`; rồi phiên `cai_session` và `next` như một lần
-  đăng nhập đầu (mời kết nối Calendar nếu org bật tài khoản cá nhân, không thì `/overview`).
+  liên kết email và `sub` trong cùng transaction, audit `org.self_signup`; rồi phiên `cai_session` và `next` = `/overview`
+  (Spec 174: không nối sang kết nối Google).
 - Org tạo bằng lệnh không tính vào giới hạn (`created_by` khác).
 - Spec 112 §7: thêm trần theo IP rút gọn, `CAI_SIGNUP_PER_IP_PER_DAY` org mỗi ngày (giờ Việt Nam) trên bộ đếm bền
   `rate_limit_windows`; chỉ lần tạo thành công được đếm (đếm sau khi seed xong, dưới cùng khóa advisory) → hết suất thì
@@ -23,7 +23,6 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
-from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import Connection, func, or_, select, text
@@ -34,10 +33,7 @@ from persistence.google_identities import normalize_email
 from persistence.rate_limits import VIETNAM_OFFSET_SECONDS, FixedWindow
 from persistence.schema import google_identities, orgs, principals
 from runtime_config import google_signin_settings, session_secret, signup_daily_limit, signup_per_ip_limit
-from task_services.auth import (
-    CALENDAR_RETURN_PATH, AuthServices, Device, SignupTicket, mask_email, read_signup_ticket,
-)
-from task_services.connectors import ConnectorServices
+from task_services.auth import AuthServices, Device, SignupTicket, mask_email, read_signup_ticket
 from task_services.platform import PlatformServices, utcnow
 from template.catalog import CatalogEntry, get_entry, load_catalog, load_full
 from template.org_create import ADMIN_ROLE, ORG_PREFIX, link_google_identity, render_for_org
@@ -210,10 +206,7 @@ class SignupServices:
             raise SignupLimitReached()
         bind_request_org(org_id)
         session_token = AuthServices(self.services, device=self._device).new_session(org_id, admin_id)
-        # Như lần đăng nhập đầu (Spec 057, sửa 06/10/2026): mời kết nối Calendar bằng cùng tài khoản.
-        chained = ConnectorServices(self.services).chain_link_after_signin(
-            admin_id, expected_email=email, return_path=f"{CALENDAR_RETURN_PATH}?{urlencode({'next': NEXT_PATH})}")
-        return SignupCreated(org_id=org_id, next=chained or NEXT_PATH, session_token=session_token)
+        return SignupCreated(org_id=org_id, next=NEXT_PATH, session_token=session_token)
 
     def _create(self, conn: Connection, starter, entry: CatalogEntry, ticket: SignupTicket, email: str, org_name: str,
                 display_name: str) -> tuple[str, str]:

@@ -51,11 +51,6 @@ PUBLIC_ROUTES: dict[tuple[str, str], str] = {
     ("GET", "/api/v1/auth/google/callback"): "Google chuyển trình duyệt về; danh tính chỉ có sau khi xác minh ID token.",
     ("POST", "/api/v1/auth/logout"): ("Chỉ thu hồi phiên của cookie chính request gửi; có phiên hợp lệ → authorize "
                                       "identity.link trên chính mình (owner rule S2, có audit); không có → chỉ xóa cookie."),
-    # Spec 057 (sửa 06/10/2026): MCP server Google chuyển trình duyệt về sau bước kết nối Calendar nối tiếp đăng nhập.
-    # Bước bắt đầu đã authorize identity.link trên chính người đăng nhập (trong callback); route này chỉ đổi tham số
-    # kết quả thành `calendar=…` và chuyển về đường dẫn tương đối của web.
-    ("GET", "/api/v1/auth/google/calendar-return"): ("Chỉ chuyển trình duyệt về `next` (đường dẫn tương đối) kèm "
-                                                     "calendar=connected|skipped|error; không đọc/ghi dữ liệu."),
     # Spec 098: danh tính là cookie `cai_signup` ký từ ID token Google đã xác minh (chưa liên kết với ai); chưa có phiên
     # hay dữ liệu org nào để kiểm grant. Chỉ tạo org MỚI (giới hạn mỗi ngày), audit `org.self_signup`; quyền của admin
     # sau đó sinh từ Template khởi đầu như org tạo bằng lệnh.
@@ -85,7 +80,6 @@ PUBLIC_ROUTES: dict[tuple[str, str], str] = {
 PUBLIC_STATUS: dict[tuple[str, str], int] = {
     ("GET", "/api/v1/auth/google/start"): 404,
     ("GET", "/api/v1/auth/google/callback"): 404,
-    ("GET", "/api/v1/auth/google/calendar-return"): 302,
     # Đăng nhập Google chưa cấu hình → 404 `signup_disabled`; POST thiếu Idempotency-Key và body → 422 (luồng thật ở
     # tests/integration/test_self_signup.py).
     ("GET", "/api/v1/auth/signup"): 404,

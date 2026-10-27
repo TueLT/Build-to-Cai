@@ -48,8 +48,8 @@ Trần chi tiêu (Spec 135): admin đặt trần tháng cho một tài khoản q
 trần và chặn lệnh ghi vượt trần (bản xem trước kèm trần, thẻ duyệt hiện); audit `connector.spend_cap_set`.
 
 Tài khoản cá nhân (Spec 032) của người đã liên kết tài khoản Google (Spec 057 §2): cAI gửi email đó làm
-`expected_email` — server chỉ nhận đúng tài khoản ấy (sửa 06/10/2026). `chain_link_after_signin`: mời kết nối ngay sau
-khi đăng nhập Google (xem docstring). Tắt connector cá nhân = thu hồi token của mọi người đã liên kết (Spec 032 Q8),
+`expected_email` — server chỉ nhận đúng tài khoản ấy (sửa 06/10/2026). Đăng nhập không nối sang bước kết nối (Spec
+174): người dùng tự kết nối ở Cài đặt › Kết nối hoặc thẻ Kết nối trong hội thoại. Tắt connector cá nhân = thu hồi token của mọi người đã liên kết (Spec 032 Q8),
 binding giữ nguyên như connector org (Spec 092).
 """
 
@@ -520,34 +520,6 @@ class ConnectorServices:
             append_audit(conn, org_id=context.org_id, actor_id=caller, event="connector.account_linked",
                          resource_type="connector_account", resource_id=context.initiator_user_id,
                          decision="allow", reason_code=entry.connector_id, connector="mcp", target_origin=entry.origin)
-
-    def chain_link_after_signin(self, principal_id: str, *, expected_email: str, return_path: str) -> str | None:
-        """Spec 057 (sửa 06/10/2026): ngay sau khi đăng nhập Google, mời kết nối Calendar bằng **cùng** tài khoản.
-
-        Trả authorization URL khi: org đã bật một mục `user_oauth` (mục đầu tiên theo thứ tự danh mục có tool bind
-        trong Template hiện hành), tài khoản cá nhân của người này `not_connected` hoặc `reauth_required`, và MCP server
-        trả lời. Còn lại (đã kết nối, chưa bật, server không phản hồi, lỗi bất kỳ) → None: đăng nhập
-        không bao giờ hỏng vì Calendar. Quyền + audit như nút Kết nối (`identity.link` trên chính mình)."""
-        try:
-            context = self.services.viewer(principal_id)
-            _, template = self._current(context.org_id)
-            entry = next((item for item in self._directory().connectors
-                          if item.user_oauth and owned_tool_ids(template, item)), None)
-            if entry is None:
-                return None
-            connection = self._connection_org(context.org_id)
-            status = account_status(entry, connection, subject=principal_id)
-            if status.status not in ("not_connected", "reauth_required"):
-                return None
-            context = self._self(principal_id, Action.IDENTITY_LINK,
-                                 _read_digest("connector.my.link", entry.connector_id))
-            url = start_link(entry, connection, return_hint=entry.connector_id, subject=principal_id,
-                             expected_email=expected_email, return_path=return_path)
-            self._audit_link_started(context, principal_id, entry)
-            return url
-        except Exception as error:  # noqa: BLE001 — đăng nhập phải tiếp tục dù chuỗi Calendar lỗi gì
-            logger.warning("Bỏ qua bước mời kết nối Calendar sau đăng nhập: %s", type(error).__name__)
-            return None
 
     def unlink_my_account(self, caller: str, connector_id: str) -> dict[str, Any]:
         """Ngắt tài khoản cá nhân của chính caller: server thu hồi token với Google rồi xóa bản ghi."""

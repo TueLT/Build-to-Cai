@@ -420,8 +420,6 @@ AUTH_ROUTES = [
     ("post", "/api/v1/auth/logout"),
     ("get", "/api/v1/auth/google/start"),
     ("get", "/api/v1/auth/google/callback"),
-    # Sửa 06/10/2026: MCP server Google đưa trình duyệt về sau bước kết nối Calendar nối tiếp đăng nhập (công khai).
-    ("get", "/api/v1/auth/google/calendar-return"),
     # Spec 098: tự đăng ký org theo cookie `cai_signup` (công khai; POST cần Idempotency-Key).
     ("get", "/api/v1/auth/signup"),
     ("post", "/api/v1/auth/signup/orgs"),

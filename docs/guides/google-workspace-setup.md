@@ -376,11 +376,10 @@ Hai OAuth client tách nhau (Q4): **đăng nhập cAI** chỉ xin `openid email 
 **Google Calendar** của từng người kết nối qua client của MCP server Google (connector `google-personal`, Spec 032,
 token ở MCP server). cAI không giữ token API Google.
 
-**Sửa 06/10/2026 — cùng tài khoản, mời ngay khi đăng nhập:** đăng nhập Google xong, người chưa kết nối Calendar (hoặc
-cần kết nối lại) được chuyển thẳng tới màn đồng ý Calendar của Google, đã chọn sẵn đúng tài khoản vừa đăng nhập. Chọn
-tài khoản khác → MCP server từ chối, không lưu token, cAI báo "Bạn đã chọn tài khoản Google khác với tài khoản đăng
-nhập". Bấm Hủy/Từ chối → vẫn vào cAI, có thông báo "Chưa kết nối Google Calendar…" kèm nút **Kết nối**; lần đăng nhập
-sau lại được mời. Nút Kết nối ở Cài đặt › Kết nối cũng chỉ nhận đúng tài khoản Google đã liên kết của người đó.
+**Cùng tài khoản (sửa 06/10/2026), kết nối là bước riêng (Spec 174):** đăng nhập Google chỉ đăng nhập rồi về trang
+đích. Người dùng tự kết nối Calendar ở **Cài đặt › Kết nối** hoặc bằng thẻ Kết nối trong hội thoại khi agent cần; màn
+đồng ý của Google đã chọn sẵn đúng tài khoản đã liên kết. Chọn tài khoản khác → MCP server từ chối, không lưu token, cAI
+báo "Bạn đã chọn tài khoản Google khác với tài khoản đăng nhập".
 
 ### 11.1 Google Cloud (DEVOPS)
 
@@ -410,11 +409,8 @@ Thiếu một trong ba biến client id / secret / session secret → nút Googl
 demo). Đặt đủ mà giá trị sai (redirect không phải URL http(s), `http` ở `demo`/`production`, secret ngắn) → API từ chối
 khởi động. `server.env` của MCP server Google **không đổi**. Khởi động lại API sau khi sửa `.env`.
 
-Bước kết nối Calendar nối tiếp đăng nhập quay về qua `<origin của CAI_GOOGLE_MCP_RETURN_URL>/api/v1/auth/google/
-calendar-return`: origin đó (mặc định `http://localhost:5173`) phải chuyển `/api/` về API cAI (proxy Vite ở local đã
-làm vậy; máy demo đặt `CAI_GOOGLE_MCP_RETURN_URL` cùng origin với web). Sau khi cập nhật code, **khởi động lại MCP
-server Google** (`npm run mcp:google`, cần bản 1.6.0) — bản cũ bỏ qua `expected_email` nên không chặn được tài khoản
-khác.
+Sau khi cập nhật code, **khởi động lại MCP server Google** (`npm run mcp:google`, cần bản 1.6.0) — bản cũ bỏ qua
+`expected_email` nên không chặn được tài khoản khác.
 
 Tùy chọn (giờ làm việc khi tìm giờ họp, mặc định Asia/Ho_Chi_Minh 09:30–17:30 thứ Hai–thứ Sáu):
 `CAI_MEETING_TIMEZONE`, `CAI_MEETING_WORKDAY_START`, `CAI_MEETING_WORKDAY_END`, `CAI_MEETING_WORKDAYS`.
@@ -429,9 +425,8 @@ Tùy chọn (giờ làm việc khi tìm giờ họp, mặc định Asia/Ho_Chi_M
    đầu người đó đăng nhập bằng Google, cAI lưu `sub` của Google và từ đó khớp theo `sub`. "Gỡ liên kết" thu hồi phiên
    Google đang mở của người đó.
 3. **Calendar cá nhân:** khi Template có tool `personal_calendar_*` của connector `google-personal`, trang Kết nối hiện
-   connector này là đã bật. Lần đăng nhập Google đầu tiên, cAI tự mời kết nối Calendar bằng đúng tài khoản
-   vừa đăng nhập (cấp quyền đọc + tạo/sửa/xóa sự kiện). Bỏ qua bước đó thì kết nối sau ở **Cài đặt › Kết nối › Tài
-   khoản Google của bạn** › **Kết nối** (hoặc nút Kết nối trên thông báo) — vẫn phải chọn đúng tài khoản đó. Ai đã kết
+   connector này là đã bật. Mỗi người kết nối ở **Cài đặt › Kết nối › Tài khoản Google của bạn** › **Kết nối** (hoặc
+   thẻ Kết nối trong hội thoại khi agent cần), cấp quyền đọc + tạo/sửa/xóa sự kiện, bằng đúng tài khoản đã liên kết. Ai đã kết
    nối nhầm tài khoản trước 06/10/2026: **Ngắt kết nối** rồi Kết nối lại. Công tắc "Cho đồng nghiệp xem lúc rảnh/bận"
    mặc định bật; tắt thì agent không hỏi khối bận của người đó (vẫn mời được).
 4. **Thử:** đăng nhập hai tài khoản demo, cả hai kết nối Calendar, một người nhờ agent đặt lịch họp 30 phút
@@ -446,7 +441,5 @@ Lỗi thường gặp:
 | `redirect_uri_mismatch` ở Google | Redirect URI trong `.env` khác URI đã khai ở client (bước 2) |
 | `user_account_not_connected` khi đặt họp | Người yêu cầu chưa Kết nối Google Calendar ở Cài đặt › Kết nối |
 | "Bạn đã chọn tài khoản Google khác với tài khoản đăng nhập" (`reason=account_mismatch`) | Ở màn Google đã đổi sang tài khoản khác; Kết nối lại và giữ đúng tài khoản đăng nhập (email admin đã nhập ở `/members`) |
-| Đăng nhập xong không được mời kết nối Calendar | Đã kết nối rồi; org chưa bật `google-personal`; MCP server Google không chạy; hoặc `CAI_ENV=production` |
-| Sau màn đồng ý Calendar trình duyệt báo 404 ở `/api/v1/auth/google/calendar-return` | Origin của `CAI_GOOGLE_MCP_RETURN_URL` không chuyển `/api/` về API cAI |
 | `attendee_not_in_org` | Người được mời không phải người trong org có email Google đã nhập |
 | `not_organizer` | Dời/hủy sự kiện do người khác tổ chức |

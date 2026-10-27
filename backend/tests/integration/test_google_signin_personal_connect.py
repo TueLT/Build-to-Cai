@@ -1,12 +1,10 @@
-"""Kết nối Google Calendar ngay khi đăng nhập Google, bằng **cùng** tài khoản (Spec 057, sửa 06/10/2026) trên
-PostgreSQL + HTTP + MCP server Google chế độ fake.
+"""Đăng nhập Google chỉ đăng nhập; kết nối Google cá nhân là bước riêng (Spec 174) trên PostgreSQL + HTTP + MCP server
+Google chế độ fake.
 
-Org `_sample_b` có tool lịch cá nhân (`personal_calendar_*`, mục danh mục `google-personal`, `user_oauth`) — tên trung
-tính, không phải Template GSM. Đăng nhập Google giả (`tests.signin_support`) → người chưa kết nối Calendar được chuyển
-thẳng tới màn đồng ý (fake) có `login_hint` = email vừa đăng nhập → quay về `/api/v1/auth/google/calendar-return` →
-`next?calendar=connected|skipped|error`. Chọn tài khoản khác → server không lưu token, `reason=account_mismatch`. Đã kết
-nối / connector chưa bật / MCP không phản hồi → về thẳng `next`. Nút Kết nối ở trang Kết nối cũng gửi email yêu cầu.
-Email `*.example.test`; không gọi Google.
+Org `_sample_b` có tool lịch cá nhân (`personal_calendar_*`, mục danh mục `google-personal`, `user_oauth`). Đăng nhập
+Google giả (`tests.signin_support`) → về thẳng `next` dù người này chưa kết nối, không qua màn đồng ý, không audit bắt đầu
+kết nối; route cũ `/api/v1/auth/google/calendar-return` không còn (404). Nút Kết nối ở trang Kết nối gửi email đã liên kết
+làm `login_hint` (luật cùng tài khoản giữ nguyên). Email `*.example.test`; không gọi Google.
 """
 
 import urllib.parse
@@ -117,16 +115,6 @@ def consent_links(url: str) -> tuple[str, str, str]:
     return allows[0], deny, allows[1]
 
 
-def back_into_cai(client, mcp_redirect) -> str:
-    """MCP server đưa trình duyệt về origin của trang trả về + return_path (proxy của web → API cAI)."""
-    assert mcp_redirect.status_code == 303
-    location = mcp_redirect.headers["location"]
-    assert location.startswith(f"{RETURN_ORIGIN}/api/v1/auth/google/calendar-return?")
-    landed = client.get(location[len(RETURN_ORIGIN):], follow_redirects=False)
-    assert landed.status_code == 302
-    return landed.headers["location"]
-
-
 def personal_status(server) -> dict:
     return server.manager.status(ORG_B, DESK_HEAD)
 
@@ -138,65 +126,27 @@ def linked_audits(engine) -> list:
                             .order_by(audit_events.c.created_seq)).mappings().all()
 
 
-def test_signin_chains_to_calendar_consent_for_same_account_then_lands_at_next(chain, engine):
+def test_signin_lands_at_next_without_connector_consent(chain, engine):
+    """Spec 174 tiêu chí 1: org đã bật Google cá nhân, người chưa kết nối → đăng nhập về đúng `next`."""
     client, google, server = chain
     before = len(linked_audits(engine))
-    done = sign_in(client, google, email="Desk-Head.Chain@example.test")
-    assert done.status_code == 302 and SESSION_COOKIE in cookies(done)  # đăng nhập xong, phiên đã có
-    location = done.headers["location"]
-    assert location.startswith(f"{server.origin}/oauth/fake-consent?")
-    assert dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(location).query))["login_hint"] == EMAIL
-    # Bắt đầu kết nối được audit như nút Kết nối (identity.link trên chính mình).
-    audit = linked_audits(engine)[before:]
-    assert [(row["actor_id"], row["resource_id"], row["reason_code"]) for row in audit] == [
-        (DESK_HEAD, DESK_HEAD, "google-personal")]
-    allow, _deny, _other = consent_links(location)
-    assert back_into_cai(client, httpx2.get(allow)) == "/conversations?calendar=connected&connector=google-personal"
-    assert (personal_status(server)["status"], personal_status(server)["email"]) == ("connected", EMAIL)
-    # Đã kết nối → lần đăng nhập sau về thẳng `next`.
-    again = sign_in(client, google)
-    assert again.headers["location"] == "/conversations" and SESSION_COOKIE in cookies(again)
-    # Hết hạn / bị thu hồi (reauth_required) → mời kết nối lại.
-    server.workspace.revoke_all()
-    with pytest.raises(google_module.BackendError) as revoked:
-        server.workspace.backend_for(ORG_B, DESK_HEAD)  # lời gọi tool kế tiếp: làm mới token → invalid_grant
-    assert revoked.value.code == "account_reauth_required"
-    server.workspace.restore_all()
-    assert personal_status(server)["status"] == "reauth_required"
-    assert sign_in(client, google).headers["location"].startswith(f"{server.origin}/oauth/fake-consent?")
-
-
-def test_cancel_lets_user_in_and_next_signin_offers_again(chain):
-    client, google, server = chain
-    done = sign_in(client, google, next_path="/tasks?tab=all")
-    _allow, deny, _other = consent_links(done.headers["location"])
-    assert back_into_cai(client, httpx2.get(deny)) == "/tasks?tab=all&calendar=skipped&connector=google-personal"
+    done = sign_in(client, google, email="Desk-Head.Chain@example.test", next_path="/tasks?tab=all")
+    assert done.status_code == 302 and SESSION_COOKIE in cookies(done)
+    assert done.headers["location"] == "/tasks?tab=all"
+    assert linked_audits(engine)[before:] == []
     assert personal_status(server)["status"] == "not_connected"
-    # Phiên vẫn dùng được (người dùng đã vào cAI).
-    assert client.get("/api/v1/auth/me", headers={"Cookie": f"{SESSION_COOKIE}={cookies(done)[SESSION_COOKIE]}"}
-                      ).json()["principal_id"] == DESK_HEAD
-    assert sign_in(client, google).headers["location"].startswith(f"{server.origin}/oauth/fake-consent?")
+    session = {"Cookie": f"{SESSION_COOKIE}={cookies(done)[SESSION_COOKIE]}"}
+    accounts = client.get("/api/v1/connectors/my", headers=session)
+    assert accounts.status_code == 200, accounts.text
+    personal = next(item for item in accounts.json()["items"] if item["connector_id"] == "google-personal")
+    assert personal["enabled"] and personal["account"]["status"] == "not_connected"
 
 
-def test_other_google_account_is_refused_and_not_stored(chain):
-    client, google, server = chain
-    done = sign_in(client, google)
-    _allow, _deny, other = consent_links(done.headers["location"])
-    assert back_into_cai(client, httpx2.get(other)) == \
-        "/conversations?calendar=error&connector=google-personal&reason=account_mismatch"
-    assert personal_status(server)["status"] == "not_connected"
-    assert len(server.workspace.sim.revoked_tokens) == 1  # token của tài khoản khác bị thu hồi ngay
-
-
-def test_no_chain_when_connector_not_enabled_or_mcp_down(chain, engine, tmp_path, monkeypatch, mcp_fixture_server):
-    client, google, server = chain
-    seed_org(engine, tmp_path, personal_tools=False)  # org chưa bật google-personal
-    plain = sign_in(client, google)
-    assert plain.headers["location"] == "/conversations" and SESSION_COOKIE in cookies(plain)
-    seed_org(engine, tmp_path, personal_tools=True)
-    server.stop()  # MCP server không phản hồi → đăng nhập vẫn xong, về `next`
-    down = sign_in(client, google)
-    assert down.headers["location"] == "/conversations" and SESSION_COOKIE in cookies(down)
+def test_calendar_return_route_is_gone(chain):
+    client, _google, _server = chain
+    gone = client.get("/api/v1/auth/google/calendar-return", params={"next": "/", "oauth": "connected"},
+                      follow_redirects=False)
+    assert gone.status_code == 404
 
 
 def test_connections_page_link_sends_expected_email_only_for_linked_people(chain, engine):

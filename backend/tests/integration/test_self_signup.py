@@ -111,8 +111,8 @@ def test_unknown_google_account_creates_its_own_org(signup, engine):
     assert org_id.startswith("org-truong-dong-do-thu")
     if org_id != "org-truong-dong-do-thu":  # chạy lại trong cùng DB: id có hậu tố
         admin = f"user-truong-dong-do-thu{org_id.removeprefix('org-truong-dong-do-thu')}-admin"
-    # Như lần đăng nhập đầu: org bật tài khoản Google cá nhân → mời kết nối bằng cùng tài khoản, rồi về Tổng quan.
-    assert "/oauth/fake-consent?" in created.json()["next"] and "login_hint=founder." in created.json()["next"]
+    # Spec 174: tạo xong về Tổng quan của org mới, không nối sang màn đồng ý của connector dù org có Google cá nhân.
+    assert created.json()["next"] == "/overview"
     new_cookies = cookies(created)
     assert SESSION_COOKIE in new_cookies
     assert any(h.startswith(f"{SIGNUP_COOKIE}=") and "Max-Age=0" in h for h in created.headers.get_list("set-cookie"))

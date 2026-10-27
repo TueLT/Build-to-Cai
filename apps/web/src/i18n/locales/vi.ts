@@ -4424,13 +4424,6 @@ export const vi = {
       taken: 'Tài khoản Google này đã thuộc một tổ chức trên cAI. Chọn tài khoản Google khác.',
       outdated: 'Role hoặc space trong lời mời đã thay đổi. Nhờ quản trị viên gửi lời mời mới.',
     },
-    // Spec 057 (sửa 06/10/2026): kết quả bước kết nối Google Calendar ngay sau khi đăng nhập Google.
-    calendar: {
-      connected: 'Đã kết nối Google Calendar.',
-      skipped: 'Chưa kết nối Google Calendar — agent không đặt lịch họp được cho bạn',
-      error: 'Chưa kết nối được Google Calendar ({{reason}}).',
-      connect: 'Kết nối',
-    },
   },
 };
 

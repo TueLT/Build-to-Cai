@@ -3049,6 +3049,9 @@ Vận hành Google Cloud: [google-workspace-setup.md §11](../guides/google-work
 
 ### Kết nối Calendar cùng tài khoản, ngay khi đăng nhập (sửa 06/10/2026)
 
+Phần mời kết nối ngay sau đăng nhập (`chain_link_after_signin`, `calendar-return`, `CalendarChainNotice`) đã gỡ ở
+[Spec 174](../specs/174-google-sign-in-only-signs-in.md); luật cùng tài khoản (`expected_email`) giữ nguyên.
+
 Bug Project Lead phát hiện: đăng nhập tài khoản A, kết nối Calendar bằng tài khoản B → họp tạo trên lịch của B. Sửa theo
 phương án A (Spec 057 "Sửa đổi 06/10/2026"):
 

@@ -12,11 +12,8 @@
   (dùng ở `api.dev_identity.verified_user_id`) chỉ nhận phiên chưa thu hồi, chưa hết hạn, của principal user active.
 - **Đăng xuất**: thu hồi phiên của cookie đang gửi, audit `auth.signed_out`; cookie lạ/hết hạn → chỉ xóa cookie.
 - `me`: danh tính đã xác minh của request (`identity.read` trên chính mình, owner rule S2) + cách đăng nhập.
-- **Kết nối Calendar ngay sau đăng nhập** (sửa 06/10/2026): đăng nhập thành công mà org đã bật tài khoản cá nhân
-  (`user_oauth`) và người này chưa kết nối / cần kết nối lại → thay vì về `next`, chuyển trình duyệt tới màn đồng ý
-  của Google với **cùng** email vừa đăng nhập (`ConnectorServices.chain_link_after_signin`); server MCP đưa trình duyệt
-  về `GET /api/v1/auth/google/calendar-return?next=…` → `next` kèm `calendar=connected|skipped|error`
-  (`calendar_return`). Không đủ điều kiện hoặc lỗi → về `next` như trước.
+- **Đăng nhập chỉ đăng nhập** (Spec 174): đăng nhập thành công luôn về `next`; kết nối Google (Drive, Calendar…) là bước
+  riêng của người dùng ở Cài đặt › Kết nối hoặc thẻ Kết nối trong hội thoại (Spec 137).
 - **Tự đăng ký org** (Spec 098 §1): tài khoản Google chưa liên kết với ai (`google_account_not_linked`) khi
   `CAI_SIGNUP_DAILY_LIMIT` > 0 → cookie `cai_signup` (ký HMAC bằng `CAI_SESSION_SECRET`, 30 phút, chỉ gửi tới
   `/api/v1/auth/signup`) rồi về `/signup` thay vì `google_not_linked`; chưa tạo phiên. Form tạo org ở
@@ -32,13 +29,12 @@ import base64
 import hashlib
 import hmac
 import json
-import re
 import secrets
 import uuid
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlencode
 
 from sqlalchemy import delete, func, insert, select, update
 
@@ -58,7 +54,6 @@ from runtime_config import (
     GoogleSigninSettings, deployment_environment, google_signin_settings, session_idle_seconds, session_secret,
     signin_start_limit, signup_daily_limit,
 )
-from task_services.connectors import ConnectorServices
 from task_services.org_context import requested_org, reset_requested_org, set_requested_org
 from task_services.platform import PlatformServices, utcnow
 from persistence.tenancy import bind_request_org, system_scope
@@ -74,11 +69,6 @@ ERROR_CANCELLED = "google_cancelled"
 ERROR_FAILED = "google_failed"
 # Spec 112 §7: lần bắt đầu đăng nhập Google mỗi 10 phút theo IP rút gọn (bộ đếm bền dùng chung mọi instance).
 SIGNIN_START_WINDOW = FixedWindow("signin-start", 600)
-# Sửa 06/10/2026: trang MCP server đưa trình duyệt về sau bước kết nối Calendar nối tiếp đăng nhập (qua proxy của web,
-# cùng origin với `CAI_GOOGLE_MCP_RETURN_URL`), và tham số đánh dấu kết quả gắn vào `next`.
-CALENDAR_RETURN_PATH = "/api/v1/auth/google/calendar-return"
-CALENDAR_PARAM = "calendar"
-_CALENDAR_OUTCOMES = {"connected": "connected", "denied": "skipped"}
 # Spec 098 §1: tài khoản Google chưa thuộc org nào → form tạo tổ chức của web, kèm cookie ký chỉ gửi tới route signup.
 SIGNUP_PATH = "/signup"
 # Spec 114: trang nhận lời mời của web (token ở phần `#`, không gửi lên server).
@@ -87,8 +77,6 @@ SIGNUP_COOKIE = "cai_signup"
 SIGNUP_COOKIE_PATH = "/api/v1/auth/signup"
 MAX_SIGNUP_TICKET_CHARS = 2048
 _SIGNUP_TICKET_DOMAIN = b"cai-signup-v1."
-_CONNECTOR_RE = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
-_REASON_RE = re.compile(r"^[a-z0-9_]{1,64}$")
 
 
 class GoogleSigninDisabled(Exception):
@@ -103,8 +91,8 @@ class SigninStart:
 
 @dataclass(frozen=True)
 class SigninResult:
-    """Kết quả callback: `redirect` (đường dẫn web tương đối, hoặc authorization URL của bước kết nối Calendar nối
-    tiếp); `session_token` chỉ có khi đăng nhập thành công; `signup_ticket` khi chuyển tới form tạo tổ chức (Spec 098)."""
+    """Kết quả callback: `redirect` (đường dẫn web tương đối); `session_token` chỉ có khi đăng nhập thành công;
+    `signup_ticket` khi chuyển tới form tạo tổ chức (Spec 098)."""
 
     redirect: str
     session_token: str | None = None
@@ -203,25 +191,6 @@ def read_signup_ticket(secret: str | None, token: str | None, *, now: float) -> 
 
 def login_redirect(error: str) -> str:
     return f"{LOGIN_PATH}?{urlencode({'error': error})}"
-
-
-def _with_query(path: str, params: dict[str, str]) -> str:
-    parts = urlsplit(path)
-    query = "&".join(item for item in (parts.query, urlencode(params)) if item)
-    return f"{parts.path}?{query}" + (f"#{parts.fragment}" if parts.fragment else "")
-
-
-def calendar_return(next_path: str | None, *, oauth: str | None, reason: str | None, connector: str | None) -> str:
-    """Kết quả bước kết nối Calendar nối tiếp đăng nhập (tham số `oauth`/`reason`/`connector` server MCP gắn) → `next`
-    kèm `calendar=connected|skipped|error` (+ `connector`, `reason` khi lỗi, ví dụ `account_mismatch`). Hủy/từ chối ở
-    Google (`oauth=denied`) = `skipped`: người dùng vẫn vào cAI."""
-    outcome = _CALENDAR_OUTCOMES.get(oauth or "", "error")
-    params = {CALENDAR_PARAM: outcome}
-    if connector and _CONNECTOR_RE.match(connector):
-        params["connector"] = connector
-    if outcome == "error" and reason and _REASON_RE.match(reason):
-        params["reason"] = reason
-    return _with_query(safe_next(next_path), params)
 
 
 def resolve_session(engine, token: str) -> ResolvedSession | None:
@@ -369,24 +338,21 @@ class AuthServices:
             if principal == "google_account_not_linked" and (invite or signup_daily_limit() > 0):
                 # Spec 114: đang nhận lời mời → quay lại trang `/invite` (kể cả khi tự đăng ký tắt); trang đó gửi
                 # token lời mời cùng cookie này để vào tổ chức đã mời.
-                # Spec 098 §1: chưa thuộc org nào → form tạo tổ chức; chưa tạo phiên, chưa mời kết nối Calendar.
+                # Spec 098 §1: chưa thuộc org nào → form tạo tổ chức; chưa tạo phiên.
                 ticket = issue_signup_ticket(settings.session_secret, sub=profile.sub, email=profile.email,
                                              name=profile.name, now=utcnow().timestamp())
                 return SigninResult(INVITE_PATH if invite else SIGNUP_PATH, signup_ticket=ticket)
             return SigninResult(login_redirect(ERROR_NOT_LINKED))
         org_id, principal_id = principal
-        # Spec 110: danh tính đã xác minh → phần còn lại của request (phiên, mời kết nối Calendar) trong tenant của nó.
+        # Spec 110: danh tính đã xác minh → phần còn lại của request (phiên) trong tenant của nó.
         bind_request_org(org_id)
         token = self.new_session(org_id, principal_id)
         if invite:
             # Spec 114: tài khoản đã thuộc một tổ chức không nhận được lời mời (email Google là duy nhất); vẫn đăng nhập
             # vào tổ chức của mình, trang `/invite` báo và cho chọn tài khoản khác.
             return SigninResult(redirect=f"{INVITE_PATH}?{urlencode({'account': 'member'})}", session_token=token)
-        # Sửa 06/10/2026: mời kết nối Calendar bằng cùng tài khoản vừa đăng nhập; không đủ điều kiện → về `next`.
-        chained = ConnectorServices(self.services).chain_link_after_signin(
-            principal_id, expected_email=profile.email.lower(),
-            return_path=f"{CALENDAR_RETURN_PATH}?{urlencode({'next': row.next_path})}")
-        return SigninResult(redirect=chained or row.next_path, session_token=token)
+        # Spec 174: đăng nhập chỉ đăng nhập; kết nối Google là bước riêng của người dùng.
+        return SigninResult(redirect=row.next_path, session_token=token)
 
     def _match(self, sub: str, email: str) -> tuple[str, str] | str:
         """(org, principal) của tài khoản Google: theo `sub`, rồi theo email chưa gắn `sub` (lưu `sub`). Không khớp →

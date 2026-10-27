@@ -545,26 +545,13 @@ export interface paths {
      */
     get: operations["get_dev_personas"];
   };
-  "/api/v1/auth/google/calendar-return": {
-    /**
-     * Finish Calendar Chain
-     * @description Công khai (MCP server Google chuyển trình duyệt về sau bước kết nối Calendar nối tiếp đăng nhập): về `next`
-     * (đường dẫn tương đối của web; khác → `/`) kèm `calendar=connected` (đã kết nối), `skipped` (hủy/từ chối ở Google —
-     * vẫn vào cAI) hoặc `error` (+ `reason`, ví dụ `account_mismatch` khi chọn tài khoản Google khác tài khoản đăng
-     * nhập) và `connector`. Không đọc/ghi dữ liệu.
-     */
-    get: operations["finish_calendar_chain"];
-  };
   "/api/v1/auth/google/callback": {
     /**
      * Finish Google Signin
      * @description Công khai (Google chuyển trình duyệt về): xác minh ID token, khớp người theo `sub`/email đã nhập, tạo phiên
      * cookie `cai_session` rồi về `next`. Không khớp → `/login?error=google_not_linked`; hủy ở Google →
-     * `google_cancelled`; lỗi khác (state hết hạn, đổi code lỗi, ID token sai) → `google_failed`.
-     *
-     * Sửa 06/10/2026: đăng nhập thành công mà org đã bật tài khoản Google cá nhân và người này chưa kết nối (hoặc cần
-     * kết nối lại) → chuyển tới màn đồng ý Calendar của Google với cùng tài khoản (`login_hint`), quay về qua
-     * `/google/calendar-return`; không đủ điều kiện hoặc lỗi → về `next` như trước.
+     * `google_cancelled`; lỗi khác (state hết hạn, đổi code lỗi, ID token sai) → `google_failed`. Spec 174: đăng nhập chỉ
+     * đăng nhập, không nối sang kết nối Google.
      */
     get: operations["finish_google_signin"];
   };
@@ -15797,43 +15784,11 @@ export interface operations {
     };
   };
   /**
-   * Finish Calendar Chain
-   * @description Công khai (MCP server Google chuyển trình duyệt về sau bước kết nối Calendar nối tiếp đăng nhập): về `next`
-   * (đường dẫn tương đối của web; khác → `/`) kèm `calendar=connected` (đã kết nối), `skipped` (hủy/từ chối ở Google —
-   * vẫn vào cAI) hoặc `error` (+ `reason`, ví dụ `account_mismatch` khi chọn tài khoản Google khác tài khoản đăng
-   * nhập) và `connector`. Không đọc/ghi dữ liệu.
-   */
-  finish_calendar_chain: {
-    parameters: {
-      query?: {
-        next?: string | null;
-        oauth?: string | null;
-        reason?: string | null;
-        connector?: string | null;
-      };
-    };
-    responses: {
-      /** @description Chuyển trình duyệt (Location). */
-      302: {
-        content: never;
-      };
-      /** @description Validation Error */
-      422: {
-        content: {
-          "application/json": components["schemas"]["HTTPValidationError"];
-        };
-      };
-    };
-  };
-  /**
    * Finish Google Signin
    * @description Công khai (Google chuyển trình duyệt về): xác minh ID token, khớp người theo `sub`/email đã nhập, tạo phiên
    * cookie `cai_session` rồi về `next`. Không khớp → `/login?error=google_not_linked`; hủy ở Google →
-   * `google_cancelled`; lỗi khác (state hết hạn, đổi code lỗi, ID token sai) → `google_failed`.
-   *
-   * Sửa 06/10/2026: đăng nhập thành công mà org đã bật tài khoản Google cá nhân và người này chưa kết nối (hoặc cần
-   * kết nối lại) → chuyển tới màn đồng ý Calendar của Google với cùng tài khoản (`login_hint`), quay về qua
-   * `/google/calendar-return`; không đủ điều kiện hoặc lỗi → về `next` như trước.
+   * `google_cancelled`; lỗi khác (state hết hạn, đổi code lỗi, ID token sai) → `google_failed`. Spec 174: đăng nhập chỉ
+   * đăng nhập, không nối sang kết nối Google.
    */
   finish_google_signin: {
     parameters: {

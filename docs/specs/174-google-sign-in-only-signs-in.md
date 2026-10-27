@@ -1,6 +1,7 @@
 # SPEC 174 — Đăng nhập bằng Google chỉ để đăng nhập, kết nối Google làm riêng
 
-- Trạng thái: **Draft** — owner (Project Lead) đã chốt hướng trong thread "Grill me to spec changes"; chờ owner review PR.
+- Trạng thái: **Draft, đã cài trên nhánh của PR** — owner (Project Lead) đã chốt hướng trong thread "Grill me to spec
+  changes" và bảo bắt đầu cài; chờ owner review PR và full suite trên laptop.
 - Issue/PR: PR spec của thread "Grill me to spec changes" (cùng Spec 175–178).
 - Owner và nhóm phối hợp: BE (đăng nhập, tự đăng ký) + FE (thông báo sau đăng nhập).
 - Người/ngày phê duyệt: owner (Hoang Phong), cũng là Project Lead — duyệt hướng trong thread; văn bản chờ review PR.
@@ -69,7 +70,8 @@ flowchart LR
 
 ### §2 Web
 
-- Xóa `CalendarChainNotice` (và test) cùng chỗ gắn ở `App.tsx`; sinh lại `apps/web/src/api/schema.d.ts` từ OpenAPI.
+- Xóa `CalendarChainNotice` (và test) cùng chỗ gắn ở `App.tsx` và chuỗi `auth.calendar.*` của nó; sinh lại
+  `contracts/openapi.json` và `apps/web/src/api/schema.d.ts`.
 - Trang Kết nối, phần "Tài khoản Google của bạn" và thẻ Kết nối trong hội thoại không đổi.
 
 ### §3 Tài liệu
@@ -98,8 +100,10 @@ flowchart LR
 
 - Unit: `backend/tests/unit/test_google_signin.py` bỏ phần `calendar_return`; `test_api_v1_routes.py` và
   `route_authorization.py` không còn route.
-- DB: xóa `backend/tests/integration/test_google_signin_calendar_chain.py`; thêm một ca vào
-  `backend/tests/integration/test_google_sign_in.py`: org có mục cá nhân, người chưa kết nối → redirect đúng `next`.
+- DB: `backend/tests/integration/test_google_signin_calendar_chain.py` đổi thành `test_google_signin_personal_connect.py`
+  (giữ fixture org có mục cá nhân và MCP server Google giả): bỏ các ca chuỗi Calendar; thêm ca "người chưa kết nối đăng
+  nhập → về đúng `next`, không audit bắt đầu kết nối, `/connectors/my` vẫn `not_connected`" và ca `calendar-return` → 404;
+  giữ ca nút Kết nối gửi `expected_email` (luật cùng tài khoản, Quyết định 3).
   `backend/tests/integration/test_self_signup.py`: `next` không chứa `/oauth/fake-consent`.
 - Web: xóa `CalendarChainNotice.test.tsx`; `LoginView.test.tsx` không đổi.
 - E2E: không spec nào dùng chuỗi Calendar (`tests/e2e/login.spec.ts` không có ca này); không đổi.

@@ -9,9 +9,6 @@
   request chọn bằng header `X-CAI-Org` (chỉ trong các org này; org khác → 403 `org_not_member`).
 - `POST /logout`: cookie hợp lệ → `identity.link` trên chính mình (owner rule, có audit) rồi thu hồi phiên; cookie lạ
   hoặc không có → chỉ xóa cookie.
-- `GET /google/calendar-return` (sửa 06/10/2026) **công khai**: trang MCP server Google đưa trình duyệt về sau bước kết
-  nối Calendar nối tiếp đăng nhập; chỉ chuyển về `next` (đường dẫn tương đối) kèm `calendar=connected|skipped|error`,
-  không đọc/ghi dữ liệu nào.
 - `GET /signup`, `POST /signup/orgs` (Spec 098) **công khai**: danh tính là cookie `cai_signup` (ký HMAC, từ ID token Google
   đã xác minh, chưa liên kết với ai) do callback đặt; chưa có phiên hay org nào để kiểm grant. Tạo org mới (không vào org
   có sẵn) dưới giới hạn mỗi ngày, ghi audit `org.self_signup` như `auth.signed_in`; quyền của admin sau đó sinh từ
@@ -42,7 +39,7 @@ from runtime_config import (
 )
 from task_services.auth import (
     SESSION_COOKIE, SIGNUP_COOKIE, SIGNUP_COOKIE_PATH, STATE_COOKIE, STATE_COOKIE_PATH, AuthServices,
-    GoogleSigninDisabled, calendar_return, dev_personas, secure_cookies,
+    GoogleSigninDisabled, dev_personas, secure_cookies,
 )
 from persistence.rate_limits import RateLimited
 from task_services.signup import (
@@ -147,11 +144,8 @@ def finish_google_signin(
 ) -> RedirectResponse:
     """Công khai (Google chuyển trình duyệt về): xác minh ID token, khớp người theo `sub`/email đã nhập, tạo phiên
     cookie `cai_session` rồi về `next`. Không khớp → `/login?error=google_not_linked`; hủy ở Google →
-    `google_cancelled`; lỗi khác (state hết hạn, đổi code lỗi, ID token sai) → `google_failed`.
-
-    Sửa 06/10/2026: đăng nhập thành công mà org đã bật tài khoản Google cá nhân và người này chưa kết nối (hoặc cần
-    kết nối lại) → chuyển tới màn đồng ý Calendar của Google với cùng tài khoản (`login_hint`), quay về qua
-    `/google/calendar-return`; không đủ điều kiện hoặc lỗi → về `next` như trước."""
+    `google_cancelled`; lỗi khác (state hết hạn, đổi code lỗi, ID token sai) → `google_failed`. Spec 174: đăng nhập chỉ
+    đăng nhập, không nối sang kết nối Google."""
     try:
         result = _auth(request, services).callback(state=state, code=code, error=error,
                                                    state_cookie=request.cookies.get(STATE_COOKIE))
@@ -223,23 +217,4 @@ def create_signup_org(request: Request, body: CreateSignupOrgCommand, idempotenc
     response.delete_cookie(SIGNUP_COOKIE, path=SIGNUP_COOKIE_PATH, secure=secure_cookies(), httponly=True,
                            samesite="lax")
     response.headers["Cache-Control"] = "no-store"
-    return response
-
-
-@router.get("/google/calendar-return", response_class=RedirectResponse, status_code=302,
-            responses={302: {"description": "Chuyển trình duyệt (Location)."}})
-def finish_calendar_chain(
-    next: Annotated[str | None, Query(max_length=512)] = None,  # noqa: A002
-    oauth: Annotated[str | None, Query(max_length=32)] = None,
-    reason: Annotated[str | None, Query(max_length=64)] = None,
-    connector: Annotated[str | None, Query(max_length=63)] = None,
-) -> RedirectResponse:
-    """Công khai (MCP server Google chuyển trình duyệt về sau bước kết nối Calendar nối tiếp đăng nhập): về `next`
-    (đường dẫn tương đối của web; khác → `/`) kèm `calendar=connected` (đã kết nối), `skipped` (hủy/từ chối ở Google —
-    vẫn vào cAI) hoặc `error` (+ `reason`, ví dụ `account_mismatch` khi chọn tài khoản Google khác tài khoản đăng
-    nhập) và `connector`. Không đọc/ghi dữ liệu."""
-    response = RedirectResponse(calendar_return(next, oauth=oauth, reason=reason, connector=connector),
-                                status_code=302)
-    response.headers["Cache-Control"] = "no-store"
-    response.headers["Referrer-Policy"] = "no-referrer"
     return response
