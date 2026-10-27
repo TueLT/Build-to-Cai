@@ -15,7 +15,7 @@ const ORG_NAME = `Công ty Drive ${RUN}`;
 const ASSISTANT = 'Admin assistant';
 const ORG_DRIVE = 'Google Drive và Sheets';
 
-/** Đăng nhập Google giả, tạo tổ chức từ Template khởi đầu, đồng ý Calendar cá nhân (như J1), vào workspace. */
+/** Đăng nhập Google giả, tạo tổ chức từ Template khởi đầu, vào thẳng workspace (như J1, Spec 174). */
 async function signUp(page: Page): Promise<void> {
   await page.goto('/login');
   await page.getByRole('link', { name: 'Đăng nhập bằng Google' }).click();
@@ -26,7 +26,6 @@ async function signUp(page: Page): Promise<void> {
   await form.getByRole('radiogroup', { name: 'Bắt đầu với' }).getByRole('radio', { name: /Khởi đầu với trợ lý quản trị/ }).check();
   await form.getByLabel('Tên tổ chức').fill(ORG_NAME);
   await form.getByRole('button', { name: 'Tạo tổ chức' }).click();
-  await page.getByRole('link', { name: /^Cho phép bằng / }).first().click();
   await expect(page).toHaveURL(/\/overview/);
   await expect(page.getByRole('button', { name: `Tài khoản: ${NAME}` })).toBeVisible();
 }

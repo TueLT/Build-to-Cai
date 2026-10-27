@@ -106,7 +106,9 @@ flowchart LR
   giữ ca nút Kết nối gửi `expected_email` (luật cùng tài khoản, Quyết định 3).
   `backend/tests/integration/test_self_signup.py`: `next` không chứa `/oauth/fake-consent`.
 - Web: xóa `CalendarChainNotice.test.tsx`; `LoginView.test.tsx` không đổi.
-- E2E: không spec nào dùng chuỗi Calendar (`tests/e2e/login.spec.ts` không có ca này); không đổi.
+- E2E: các spec tự đăng ký còn chờ màn đồng ý Calendar sau khi tạo tổ chức (`signup-journey.spec.ts` J1,
+  `org-deletion.spec.ts` J6, `admin-drive.spec.ts`) vào thẳng `/overview`; J1 kiểm không có màn đồng ý. Spec kết nối Google
+  bằng nút Kết nối (`connections-picker.spec.ts`, `default-scopes.spec.ts`, thẻ Kết nối) không đổi.
 
 ## Việc của owner
 
