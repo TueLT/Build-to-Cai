@@ -25,6 +25,11 @@ test('admin đổi Google sang Dùng chung → bật → gắn tool cho agent �
 }, async ({ page }) => {
   // Bắt đầu từ mặc định của danh mục E2E (Của từng người): spec khác dùng chung DB có thể đã đổi.
   await setAccountMode(ADMIN, GOOGLE_ID, 'personal');
+  // Spec chạy trước trên cùng DB E2E (connect-card, consent-card, connections-picker) có thể đã bật `drive_search` của
+  // Google ở chế độ Của từng người: connector đang được dùng thì kết nối tài khoản của tổ chức chỉ là kết nối (Spec 092),
+  // không mở hộp chọn tool.
+  const preset = ((await (await (await apiAs(ADMIN)).get('connectors')).json()).items as
+    { connector_id: string; enabled: boolean }[]).find((item) => item.connector_id === GOOGLE_ID)?.enabled ?? false;
   // Người không có connector.manage chỉ thấy tài khoản của chính mình ở Cài đặt › Kết nối, không thấy danh mục connector.
   await loginAs(page, REQUESTER);
   await openConnections(page);
@@ -68,20 +73,23 @@ test('admin đổi Google sang Dùng chung → bật → gắn tool cho agent �
   await page.waitForURL(/127\.0\.0\.1:\d+\/settings\/connectors/);
   await expect(toasts(page).getByText(t('Đã kết nối tài khoản.'))).toBeVisible();
   const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText(t('Đã kết nối với {{email}}', { email: FAKE_EMAIL }));
-  // `exact`: tên tool trùng tiền tố (sheets_read / sheets_read_rendered, Spec 032).
-  for (const tool of ['drive_search', 'drive_read', 'sheets_read', 'sheets_describe', 'sheets_read_rendered']) {
-    await expect(dialog.getByRole('checkbox', { name: tool, exact: true })).toBeChecked();
+  if (preset) await expect(dialog).toHaveCount(0);
+  else {
+    await expect(dialog).toContainText(t('Đã kết nối với {{email}}', { email: FAKE_EMAIL }));
+    // `exact`: tên tool trùng tiền tố (sheets_read / sheets_read_rendered, Spec 032).
+    for (const tool of ['drive_search', 'drive_read', 'sheets_read', 'sheets_describe', 'sheets_read_rendered']) {
+      await expect(dialog.getByRole('checkbox', { name: tool, exact: true })).toBeChecked();
+    }
+    // Spec 091: tool ghi bật được nhưng không chọn sẵn (admin chủ động bật; mỗi lần ghi chờ duyệt).
+    for (const tool of ['sheets_append_rows', 'drive_create_file', 'sheets_update_cells', 'sheets_insert_rows',
+      'sheets_delete_rows', 'sheets_format_cells', 'sheets_set_note']) {
+      const box = dialog.getByRole('checkbox', { name: tool, exact: true });
+      await expect(box).toBeEnabled();
+      await expect(box).not.toBeChecked();
+    }
+    await dialog.getByRole('button', { name: t('Xác nhận kết nối') }).click();
+    await expect(toasts(page).getByText(tPattern('Đã lưu Template version {{version}}.'))).toBeVisible();
   }
-  // Spec 091: tool ghi bật được nhưng không chọn sẵn (admin chủ động bật; mỗi lần ghi chờ duyệt).
-  for (const tool of ['sheets_append_rows', 'drive_create_file', 'sheets_update_cells', 'sheets_insert_rows',
-    'sheets_delete_rows', 'sheets_format_cells', 'sheets_set_note']) {
-    const box = dialog.getByRole('checkbox', { name: tool, exact: true });
-    await expect(box).toBeEnabled();
-    await expect(box).not.toBeChecked();
-  }
-  await dialog.getByRole('button', { name: t('Xác nhận kết nối') }).click();
-  await expect(toasts(page).getByText(tPattern('Đã lưu Template version {{version}}.'))).toBeVisible();
   // Connector đã bật nằm ở tab "Của org"; chi tiết liệt kê tài khoản (Spec 130/131: nhãn, mặc định, sức khỏe) và tool.
   await page.getByRole('tab', { name: t('Của org') }).click();
   // Thẻ khỏe chỉ có dấu ✓ (không còn nút ＋ Kết nối, không có huy hiệu vấn đề); huy hiệu duy nhất là chế độ (Spec 175).
@@ -93,15 +101,17 @@ test('admin đổi Google sang Dùng chung → bật → gắn tool cho agent �
   await page.screenshot({ path: test.info().outputPath('01-google-connected.png') });
   await details.getByRole('button', { name: t('Đóng') }).click();
 
-  // 2. Admin gắn drive_search cho kb-researcher (API cấu hình agent; editor agent có test riêng).
+  // 2. Admin gắn drive_search cho kb-researcher (API cấu hình agent; editor agent có test riêng), trừ khi spec trước đã gắn.
   const admin = await apiAs(ADMIN);
   const config = await (await admin.get('agents/kb-researcher/configuration')).json();
-  const revision = await admin.post('agents/kb-researcher/configuration-revisions', {
-    headers: { 'Idempotency-Key': randomUUID() }, data: {
-      name: config.name, description: config.description, role: config.role, instructions: config.instructions,
-      model_ref: config.model_ref, skill_ids: config.skill_ids, delegate_agent_ids: config.delegate_agent_ids,
-      expected_version: config.version, tool_ids: [...config.tool_ids, 'drive_search'] } });
-  expect(revision.ok(), await revision.text()).toBe(true);
+  if (!config.tool_ids.includes('drive_search')) {
+    const revision = await admin.post('agents/kb-researcher/configuration-revisions', {
+      headers: { 'Idempotency-Key': randomUUID() }, data: {
+        name: config.name, description: config.description, role: config.role, instructions: config.instructions,
+        model_ref: config.model_ref, skill_ids: config.skill_ids, delegate_agent_ids: config.delegate_agent_ids,
+        expected_version: config.version, tool_ids: [...config.tool_ids, 'drive_search'] } });
+    expect(revision.ok(), await revision.text()).toBe(true);
+  }
 
   // 3. Requester chạy được triage-lead (giao kb-researcher) dùng được tool; roles.yaml không có grant tool.
   await switchPersona(page, REQUESTER, 'Quản lý bàn dịch vụ chính');

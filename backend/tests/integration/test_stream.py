@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, text, update
 
 from api.main import create_app
+from api.stream import StreamSettings
 from governance.auth.policy import load_policy
 from governance.auth.repository import FilePolicyRepository
 from persistence import outbox as outbox_module
@@ -522,8 +523,11 @@ def test_nhan_trung_khong_tao_effect(client, engine, dispatcher, services):
     assert len(total) == len({row.event_id for row in total})
 
 
-def test_thieu_tham_so_stream_tra_503(client, monkeypatch):
+def test_tham_so_stream_sai_tra_503(client, monkeypatch):
+    """Spec 177: thiếu biến thì dùng mặc định trong code (registry); giá trị sai thì stream không mở (503)."""
     monkeypatch.delenv("CAI_STREAM_HEARTBEAT_SECONDS")
+    assert StreamSettings.from_env().heartbeat_seconds == 15
+    monkeypatch.setenv("CAI_STREAM_HEARTBEAT_SECONDS", "0")
     response = client.get("/api/v1/stream", headers={"X-Dev-User": OPS})
     assert response.status_code == 503 and response.json()["code"] == "dependency_unavailable"
 
