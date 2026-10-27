@@ -848,11 +848,11 @@ describe('AdminView', () => {
     stubFetch((url, init) => {
       if (url.includes('/api/v1/admin/role-connector-policy')) {
         return jsonResponse({ ...POLICY, columns: [...POLICY.columns,
-          { key: 'directory:fleet-db', label: 'fleet-db', kind: 'other', product: null, tool_ids: ['fleet_export_kpi'] }] });
+          { key: 'directory:ops-db', label: 'ops-db', kind: 'other', product: null, tool_ids: ['fleet_export_kpi'] }] });
       }
       if (/\/api\/v1\/connectors$/.test(url)) {
         return jsonResponse({ template_version: 2, items: [
-          { connector_id: 'fleet-db', name: 'DB mock', description: 'Đọc DB bằng role PostgreSQL riêng.', tools: [] },
+          { connector_id: 'ops-db', name: 'DB mock', description: 'Đọc DB bằng role PostgreSQL riêng.', tools: [] },
           { connector_id: 'servicedesk', name: 'Bàn dịch vụ', description: 'Fixture ticket.', tools: [] }] });
       }
       return adminHandler(url, init);

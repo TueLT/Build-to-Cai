@@ -99,7 +99,7 @@ def test_directory_ref_resolves_url_from_directory_only(monkeypatch, tmp_path):
         McpParams(server_ref="directory:Khong_Hop_Le", remote_tool="x", risk_tier="R")
 
 
-def test_local_directory_lists_fixture_google_and_fleet_db(monkeypatch):
+def test_local_directory_lists_the_repo_servers(monkeypatch):
     monkeypatch.setenv("CAI_MCP_DIRECTORY_FILE", "configs/environments/local/mcp-directory.yaml")
     directory = load_directory()
     assert [(e.connector_id, e.origin) for e in directory.connectors] == [
@@ -108,13 +108,7 @@ def test_local_directory_lists_fixture_google_and_fleet_db(monkeypatch):
         ("meta-ads", "http://127.0.0.1:8770"), ("web", "http://127.0.0.1:8773"),
         ("tiktok-content", "http://127.0.0.1:8771"), ("tiktok-ads", "http://127.0.0.1:8771"),
         ("google-ads", "http://127.0.0.1:8772"), ("google-analytics", "http://127.0.0.1:8772"),
-        ("youtube", "http://127.0.0.1:8772"), ("search-console", "http://127.0.0.1:8772"),
-        ("fleet-db", "http://127.0.0.1:8768")]
-    # MCP server fleet-db (Spec 028, Template green_sm_fleet): bearer chia sẻ, chỉ đọc, không OAuth theo org; export lớn
-    # cần timeout riêng.
-    fleet = directory.get("fleet-db")
-    assert (fleet.org_oauth, fleet.auth_ref, fleet.risk_tier, fleet.timeout_seconds) == (
-        False, "env:CAI_FLEET_DB_MCP_SHARED_TOKEN", "R", 60)
+        ("youtube", "http://127.0.0.1:8772"), ("search-console", "http://127.0.0.1:8772")]
     # Spec 018: Google kết nối tài khoản của org qua OAuth, server bắt buộc bearer chia sẻ.
     google = directory.get("google-workspace")
     assert (google.org_oauth, google.auth_ref, google.timeout_seconds) == (True, "env:CAI_GOOGLE_MCP_SHARED_TOKEN", 60)

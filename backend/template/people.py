@@ -1,6 +1,6 @@
 """People file theo môi trường: gắn người vào role của Template lúc chạy (Spec 009 §2, S3, S7).
 
-Template chỉ khai role; người (demo tổng hợp) của local nằm ở `configs/environments/local/people-green-sm.yaml`
+Template chỉ khai role; người (tổng hợp) của local nằm ở `configs/environments/local/people-new-org.yaml`
 (test: `backend/tests/fixtures/people/people.yaml`), môi trường thật dùng file ngoài git. Một file có thể chứa nhiều org; seed chỉ lấy người của org
 đang seed. Mỗi người khai một lần (`principal_id` duy nhất trong file). Người ở nhiều org (org gốc và space, Spec 087 §7) khai
 `memberships: [{org_id, role_ids, …}]` thay cho `org_id` + `role_ids`; file đọc vào thành một `Person` cho mỗi org.

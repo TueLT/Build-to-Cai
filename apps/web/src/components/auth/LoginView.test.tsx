@@ -21,11 +21,11 @@ describe('LoginView', () => {
     const ids = options.map((option) => option.getAttribute('data-value')!);
     expect(options.map((option) => option.textContent)).toEqual(ids.map((id) =>
       `${DEV_PERSONAS[id].initials}${DEV_PERSONAS[id].full}`));
-    // Xếp theo org: org-green-sm (sản phẩm), org trống org-new (Spec 089), rồi org của Template fixture test (chỉ có ở Vitest/E2E).
+    // Xếp theo org: org trống org-new (Spec 089, Spec 178), rồi org của Template fixture test (chỉ có ở Vitest/E2E).
     const orgOrder = [...new Set(ids.map((id) => DEV_PERSONAS[id].org))];
-    expect(orgOrder).toEqual(['org-green-sm', 'org-new', 'org-sample', 'org-sample-b', 'org-sample-debate', 'org-sample-sandbox', 'org-sample-files',
+    expect(orgOrder).toEqual(['org-new', 'org-sample', 'org-sample-b', 'org-sample-debate', 'org-sample-sandbox', 'org-sample-files',
       'org-sample-computer']);
-    for (const id of ['user-sample-no-role', 'user-b-no-role', 'user-b-tech-1', 'user-debate-owner', 'user-files-owner', 'user-fleet-manager', 'user-new-admin']) {
+    for (const id of ['user-sample-no-role', 'user-b-no-role', 'user-b-tech-1', 'user-debate-owner', 'user-files-owner', 'user-new-admin']) {
       expect(ids).toContain(id);
     }
     expect(screen.queryByText(/Google/)).not.toBeInTheDocument();
@@ -39,8 +39,8 @@ describe('LoginView', () => {
       if (url.endsWith('/api/v1/auth/config')) return jsonResponse({ google_enabled: false, dev_identity_enabled: true });
       if (!url.endsWith('/api/v1/auth/dev-personas')) return undefined;
       return jsonResponse({ items: [
-        { org_id: 'org-green-sm', org_name: 'Green SM Fleet Intelligence', template_name: 'Green SM Fleet Intelligence',
-          people: [{ principal_id: 'user-fleet-manager', display_name: 'Quản lý phụ trách đội xe', roles: ['Quản lý phụ trách đội xe'] }] },
+        { org_id: 'org-ops', org_name: 'ACME Fleet Intelligence', template_name: 'ACME Fleet Intelligence',
+          people: [{ principal_id: 'user-ops-manager', display_name: 'Quản lý vận hành', roles: ['Quản lý vận hành'] }] },
         { org_id: 'org-new', org_name: 'Tổ chức mới', template_name: 'Trường CS101',
           people: [
             { principal_id: 'user-new-admin', display_name: 'Quản trị tổ chức mới', roles: ['Quản trị org'] },
@@ -56,15 +56,14 @@ describe('LoginView', () => {
     const options = await waitFor(() => {
       const loaded = within(screen.getByRole('listbox')).getAllByRole('option');
       expect(loaded.map((option) => option.getAttribute('data-value'))).toEqual([
-        'user-fleet-manager', 'user-fleet-reporter', 'user-new-admin', 'user-gv-01', 'user-sv-01']);
+        'user-ops-manager', 'user-new-admin', 'user-gv-01', 'user-sv-01']);
       return loaded;
     });
     const byId = (id: string) => options.find((option) => option.getAttribute('data-value') === id)!;
     const headers = within(screen.getByRole('listbox')).getAllByRole('presentation').map((row) => row.textContent);
-    expect(headers).toEqual(['GSM', 'Trường CS101']);
+    expect(headers).toEqual(['ACMEF', 'Trường CS101']);
     // Role trùng tên tài khoản không lặp lại.
-    expect(byId('user-fleet-manager').textContent).toBe('QXQuản lý phụ trách đội xe');
-    expect(byId('user-fleet-reporter')).toHaveTextContent('Chờ onboard');
+    expect(byId('user-ops-manager').textContent).toBe('QHQuản lý vận hành');
     expect(byId('user-gv-01')).toHaveTextContent('Giảng viên');
     expect(byId('user-sv-01')).toHaveTextContent('Chưa có role');
     fireEvent.click(byId('user-gv-01'));

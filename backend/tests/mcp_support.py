@@ -23,6 +23,9 @@ GOOGLE_ENTRY = {"auth_ref": f"env:{GOOGLE_TOKEN_ENV}", "org_oauth": True, "allow
                 # Spec 039: phạm vi thư mục theo agent (`connector_scopes`) đi trong header server Google tự kiểm.
                 "resource_scope": {"kind": "folders", "header": "X-Cai-Allowed-Folders"}}
 SERVICEDESK_ENTRY = {"allow_write": True}
+# Spec 032: mục Google tài khoản cá nhân (Template khởi đầu bind `personal_*` của mục này).
+PERSONAL_ID = "google-personal"
+PERSONAL_ENTRY = {"auth_ref": f"env:{GOOGLE_TOKEN_ENV}", "user_oauth": True, "risk_tier": "RX", "allow_write": True}
 
 
 def directory_yaml(urls: dict[str, str], **extra: dict) -> str:

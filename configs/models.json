@@ -20,36 +20,6 @@
       ],
       "note": "Dùng chung model với coordinator cho tuần 1; tách khi có số liệu chi phí."
     },
-    "model-gsm-orchestrator": {
-      "provider": "openai",
-      "model": "gpt-5.6-terra",
-      "context_window_tokens": 1050000,
-      "max_input_tokens": 922000,
-      "fallbacks": [
-        "model-claude-opus"
-      ],
-      "note": "Template green_sm_fleet: A01 QUAN_LY_DOI_XE (điều phối, tổng hợp, so sánh phương án). Project Lead chọn (D16)."
-    },
-    "model-gsm-specialist": {
-      "provider": "openai",
-      "model": "gpt-5.6-luna",
-      "context_window_tokens": 1050000,
-      "max_input_tokens": 922000,
-      "fallbacks": [
-        "model-claude-sonnet"
-      ],
-      "note": "Template green_sm_fleet: A02–A04 (agent chuyên môn: export dữ liệu miền + sandbox). Project Lead chọn."
-    },
-    "model-gsm-notify": {
-      "provider": "openai",
-      "model": "gpt-5.6-luna",
-      "context_window_tokens": 1050000,
-      "max_input_tokens": 922000,
-      "fallbacks": [
-        "model-claude-sonnet"
-      ],
-      "note": "Template green_sm_fleet: A05 NOTI_BOT (đánh giá quy tắc cảnh báo trong sandbox, soạn cảnh báo). Project Lead chọn."
-    },
     "model-admin-assistant": {
       "provider": "openai",
       "model": "gpt-5.6-terra",
@@ -58,7 +28,7 @@
       "fallbacks": [
         "model-claude-opus"
       ],
-      "note": "Template khởi đầu của org mới (Spec 089): trợ lý quản trị dựng Template từ đầu. Cùng model với gsm-admin-assistant (model-gsm-orchestrator)."
+      "note": "Template khởi đầu của org mới (Spec 089): trợ lý quản trị dựng Template từ đầu."
     },
     "model-approval-classifier": {
       "provider": "openai",

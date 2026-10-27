@@ -209,27 +209,3 @@ connectors:
     risk_tier: R
     tool_prefixes: [search_console_]
     timeout_seconds: 60
-
-  - connector_id: fleet-db
-    name: DB mock đội xe Green SM
-    description: >-
-      MCP server fleet-db trong repo (tools/mcp_fleet_db, `npm run mcp:fleet-db`): xuất dữ liệu động mock tổng hợp của
-      Template green_sm_fleet theo miền (tình trạng xe, hạ tầng sạc, nhu cầu khu vực, KPI) từ DB fleet_mock, nhả theo
-      đồng hồ mô phỏng; mỗi miền đọc DB bằng role PostgreSQL riêng. Chỉ đọc. DB dựng bằng `npm run fleet:db:setup`.
-    url: http://127.0.0.1:8768/mcp
-    # Token chia sẻ giữa cAI và server (đặt cùng giá trị ở `.env` của cAI và ở server); không commit giá trị.
-    auth_ref: env:CAI_FLEET_DB_MCP_SHARED_TOKEN
-    risk_tier: R
-    # Export lớn (vài MB CSV) cần hơn mặc định 20 giây; server tự cắt truy vấn sau 25 giây.
-    timeout_seconds: 60
-    # Spec 032 §4: fleet_describe_<miền> trả kèm từ điển dữ liệu của miền (vài nghìn ký tự).
-    max_output_chars: 20000
-    # Spec 052: tái dùng kết quả trong một request (chỉ khi server khai data_version — đồng hồ frozen; accelerated/real
-    # không khai nên luôn gọi thật). Tool chỉ đọc + idempotent của server.
-    reuse_tools: [fleet_describe_vehicles, fleet_export_vehicles, fleet_describe_charging, fleet_export_charging,
-                  fleet_describe_demand, fleet_export_demand, fleet_describe_kpi, fleet_export_kpi,
-                  # Tool chỉ số (Spec 028, bổ sung 07/10/2026): chỉ đọc, idempotent, khai data_version như export.
-                  fleet_get_readiness, fleet_list_unready_vehicles, fleet_get_station_metrics, fleet_get_demand_fulfillment]
-    # R-03: export hẹp hơn (ít cột hơn, lọc hẹp hơn, limit khác) cùng view + khung dùng lại file đã export trong request;
-    # lọc/chọn cột của export áp trên dòng kết quả của view.
-    reuse_cover_args: {columns: columns, filters: filters, limit: limit}

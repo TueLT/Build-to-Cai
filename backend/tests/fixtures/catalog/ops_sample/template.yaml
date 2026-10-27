@@ -1,0 +1,10 @@
+# Template của mục danh mục test `ops_sample` (Spec 162, Spec 178): mục "mẫu" có đủ phần trang chi tiết hiển thị (đội nhiều
+# agent, quy ước, skill, routine, connector MCP có tool ghi, slot thư mục). Dữ liệu tổng hợp, chỉ dùng cho pytest/E2E.
+# Connector `ops-db` cố ý không có trong danh mục MCP: thẻ và trang chi tiết đọc được, thêm vào tổ chức thì không hợp lệ.
+format_version: 3
+template_id: ops_sample
+name: Vận hành mẫu (test)
+description: Trưởng vận hành AI giao việc cho chuyên viên phân tích; đề xuất sửa đơn chờ quản lý duyệt.
+slots:
+  kho_tai_lieu: {type: drive_folder, description: "Thư mục tài liệu vận hành"}
+  bao_cao: {type: drive_folder, description: "Thư mục báo cáo"}

@@ -1,8 +1,7 @@
 """Context gọn (Spec 041): kết quả con cô đọng, lược kết quả tool cũ, prefix ổn định cho prompt cache, trọng số token
 cache trong ngân sách và báo cáo usage.
 
-Port giả, dữ liệu FIXTURE tổng hợp; không gọi model/DB thật. Integration: `tests/integration/test_green_sm_flow.py`
-(cây giao việc trên PostgreSQL + MCP fleet-db giả lập, đo context run cha) và `test_run_budgets_flow.py` (cột usage).
+Port giả, dữ liệu FIXTURE tổng hợp; không gọi model/DB thật. Integration: `test_run_budgets_flow.py` (cột usage).
 """
 
 import json

@@ -1,7 +1,7 @@
 """Mở space khai trong file (Spec 087 §11, chỉ `CAI_ENV=local|test|demo`).
 
 Chạy (từ root):
-    npm run space:open -- configs/environments/local/spaces-green-sm.yaml [--skip-existing]
+    npm run space:open -- <file spaces.yaml> [--skip-existing]
 
 File YAML:
     parent: org gốc (org cha của các space)
@@ -20,8 +20,8 @@ lại hay ghi đè space admin đã sửa ở tab Spaces). Space ghim version đ
 space giữ version cũ tới khi admin bấm "Nâng lên vN".
 
 `--upgrade` (cùng `--skip-existing`): space đã có mà ghim version cũ hơn version mới nhất của định nghĩa thì nâng lên version
-đó bằng đúng `SpaceServices.update` của nút "Nâng lên vN" (giữ người, giá trị slot). dev:all chỉ truyền khi vừa seed version
-định nghĩa mới từ thư mục Template (Spec 087 §11, 19/10/2026: org gốc không chạy Template làm việc, chỉ space chạy).
+đó bằng đúng `SpaceServices.update` của nút "Nâng lên vN" (giữ người, giá trị slot). Dùng sau khi seed version
+định nghĩa mới (Spec 087 §11, 19/10/2026: org gốc không chạy Template làm việc, chỉ space chạy).
 """
 
 import argparse

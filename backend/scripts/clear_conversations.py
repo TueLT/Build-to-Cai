@@ -25,10 +25,10 @@ Mặc định chỉ in số dòng sẽ xóa (dry run); thêm `--yes` để xóa 
 (queued/running — dừng worker hoặc chờ xong), trừ khi `--force`.
 
 Chạy (từ root):
-    npm run dev:clear-chats -- --org org-green-sm                     # dry run: mọi hội thoại + phòng của org
-    npm run dev:clear-chats -- --org org-green-sm --yes
+    npm run dev:clear-chats -- --org org-new                     # dry run: mọi hội thoại + phòng của org
+    npm run dev:clear-chats -- --org org-new --yes
     npm run dev:clear-chats -- --conversation conv_room_… --yes       # một hội thoại/phòng (lặp lại được)
-    npm run dev:clear-chats -- --org org-green-sm --rooms-only --yes  # chỉ phòng
+    npm run dev:clear-chats -- --org org-new --rooms-only --yes  # chỉ phòng
 """
 
 import argparse

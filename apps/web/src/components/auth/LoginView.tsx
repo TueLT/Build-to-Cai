@@ -6,7 +6,7 @@ import { Dropdown } from '../common/Dropdown';
 import { GoogleLogo } from '../common/GoogleLogo';
 import { MorphIcon } from '../common/MorphIcon';
 import {
-  DEV_PERSONAS, ONBOARDING_PEOPLE, initialsOf, isSystemPrincipal, registerPersonas, shortOrgLabel,
+  DEV_PERSONAS, initialsOf, isSystemPrincipal, registerPersonas, shortOrgLabel,
 } from '../../api/identities';
 import { getAuthConfig, getDevPersonas, googleSignInUrl, type AuthConfigView, type DevPersonaOrg } from '../../api/client';
 import type { PersonaId } from '../../types/cai-workspace';
@@ -19,7 +19,7 @@ import './LoginView.css';
  *   `/api/v1/auth/google/start?next=` — server lo PKCE/state, quay về với cookie phiên; lỗi quay về `/login?error=`.
  * - **Người mẫu** (chỉ khi `dev_identity_enabled`, tức local/test/demo): không phải xác thực, chọn một người trong danh
  *   sách rồi vào; không có ô tên đăng nhập/mật khẩu (20/10/2026). Danh sách lấy từ DB (`GET /auth/dev-personas`): người của mỗi org gốc, mỗi org một nhóm có dòng tiêu đề nhỏ
- *   (tên ngắn của Template/org, vd "GSM"), dòng phụ là role. Backend chưa có route → dùng danh sách chép tay (`api/identities.ts`).
+ *   (tên ngắn của Template/org), dòng phụ là role. Backend chưa có route → dùng danh sách chép tay (`api/identities.ts`).
  *
  * Không đọc được config (backend cũ chưa có route, lỗi mạng): giữ luồng người mẫu như trước, ẩn nút Google.
  * `?error=signup_expired`: màn tạo tổ chức (Spec 098) mất cookie `cai_signup` (hết 30 phút), đăng nhập Google lại.
@@ -129,31 +129,19 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
   );
   const demoOptions = dbPersonas
     ? dbPersonas.flatMap((org) => {
-      // Dòng tiêu đề nhỏ của nhóm: tên ngắn của Template/org (vd "GSM").
+      // Dòng tiêu đề nhỏ của nhóm: tên ngắn của Template/org.
       const group = shortOrgLabel(org.template_name ?? org.org_name);
-      const listed = new Set(org.people.map((person) => person.principal_id));
-      // Người chờ onboard (chưa là principal) vẫn chọn được để demo luồng onboard.
-      const pending = ONBOARDING_PEOPLE.filter((person) => person.org === org.org_id && !listed.has(person.id));
-      return [
-        ...org.people.filter((person) => !isSystemPrincipal(person.principal_id)).map((person) => {
-          const roles = person.roles.join(', ');
-          return {
-            value: person.principal_id,
-            label: person.display_name,
-            // Role trùng tên tài khoản thì không lặp lại.
-            sublabel: !roles ? t('auth.noRole', 'Chưa có role') : roles === person.display_name ? undefined : roles,
-            icon: avatar(initialsOf(person.display_name)),
-            group,
-          };
-        }),
-        ...pending.map((person) => ({
-          value: person.id,
-          label: person.name,
-          sublabel: t('auth.pendingOnboard', 'Chờ onboard, chưa có role'),
-          icon: avatar(initialsOf(person.name)),
+      return org.people.filter((person) => !isSystemPrincipal(person.principal_id)).map((person) => {
+        const roles = person.roles.join(', ');
+        return {
+          value: person.principal_id,
+          label: person.display_name,
+          // Role trùng tên tài khoản thì không lặp lại.
+          sublabel: !roles ? t('auth.noRole', 'Chưa có role') : roles === person.display_name ? undefined : roles,
+          icon: avatar(initialsOf(person.display_name)),
           group,
-        })),
-      ];
+        };
+      });
     })
     // Dự phòng: nhóm theo org của danh sách chép tay.
     : [...new Set(Object.values(DEV_PERSONAS).map(persona => persona.org))].flatMap(org => Object.values(DEV_PERSONAS)

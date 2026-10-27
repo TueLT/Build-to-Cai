@@ -38,7 +38,7 @@ function googleMarketingLogo(...texts: (string | undefined)[]): Logo | null {
   return null;
 }
 
-/** Connector là PostgreSQL? Nhận theo id, tên hoặc mô tả trong danh mục (tên thường không nêu DB, vd. `fleet-db`). */
+/** Connector là PostgreSQL? Nhận theo id, tên hoặc mô tả trong danh mục (tên thường không nêu DB, vd. `ops-db`). */
 export function isPostgresConnector(item: { id?: string; name?: string; description?: string | null }): boolean {
   return matches(/postgres/i, item.id, item.name, item.description ?? undefined);
 }

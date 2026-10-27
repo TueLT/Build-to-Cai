@@ -4371,7 +4371,6 @@ export const vi = {
     demoPlaceholder: 'Chọn người dùng mẫu',
     demoEnter: 'Vào bằng người mẫu',
     noRole: 'Chưa có role',
-    pendingOnboard: 'Chờ onboard, chưa có role',
     logout: 'Đăng xuất',
     // Spec 057: đăng nhập bằng Google song song người mẫu.
     google: 'Đăng nhập bằng Google',

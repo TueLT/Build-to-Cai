@@ -4348,7 +4348,6 @@ export const en: Translations = {
     demoPlaceholder: 'Choose a person…',
     demoEnter: 'Continue as sample person',
     noRole: 'No role yet',
-    pendingOnboard: 'Awaiting onboarding, no role yet',
     logout: 'Sign out',
     // Spec 057: Google sign-in alongside sample people.
     google: 'Sign in with Google',

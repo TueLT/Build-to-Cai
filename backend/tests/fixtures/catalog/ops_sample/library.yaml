@@ -1,0 +1,11 @@
+# Mục danh mục chỉ cho test (Spec 162, Spec 178): Template mẫu (`sample: true`), không dùng khi tự đăng ký.
+title:
+  vi: Vận hành mẫu (test)
+  en: Operations sample (test)
+summary:
+  vi: Hai agent vận hành tổng hợp đơn hằng ngày trên dữ liệu mẫu; đề xuất sửa đơn chờ quản lý duyệt.
+  en: Two operations agents summarise daily orders on sample data; order changes wait for a manager.
+category: operations
+publisher: cAI test
+sample: true
+order: 30

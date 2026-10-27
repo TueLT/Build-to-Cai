@@ -124,7 +124,7 @@ RESERVED_SCOPE_HEADERS = frozenset({"x-cai-org-id"})
 class ResourceScopeDecl(BaseModel):
     """Loại phạm vi tài nguyên connector hỗ trợ (Spec 039) và cách cAI truyền phạm vi hiệu lực cho server.
 
-    `kind`: tên loại (ví dụ `folders` của Google, sau này `domains` của fleet-db) để hiển thị và kiểm cấu hình.
+    `kind`: tên loại (ví dụ `folders` của Google) để hiển thị và kiểm cấu hình.
     `header`: header HTTP mang danh sách id đã resolve, nối bằng dấu phẩy (bắt đầu `X-Cai-`, không trùng header platform);
     server tự kiểm tài nguyên của lời gọi nằm trong phạm vi. `required: true`: lời gọi không có phạm vi (agent không khai,
     binding không khai) bị từ chối thay vì gọi không giới hạn.

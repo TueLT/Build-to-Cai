@@ -16,8 +16,6 @@ Chạy bằng `npm run test:db` (cần `npm run db:up` + seed người mẫu). P
   replay, không nhân bản request.
 - `/agent` agent user không có `agent.execute` → platform 403, gateway báo lỗi; không tạo gì.
 
-Test riêng của org-green-sm đã bỏ cùng principal gateway của org đó (people-green-sm.yaml, 16/10/2026).
-
 Approval notify-only và draft delta đã phủ ở unit test (cần graph có effect — quá nặng cho scripted
 chat); relay wait ở đây chạy đúng RunView/message thật của platform.
 """

@@ -9,8 +9,7 @@ import pytest
 
 from template.cli import ADMIN_ROLE, STARTER_DIR
 from template.loader import load_definition_dir, read_yaml
-from tests.fleet_support import PERSONAL_ENTRY, PERSONAL_ID
-from tests.mcp_support import use_directory
+from tests.mcp_support import PERSONAL_ENTRY, PERSONAL_ID, use_directory
 
 ORG = "org-starter-test"
 ASSISTANT = "admin-assistant"

@@ -25,8 +25,7 @@ from task_services.platform import PlatformServices
 from task_services.signup import SignupLimitReached, SignupServices
 from template import cli
 from template.repository import policy_repository
-from tests.fleet_support import PERSONAL_ENTRY, PERSONAL_ID
-from tests.mcp_support import use_directory
+from tests.mcp_support import PERSONAL_ENTRY, PERSONAL_ID, use_directory
 from tests.signin_support import SESSION_SECRET, SIGNIN_ENV, FakeGoogle
 from test_google_sign_in import cookies, session, sign_in
 from test_template_platform import CONFIG
@@ -232,7 +231,7 @@ def test_signup_can_start_from_another_catalog_template(signup, engine, monkeypa
     templates = client.get(SIGNUP, headers=with_ticket(token)).json()["templates"]
     assert [item["entry_id"] for item in templates] == ["starter", "content_team"]
 
-    for refused in ("green_sm_fleet", "khong-co"):
+    for refused in ("ops_sample", "khong-co"):
         response = client.post(CREATE, json={"org_name": "Đội nội dung", "display_name": "Chị Mai", "template": refused},
                                headers=with_ticket(token))
         assert (response.status_code, response.json()["code"]) == (422, "template_not_available")

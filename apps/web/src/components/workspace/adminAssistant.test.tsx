@@ -74,7 +74,7 @@ describe('NewOrgSetupCard (Spec 089)', () => {
       items, people: [],
       templates: templates.map((id) => ({ template_id: id, name: id, latest_version: 1, versions: [1], slots: [], roles: [] })),
     });
-    for (const [data, shown] of [[view([], ['green-sm', 'green_sm_fleet']), false], [view([{ org_id: 'x' }], ['green-sm']), false],
+    for (const [data, shown] of [[view([], ['ops', 'ops_team']), false], [view([{ org_id: 'x' }], ['ops']), false],
       [view([], ['new']), true]] as const) {
       vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(data)));
       const { unmount } = render(

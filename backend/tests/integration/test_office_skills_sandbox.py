@@ -1,4 +1,4 @@
-"""Skill văn phòng của Template Green SM (Spec 063 §3) chạy thật trong image sandbox.
+"""Skill văn phòng của Template khởi đầu (Spec 063 §3) chạy thật trong image sandbox.
 
 Mỗi skill (`creating-xlsx`, `creating-docx`, `creating-pptx`, `filling-document-templates`) có một driver Python chạy
 trong `cai-sandbox-python:latest` với cùng cờ như backend docker của `sandbox_run` (không mạng, rootfs chỉ đọc, /tmp
@@ -22,7 +22,7 @@ import pytest
 import yaml
 
 IMAGE = "cai-sandbox-python:latest"
-SKILLS_DIR = Path(__file__).resolve().parents[3] / "templates" / "green_sm_fleet" / "skills"
+SKILLS_DIR = Path(__file__).resolve().parents[3] / "templates" / "starter" / "skills"
 OFFICE_SKILLS = ("creating-xlsx", "creating-docx", "creating-pptx", "filling-document-templates")
 ADAPTED_FROM_OPENAI = {"creating-xlsx": "spreadsheet", "creating-docx": "doc"}
 MAX_SKILL_MD_CHARS = 2400

@@ -6,12 +6,16 @@ component và dashboard thẻ ở mục N (giai đoạn 5, §8).
 
 Đây là danh sách kiểm tay (demo/QA). Test tự động chỉ ghi chú ở cột cuối, không thay được các bước kiểm tay.
 
+Danh sách viết trên Template GSM (thẻ "Việc cần làm trước giao ca", "Nghẽn tại ST03", "Sẵn sàng đội xe ca chiều", "Dashboard
+đội xe"). Template đó đã xóa ([Spec 178](../specs/178-delete-gsm-template.md)): kiểm bằng một Template có thẻ tổ chức trong
+`artifacts/`, đổi tên thẻ, người và role trong các bước theo Template đó.
+
 ## Chuẩn bị
 
 - Code: nhánh có Spec 068 (commit `82830c68` trở về sau).
 - Lệnh, chạy trong `vsf-cAI-prj`:
   - `npm run db:migrate`: DB dev phải ở migration `0065`.
-  - `npm run dev:all`: tự seed Template `green_sm_fleet`, có 4 artifact trong `artifacts/`.
+  - Seed một Template có thẻ tổ chức trong `artifacts/` (`npm run template:seed -- <dir> --org <org>`).
 - Người mẫu (màn đăng nhập → "Chọn người dùng mẫu"):
 
 | Người | Role | Thấy thẻ tổ chức |
@@ -63,7 +67,7 @@ Ký hiệu cột "Tự động": **U** = unit backend, **I** = integration (`bac
 | D3 | Tick 2 việc, thêm việc "Gọi bảo hiểm cho xe VF-12", chọn "Chưa xong" | Tiến độ đổi (3/8 xong), việc đã tick bị gạch và ẩn khi lọc "Chưa xong" | — |
 | D4 | Tải lại trang | Đúng trạng thái của D3: việc đã tick, việc thêm, bộ lọc | I, W |
 | D5 | Bấm "Giao" ở một việc | Câu giao việc được gửi cho agent như gõ ở ô soạn (hiện ở "Tổng quan"/hội thoại). Khi đang gửi thì nút không có tác dụng. | — |
-| D6 | Sửa HTML một thẻ trong `templates/green_sm_fleet/artifacts/` cho có `fetch(`, chạy `npm run template:seed` | Seed bị từ chối, lỗi chỉ đúng file thẻ | U |
+| D6 | Sửa HTML một thẻ trong `artifacts/` của Template cho có `fetch(`, chạy `npm run template:seed` | Seed bị từ chối, lỗi chỉ đúng file thẻ | U |
 
 ## E. Tạo artifact bằng prompt
 
@@ -109,7 +113,7 @@ Ký hiệu cột "Tự động": **U** = unit backend, **I** = integration (`bac
 | I1 | Làm C6 + D4 ở Chrome, mở Safari đăng nhập **cùng người** | Bố cục, cỡ, thẻ và trạng thái thẻ giống hệt | I |
 | I2 | Mở bằng `localhost:5173` thay vì `127.0.0.1:5173` | Vẫn như I1 (trước Spec 068 thì mất) | — |
 | I3 | Dừng rồi chạy lại `npm run dev:all` | Mọi thứ còn nguyên | — |
-| I4 | `npm run dev:clear-chats -- --org org-green-sm --yes`, rồi `dev:all` | Thẻ cá nhân (kể cả thẻ ghim từ hội thoại vừa bị xoá) vẫn hiện đủ HTML. Chỉ "Dựng lại" là không còn (xem H2). | I |
+| I4 | `npm run dev:clear-chats -- --org <org> --yes`, rồi `dev:all` | Thẻ cá nhân (kể cả thẻ ghim từ hội thoại vừa bị xoá) vẫn hiện đủ HTML. Chỉ "Dựng lại" là không còn (xem H2). | I |
 | I5 | Đăng nhập người khác | Không thấy bố cục hay thẻ cá nhân của người trước | I |
 
 ## J. Hai tab cùng lúc
@@ -125,12 +129,12 @@ API local: `http://127.0.0.1:8000/api/v1`, danh tính qua header `X-Dev-User: <p
 
 | ID | Bước | Kỳ vọng | Tự động |
 |---|---|---|---|
-| K1 | `user-fleet-workshop` gọi `GET /me/artifacts/user:<widget của user-fleet-manager>/content` (tương tự với `PATCH`, `POST …/versions`, `PUT /me/artifacts/…/state`) | 404 (che sự tồn tại) | I |
+| K1 | Người B gọi `GET /me/artifacts/user:<widget của người A>/content` (tương tự với `PATCH`, `POST …/versions`, `PUT /me/artifacts/…/state`) | 404 (che sự tồn tại) | I |
 | K2 | `POST /me/artifacts` với `file_id` thuộc hội thoại người gọi không đọc được | 404 | I |
 | K3 | `POST /me/artifacts` kèm trường `html` trong body | 422 (`extra=forbid`): server không nhận HTML từ client | U |
 | K4 | `POST /me/artifacts` với file thường (không phải `.artifact.html` của agent) | 422 `not_an_artifact_file` | I |
 | K5 | `PUT /me/workspace/states/<ref>` với state > 20 000 ký tự | 413 `state_too_large` | U |
-| K6 | `user-fleet-workshop` gọi content của `template:viec-can-lam-truoc-giao-ca` (role không có trong `roles`) | 404 | I (danh sách theo role; route content chưa có test riêng) |
+| K6 | Người không có role của thẻ gọi content của `template:viec-can-lam-truoc-giao-ca` (role không có trong `roles`) | 404 | I (danh sách theo role; route content chưa có test riêng) |
 
 ## L. Giới hạn và lỗi hiển thị
 

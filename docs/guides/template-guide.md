@@ -1,6 +1,6 @@
 # Hướng dẫn cấu hình Template
 
-Dành cho team AI khi dựng một use case mới trên cAI. Áp dụng cho Template **format_version 3** (định nghĩa Template, Spec 087; graph agent hợp nhất, Spec 015). `templates/` chỉ chứa Template thật (`templates/green_sm_fleet`). Template mẫu để tham khảo là fixture test của platform, ở `backend/tests/fixtures/templates/`: `_sample` (kho hàng) và `_sample_b` (bàn dịch vụ); `_sample_debate` cho tranh luận có điều phối (Spec 019, §4.3a); `_sample_sandbox` cho sandbox chạy code (Spec 024, §4.4 mục e); `_sample_files` cho file đính kèm.
+Dành cho team AI khi dựng một use case mới trên cAI. Áp dụng cho Template **format_version 3** (định nghĩa Template, Spec 087; graph agent hợp nhất, Spec 015). `templates/` chỉ chứa Template khởi đầu (`templates/starter`, Spec 089; Template GSM đã xóa, Spec 178). Template mẫu để tham khảo là fixture test của platform, ở `backend/tests/fixtures/templates/`: `_sample` (kho hàng) và `_sample_b` (bàn dịch vụ); `_sample_debate` cho tranh luận có điều phối (Spec 019, §4.3a); `_sample_sandbox` cho sandbox chạy code (Spec 024, §4.4 mục e); `_sample_files` cho file đính kèm.
 
 ---
 
@@ -36,7 +36,7 @@ Hình dung như một sơ đồ tổ chức:
 
 | Bước | Làm gì | Lệnh (chạy từ root repo) |
 | --- | --- | --- |
-| 1 | Copy Template mẫu gần giống nhất | copy `backend/tests/fixtures/templates/_sample` (hoặc `templates/green_sm_fleet`) → `templates/<ten-use-case>` |
+| 1 | Copy Template mẫu gần giống nhất | copy `backend/tests/fixtures/templates/_sample` (hoặc `templates/starter`) → `templates/<ten-use-case>` |
 | | *Hoặc bắt đầu từ org trống:* `npm run org:create` tạo org từ Template khởi đầu `templates/starter` (chỉ admin + trợ lý quản trị); admin dựng tiếp bằng trò chuyện với trợ lý hoặc ở màn Template (Spec 089) | `npm run org:create -- --org <org_id> --name "<tên>" --admin <id> --admin-name "<tên>"` |
 | 2 | Sửa `template.yaml` (id, tên, slot nếu có) | — |
 | 3 | Khai role, agent, tool, corpus, rule… | xem §4 |
@@ -81,8 +81,8 @@ templates/<ten-use-case>/
 
 **Template chỉ chứa cấu hình; nội dung ở nguồn (Drive, connector)** (Spec 032). Template của một org thật khai agent,
 role, tool, effect, trigger, skill và *khai báo* nguồn corpus; tài liệu nghiệp vụ và Sheet làm việc nằm trên Google Drive
-của org (corpus `workspace_drive`, tool Google giới hạn thư mục theo `connector_scopes` của agent), dữ liệu nằm sau connector (ví dụ `fleet-db`, kèm từ
-điển dữ liệu). `fixtures/` chỉ dành cho Template mẫu/test với dữ liệu tổng hợp. Ví dụ: `templates/green_sm_fleet`.
+của org (corpus `workspace_drive`, tool Google giới hạn thư mục theo `connector_scopes` của agent), dữ liệu nằm sau connector (ví dụ một
+server MCP của hệ thống nghiệp vụ, kèm từ điển dữ liệu). `fixtures/` chỉ dành cho Template mẫu/test với dữ liệu tổng hợp.
 
 ID (role, agent, corpus, tool…) viết thường, dùng chữ, số và dấu `-`, ví dụ `ops-manager`.
 
@@ -311,7 +311,7 @@ skills: [planning-work, ...]
 - **Khi nào lập kế hoạch và cách viết bước nằm trong skill** (admin sửa được ở màn Template, mục Kỹ năng): loại yêu cầu
   cần kế hoạch, câu hỏi đơn giản trả lời thẳng, một bước một agent, tên bước ngắn mở đầu bằng động từ, điều kiện của
   bước, khi nào sửa kế hoạch. `description` của skill nói rõ đọc skill **trước khi gọi `plan_update`** (agent đọc skill bằng
-  `skill_load` theo mô tả, §4.6). Ví dụ: `templates/green_sm_fleet/skills/planning-work.md`. Không ghi kịch bản hay mã dữ liệu
+  `skill_load` theo mô tả, §4.6). Ví dụ: `templates/starter/skills/planning-work/SKILL.md`. Không ghi kịch bản hay mã dữ liệu
   cụ thể. Duyệt kế hoạch không cấp quyền; nếu Template bật cổng "có điều tra không?", duyệt kế hoạch cũng là xác nhận
   của cổng (chế độ Tự động bỏ qua cổng đó).
 - **Quyền:** như mọi built-in — requester có `agent.execute` trên agent ∩ agent bind tool. `plan_update` không có grant riêng
@@ -331,8 +331,8 @@ Tool là cách agent **lấy dữ liệu chính xác** (số liệu, bản ghi, 
   export, get, create, update, delete, run, save, send, find, load, join, request`. Không dùng id tiếng Việt không dấu.
 - **Một tên xuyên suốt:** tool id là tên function model thấy, tên trong `tools.yaml`, span `tool:<id>` trong trace và nhãn
   hoạt động. Tên tool ở MCP server (`params.remote_tool`) nên trùng tool id; chỉ khác khi server đã dùng tên đó cho tool
-  khác (ví dụ Template `green_sm_fleet`: `sheets_read` → server `sheets_read_rendered`; `calendar_*` → họ cá nhân
-  `personal_calendar_*` của server Google).
+  khác (ví dụ `sheets_read` → server `sheets_read_rendered`; `calendar_*` → họ cá nhân `personal_calendar_*` của server
+  Google).
 - **Đọc và ghi là tool riêng** (tier rủi ro riêng). Agent chỉ đề xuất tool ghi, platform gọi sau khi duyệt; đề xuất đó
   là effect có **`effect_type` đúng bằng tool id** (ví dụ effect `sheets_update_cells` gọi tool `sheets_update_cells`).
 - **Skill id** tiếng Anh, kebab-case, dạng gerund (`planning-work`, `analyzing-data`, `computing-vehicle-metrics`);
@@ -393,7 +393,7 @@ giữ bố cục). Ghi Sheet có cấu trúc (`sheets_insert_rows`, `sheets_dele
 `sheets_update_cells`, `sheets_append_rows`) khai theo mục d; thẻ duyệt hiện diff trước → sau; ô công thức không bị
 ghi đè/xóa trừ khi đối số khai `allow_formula_overwrite: true`. **Không** tạo bản sao binding theo agent (tool_id có hậu
 tố) chỉ vì thư mục khác nhau: khai tool một lần, thư mục đặt ở `connector_scopes` của từng agent
-(validate cảnh báo binding chỉ khác `allowed_folders`) — ví dụ `templates/green_sm_fleet`.
+(validate cảnh báo binding chỉ khác `allowed_folders`).
 
 **Quyền dùng tool:** tool gắn với agent. Ai có `agent.execute` trên agent thì dùng được mọi tool của agent đó (kể cả qua delegate). Vì vậy hãy thiết kế **agent theo đối tượng người dùng**: dữ liệu chỉ một nhóm được xem thì để ở agent chỉ nhóm đó được chạy.
 
@@ -544,8 +544,8 @@ corpora:
   lần nạp (seed, Làm mới) còn ingest snapshot vào pgvector nếu API/lệnh seed có `OPENAI_API_KEY`; thiếu key thì snapshot
   vẫn lưu, corpus báo lỗi `ingest_failed`. Ingest tay một lần từ snapshot đã nạp (không gọi lại Drive):
   `npm run google:ingest -- --org <org_id> --corpus <corpus_id>`. Retrieval dùng generation index hiện hành (không ghim
-  theo run). Ví dụ: Template `green_sm_fleet` (quy định phòng ban là `indexed`, định nghĩa dùng chung là `outline`, chính sách cảnh
-  báo là `full_context`).
+  theo run). Ví dụ: quy định phòng ban là `indexed`, định nghĩa dùng chung là `outline`, chính sách cảnh báo là
+  `full_context`.
 
 **Chọn `strategy`:**
 
@@ -657,7 +657,7 @@ lần ở `AGENTS.md` (Markdown thường, không front matter), thay vì chép 
   `tools.yaml`, cách dùng một effect ở `description` trong `effects.yaml`: chỉ agent có tool/effect đó thấy. Quy tắc của
   một nguồn dữ liệu riêng (ví dụ đồng hồ dữ liệu mô phỏng) để ở skill của các agent đọc nguồn đó.
 - Màn tạo/sửa agent hiện quy ước chung **chỉ đọc**. Sửa = sửa file rồi seed version mới; run đang chạy giữ bản đã pin.
-- Ví dụ: `backend/tests/fixtures/templates/_sample/AGENTS.md` (ngắn), `templates/green_sm_fleet/AGENTS.md` (quy ước dùng chung, không gắn tool hay agent cụ thể).
+- Ví dụ: `backend/tests/fixtures/templates/_sample/AGENTS.md` (ngắn), `templates/starter/AGENTS.md` (quy ước dùng chung, không gắn tool hay agent cụ thể).
 
 ### 4.7. `rules.yaml` — luật chơi
 
@@ -794,7 +794,7 @@ Khai trong `tools.yaml` (chỉ `tool_id` + `description`, không connector) rồ
   và `agent.execute` trên agent đích); chỉ routine của chính requester.
 - Routine chạy xong **không tự thông báo** nữa: agent gọi `notify` khi có điều requester cần biết (ghi rõ trong
   `task_content` của routine hoặc instructions/skill). Routine chạy lỗi vẫn tự thông báo người tạo (`routine.failed`).
-- Khi nào ghi memory và ghi gì nằm ở skill của Template (vd `remembering` của `green_sm_fleet`), không ở core.
+- Khi nào ghi memory và ghi gì nằm ở skill của Template (vd `remembering` của `templates/starter`), không ở core.
 
 ### 4.8b. Ticket và trợ lý quản trị (Spec 065)
 
@@ -821,9 +821,9 @@ bind tool, không grant riêng):
   worker áp bằng đúng service của `PUT /admin/template-config` dưới quyền người duyệt, một transaction: lỗi bất kỳ thì không
   ghi gì (Template đổi version từ lúc đề xuất → không áp, đề xuất lại). Version mới có ghi chú `T-3, T-5: <note>`; mỗi ticket trong `ticket_ids` được ghi `resolved_version` và
   một dòng "Đã xử lý ở Template vN" (trạng thái vẫn do người đổi).
-- Trợ lý quản trị là **agent thường của Template** (Green SM: `gsm-admin-assistant`, chỉ `org-admin` có `agent.execute`;
-  Template khởi đầu `templates/starter`: `admin-assistant`, Spec 089); core không có code riêng cho nó. Cách soạn bản nháp/xác nhận và cách xử lý ticket nằm ở skill của Template
-  (`filing-tickets`, `handling-tickets` của `green_sm_fleet`).
+- Trợ lý quản trị là **agent thường của Template** (Template khởi đầu `templates/starter`: `admin-assistant`, chỉ
+  `org-admin` có `agent.execute`; Spec 089); core không có code riêng cho nó. Cách soạn bản nháp/xác nhận và cách xử lý ticket nằm ở skill của Template
+  (`filing-tickets`, `handling-tickets` của `templates/starter`).
 
 ### 4.9. `triggers.yaml` — routine theo lịch
 
@@ -884,7 +884,7 @@ rooms:
 
 ## 6. Gắn người thật vào role (file people)
 
-Template không chứa người. File people (local: `configs/environments/local/people-green-sm.yaml`; Template fixture test: `backend/tests/fixtures/people/people.yaml` — ví dụ dưới lấy từ file này; môi trường thật: file ngoài git qua `CAI_PEOPLE_FILE`) gắn người vào role lúc seed:
+Template không chứa người. File people (local: `configs/environments/local/people-new-org.yaml`; Template fixture test: `backend/tests/fixtures/people/people.yaml` — ví dụ dưới lấy từ file này; môi trường thật: file ngoài git qua `CAI_PEOPLE_FILE`) gắn người vào role lúc seed:
 
 ```yaml
 people:

@@ -34,8 +34,7 @@ from template.loader import load_definition_dir
 from template.people import MemberProfile
 from template.repository import current_pin, load_template, policy_repository
 from template.store import TemplateStore
-from tests.fleet_support import PERSONAL_ENTRY, PERSONAL_ID
-from tests.mcp_support import use_directory
+from tests.mcp_support import PERSONAL_ENTRY, PERSONAL_ID, use_directory
 from tests.template_fixtures import FIXTURE_TEMPLATES
 
 REPO = Path(__file__).resolve().parents[3]

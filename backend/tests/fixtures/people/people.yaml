@@ -1,6 +1,6 @@
 # Người tổng hợp của các Template fixture test (backend/tests/fixtures/templates/_sample*, Spec 009 §2, S7).
 # Chỉ dùng cho pytest và E2E (tools/e2e); không phải people file của sản phẩm (local dùng
-# configs/environments/local/people-green-sm.yaml). Không chứa người thật.
+# configs/environments/local/people-new-org.yaml). Không chứa người thật.
 # Mỗi người khai một lần trong file (principal_id duy nhất); người ở nhiều org khai `memberships` (Spec 087 §7).
 # Người giám sát agent: role chỉ có một người thì tự gắn; có nhiều người thì khai trong supervisors (S3).
 people:
@@ -175,8 +175,7 @@ people:
     reports_to: null
     availability: available
 
-  # Người của org-green-sm ở `configs/environments/local/people-green-sm.yaml` (Template thật, kịch bản đội xe);
-  # file fixture này không chứa định danh kịch bản — xem test_samples_have_no_scenario_words.
+  # File fixture này không chứa định danh kịch bản — xem test_samples_have_no_scenario_words.
 
 # desk-manager có hai người nên mỗi agent của org-sample-b phải chỉ định rõ người giám sát.
 supervisors:

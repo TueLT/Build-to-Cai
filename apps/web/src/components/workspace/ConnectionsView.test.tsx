@@ -306,7 +306,7 @@ describe('ConnectionsView — tài khoản của org (Spec 018)', () => {
   it('Spec 092: Ngắt kết nối chỉ ngắt tài khoản, liệt kê nơi đang dùng; thông báo không nói version mới', async () => {
     const google = { ...googleWith({ status: 'connected', email: EMAIL }, true),
       tools: [{ tool_id: 'drive_search', remote_tool: 'drive_search', bound_agents: ['kb-researcher'] }],
-      used_elsewhere: [{ template_id: 'green_sm_fleet', name: 'Ban Quản lý đội xe', version: 5,
+      used_elsewhere: [{ template_id: 'ops_team', name: 'Ban Quản lý đội xe', version: 5,
         agents: [{ agent_id: 'a01', name: 'Điều phối đội xe' }], spaces: ['Ban Quản lý đội xe'] }] };
     const stub = stubFetch((url, init) => {
       if (url.endsWith('/api/v1/connectors')) return jsonResponse(listingWith(google));
@@ -350,7 +350,7 @@ describe('ConnectionsView — tài khoản của org (Spec 018)', () => {
 });
 
 /** Spec 092: org gốc chạy Template quản trị; định nghĩa của space (GSM) dùng Google — tổng hợp, không phải dữ liệu thật. */
-const USED_ELSEWHERE = [{ template_id: 'green_sm_fleet', name: 'Ban Quản lý đội xe', version: 5,
+const USED_ELSEWHERE = [{ template_id: 'ops_team', name: 'Ban Quản lý đội xe', version: 5,
   agents: [{ agent_id: 'a01', name: 'Điều phối đội xe' }, { agent_id: 'a02', name: 'Theo dõi bảo dưỡng' }],
   spaces: ['Ban Quản lý đội xe'] }];
 const usedElsewhere = (account: Record<string, unknown>) => ({ ...googleWith(account), used_elsewhere: USED_ELSEWHERE });
@@ -614,15 +614,15 @@ describe('ConnectionsView — phạm vi theo agent (Spec 039)', () => {
       tools: [{ tool_id: 'drive_read', remote_tool: 'drive_read', bound_agents: ['gsm-ha-tang-sac', 'gsm-noti-bot'],
         risk_tier: 'RX', bound_effects: [], binding_scope: [] }],
       scope_kind: 'folders', scope_required: false, agent_scopes: [
-        { agent_id: 'gsm-ha-tang-sac', read: ['env:GSM_DRIVE_TRAM_SAC'], write: ['env:GSM_DRIVE_BAO_CAO'] },
-        { agent_id: 'gsm-noti-bot', read: ['env:GSM_DRIVE_CANH_BAO'], write: [] }] };
+        { agent_id: 'gsm-ha-tang-sac', read: ['env:DRIVE_TRAM_SAC'], write: ['env:DRIVE_BAO_CAO'] },
+        { agent_id: 'gsm-noti-bot', read: ['env:DRIVE_CANH_BAO'], write: [] }] };
     stubFetch((url, init) => url.endsWith('/api/v1/connectors') ? jsonResponse(listingWith(google)) : handler(url, init));
     renderWithToaster(<ConnectionsView devUser={ADMIN} />);
     const details = await openDetails(await discover('Google Drive và Sheets'), 'Google Drive và Sheets');
     expect(details).toHaveTextContent('Agent đang dùng: gsm-ha-tang-sac, gsm-noti-bot');
     expect(details).toHaveTextContent('Phạm vi theo agent (folders)');
-    expect(details).toHaveTextContent('gsm-ha-tang-sac — đọc: env:GSM_DRIVE_TRAM_SAC; ghi: env:GSM_DRIVE_BAO_CAO');
-    expect(details).toHaveTextContent('gsm-noti-bot — đọc: env:GSM_DRIVE_CANH_BAO; ghi: không');
+    expect(details).toHaveTextContent('gsm-ha-tang-sac — đọc: env:DRIVE_TRAM_SAC; ghi: env:DRIVE_BAO_CAO');
+    expect(details).toHaveTextContent('gsm-noti-bot — đọc: env:DRIVE_CANH_BAO; ghi: không');
   });
 });
 

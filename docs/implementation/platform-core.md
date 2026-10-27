@@ -2,6 +2,9 @@
 
 Tài liệu mô tả core **đang chạy** sau Spec 009 phase A–F (nhánh `feat/platform-core`, 25/09/2026, chờ merge) graph agent hợp nhất của [Spec 015](../specs/015-unified-agent-graph.md) (§16), tạo/tắt agent của [Spec 014](../specs/014-agent-create-disable.md) (§17), Google Drive/Sheets qua MCP + danh mục connector của [Spec 016](../specs/016-google-workspace-mcp-and-connector-directory.md) (§18), tranh luận có điều phối của [Spec 019](../specs/019-moderated-debate.md) (§20) và sandbox chạy code của [Spec 024](../specs/024-agent-code-sandbox.md) (§24); DB mock đội xe + connector fleet-db của [Spec 028](../specs/028-fleet-mock-db-connector-and-sandbox-template.md) (§27); nhiều worker, hàng chờ của [Spec 029](../specs/029-parallel-workers-and-queue-status.md)/[Spec 030](../specs/030-optimization-backlog.md) (§28); trao đổi giữa agent của [Spec 037](../specs/037-agent-threads.md) (§33). Quyết định nền: [ADR 009](../decisions/009-platform-first-scope-reset.md), [ADR 010](../decisions/010-knowledge-retrieval-strategies.md), [Spec 009](../specs/009-platform-core.md). Các file khác trong `docs/implementation/` mô tả giai đoạn GSM v0 và chỉ còn giá trị tham khảo.
 
+Template GSM (`green_sm_fleet`), DB mock đội xe và connector `fleet-db` đã xóa ở [Spec 178](../specs/178-delete-gsm-template.md);
+các mục dưới nhắc tới chúng (§27 và các ghi chú Template GSM) giữ làm lịch sử.
+
 **Nguyên tắc:** một use case/org = một Template dữ liệu. Core không có ID, câu chữ hay luật riêng của kịch bản nào (kiểm bằng `backend/tests/unit/test_core_isolation.py`). Org chưa có Template hiện hành bị từ chối ở mọi đường: API trả 409 `template_not_configured`, worker kết thúc request/run với lý do rõ ràng; không có fallback sang cấu hình file.
 
 ## 1. Template
@@ -36,7 +39,7 @@ thử định nghĩa cho org `cai-org-self` với giá trị slot giả để d�
 (định dạng 2, có `org_id`) — đúng nội dung `template_versions` như trước, runtime không đổi. Thiếu slot bắt buộc →
 `SlotError` `slot_missing`, giá trị sai → `slot_invalid`. Thư mục định dạng 2 bị từ chối kèm cách đổi.
 
-`templates/` chỉ chứa Template thật `green_sm_fleet`. Các Template mẫu là fixture test của platform, nằm ở `backend/tests/fixtures/templates/` (người tổng hợp ở `backend/tests/fixtures/people/people.yaml`; đường dẫn chung cho test: `backend/tests/template_fixtures.py`). Hai mẫu chính cố ý khác nhau:
+`templates/` chỉ chứa Template khởi đầu `starter` (Spec 089). Các Template mẫu là fixture test của platform, nằm ở `backend/tests/fixtures/templates/` (người tổng hợp ở `backend/tests/fixtures/people/people.yaml`; đường dẫn chung cho test: `backend/tests/template_fixtures.py`). Hai mẫu chính cố ý khác nhau:
 
 | | `_sample` (`org-sample`) | `_sample_b` (`org-sample-b`) |
 | --- | --- | --- |
@@ -107,7 +110,7 @@ Skill (F17, Project Lead chốt 25/09/2026 — [ADR 009, bổ sung 25/09](../dec
   Quy ước TP-4 (`catalog._convention_issues`): mục danh mục cần agent đang bật và agent đang bật nào cũng có `starters` hoặc
   skill, không thì mục bị bỏ như mục lỗi; trang chi tiết trả `team[].starters` ("Việc đầu tiên nên thử") và ghi mỗi việc tự
   chạy "Bắt đầu tắt" (routine của Template bắt đầu tắt, Spec 165).
-- Người được gắn vào role bằng **people file** theo môi trường: local là `configs/environments/local/people-green-sm.yaml` (org-green-sm, Template thật); Template fixture test dùng `backend/tests/fixtures/people/people.yaml` (người mẫu không kịch bản); môi trường thật dùng file ngoài git qua `--people` hoặc `CAI_PEOPLE_FILE`. Người giám sát agent là người duy nhất giữ `supervisor_role`; role có nhiều người thì phải chỉ định trong `supervisors` của people file, thiếu là lỗi (S3).
+- Người được gắn vào role bằng **people file** theo môi trường: local là `configs/environments/local/people-new-org.yaml` (admin của org trống org-new); Template fixture test dùng `backend/tests/fixtures/people/people.yaml` (người mẫu không kịch bản); môi trường thật dùng file ngoài git qua `--people` hoặc `CAI_PEOPLE_FILE`. Người giám sát agent là người duy nhất giữ `supervisor_role`; role có nhiều người thì phải chỉ định trong `supervisors` của people file, thiếu là lỗi (S3).
 - `GET /members`, `GET /members/{id}`: trường danh bạ (tên, vị trí, trách nhiệm, role, tuyến báo cáo, người giám sát, khả dụng) cho mọi member của org; chi tiết agent (instructions, model, tools, corpora, effects, delegation) chỉ khi viewer có `agent.read`. `GET /templates/current`: role, agent, `investigate_gate`; corpus/effect/chi tiết agent lọc theo quyền.
 - Context Builder (`backend/harness/runtime/member_context.py`) chỉ đưa vào context profile danh bạ của requester (cũng là người duyệt), delegate, ứng viên người nhận effect và người agent được giao việc (`task_candidate`), theo Template version run đã pin. Instructions/model/tools của agent khác không bao giờ vào context.
 
@@ -328,7 +331,7 @@ Migration 0018: `turn_requests.next_attempt_at`. Lượt lỗi (trong tiến tr�
 
 | Phần | Cài đặt | API |
 | --- | --- | --- |
-| Đăng nhập / persona | `api/identities.ts` chép tay người mẫu của `configs/environments/local/people-green-sm.yaml` (danh sách sản phẩm, chỉ org-green-sm); `api/testPersonas.ts` chép tay người của Template fixture test (`backend/tests/fixtures/people/people.yaml`, kể cả `user-sample-no-role`, `user-b-no-role`), chỉ thêm vào khi `MODE=test` (Vitest) hoặc `VITE_CAI_TEST_PERSONAS=1` (E2E); nhóm theo org; `identities.test.ts` đối chiếu hai danh sách với hai people file. Chép tay vì màn đăng nhập cần danh sách trước khi có danh tính để gọi API. Bỏ nút Google giả | — |
+| Đăng nhập / persona | `api/identities.ts` chép tay người mẫu của `configs/environments/local/people-new-org.yaml` (danh sách sản phẩm, chỉ org-new); `api/testPersonas.ts` chép tay người của Template fixture test (`backend/tests/fixtures/people/people.yaml`, kể cả `user-sample-no-role`, `user-b-no-role`), chỉ thêm vào khi `MODE=test` (Vitest) hoặc `VITE_CAI_TEST_PERSONAS=1` (E2E); nhóm theo org; `identities.test.ts` đối chiếu hai danh sách với hai people file. Chép tay vì màn đăng nhập cần danh sách trước khi có danh tính để gọi API. Bỏ nút Google giả | — |
 | Danh bạ dùng chung | `api/useDirectory.ts`: member (tên/avatar mọi `*_ref`) và agent đích; `GET /agents` bị 403 (production) thì lấy agent từ `GET /members?kind=agent` | `GET /members`, `GET /agents` |
 | Không gian làm việc `/` | Việc mở của tôi (được giao + tôi yêu cầu), phê duyệt đang chờ (notification `approval.requested` đọc lại `GET /approvals/{id}`, chỉ giữ `pending` chưa hết hạn), hội thoại gần đây | `/tasks`, `/notifications`, `/approvals/{id}`, `/conversations` |
 | Nhiệm vụ `/tasks` | Lọc *giao cho tôi / tôi yêu cầu / tất cả được xem* (phía FE, API chưa có tham số lọc), loại người nhận, trạng thái; cột Loại theo `assignee_kind`. Inspector: human task "Gửi kết quả" (assignee), "Hủy" (requester), kết quả đã ghi | `/tasks/{id}`, `/tasks/{id}/detail`, `/tasks/{id}/result`, `/tasks/{id}/cancel` |
@@ -1082,6 +1085,8 @@ Giá trị sai → route trả 503 `dependency_unavailable` (API) / worker dừn
 - Không quét virus, không PDF/DOCX, không xem trước file ngoài ảnh, không object storage (ngoài phạm vi Spec 026).
 
 ## 27. DB mock đội xe và connector fleet-db (Spec 028, Spec 035)
+
+Đã xóa ở Spec 178 (giữ làm lịch sử).
 
 [Spec 028](../specs/028-fleet-mock-db-connector-and-sandbox-template.md); bộ sinh v3 của team AI:
 [Spec 035](../specs/035-fleet-db-generator-v3.md). Template `green_sm_fleet` kéo dữ liệu **động** mock từ PostgreSQL qua

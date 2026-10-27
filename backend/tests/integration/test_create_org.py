@@ -19,8 +19,7 @@ from harness.runtime.types import FinalOutcome, ToolCallOutcome
 from persistence.checkpoint import postgres_checkpointer
 from persistence.schema import audit_events, google_identities, principals, template_current
 from template import cli
-from tests.fleet_support import PERSONAL_ENTRY, PERSONAL_ID
-from tests.mcp_support import link_fake_account, use_directory
+from tests.mcp_support import PERSONAL_ENTRY, PERSONAL_ID, link_fake_account, use_directory
 from test_effect_routing import api, seed_template, worker_for  # noqa: F401  (fixture `api`)
 
 ORG = "org-starter-flow"

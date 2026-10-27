@@ -1,0 +1,12 @@
+# Connector MCP `ops-db` (không có trong danh mục MCP của test): một tool đọc, một tool ghi (W, chạy sau khi duyệt).
+tools:
+  - tool_id: ops_export_orders
+    description: Xuất đơn trong ngày dạng CSV
+    connector: mcp
+    result: file
+    params: {server_ref: "directory:ops-db", remote_tool: ops_export_orders, auth_ref: "env:CAI_OPS_DB_TOKEN", risk_tier: R}
+    source: {title: "Đơn trong ngày"}
+  - tool_id: ops_update_order
+    description: Sửa trạng thái một đơn (chạy sau khi quản lý duyệt)
+    connector: mcp
+    params: {server_ref: "directory:ops-db", remote_tool: ops_update_order, auth_ref: "env:CAI_OPS_DB_TOKEN", risk_tier: W}

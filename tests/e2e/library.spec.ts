@@ -15,10 +15,10 @@ test('thư viện: tìm, xem chi tiết, thêm vào tổ chức, mở space và 
   await expect(page.getByRole('heading', { level: 1, name: 'Thư viện Template' })).toBeVisible();
 
   const catalog = page.getByRole('region', { name: 'Danh mục cAI' });
-  for (const title of ['Khởi đầu với trợ lý quản trị', 'Đội nội dung (test)', 'Quản lý đội xe (mẫu Green SM)']) {
+  for (const title of ['Khởi đầu với trợ lý quản trị', 'Đội nội dung (test)', 'Vận hành mẫu (test)']) {
     await expect(catalog.getByRole('listitem', { name: title })).toBeVisible();
   }
-  await expect(catalog.getByRole('listitem', { name: 'Quản lý đội xe (mẫu Green SM)' })).toContainText('Mẫu');
+  await expect(catalog.getByRole('listitem', { name: 'Vận hành mẫu (test)' })).toContainText('Mẫu');
   const own = page.getByRole('region', { name: 'Template của tổ chức' });
   await expect(own.getByText('Tổ chức đang chạy')).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('library-list.png'), fullPage: true });
@@ -30,7 +30,7 @@ test('thư viện: tìm, xem chi tiết, thêm vào tổ chức, mở space và 
   await search.fill('');
   await page.getByRole('radiogroup', { name: 'Lọc theo loại' }).getByRole('radio', { name: /Vận hành/ }).click();
   await expect(catalog.getByRole('listitem')).toHaveCount(1);
-  await expect(catalog.getByRole('listitem', { name: 'Quản lý đội xe (mẫu Green SM)' })).toBeVisible();
+  await expect(catalog.getByRole('listitem', { name: 'Vận hành mẫu (test)' })).toBeVisible();
   await page.getByRole('radiogroup', { name: 'Lọc theo loại' }).getByRole('radio', { name: /Tất cả/ }).click();
 
   // Trang chi tiết: đội agent, kỹ năng; không có người.
@@ -122,11 +122,11 @@ test('thư viện: việc đầu tiên nên thử và việc tự chạy bắt �
   await expect(page.getByRole('region', { name: 'Việc tự chạy' })).toContainText('Không có.');
   await page.screenshot({ path: testInfo.outputPath('library-first-tasks.png') });
 
-  await page.goto('/library/catalog/green_sm_fleet');
-  await expect(page.getByRole('heading', { level: 1, name: 'Quản lý đội xe (mẫu Green SM)' })).toBeVisible();
+  await page.goto('/library/catalog/ops_sample');
+  await expect(page.getByRole('heading', { level: 1, name: 'Vận hành mẫu (test)' })).toBeVisible();
   const routines = page.getByRole('region', { name: 'Việc tự chạy' });
   await expect(routines).toContainText('Việc tự chạy của Template bắt đầu tắt khi thêm vào tổ chức; chỉ chạy khi bạn bật.');
-  await expect(routines.getByText('Bắt đầu tắt', { exact: true })).toHaveCount(3);
+  await expect(routines.getByText('Bắt đầu tắt', { exact: true })).toHaveCount(2);
   await routines.scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath('library-routines-start-off.png') });
 });

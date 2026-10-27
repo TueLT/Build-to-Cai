@@ -1,0 +1,14 @@
+# Routine của Template luôn bắt đầu tắt khi thêm vào tổ chức (Spec 165).
+triggers:
+  - trigger_id: bao-cao-dau-ngay
+    kind: routine
+    schedule: "07:00"
+    timezone: Asia/Ho_Chi_Minh
+    target: ops-analyst
+    task_content: Báo cáo đơn hôm qua theo skill reporting-daily.
+  - trigger_id: tong-hop-cuoi-ngay
+    kind: routine
+    schedule: "18:00"
+    timezone: Asia/Ho_Chi_Minh
+    target: ops-lead
+    task_content: Tổng hợp đơn trong ngày và đơn cần quản lý xử lý.

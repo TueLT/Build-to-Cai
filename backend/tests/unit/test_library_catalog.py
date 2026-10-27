@@ -15,7 +15,7 @@ FIXTURE_CATALOG = Path(__file__).resolve().parents[1] / "fixtures" / "catalog"
 
 @pytest.fixture(autouse=True)
 def _skills_limit(monkeypatch):
-    # GSM A01 có ~13.4k token skill; deployment đặt trần 16k như .env.
+    # Trần token skill của agent như .env của deployment.
     monkeypatch.setenv("CAI_TEMPLATE_AGENT_SKILLS_MAX_TOKENS", "16000")
     catalog._cache.clear()
 
@@ -26,14 +26,13 @@ def copy_entry(tmp_path: Path, name: str = "content_team") -> Path:
     return target
 
 
-def test_deployment_catalog_is_clean_and_has_starter_and_gsm(monkeypatch):
+def test_deployment_catalog_is_clean_and_only_has_starter(monkeypatch):
+    """Spec 178: thư viện của deployment chỉ còn Template khởi đầu."""
     monkeypatch.delenv(catalog.CATALOG_DIRS_ENV, raising=False)
     assert catalog.catalog_issues() == {}
     entries = {entry.entry_id: entry for entry in catalog.load_catalog()}
-    assert {"starter", "green_sm_fleet"} <= set(entries)
+    assert set(entries) == {"starter"}
     assert entries["starter"].meta.signup and not entries["starter"].meta.sample
-    assert entries["green_sm_fleet"].meta.sample and not entries["green_sm_fleet"].meta.signup
-    assert next(entry.entry_id for entry in catalog.load_catalog()) == "starter"  # order 10
 
 
 def test_catalog_dirs_env_only_counts_in_test(monkeypatch):
@@ -43,6 +42,7 @@ def test_catalog_dirs_env_only_counts_in_test(monkeypatch):
     monkeypatch.setenv("CAI_ENV", "test")
     assert catalog.catalog_dirs() == [catalog.TEMPLATES_ROOT, FIXTURE_CATALOG]
     assert catalog.get_entry("content_team") is not None
+    assert catalog.get_entry("ops_sample").meta.sample
 
 
 def test_fixture_entry_reads_without_network_and_loads_fully():

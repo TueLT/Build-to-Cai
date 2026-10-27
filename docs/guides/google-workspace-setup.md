@@ -47,7 +47,7 @@ Không bật Google Chat API: build Chat app **bắt buộc** tài khoản Googl
 | --- | --- |
 | `<gmail-ingestion>@gmail.com` | **Tài khoản ingestion** — danh tính duy nhất đọc dữ liệu từ Google (ADR 008 §4). Không map sang principal cAI nào |
 | `<gmail-owner>@gmail.com` | Sở hữu thư mục Drive/Sheet, share read-only cho tài khoản ingestion (§6) |
-| (tùy chọn) tài khoản cho người demo | Chỉ cần khi thử Sign in with Google (T05). Người demo và role của họ nằm trong people file (`configs/environments/local/people-green-sm.yaml` hoặc file ngoài git qua `CAI_PEOPLE_FILE`), không nằm trong runbook |
+| (tùy chọn) tài khoản cho người demo | Chỉ cần khi thử Sign in with Google (T05). Người demo và role của họ nằm trong people file (`configs/environments/local/people-new-org.yaml` hoặc file ngoài git qua `CAI_PEOPLE_FILE`), không nằm trong runbook |
 
 Quyền đọc corpus/nguồn trong cAI **không** đến từ Google: policy sinh từ Template (`readers` của corpus, binding của agent) và từ người được gắn vào role (Spec 009 §4). Tài khoản Google chỉ quyết định tài khoản ingestion đọc được thư mục nào.
 
@@ -421,22 +421,20 @@ Tùy chọn (giờ làm việc khi tìm giờ họp, mặc định Asia/Ho_Chi_M
 
 ### 11.3 Trong cAI
 
-1. **DB:** `npm run db:migrate` (migration `0053`). Seed lại Template GSM để A01 có tool/effect lịch họp (GSM là định
-   nghĩa của org gốc, chạy trong space "Ban Quản lý đội xe"; Spec 087 §11):
-   `npm run template:seed -- templates/green_sm_fleet --org org-green-sm --definition-only`, rồi
-   `npm run space:open -- configs/environments/local/spaces-green-sm.yaml --skip-existing --upgrade`
-   (MCP server Google và fleet-db phải đang chạy; danh mục connector local đã có mục `google-personal`).
+1. **DB:** `npm run db:migrate` (migration `0053`). Agent đặt lịch họp cần tool `personal_calendar_*` của connector
+   `google-personal`: admin thêm tool ở **Cài đặt › Kết nối** ("Thêm tool") rồi gắn cho agent (MCP server Google phải
+   đang chạy; danh mục connector local đã có mục `google-personal`).
 2. **Email Google của từng người:** đăng nhập người có `role.manage` (ví dụ Quản trị org), mở `/members`, cột
    "Tài khoản Google" › nhập email cho từng người (email do admin nhập lúc chạy, lưu trong DB; không ghi vào repo). Lần
    đầu người đó đăng nhập bằng Google, cAI lưu `sub` của Google và từ đó khớp theo `sub`. "Gỡ liên kết" thu hồi phiên
    Google đang mở của người đó.
-3. **Calendar cá nhân:** Template GSM đã khai sẵn tool `personal_calendar_*` của connector `google-personal` (trang Kết
-   nối hiện connector này là đã bật). Lần đăng nhập Google đầu tiên, cAI tự mời kết nối Calendar bằng đúng tài khoản
+3. **Calendar cá nhân:** khi Template có tool `personal_calendar_*` của connector `google-personal`, trang Kết nối hiện
+   connector này là đã bật. Lần đăng nhập Google đầu tiên, cAI tự mời kết nối Calendar bằng đúng tài khoản
    vừa đăng nhập (cấp quyền đọc + tạo/sửa/xóa sự kiện). Bỏ qua bước đó thì kết nối sau ở **Cài đặt › Kết nối › Tài
    khoản Google của bạn** › **Kết nối** (hoặc nút Kết nối trên thông báo) — vẫn phải chọn đúng tài khoản đó. Ai đã kết
    nối nhầm tài khoản trước 06/10/2026: **Ngắt kết nối** rồi Kết nối lại. Công tắc "Cho đồng nghiệp xem lúc rảnh/bận"
-   mặc định bật; tắt thì A01 không hỏi khối bận của người đó (vẫn mời được).
-4. **Thử:** đăng nhập hai tài khoản demo, cả hai kết nối Calendar, một người nhờ @A01 đặt họp 30 phút
+   mặc định bật; tắt thì agent không hỏi khối bận của người đó (vẫn mời được).
+4. **Thử:** đăng nhập hai tài khoản demo, cả hai kết nối Calendar, một người nhờ agent đặt lịch họp 30 phút
    với người kia → duyệt thẻ sự kiện → sự kiện có link Meet trên lịch người yêu cầu, Google gửi email mời.
 
 Lỗi thường gặp:

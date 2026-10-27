@@ -10,9 +10,8 @@ web
 
 - **Lãnh đạo xem demo (ưu tiên khi đổi giao diện, xác nhận 14/10/2026):** xem cAI trong buổi trình diễn; cần hiểu ngay
   "con người và agent làm việc như đồng nghiệp" từ màn đầu tiên.
-- **Người dùng nghiệp vụ hằng ngày:** người trong org chạy theo một Template (Template thật hiện có: `green_sm_fleet` —
-  quản lý đội xe, trưởng xưởng kỹ thuật, tổng giám đốc vận hành, quản trị org). Giao việc cho agent, trả lời agent khi
-  được hỏi, duyệt kế hoạch/effect, theo dõi công việc.
+- **Người dùng nghiệp vụ hằng ngày:** người trong org chạy theo một Template (admin dựng từ Template khởi đầu cùng trợ lý
+  quản trị). Giao việc cho agent, trả lời agent khi được hỏi, duyệt kế hoạch/effect, theo dõi công việc.
 - **Admin của org:** cấu hình Template, role, agent; xử lý ticket.
 
 ## Product Purpose
@@ -54,7 +53,8 @@ quyền của một run = requester ∩ agent ∩ task.
 
 ## Evidence on Hand
 
-- Template `templates/green_sm_fleet`, người demo `configs/environments/local/people-green-sm.yaml`.
+- Template khởi đầu `templates/starter`, admin mẫu `configs/environments/local/people-new-org.yaml`; Template fixture test ở
+  `backend/tests/fixtures/templates/`.
 - Không có số liệu khách hàng, testimonial hay benchmark; không được bịa.
 
 ## Product Principles

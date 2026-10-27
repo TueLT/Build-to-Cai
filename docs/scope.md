@@ -14,6 +14,7 @@
 
 - GSM là vertical đầu tiên. GSM v0 (hero flow tuần 1) chuyển sang nhánh legacy. GSM Template v1 được xây ở giai đoạn vertical, sau khi qua cổng platform (§5).
 - Sự kiện 19/10/2026 dành cho lãnh đạo (chính) và người dùng nghiệp vụ. Nội dung: GSM v1 kèm màn cấu hình lại agent trực tiếp.
+- [Spec 178](specs/178-delete-gsm-template.md): demo xong, Template GSM đã xóa; repo tập trung vào nền tảng chung.
 - Lịch do Project Lead quản lý; tài liệu không tự đặt ngày.
 
 **Không thuộc scope:**

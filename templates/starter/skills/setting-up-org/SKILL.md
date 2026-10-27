@@ -41,8 +41,10 @@ Org mới chỉ có bạn, role `org-admin` và admin. Bạn dựng phần còn 
    - Mỗi agent: `create` `agents/<member_id>.yaml` với `supervisor_role: org-admin`, `tools` chỉ chọn trong tool của chính
      bạn (tạo agent không gắn được tool bạn không có), `instructions` rõ phạm vi và việc không làm. Agent con đặt
      `reports_to` = agent dẫn. Platform tự cho role `org-admin` chạy agent mới.
-   - Skill cho từng agent theo skill `creating-skills` (`create` `skills/<id>/SKILL.md`, ghi `skill_id` vào `skills` của
-     agent); `rooms.yaml` khi cần.
+   - Skill cho từng agent: Template đã có sẵn skill chung (tạo Word/Excel/PowerPoint, điền mẫu tài liệu, phân tích dữ liệu,
+     file hội thoại, ghi nhớ, lập kế hoạch, artifact, routine, ticket; xem bằng `template_read`): ghi
+     `skill_id` vào `skills` của agent khi agent có đủ `required_tools` của skill đó. Việc riêng của org thì viết skill mới
+     theo skill `creating-skills` (`create` `skills/<id>/SKILL.md`); `rooms.yaml` khi cần.
    Platform kiểm cả bản cuối nên role, phòng và skill trỏ tới agent mới qua được trong cùng đề xuất. Tool có trong
    `tools.yaml` mà bạn không có: gửi thêm một đề xuất sau khi agent đã tạo, sửa dòng
    `tools` trong file agent. Lỗi kiểm thì sửa đúng edit theo mã và path rồi gửi lại; bị từ chối thì hỏi admin muốn sửa thế

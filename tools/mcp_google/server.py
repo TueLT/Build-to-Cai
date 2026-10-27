@@ -987,7 +987,7 @@ def spreadsheet(source: Any, spreadsheet_id: str) -> dict[str, Any]:
 
 
 def _flatten_schemas(server: MCPServer) -> None:
-    """Bỏ `default` khỏi inputSchema (cAI chỉ nhận tập con không `default`, như fleet-db); tham số tùy chọn vẫn không
+    """Bỏ `default` khỏi inputSchema (cAI chỉ nhận tập con không `default`); tham số tùy chọn vẫn không
     nằm trong `required`."""
     for tool in server._tool_manager.list_tools():  # noqa: SLF001 — SDK không có API công khai để sửa schema
         for spec in tool.parameters.get("properties", {}).values():

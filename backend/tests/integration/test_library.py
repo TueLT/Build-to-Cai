@@ -1,7 +1,7 @@
 """Thư viện Template qua HTTP + PostgreSQL thật (Spec 162).
 
-Dùng ba org gốc của test gói (`test_bundles.world`) cộng danh mục test (`tests/fixtures/catalog`, mục `content_team`
-không có tool MCP). Kiểm: thẻ danh mục và Template org giữ, trang chi tiết không có người, xem trước không ghi gì, thêm
+Dùng ba org gốc của test gói (`test_bundles.world`) cộng danh mục test (`tests/fixtures/catalog`: mục `content_team`
+không có tool MCP, mục mẫu `ops_sample` có đủ phần trang chi tiết và connector MCP không có trong danh mục). Kiểm: thẻ danh mục và Template org giữ, trang chi tiết không có người, xem trước không ghi gì, thêm
 là chép (định nghĩa mới, `source`, audit, idempotency, "không đổi"), danh mục đổi → báo có bản mới và thêm version mới,
 Template org đang chạy chỉ thêm được thành bản sao, quyền (role.manage, chỉ org gốc). Không gọi model/network.
 """
@@ -55,32 +55,33 @@ def test_library_lists_catalog_and_the_org_templates(library):
     assert view.status_code == 200, view.text[:400]
     body = view.json()
     cards = {card["entry_id"]: card for card in body["catalog"]}
-    assert {"starter", "green_sm_fleet", "content_team"} <= set(cards)
+    assert {"starter", "content_team", "ops_sample"} <= set(cards)
     assert [card["entry_id"] for card in body["catalog"]][:2] == ["starter", "content_team"]  # order 10, 20
     team = cards["content_team"]
     assert team["title"] == {"vi": "Đội nội dung (test)", "en": "Content team (test)"}
     assert team["category"] == "marketing" and team["signup"] and not team["sample"]
     assert team["counts"] == {"agents": 1, "skills": 1, "routines": 0, "apps": 0}
     assert team["in_org"] is None
-    gsm = cards["green_sm_fleet"]
-    assert gsm["sample"] and gsm["counts"]["agents"] == 6 and gsm["counts"]["apps"] >= 2
+    sample = cards["ops_sample"]
+    assert sample["sample"] and not sample["signup"]
+    assert sample["counts"] == {"agents": 2, "skills": 2, "routines": 2, "apps": 1}
     running = [card for card in body["templates"] if card["in_use"]]
     assert len(running) == 1 and running[0]["origin"] == "org" and running[0]["counts"]["agents"] >= 1
 
 
 def test_detail_pages_list_what_a_template_carries_without_people(library):
     client, s, _, _, _ = library
-    detail = client.get(f"{LIBRARY}/catalog/green_sm_fleet", headers=h(ADMIN_S, s))
+    detail = client.get(f"{LIBRARY}/catalog/ops_sample", headers=h(ADMIN_S, s))
     assert detail.status_code == 200, detail.text[:400]
     body = detail.json()
-    assert body["name"] == "Green SM Fleet Intelligence"
-    assert len(body["team"]) == 6 and all(agent["position"] for agent in body["team"])
+    assert body["name"] == "Vận hành mẫu (test)"
+    assert len(body["team"]) == 2 and all(agent["position"] for agent in body["team"])
     assert body["knowledge"]["conventions"]
-    assert len(body["skills"]) >= 20 and all(skill["description"] for skill in body["skills"])
-    assert body["routines"] and all(item["target_name"] and item["timezone"] for item in body["routines"])
-    assert {app["kind"] for app in body["apps"]} >= {"mcp"}
-    assert any(app["writes"] > 0 for app in body["apps"])
-    assert {slot["name"] for slot in body["slots"]} >= {"drive_root", "bao_cao"}
+    assert len(body["skills"]) == 2 and all(skill["description"] for skill in body["skills"])
+    assert {item["target_name"] for item in body["routines"]} == {"Trưởng vận hành", "Phân tích vận hành"}
+    assert all(item["timezone"] for item in body["routines"])
+    assert [(app["kind"], app["writes"], len(app["tools"])) for app in body["apps"]] == [("mcp", 1, 2)]
+    assert {slot["name"] for slot in body["slots"]} == {"kho_tai_lieu", "bao_cao"}
     assert "people" not in body and "slot_values" not in body
     running = client.get(LIBRARY, headers=h(ADMIN_S, s)).json()["templates"][0]["template_id"]
     own = client.get(f"{LIBRARY}/templates/{running}", headers=h(ADMIN_S, s)).json()
@@ -165,11 +166,11 @@ def test_running_template_is_only_added_as_a_copy(library, engine):
 
 def test_entry_whose_connectors_cannot_be_discovered_is_invalid(library, engine):
     client, s, _, _, _ = library
-    plan = preview(client, ADMIN_S, s, entry="green_sm_fleet").json()
+    plan = preview(client, ADMIN_S, s, entry="ops_sample").json()
     assert plan["mode"] == "invalid" and plan["issues"]
-    refused = add(client, ADMIN_S, s, entry="green_sm_fleet", expected_digest=plan["bundle_digest"])
+    refused = add(client, ADMIN_S, s, entry="ops_sample", expected_digest=plan["bundle_digest"])
     assert refused.status_code == 422 and refused.json()["code"] == "invalid_configuration"
-    assert definitions(engine, s, "green_sm_fleet") == []
+    assert definitions(engine, s, "ops_sample") == []
 
 
 def test_library_needs_role_manage_in_a_root_org(library):

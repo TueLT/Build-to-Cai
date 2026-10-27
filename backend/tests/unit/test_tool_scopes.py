@@ -266,14 +266,14 @@ def test_editor_cannot_add_unrestricted_but_keeps_it(folders):
 
 def test_directory_declares_scope_kind_and_header():
     directory = parse_directory(yaml.safe_dump({"connectors": [
-        {"connector_id": "fleet-db", "name": "fleet", "url": URL,
+        {"connector_id": "ops-db", "name": "ops", "url": URL,
          "resource_scope": {"kind": "domains", "header": "X-Cai-Allowed-Domains", "required": True}}]}))
-    declaration = directory.get("fleet-db").resource_scope
+    declaration = directory.get("ops-db").resource_scope
     assert (declaration.kind, declaration.header, declaration.required) == ("domains", "X-Cai-Allowed-Domains", True)
     for header in ("Authorization", "X-Cai-Org-Id", "X-Other"):
         with pytest.raises(DirectoryError):
             parse_directory(yaml.safe_dump({"connectors": [
-                {"connector_id": "fleet-db", "name": "fleet", "url": URL,
+                {"connector_id": "ops-db", "name": "ops", "url": URL,
                  "resource_scope": {"kind": "domains", "header": header}}]}))
 
 

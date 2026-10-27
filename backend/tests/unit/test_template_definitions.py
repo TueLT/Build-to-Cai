@@ -204,7 +204,7 @@ def test_default_scope_refs_are_checked(tmp_path, scopes, message):
 
 
 def test_repo_templates_are_definitions():
-    for directory in [REPO / "templates" / "green_sm_fleet", *sorted(FIXTURE_TEMPLATES.iterdir())]:
+    for directory in [REPO / "templates" / "starter", *sorted(FIXTURE_TEMPLATES.iterdir())]:
         meta = yaml.safe_load((directory / "template.yaml").read_text(encoding="utf-8"))
         assert meta["format_version"] == 3 and "org_id" not in meta, directory.name
         assert "org:org-" not in (directory / "roles.yaml").read_text(encoding="utf-8"), directory.name

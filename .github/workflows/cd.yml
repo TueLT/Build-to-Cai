@@ -120,15 +120,10 @@ jobs:
             sleep 10
             echo "  ✓ Services đang chạy"
 
-            echo "=== [3/5] Database migration & seed ==="
+            echo "=== [3/5] Database migration ==="
             docker compose -f infra/environments/production/compose.yaml --env-file .env exec -T api \
               sh -c "cd /app/backend && .venv/bin/alembic upgrade head"
             echo "  ✓ Migration xong"
-
-            # Seed Template green_sm_fleet (bỏ qua nếu org đã có Template)
-            docker compose -f infra/environments/production/compose.yaml --env-file .env exec -T api \
-              sh -c "cd /app/backend && .venv/bin/python -m template.cli seed /app/templates/green_sm_fleet --org org-green-sm --people /app/configs/environments/local/people-green-sm.yaml --skip-existing" \
-              || echo "  ⚠️ Seed Template bị bỏ qua hoặc đã tồn tại"
 
             echo "=== [4/5] Deploy React frontend ==="
             mkdir -p /var/www/cai
