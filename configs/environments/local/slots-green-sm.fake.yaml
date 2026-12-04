@@ -1,0 +1,12 @@
+# Chế độ offline cho showcase: khớp dữ liệu tổng hợp trong tools/mcp_google/fixtures/drive.json.
+# Không dùng file này khi trình diễn Google Drive thật.
+drive_root: fake-folder-gsm
+quy_dinh_chung: fake-folder-gsm-chung
+doi_xe: fake-folder-gsm-tinh-trang-xe
+ky_thuat: fake-folder-gsm-ky-thuat
+tram_sac: fake-folder-gsm-ha-tang-sac
+dieu_phoi: fake-folder-gsm-dieu-phoi
+canh_bao: fake-folder-gsm-canh-bao
+ke_hoach: fake-folder-gsm-ke-hoach
+phuong_an: fake-folder-gsm-phuong-an
+bao_cao: fake-folder-gsm-bao-cao

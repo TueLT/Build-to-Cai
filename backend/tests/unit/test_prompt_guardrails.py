@@ -16,12 +16,22 @@ AGENTS = [(path.parent.name, agent.stem) for path in sorted((ROOT / "templates")
 
 @pytest.fixture(scope="module")
 def registries(tmp_path_factory, google_fake_server):
-    from tests.mcp_support import PERSONAL_ENTRY, PERSONAL_ID, use_directory
+    from tests.fleet_support import load_fleet_db_server
+    from tests.mcp_support import GOOGLE_TWO_MODES, PERSONAL_ENTRY, PERSONAL_ID, use_directory
+    fleet = load_fleet_db_server().start_in_thread(token="test-local-data-token", urls={})
     with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setenv("CAI_LOCAL_DATA_MCP_SHARED_TOKEN", fleet.token)
+        monkeypatch.setenv("CAI_SANDBOX_BACKEND", "docker")
         use_directory(monkeypatch, tmp_path_factory.mktemp("guardrail-fixture"),
-                      {"google-workspace": google_fake_server.url, PERSONAL_ID: google_fake_server.url},
-                      **{PERSONAL_ID: PERSONAL_ENTRY})
-        yield list(file_registries())
+                      {"google-workspace": google_fake_server.url, PERSONAL_ID: google_fake_server.url,
+                       "fleet-db": fleet.url},
+                      **{"google-workspace": GOOGLE_TWO_MODES, PERSONAL_ID: PERSONAL_ENTRY,
+                         "fleet-db": {"auth_ref": "env:CAI_LOCAL_DATA_MCP_SHARED_TOKEN", "risk_tier": "R",
+                                      "max_output_chars": 20000}})
+        try:
+            yield list(file_registries())
+        finally:
+            fleet.stop()
 
 
 @pytest.mark.parametrize("protocol", ["native", "decision"])

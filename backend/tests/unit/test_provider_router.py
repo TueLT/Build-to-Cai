@@ -179,8 +179,10 @@ def test_repo_catalog_loads_with_fallbacks_to_claude_models():
     assert models["model-claude-opus"] == ModelBinding(
         provider="anthropic", model="claude-opus-5-5", context_window_tokens=1_000_000, max_input_tokens=872_000,
         note=models["model-claude-opus"].note)
-    assert endpoints == {}
-    assert all(models[ref].provider in ("openai", "anthropic") for ref in models)
+    assert endpoints["openrouter"].base_url == "https://openrouter.ai/api/v1"
+    assert endpoints["openrouter"].api == "chat_completions"
+    assert endpoints["openrouter"].api_key_env == "OPENROUTER_API_KEY"
+    assert models["model-openrouter-coordinator"].provider == "openai_compatible"
 
 
 @pytest.mark.parametrize(("models", "message"), [
@@ -232,3 +234,7 @@ def test_worker_router_enables_anthropic_only_with_its_key():
     with_key = provider_router(settings, object(), env={"ANTHROPIC_API_KEY": "test-only-not-sent"})
     assert with_key.available(CLAUDE)
     assert isinstance(with_key.client(CLAUDE), AnthropicMessagesClient)
+    compatible = provider_router(settings, None, env={"OPENROUTER_API_KEY": "test-only-not-sent"})
+    assert compatible is not None
+    assert compatible.available(ModelBinding(provider="openai_compatible", endpoint="openrouter",
+                                             model="openai/gpt-5.6-luna"))

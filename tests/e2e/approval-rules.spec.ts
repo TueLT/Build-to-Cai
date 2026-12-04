@@ -48,6 +48,7 @@ test.afterEach(clearRules);
 test('sửa bản nháp, luôn cho phép, lần sau tự duyệt theo quy tắc', {
   tag: ['@goal:H2', '@ns:AV-2', '@ns:AV-3', '@ns:AP-6', '@ns:CV-10'],
 }, async ({ page }, testInfo) => {
+  testInfo.setTimeout(240_000);
   await loginAs(page, MANAGER);
   await startConversation(page, ASK, 'sample-orchestrator');
   const dialog = await approveFromConversation(page);

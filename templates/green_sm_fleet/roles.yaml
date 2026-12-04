@@ -1,0 +1,123 @@
+# Role mặc định cho D07 (ai hỏi A01, ai xem bằng chứng, ai phê duyệt) — ĐỀ XUẤT để quan sát, chờ team AI/Project Lead
+# chốt. Người thật không nằm ở đây; người tổng hợp gắn vào role qua people file (configs/environments/local/people-green-sm.yaml).
+#
+# - Quyền dùng tool (export/describe của fleet-db, sandbox_run) sinh từ agent.execute trên agent bind tool (Spec 016):
+#   hỏi A01 được thì dùng được tool của A02–A04 qua giao việc, nên role
+#   nào chạy A01 cũng cần agent.execute trên A02–A04. Không khai tool.execute theo role.
+# - Phê duyệt: platform chỉ cho người khởi tạo run duyệt (không duyệt theo role). Quản lý duyệt việc A01 giao cho trưởng
+#   xưởng (task_assign) trong yêu cầu của chính mình; cảnh báo của A05 do routine chạy bằng quyền người giám sát A05 (quản lý) nên quản lý duyệt.
+roles:
+  - role_id: giam-doc-van-hanh
+    title: Tổng giám đốc vận hành
+    responsibilities: Theo dõi khối vận hành; xem cấu hình và kết quả của agent; có thể tự hỏi A01 và duyệt yêu cầu của mình
+    reports_to: null
+    permissions:
+      - {action: agent.execute, resource: agent:gsm-quan-ly-doi-xe}
+      - {action: agent.execute, resource: agent:gsm-tinh-trang-xe}
+      - {action: agent.execute, resource: agent:gsm-ha-tang-sac}
+      - {action: agent.execute, resource: agent:gsm-nhu-cau-khu-vuc}
+      - {action: agent.read, resource: agent:gsm-quan-ly-doi-xe}
+      - {action: agent.read, resource: agent:gsm-tinh-trang-xe}
+      - {action: agent.read, resource: agent:gsm-ha-tang-sac}
+      - {action: agent.read, resource: agent:gsm-nhu-cau-khu-vuc}
+      - {action: agent.read, resource: agent:gsm-noti-bot}
+      # Spec 065: gửi ticket (vấn đề/nhu cầu) cho admin; admin quyết định thay đổi Template (thay template.propose của Spec 058).
+      - {action: ticket.create, resource: org:self}
+      - {action: task.read, resource: agent:gsm-quan-ly-doi-xe}
+      - {action: task.read, resource: agent:gsm-noti-bot}
+      - {action: task.create, resource: role:quan-ly-doi-xe}
+      - {action: notification.create, resource: role:quan-ly-doi-xe}
+      - {action: task.create, resource: role:truong-xuong}
+      - {action: notification.create, resource: role:truong-xuong}
+
+  - role_id: quan-ly-doi-xe
+    title: Quản lý phụ trách đội xe
+    responsibilities: >-
+      Nhận cảnh báo đầu ca, yêu cầu A01 phân tích nguyên nhân hoặc lập lịch bảo dưỡng, xem bằng chứng, phê duyệt phương án
+    reports_to: giam-doc-van-hanh
+    # Người giám sát mọi agent của Template: tự có agent.read; sửa cấu hình qua yêu cầu gửi admin duyệt (Spec 058 §12).
+    permissions:
+      # Spec 065: gửi ticket (vấn đề/nhu cầu) cho admin; admin quyết định thay đổi Template (thay template.propose của Spec 058).
+      - {action: ticket.create, resource: org:self}
+      - {action: agent.execute, resource: agent:gsm-quan-ly-doi-xe}
+      - {action: agent.execute, resource: agent:gsm-tinh-trang-xe}
+      - {action: agent.execute, resource: agent:gsm-ha-tang-sac}
+      - {action: agent.execute, resource: agent:gsm-nhu-cau-khu-vuc}
+      - {action: agent.execute, resource: agent:gsm-noti-bot}
+      - {action: task.read, resource: agent:gsm-quan-ly-doi-xe}
+      - {action: task.read, resource: agent:gsm-noti-bot}
+      # Effect của A05 (fleet_send_alert) gửi tới role này; effect task_assign của A01 gửi tới trưởng xưởng.
+      - {action: task.create, resource: role:quan-ly-doi-xe}
+      - {action: notification.create, resource: role:quan-ly-doi-xe}
+      - {action: task.create, resource: role:truong-xuong}
+      - {action: notification.create, resource: role:truong-xuong}
+
+  - role_id: truong-xuong
+    title: Trưởng xưởng kỹ thuật - bảo dưỡng
+    responsibilities: >-
+      Nhận việc về xe sửa chữa, chờ phụ tùng, chờ bàn giao và lịch xưởng do quản lý đội xe giao (qua A01); có thể hỏi A02
+      về tình trạng xe
+    reports_to: giam-doc-van-hanh
+    permissions:
+      - {action: agent.execute, resource: agent:gsm-tinh-trang-xe}
+      - {action: agent.read, resource: agent:gsm-tinh-trang-xe}
+      # Q34 (04/10) + Spec 057: chạy A01 — nhắn @A01 trong phòng và đặt lịch họp với đồng nghiệp (A01 làm trực tiếp).
+      - {action: agent.execute, resource: agent:gsm-quan-ly-doi-xe}
+      - {action: agent.read, resource: agent:gsm-quan-ly-doi-xe}
+      # Spec 065: gửi ticket (vấn đề/nhu cầu) cho admin; admin quyết định thay đổi Template (thay template.propose của Spec 058).
+      - {action: ticket.create, resource: org:self}
+
+  - role_id: org-admin
+    title: Quản trị org
+    responsibilities: Quản trị platform trong org; tài khoản mẫu có toàn quyền để kiểm thử mọi màn hình và flow
+    reports_to: null
+    # Tài khoản mẫu cho dev/test như các Template mẫu. Template thật nên cấp hẹp hơn.
+    permissions:
+      - {action: admin.view, resource: org:self}
+      - {action: connector.manage, resource: org:self}
+      - {action: agent.create, resource: org:self}
+      - {action: role.manage, resource: org:self}
+      - {action: space.manage, resource: org:self}
+      # Spec 065: xử lý mọi ticket của org; chỉ role này chạy được trợ lý quản trị (gsm-admin-assistant).
+      - {action: ticket.manage, resource: org:self}
+      - {action: agent.execute, resource: agent:gsm-admin-assistant}
+      - {action: agent.read, resource: agent:gsm-admin-assistant}
+      - {action: agent.configure, resource: agent:gsm-admin-assistant}
+      - {action: task.read, resource: agent:gsm-admin-assistant}
+      - {action: agent.execute, resource: agent:gsm-quan-ly-doi-xe}
+      - {action: agent.read, resource: agent:gsm-quan-ly-doi-xe}
+      - {action: agent.configure, resource: agent:gsm-quan-ly-doi-xe}
+      - {action: task.read, resource: agent:gsm-quan-ly-doi-xe}
+      - {action: agent.execute, resource: agent:gsm-tinh-trang-xe}
+      - {action: agent.read, resource: agent:gsm-tinh-trang-xe}
+      - {action: agent.configure, resource: agent:gsm-tinh-trang-xe}
+      - {action: task.read, resource: agent:gsm-tinh-trang-xe}
+      - {action: agent.execute, resource: agent:gsm-ha-tang-sac}
+      - {action: agent.read, resource: agent:gsm-ha-tang-sac}
+      - {action: agent.configure, resource: agent:gsm-ha-tang-sac}
+      - {action: task.read, resource: agent:gsm-ha-tang-sac}
+      - {action: agent.execute, resource: agent:gsm-nhu-cau-khu-vuc}
+      - {action: agent.read, resource: agent:gsm-nhu-cau-khu-vuc}
+      - {action: agent.configure, resource: agent:gsm-nhu-cau-khu-vuc}
+      - {action: task.read, resource: agent:gsm-nhu-cau-khu-vuc}
+      - {action: agent.execute, resource: agent:gsm-noti-bot}
+      - {action: agent.read, resource: agent:gsm-noti-bot}
+      - {action: agent.configure, resource: agent:gsm-noti-bot}
+      - {action: task.read, resource: agent:gsm-noti-bot}
+      # Memory của agent (Spec 054): tài khoản mẫu xem và sửa được kho memory của mọi agent để thử mọi màn hình.
+      - {action: memory.read, resource: agent:gsm-quan-ly-doi-xe}
+      - {action: memory.write, resource: agent:gsm-quan-ly-doi-xe}
+      - {action: memory.read, resource: agent:gsm-tinh-trang-xe}
+      - {action: memory.write, resource: agent:gsm-tinh-trang-xe}
+      - {action: memory.read, resource: agent:gsm-ha-tang-sac}
+      - {action: memory.write, resource: agent:gsm-ha-tang-sac}
+      - {action: memory.read, resource: agent:gsm-nhu-cau-khu-vuc}
+      - {action: memory.write, resource: agent:gsm-nhu-cau-khu-vuc}
+      - {action: memory.read, resource: agent:gsm-noti-bot}
+      - {action: memory.write, resource: agent:gsm-noti-bot}
+      - {action: task.create, resource: role:quan-ly-doi-xe}
+      - {action: notification.create, resource: role:quan-ly-doi-xe}
+      - {action: task.create, resource: role:giam-doc-van-hanh}
+      - {action: notification.create, resource: role:giam-doc-van-hanh}
+      - {action: task.create, resource: role:truong-xuong}
+      - {action: notification.create, resource: role:truong-xuong}

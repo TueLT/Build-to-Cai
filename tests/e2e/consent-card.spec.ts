@@ -98,7 +98,7 @@ test('thẻ Cho phép: Chỉ lần này + Kết nối và cho phép → Làm ti�
   await allowed.getByRole('button', { name: 'Làm tiếp' }).click();
   const conclusion = page.getByRole('article', { name: `Tin nhắn từ ${TRIAGE}` })
     .filter({ hasText: 'Đã tìm trong Google Drive của bạn' });
-  await expect(conclusion).toBeVisible();
+  await expect(conclusion).toBeVisible({ timeout: 60_000 });
   await expect(conclusion.getByTestId('consent-card')).toHaveCount(0);
 
   // API: lượt đầu bị chặn vì thiếu đồng ý (không gọi server), lượt sau chạy được; đồng ý một lần đã dùng.

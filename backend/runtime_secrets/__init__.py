@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
 import sys
 from collections.abc import Callable, Iterable, MutableMapping
 
@@ -119,6 +120,10 @@ def main(argv: list[str] | None = None) -> int:
     sys.stdout.flush()
     sys.stderr.flush()
     try:
+        if os.name == "nt":
+            # Windows không có exec(2); `os.execvp` dựng lại command line và có thể
+            # làm vỡ đối số chứa khoảng trắng như payload của `python -c`.
+            return subprocess.run(args, env=os.environ, check=False).returncode
         os.execvp(args[0], args)
     except OSError as error:
         print(f"runtime_secrets: không chạy được {args[0]}: {error.strerror}", file=sys.stderr)

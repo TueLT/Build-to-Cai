@@ -15,7 +15,12 @@ test('thư viện: tìm, xem chi tiết, thêm vào tổ chức, mở space và 
   await expect(page.getByRole('heading', { level: 1, name: 'Thư viện Template' })).toBeVisible();
 
   const catalog = page.getByRole('region', { name: 'Danh mục cAI' });
-  for (const title of ['Khởi đầu với trợ lý quản trị', 'Đội nội dung (test)', 'Vận hành mẫu (test)']) {
+  for (const title of [
+    'Khởi đầu với trợ lý quản trị',
+    'Đội nội dung (test)',
+    'Vận hành mẫu (test)',
+    'Quản lý đội xe (mẫu Green SM)',
+  ]) {
     await expect(catalog.getByRole('listitem', { name: title })).toBeVisible();
   }
   await expect(catalog.getByRole('listitem', { name: 'Vận hành mẫu (test)' })).toContainText('Mẫu');
@@ -29,8 +34,9 @@ test('thư viện: tìm, xem chi tiết, thêm vào tổ chức, mở space và 
   await expect(catalog.getByRole('listitem')).toHaveCount(1);
   await search.fill('');
   await page.getByRole('radiogroup', { name: 'Lọc theo loại' }).getByRole('radio', { name: /Vận hành/ }).click();
-  await expect(catalog.getByRole('listitem')).toHaveCount(1);
+  await expect(catalog.getByRole('listitem')).toHaveCount(2);
   await expect(catalog.getByRole('listitem', { name: 'Vận hành mẫu (test)' })).toBeVisible();
+  await expect(catalog.getByRole('listitem', { name: 'Quản lý đội xe (mẫu Green SM)' })).toBeVisible();
   await page.getByRole('radiogroup', { name: 'Lọc theo loại' }).getByRole('radio', { name: /Tất cả/ }).click();
 
   // Trang chi tiết: đội agent, kỹ năng; không có người.

@@ -120,7 +120,8 @@ test('admin đổi Google sang Dùng chung → bật → gắn tool cho agent �
   await startConversation(page, 'Tìm quy trình xử lý máy in trên Drive (DRIVE-E2E).', 'triage-lead');
   const conclusion = page.getByRole('article', { name: t('Tin nhắn từ {{name}}', { name: TRIAGE }) })
     .filter({ hasText: 'Kết quả tìm trên Google Drive (E2E).' });
-  await expect(conclusion).toBeVisible();
+  // Chờ cả run con gọi Drive và run gốc tổng hợp; không dùng timeout UI mặc định 20 giây cho công việc bất đồng bộ này.
+  await expect(conclusion).toBeVisible({ timeout: 60_000 });
   // Chi tiết & nguồn đang ẩn dưới câu trả lời (SHOW_ANSWER_DETAILS); kết luận vẫn cite kết quả drive_search của run con.
   const requester = await apiAs(REQUESTER);
   const conversationId = new URL(page.url()).pathname.split('/').pop();

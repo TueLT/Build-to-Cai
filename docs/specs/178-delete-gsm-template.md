@@ -1,5 +1,8 @@
 # SPEC 178 — Xóa Template GSM: repo tập trung vào nền tảng chung
 
+> Lịch sử: quyết định xóa ở spec này được thay một phần bởi [Spec 179](179-restore-gsm-showcase.md), khôi phục GSM dưới
+> dạng Template showcase độc lập và vẫn giữ `starter` làm mặc định.
+
 - Trạng thái: **Draft, đã cài trên nhánh của PR** — owner (Project Lead) đã chốt hướng trong thread "Grill me to spec changes"
   và bảo bắt đầu cài; chờ owner review PR và full suite trên laptop.
 - Issue/PR: PR spec của thread "Grill me to spec changes" (cùng Spec 174–177).

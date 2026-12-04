@@ -532,8 +532,8 @@ export interface paths {
   "/api/v1/auth/dev-personas": {
     /**
      * Get Dev Personas
-     * @description Công khai, chỉ khi dev identity bật (local/test/demo): người mẫu của mỗi org gốc kèm tên Template và role, cho bộ
-     * chọn người mẫu ở màn đăng nhập. Tắt → 404 `dev_identity_disabled` (không lộ ai tồn tại).
+     * @description Công khai, chỉ khi dev identity bật (local/test/demo): người mẫu của mỗi org gốc kèm tên Template và role ở org
+     * gốc/space, cho bộ chọn người mẫu ở màn đăng nhập. Tắt → 404 `dev_identity_disabled` (không lộ ai tồn tại).
      */
     get: operations["get_dev_personas"];
   };
@@ -5703,7 +5703,7 @@ export interface components {
     };
     /**
      * DevPersonaView
-     * @description Một người mẫu: principal, tên hiển thị, tên các role theo Template hiện hành của org.
+     * @description Một người mẫu: principal, tên hiển thị, role ở org gốc và ``Tên space · Tên role`` cho role trong space.
      */
     DevPersonaView: {
       /** Display Name */
@@ -15682,8 +15682,8 @@ export interface operations {
   };
   /**
    * Get Dev Personas
-   * @description Công khai, chỉ khi dev identity bật (local/test/demo): người mẫu của mỗi org gốc kèm tên Template và role, cho bộ
-   * chọn người mẫu ở màn đăng nhập. Tắt → 404 `dev_identity_disabled` (không lộ ai tồn tại).
+   * @description Công khai, chỉ khi dev identity bật (local/test/demo): người mẫu của mỗi org gốc kèm tên Template và role ở org
+   * gốc/space, cho bộ chọn người mẫu ở màn đăng nhập. Tắt → 404 `dev_identity_disabled` (không lộ ai tồn tại).
    */
   get_dev_personas: {
     responses: {

@@ -91,7 +91,8 @@ class Supervisor:
                 os.unlink(runner.heartbeat_file)
             except FileNotFoundError:
                 pass
-        runner.process = subprocess.Popen(self._command, env=self._child_environ(runner))
+        options = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {})
+        runner.process = subprocess.Popen(self._command, env=self._child_environ(runner), **options)
         runner.started_at = self._clock()
         runner.restart_at = None
         logger.info("runner %s chạy (pid %s)", runner.index, runner.process.pid)
@@ -155,7 +156,7 @@ class Supervisor:
         running = [runner.process for runner in self.runners if runner.process is not None]
         for process in running:
             if process.poll() is None:
-                process.send_signal(signal.SIGTERM)
+                process.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGTERM)
         deadline = self._clock() + self._stop_grace
         for process in running:
             try:
@@ -190,6 +191,8 @@ def main() -> int:
 
     signal.signal(signal.SIGTERM, request_stop)
     signal.signal(signal.SIGINT, request_stop)
+    if hasattr(signal, "SIGBREAK"):
+        signal.signal(signal.SIGBREAK, request_stop)
     supervisor = Supervisor(count)
     logger.info("supervisor chạy %s runner", count)
     code = supervisor.run(stop)

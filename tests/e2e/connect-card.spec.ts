@@ -53,7 +53,8 @@ test('thẻ Kết nối dưới câu trả lời → đăng nhập ở cửa s�
   const answer = page.getByRole('article', { name: t('Tin nhắn từ {{name}}', { name: TRIAGE }) })
     .filter({ hasText: 'cần kết nối Google Drive của bạn trước' });
   const card = answer.getByRole('region', { name: t('Cần kết nối {{name}} để làm tiếp', { name: PERSONAL_NAME }) });
-  await expect(card).toBeVisible();
+  // Run gốc chờ run con gọi connector; trên máy merge gate đang chạy hai stack, phản hồi có thể vượt expect mặc định 20 giây.
+  await expect(card).toBeVisible({ timeout: 60_000 });
   await expect(card).toContainText(t('Agent dùng tài khoản {{name}} của chính bạn cho việc này; người khác không dùng được tài khoản của bạn.', { name: PERSONAL_NAME }));
   await page.screenshot({ path: test.info().outputPath('01-connect-card.png') });
   // Màn hình điện thoại, giao diện tối: thẻ không tràn ngang. Kiểm thẻ lúc còn nút Kết nối (dựng từ hoạt động của lượt):
@@ -84,7 +85,7 @@ test('thẻ Kết nối dưới câu trả lời → đăng nhập ở cửa s�
   await expect(page.getByText(t('Mình đã kết nối {{name}}, làm tiếp việc vừa rồi nhé.', { name: PERSONAL_NAME }))).toBeVisible();
   const conclusion = page.getByRole('article', { name: t('Tin nhắn từ {{name}}', { name: TRIAGE }) })
     .filter({ hasText: 'Đã tìm trong Google Drive của bạn (CONNECT-E2E)' });
-  await expect(conclusion).toBeVisible();
+  await expect(conclusion).toBeVisible({ timeout: 60_000 });
   // Lượt mới không cần kết nối nữa: không có thẻ; thẻ của lượt cũ giữ "Đã kết nối" (không còn nút Kết nối).
   await expect(conclusion.getByTestId('connect-card')).toHaveCount(0);
   await expect(page.getByRole('button', { name: tKey('connections.card.connect'), exact: true })).toHaveCount(0);
