@@ -222,6 +222,141 @@
           "formats": [{"range": "A1:B1", "bold": true}]
         }
       ]
+    },
+    {
+      "file_id": "fake-folder-gsm-ky-thuat",
+      "name": "03. Kỹ thuật - Bảo dưỡng",
+      "mime_type": "application/vnd.google-apps.folder",
+      "modified_time": "2026-11-29T00:00:00.000Z",
+      "parents": ["fake-folder-gsm"]
+    },
+    {
+      "file_id": "fake-folder-gsm-dieu-phoi",
+      "name": "05. Điều phối",
+      "mime_type": "application/vnd.google-apps.folder",
+      "modified_time": "2026-11-29T00:00:00.000Z",
+      "parents": ["fake-folder-gsm"]
+    },
+    {
+      "file_id": "fake-folder-gsm-canh-bao",
+      "name": "06. Cảnh báo vận hành",
+      "mime_type": "application/vnd.google-apps.folder",
+      "modified_time": "2026-11-29T00:00:00.000Z",
+      "parents": ["fake-folder-gsm"]
+    },
+    {
+      "file_id": "fake-folder-gsm-ke-hoach",
+      "name": "07. Kế hoạch - Phương án",
+      "mime_type": "application/vnd.google-apps.folder",
+      "modified_time": "2026-11-29T00:00:00.000Z",
+      "parents": ["fake-folder-gsm"]
+    },
+    {
+      "file_id": "fake-folder-gsm-phuong-an",
+      "name": "Phương án đã trình",
+      "mime_type": "application/vnd.google-apps.folder",
+      "modified_time": "2026-11-29T00:00:00.000Z",
+      "parents": ["fake-folder-gsm-ke-hoach"]
+    },
+    {
+      "file_id": "fake-folder-gsm-bao-cao",
+      "name": "08. Báo cáo",
+      "mime_type": "application/vnd.google-apps.folder",
+      "modified_time": "2026-11-29T00:00:00.000Z",
+      "parents": ["fake-folder-gsm"]
+    },
+    {
+      "file_id": "fake-doc-gsm-quy-trinh-bao-duong",
+      "name": "Quy trình bảo dưỡng và bàn giao xe (tổng hợp)",
+      "mime_type": "application/vnd.google-apps.document",
+      "modified_time": "2026-11-29T01:00:00.000Z",
+      "parents": ["fake-folder-gsm-ky-thuat"],
+      "content": "# Quy trình bảo dưỡng và bàn giao xe (tổng hợp)\n\n1. Tiếp nhận xe và đối chiếu tình trạng.\n2. Lập lệnh sửa chữa, ghi xưởng và thời điểm dự kiến hoàn tất.\n3. Nếu thiếu phụ tùng, ghi mã phụ tùng, tồn kho và lead time.\n4. Kiểm tra kỹ thuật, lập biên bản bàn giao rồi mới chuyển xe về trạng thái sẵn sàng.\n\nTài liệu chỉ phục vụ showcase, không phải quy trình của doanh nghiệp thật.\n"
+    },
+    {
+      "file_id": "fake-sheet-gsm-danh-muc-van-hanh",
+      "name": "Danh mục vận hành đội xe (tổng hợp)",
+      "mime_type": "application/vnd.google-apps.spreadsheet",
+      "modified_time": "2026-11-29T01:10:00.000Z",
+      "parents": ["fake-folder-gsm-ky-thuat"],
+      "sheets": [
+        {
+          "title": "Điểm vận hành",
+          "values": [
+            ["diem_id", "ten", "khu_vuc_id"],
+            ["D01", "Điểm vận hành 01", "KV01"],
+            ["D07", "Điểm vận hành 07", "KV02"],
+            ["D12", "Điểm vận hành 12", "KV03"]
+          ]
+        },
+        {
+          "title": "Trạm sạc",
+          "values": [
+            ["station_id", "ten", "so_cong"],
+            ["ST01", "Trạm sạc 01", 8],
+            ["ST03", "Trạm sạc 03", 8],
+            ["ST08", "Trạm sạc 08", 4]
+          ]
+        },
+        {
+          "title": "Xưởng",
+          "values": [
+            ["xuong_id", "ten", "nang_luc_xe"],
+            ["X01", "Xưởng kỹ thuật 01", 12],
+            ["X02", "Xưởng kỹ thuật 02", 12],
+            ["X03", "Xưởng kỹ thuật 03", 10],
+            ["X04", "Xưởng kỹ thuật 04", 10]
+          ]
+        },
+        {
+          "title": "Phụ tùng",
+          "values": [
+            ["ma_phu_tung", "ten", "muc_toi_thieu", "lead_time_ngay"],
+            ["MP001", "Phụ tùng tổng hợp 001", 10, 17],
+            ["MP007", "Phụ tùng tổng hợp 007", 8, 6]
+          ]
+        }
+      ]
+    },
+    {
+      "file_id": "fake-doc-gsm-quy-tac-dieu-phoi",
+      "name": "Quy tắc điều phối xe theo ca (tổng hợp)",
+      "mime_type": "application/vnd.google-apps.document",
+      "modified_time": "2026-11-29T01:20:00.000Z",
+      "parents": ["fake-folder-gsm-dieu-phoi"],
+      "content": "# Quy tắc điều phối xe theo ca (tổng hợp)\n\nƯu tiên bảo đảm số xe tối thiểu theo điểm, sau đó cân bằng theo dự báo nhu cầu. Không điều xe đang sửa, chờ phụ tùng, khóa pháp lý hoặc chưa hoàn tất bàn giao. Mọi phương án làm giảm mức tối thiểu của điểm nguồn phải được quản lý duyệt.\n"
+    },
+    {
+      "file_id": "fake-doc-gsm-quy-tac-canh-bao",
+      "name": "Quy tắc cảnh báo đầu ca (tổng hợp)",
+      "mime_type": "application/vnd.google-apps.document",
+      "modified_time": "2026-11-29T01:30:00.000Z",
+      "parents": ["fake-folder-gsm-canh-bao"],
+      "content": "# Quy tắc cảnh báo đầu ca (tổng hợp)\n\n- Cảnh báo đỏ khi tỷ lệ sẵn sàng toàn đội dưới 80%.\n- Cảnh báo vàng khi giảm từ 5 điểm phần trăm so với mốc trước.\n- Cảnh báo trạm sạc khi có xe chờ và mức sử dụng cổng hoạt động từ 80% trở lên.\n- Cảnh báo cung cầu khi tỷ lệ đáp ứng dưới 97%.\n\nNgưỡng chỉ dành cho showcase.\n"
+    },
+    {
+      "file_id": "fake-doc-gsm-mau-ke-hoach",
+      "name": "Mẫu kế hoạch trước ca (tổng hợp)",
+      "mime_type": "application/vnd.google-apps.document",
+      "modified_time": "2026-11-29T01:40:00.000Z",
+      "parents": ["fake-folder-gsm-ke-hoach"],
+      "content": "# Mẫu kế hoạch trước ca (tổng hợp)\n\nKế hoạch phải nêu mốc dữ liệu, vấn đề ưu tiên, xe hoặc điểm chịu ảnh hưởng, người phụ trách, thời hạn và bước cần quản lý phê duyệt. Không biến giả định thành số liệu thực tế.\n"
+    },
+    {
+      "file_id": "fake-doc-gsm-phuong-an-ca-chieu",
+      "name": "Phương án ca chiều mẫu (tổng hợp)",
+      "mime_type": "application/vnd.google-apps.document",
+      "modified_time": "2026-11-29T01:50:00.000Z",
+      "parents": ["fake-folder-gsm-phuong-an"],
+      "content": "# Phương án ca chiều mẫu (tổng hợp)\n\nGiữ mức xe tối thiểu tại mọi điểm, ưu tiên xử lý xe chờ bàn giao, theo dõi tồn kho MP001 và không điều xe khóa pháp lý. Đây là phương án minh họa, chưa được phê duyệt để thực thi.\n"
+    },
+    {
+      "file_id": "fake-doc-gsm-bao-cao-van-hanh",
+      "name": "Báo cáo vận hành đội xe mẫu (tổng hợp)",
+      "mime_type": "application/vnd.google-apps.document",
+      "modified_time": "2026-11-29T02:00:00.000Z",
+      "parents": ["fake-folder-gsm-bao-cao"],
+      "content": "# Báo cáo vận hành đội xe mẫu (tổng hợp)\n\nBáo cáo gồm tỷ lệ sẵn sàng, phân rã xe chưa sẵn sàng, tình trạng trạm sạc, đáp ứng nhu cầu và danh sách việc cần làm. Số liệu trong báo cáo phải được lấy lại từ Fleet DB tại thời điểm lập báo cáo.\n"
     }
   ]
 }

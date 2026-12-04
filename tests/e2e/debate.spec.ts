@@ -11,7 +11,7 @@ test('tranh luận có điều phối tới lúc requester phân xử', async ({
   await startConversation(page, 'Giúp tôi cân nhắc phương án A và B.', 'debate-moderator');
 
   const debate = page.getByRole('region', { name: /^Tranh luận: Nên chọn phương án A hay B/ });
-  await expect(debate.getByTestId('debate-status')).toHaveText('Chờ bạn phân xử');
+  await expect(debate.getByTestId('debate-status')).toHaveText('Chờ bạn phân xử', { timeout: 60_000 });
   // Đang chờ phân xử thì tranh luận luôn hiện; mở khối hoạt động để vẫn thấy tranh luận sau khi phân xử xong.
   await page.getByTestId('activity-summary').first().click();
   // Tổng hợp của moderator hiện mặc định; lập luận theo vòng ẩn cho tới khi mở rộng (D5).

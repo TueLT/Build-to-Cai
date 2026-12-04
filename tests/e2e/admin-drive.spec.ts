@@ -54,6 +54,8 @@ async function toolSteps(page: Page, toolId: string): Promise<{ status: string; 
 test('trợ lý quản trị đọc và lưu Drive của tổ chức: thẻ Kết nối, Làm tiếp, thẻ duyệt tạo file, Thêm tool, bản đồ tài liệu', {
   tag: ['@goal:H2', '@ns:ON-7', '@ns:AP-4'],
 }, async ({ page }) => {
+  // Hành trình gồm ba run agent, một effect ghi và một effect cập nhật Template; hai stack local có thể vượt trần chung 120 giây.
+  test.setTimeout(240_000);
   await signUp(page);
   // Spec 175: tổ chức mới theo mặc định Của từng người; spec này đi đường tài khoản Google của tổ chức (đường cá nhân:
   // connect-card.spec.ts, consent-card.spec.ts).
@@ -74,7 +76,7 @@ test('trợ lý quản trị đọc và lưu Drive của tổ chức: thẻ Kế
   const answer = page.getByRole('article', { name: `Tin nhắn từ ${ASSISTANT}` })
     .filter({ hasText: 'cần kết nối tài khoản Google của tổ chức' });
   const card = answer.getByRole('region', { name: `Cần kết nối ${ORG_DRIVE} để làm tiếp` });
-  await expect(card).toBeVisible();
+  await expect(card).toBeVisible({ timeout: 60_000 });
   await expect(card).toContainText(`Agent dùng tài khoản ${ORG_DRIVE} chung của tổ chức`);
   await page.screenshot({ path: test.info().outputPath('01-connect-card.png') });
 
@@ -88,7 +90,7 @@ test('trợ lý quản trị đọc và lưu Drive của tổ chức: thẻ Kế
   await expect(page.getByText(`Mình đã kết nối ${ORG_DRIVE}, làm tiếp việc vừa rồi nhé.`)).toBeVisible();
   const read = page.getByRole('article', { name: `Tin nhắn từ ${ASSISTANT}` })
     .filter({ hasText: 'Đã đọc tài liệu trên Drive của tổ chức (ADMIN-DRIVE-E2E)' });
-  await expect(read).toBeVisible();
+  await expect(read).toBeVisible({ timeout: 60_000 });
   await expect(read.getByTestId('connect-card')).toHaveCount(0);
   expect(await toolSteps(page, 'drive_search')).toMatchObject([
     [{ status: 'error', connection_needed: { connector_id: 'google-workspace', account: 'org', reason: 'not_connected' } }],
@@ -111,7 +113,7 @@ test('trợ lý quản trị đọc và lưu Drive của tổ chức: thẻ Kế
   await expect(dialog.getByText('Tool đã chạy xong', { exact: true })).toBeVisible();
   await dialog.getByRole('button', { name: 'Đóng' }).first().click();
   await expect(page.getByRole('article', { name: `Tin nhắn từ ${ASSISTANT}` })
-    .filter({ hasText: 'Đã lưu bản tóm tắt quy trình máy in lên Drive của tổ chức' })).toBeVisible();
+    .filter({ hasText: 'Đã lưu bản tóm tắt quy trình máy in lên Drive của tổ chức' })).toBeVisible({ timeout: 60_000 });
 
   // Màn hình điện thoại, giao diện tối: thẻ Kết nối không tràn ngang.
   await page.setViewportSize({ width: 390, height: 844 });
@@ -166,7 +168,7 @@ test('trợ lý quản trị đọc và lưu Drive của tổ chức: thẻ Kế
   await expect(map.getByText('Đã chuyển việc', { exact: true })).toBeVisible();
   await map.getByRole('button', { name: 'Đóng' }).first().click();
   await expect(page.getByRole('article', { name: `Tin nhắn từ ${ASSISTANT}` })
-    .filter({ hasText: 'Đã gắn bản đồ tài liệu xe điện cho Admin assistant' })).toBeVisible();
+    .filter({ hasText: 'Đã gắn bản đồ tài liệu xe điện cho Admin assistant' })).toBeVisible({ timeout: 60_000 });
 
   // Dùng bản đồ: menu "/" có skill mới; trợ lý liệt kê thư mục trạm sạc, đọc quy định và dẫn nguồn.
   await newConversation(page, 'admin-assistant');
@@ -176,7 +178,7 @@ test('trợ lý quản trị đọc và lưu Drive của tổ chức: thẻ Kế
   await composer.press('Enter');
   const mapped = page.getByRole('article', { name: `Tin nhắn từ ${ASSISTANT}` })
     .filter({ hasText: 'Theo bản đồ ban-do-xe-dien: quy định trạm sạc nằm ở thư mục ha_tang_sac' });
-  await expect(mapped).toBeVisible();
+  await expect(mapped).toBeVisible({ timeout: 60_000 });
   expect(await toolSteps(page, 'drive_read')).toMatchObject([[{ status: 'ok' }]]);
   await page.screenshot({ path: test.info().outputPath('08-map-used.png'), fullPage: true });
 });

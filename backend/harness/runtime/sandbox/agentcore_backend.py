@@ -101,7 +101,9 @@ class AgentCoreExecBackend:
                  session_timeout_seconds: int, workdir: str = WORKDIR, clock: Callable[[], float] = time.monotonic,
                  sleep: Callable[[float], None] = time.sleep) -> None:
         self._client = client
-        self._workdir = workdir.rstrip("/") or "/"
+        # Lệnh chạy trong AgentCore là shell POSIX; chuẩn hoá cả đường dẫn được
+        # truyền từ harness/test chạy trên Windows trước khi quote cho shell.
+        self._workdir = workdir.replace("\\", "/").rstrip("/") or "/"
         self._list_script = f"{self._workdir}/{EXEC_DIR}/_cai_list.py"
         self._result_script = f"{self._workdir}/{EXEC_DIR}/_cai_result.py"
         self._interpreter = interpreter_id

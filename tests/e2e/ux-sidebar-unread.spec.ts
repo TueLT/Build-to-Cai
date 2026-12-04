@@ -8,6 +8,16 @@ import { signIn } from './support/ux';
 const API = `http://127.0.0.1:${process.env.CAI_E2E_API_PORT ?? '8000'}/api/v1`;
 const MANAGER = 'user-sample-manager';
 
+async function resetHiddenAgents(request: APIRequestContext): Promise<void> {
+  const response = await request.put(`${API}/hidden-agents`, { headers: {
+    'X-Dev-User': MANAGER, 'Idempotency-Key': crypto.randomUUID(),
+  }, data: { agent_ids: [] } });
+  expect(response.ok(), await response.text()).toBe(true);
+}
+
+test.beforeEach(async ({ request }) => resetHiddenAgents(request));
+test.afterEach(async ({ request }) => resetHiddenAgents(request));
+
 async function listed(request: APIRequestContext, conversationId: string) {
   const response = await request.get(`${API}/conversations`, { headers: { 'X-Dev-User': MANAGER } });
   const items = (await response.json()).items as { conversation_id: string; unread: boolean; waiting_reason: string | null }[];
@@ -49,7 +59,10 @@ test('ẩn agent khỏi thanh bên rồi hiện lại từ nhóm "Agent đã ẩ
   const sidebar = page.locator('aside.sidebar');
   const reader = sidebar.locator('[data-agent-id="policy-reader"]');
   await reader.hover();
+  const hidden = page.waitForResponse((response) => response.url().endsWith('/api/v1/hidden-agents')
+    && response.request().method() === 'PUT' && response.ok());
   await sidebar.getByRole('button', { name: 'Ẩn Đọc quy định kho khỏi thanh bên' }).click();
+  await hidden;
   await expect(reader).toHaveCount(0);
   const group = sidebar.getByRole('button', { name: 'Agent đã ẩn (1)' });
   await group.click();
@@ -61,7 +74,10 @@ test('ẩn agent khỏi thanh bên rồi hiện lại từ nhóm "Agent đã ẩ
   await expect(sidebar.getByRole('button', { name: 'Agent đã ẩn (1)' })).toBeVisible();
   await expect(sidebar.locator('[data-agent-id="policy-reader"]')).toHaveCount(0);
   await sidebar.getByRole('button', { name: 'Agent đã ẩn (1)' }).click();
+  const shown = page.waitForResponse((response) => response.url().endsWith('/api/v1/hidden-agents')
+    && response.request().method() === 'PUT' && response.ok());
   await sidebar.getByRole('button', { name: 'Hiện lại Đọc quy định kho ở thanh bên' }).click();
+  await shown;
   await expect(sidebar.locator('[data-agent-id="policy-reader"]')).toBeVisible();
   await expect(sidebar.getByRole('button', { name: /^Agent đã ẩn/ })).toHaveCount(0);
 });

@@ -8,6 +8,7 @@ bằng bash, nên script phụ (liệt kê file, đọc kết quả) được ch
 import hashlib
 import itertools
 import subprocess
+import sys
 import time
 from datetime import UTC, datetime
 
@@ -100,8 +101,15 @@ class FakeAgentCore:
     def _text(text: str) -> list[dict]:
         return [{"type": "text", "text": text}]
 
+    @staticmethod
+    def _local_command(command: str) -> str:
+        """AgentCore có `python3`; máy test Windows dùng interpreter của venv hiện tại."""
+        executable = sys.executable.replace("\\", "/")
+        return command.replace("python3 ", f"'{executable}' ")
+
     def _executeCommand(self, arguments):
-        proc = subprocess.run(["bash", "-c", arguments["command"]], capture_output=True, text=True, timeout=60)
+        proc = subprocess.run(["sh", "-c", self._local_command(arguments["command"])],
+                              capture_output=True, text=True, timeout=60)
         return {"content": self._text(proc.stdout), "isError": proc.returncode != 0,
                 "structuredContent": {"stdout": proc.stdout, "stderr": proc.stderr, "exitCode": proc.returncode}}
 
@@ -127,7 +135,7 @@ class FakeAgentCore:
 
     def _startCommandExecution(self, arguments):
         task = f"task{next(_ids)}"
-        self.tasks[task] = subprocess.Popen(["bash", "-c", arguments["command"]])
+        self.tasks[task] = subprocess.Popen(["sh", "-c", self._local_command(arguments["command"])])
         return {"content": self._text(task), "structuredContent": {"taskId": task, "taskStatus": "submitted"}}
 
     def _getTask(self, arguments):
@@ -242,7 +250,7 @@ def test_harvest_skips_exec_files_skills_large_files_and_respects_the_limit(tmp_
     script = b"print('deck')\n"
     pinned = PinnedSkillFile(path="scripts/deck.py", sha256=hashlib.sha256(script).hexdigest(), size=len(script))
     assert backend.sync_skill_files("run_root", [("creating-pptx", pinned)], lambda digest: script) == [
-        f"{tmp_path}/work/skills/creating-pptx/scripts/deck.py"]
+        (tmp_path / "work/skills/creating-pptx/scripts/deck.py").as_posix()]
     backend.exec("run_root", "call_files", "import os\nos.makedirs('out', exist_ok=True)\n"
                  "open('out/a.csv','w').write('a')\nopen('b.csv','w').write('b')\nopen('big.bin','wb').write(b'0'*5000)")
     produced = backend.harvest("run_root", skip_digests=set(), known=set(), max_bytes=1000, limit=1)

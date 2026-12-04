@@ -378,6 +378,9 @@ flowchart LR
     nhận `(org_id, agent_id)`.
   - `GET /auth/memberships` trả các org người dùng là thành viên (org gốc trước, `current` theo header). Header chỉ org đã
     rời thì route này vẫn trả danh sách để web quay về org gốc.
+  - Bổ sung 29/11/2026 theo owner: `GET /auth/dev-personas` vẫn chỉ tạo một nhóm cho org gốc, nhưng mỗi người gồm cả
+    role ở space đang active theo nhãn `Tên space · Tên role`. Nhờ đó người chỉ giữ role nghiệp vụ trong space không bị
+    màn đăng nhập ghi sai là “Chưa có role”; space vẫn được chọn sau khi đăng nhập như thiết kế ban đầu.
   - Thêm người qua `/admin/members`: id đã là người của cây org này (org gốc và space của nó) thì thêm được; id chỉ có ở cây
     org khác, hoặc là agent trong cây, là `409`.
   - Web: menu tài khoản có nhóm chọn org khi người dùng ở từ hai org; thẻ tài khoản ghi org đang làm việc; org đang chọn

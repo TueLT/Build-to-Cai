@@ -19,7 +19,7 @@ def test_every_catalog_model_and_the_embedding_model_have_a_price():
     missing = [f"{entry.get('provider') or 'openai'}/{entry['model']}" for entry in catalog["models"].values()
                if prices.price(entry.get("provider") or "openai", entry["model"]) is None]
     assert missing == []
-    assert prices.price("openai", catalog["embeddings"]["model"]) is not None
+    assert prices.price(catalog["embeddings"].get("provider") or "openai", catalog["embeddings"]["model"]) is not None
     assert prices.tools[CODE_INTERPRETER_SESSION] == 0.03
     assert prices.as_of
 

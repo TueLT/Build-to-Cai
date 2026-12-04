@@ -137,8 +137,13 @@ test('xuất Template, kỹ năng, space ở một org rồi nhập ở org khá
   dialog = a.getByRole('dialog', { name: t('Nhập space') });
   await dialog.getByLabel(t(ZIP)).setInputFiles(space.path);
   await expect(dialog.getByText(t('Tên: {{name}}', { name: 'Lớp xuất E2E' }))).toBeVisible();
-  await expect(dialog.getByText(t('Tổ chức đang dùng'), { exact: true })).toBeVisible();
-  await dialog.getByLabel(t('Id Template mới')).fill('sample-lop-e2e');
+  const copyId = dialog.getByLabel(t('Id Template mới'));
+  const chooseCopy = dialog.getByRole('button', { name: t('Nhập thành bản sao') });
+  // Nếu org đang chạy Template trong gói thì backend bắt buộc bản sao và hiện ô id ngay.
+  // Nếu org chỉ đã có cùng nội dung thì admin phải chọn nhập thành bản sao trước.
+  if (!(await copyId.isVisible())) await chooseCopy.click();
+  await expect(copyId).toBeVisible();
+  await copyId.fill('sample-lop-e2e');
   await dialog.getByRole('button', { name: t('Kiểm tra lại') }).click();
   await expect(dialog.getByText(t('Template mới'), { exact: true })).toBeVisible();
   await dialog.getByRole('button', { name: t('Nhập thành v{{version}}', { version: 1 }) }).click();

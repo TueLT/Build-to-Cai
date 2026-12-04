@@ -82,8 +82,8 @@ def get_auth_config() -> AuthConfigView:
 
 @router.get("/dev-personas", response_model=DevPersonasView, responses={404: {"model": ErrorBody}})
 def get_dev_personas(services: Services) -> DevPersonasView:
-    """Công khai, chỉ khi dev identity bật (local/test/demo): người mẫu của mỗi org gốc kèm tên Template và role, cho bộ
-    chọn người mẫu ở màn đăng nhập. Tắt → 404 `dev_identity_disabled` (không lộ ai tồn tại)."""
+    """Công khai, chỉ khi dev identity bật (local/test/demo): người mẫu của mỗi org gốc kèm tên Template và role ở org
+    gốc/space, cho bộ chọn người mẫu ở màn đăng nhập. Tắt → 404 `dev_identity_disabled` (không lộ ai tồn tại)."""
     if not dev_identity_enabled():
         raise ApiError(404, "dev_identity_disabled", "Đăng nhập bằng người mẫu đang tắt.")
     return DevPersonasView.model_validate({"items": dev_personas(services.engine)})

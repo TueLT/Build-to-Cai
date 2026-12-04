@@ -1,0 +1,87 @@
+"""Contract tĩnh của Template GSM showcase đã port lên platform hiện tại."""
+
+import json
+from pathlib import Path
+
+import yaml
+
+from template.catalog import load_entry
+from template.loader import load_definition_dir
+from tests.fleet_support import FLEET_TEMPLATE, REPO
+
+
+def _yaml(path: Path):
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def test_showcase_is_a_catalog_sample_and_has_current_models():
+    definition = load_definition_dir(FLEET_TEMPLATE, check=False)
+    assert definition.template_id == "green_sm_fleet"
+    entry = load_entry(FLEET_TEMPLATE)
+    assert entry is not None and entry.meta.sample is True
+
+    agents = {item["member_id"]: item for item in definition.content["agents"]}
+    assert set(agents) == {
+        "gsm-admin-assistant",
+        "gsm-quan-ly-doi-xe",
+        "gsm-tinh-trang-xe",
+        "gsm-ha-tang-sac",
+        "gsm-nhu-cau-khu-vuc",
+        "gsm-noti-bot",
+    }
+    assert agents["gsm-quan-ly-doi-xe"]["model_ref"] == "model-openrouter-coordinator"
+    assert agents["gsm-admin-assistant"]["model_ref"] == "model-openrouter-admin-assistant"
+    assert {agents[name]["model_ref"] for name in agents if name not in {"gsm-quan-ly-doi-xe", "gsm-admin-assistant"}} == {
+        "model-openrouter-specialist"
+    }
+
+
+def test_showcase_uses_current_drive_contract_and_domain_stays_in_template():
+    definition = load_definition_dir(FLEET_TEMPLATE, check=False)
+    corpora = {item["corpus_id"]: item for item in definition.content["corpora"]}
+    assert set(corpora) == {
+        "gsm-quy-dinh-chung", "gsm-doi-xe", "gsm-ky-thuat", "gsm-tram-sac",
+        "gsm-dieu-phoi", "gsm-canh-bao", "gsm-ke-hoach",
+    }
+    assert corpora["gsm-doi-xe"]["strategy"] == "indexed"
+    assert corpora["gsm-quy-dinh-chung"]["strategy"] == "outline"
+    assert corpora["gsm-canh-bao"]["strategy"] == "full_context"
+    tools = {item["tool_id"]: item for item in definition.content["tools"]}
+    assert {"knowledge_search", "knowledge_read"} <= set(tools)
+    assert all("google-personal" not in str(item) for item in tools.values())
+    assert all("CAI_FLEET_DB_MCP_SHARED_TOKEN" not in str(item) for item in tools.values())
+    assert tools["fleet_get_readiness"]["params"]["server_ref"] == "directory:fleet-db"
+    assert tools["drive_search"]["params"]["server_ref"] == "directory:google-workspace"
+
+
+def test_local_showcase_people_and_space_are_synthetic_and_role_complete():
+    config = REPO / "configs" / "environments" / "local"
+    people = _yaml(config / "people-green-sm.yaml")["people"]
+    assert {item["principal_id"] for item in people} == {
+        "user-fleet-director", "user-fleet-manager", "user-fleet-workshop", "user-fleet-admin"
+    }
+    assert next(item for item in people if item["principal_id"] == "user-fleet-admin")["role_ids"] == ["org-admin"]
+
+    space = _yaml(config / "spaces-green-sm.yaml")
+    assert space["parent"] == "org-green-sm"
+    assert space["spaces"][0]["template_id"] == "green_sm_fleet"
+    assigned = {role for member in space["spaces"][0]["members"] for role in member["role_ids"]}
+    assert assigned == {"giam-doc-van-hanh", "quan-ly-doi-xe", "truong-xuong"}
+
+
+def test_showcase_has_real_drive_slots_and_complete_offline_fallback():
+    config = REPO / "configs" / "environments" / "local"
+    real = _yaml(config / "slots-green-sm.yaml")
+    fake = _yaml(config / "slots-green-sm.fake.yaml")
+    expected = {
+        "drive_root", "quy_dinh_chung", "doi_xe", "ky_thuat", "tram_sac",
+        "dieu_phoi", "canh_bao", "ke_hoach", "phuong_an", "bao_cao",
+    }
+    assert set(real) == set(fake) == expected
+    assert all(value.startswith("env:GSM_DRIVE_") for value in real.values())
+
+    fixture = json.loads((REPO / "tools" / "mcp_google" / "fixtures" / "drive.json").read_text(encoding="utf-8"))
+    ids = {item["file_id"] for item in fixture["files"]}
+    assert set(fake.values()) <= ids
+    for folder_id in set(fake.values()) - {fake["drive_root"]}:
+        assert any(folder_id in (item.get("parents") or []) for item in fixture["files"])

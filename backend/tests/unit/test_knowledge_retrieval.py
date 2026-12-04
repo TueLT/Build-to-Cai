@@ -218,6 +218,8 @@ def test_retrieval_settings_defaults_and_rerank_off_in_test_env(clean_env):
     assert retrieval_settings().rerank_enabled is False  # test/E2E không gọi OpenAI
     clean_env.setenv("CAI_RERANK_ENABLED", "true")
     assert retrieval_settings().rerank_enabled is True
+    clean_env.setenv("CAI_RERANK_MODEL", "openai/gpt-5.6-luna")
+    assert retrieval_settings().rerank_model == "openai/gpt-5.6-luna"
 
 
 @pytest.mark.parametrize("name, raw", [

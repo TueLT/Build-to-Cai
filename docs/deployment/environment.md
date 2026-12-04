@@ -71,7 +71,8 @@ secret, tích hợp nào bật). `.env.example` liệt kê đúng các biến �
 
 | Biến | Bắt buộc | Secret | Mặc định | Ý nghĩa |
 |---|---|---|---|---|
-| `OPENAI_API_KEY` | có | có |  | khóa API OpenAI của platform (model mặc định, embedding, sandbox hosted) |
+| `OPENROUTER_API_KEY` | có | có |  | khóa API OpenRouter của endpoint model/embedding mặc định |
+| `OPENAI_API_KEY` |  | có |  | khóa API OpenAI trực tiếp; cần khi dùng model OpenAI trực tiếp hoặc sandbox hosted |
 | `ANTHROPIC_API_KEY` |  | có |  | khóa API Anthropic; trống = bỏ model Claude khỏi chuỗi dự phòng |
 | `CAI_MODEL_TPM_LIMITS` |  |  |  | trần token/phút theo model `model=tokens[,…]` theo hạn mức của tài khoản provider |
 
@@ -85,6 +86,7 @@ secret, tích hợp nào bật). `.env.example` liệt kê đúng các biến �
 | `CAI_TIKTOK_MCP_SHARED_TOKEN` |  | có |  | bearer chia sẻ với server TikTok |
 | `CAI_GOOGLE_MARKETING_MCP_SHARED_TOKEN` |  | có |  | bearer chia sẻ với server Google marketing |
 | `CAI_WEB_MCP_SHARED_TOKEN` |  | có |  | bearer chia sẻ với server tìm và đọc web |
+| `CAI_LOCAL_DATA_MCP_SHARED_TOKEN` |  | có |  | bearer chia sẻ với connector dữ liệu cục bộ chỉ đọc |
 | `CAI_BRAVE_SEARCH_API_KEY` |  | có |  | khóa Brave Search API của server web (`npm run dev:all` chuyển cho server) |
 
 ### Email
@@ -242,7 +244,6 @@ secret, tích hợp nào bật). `.env.example` liệt kê đúng các biến �
 | `CAI_APPROVAL_TTL_HOURS` | Cài đặt › Tổ chức (Hạn duyệt) |
 | `CAI_ORG_ID` | worker luôn phục vụ mọi tổ chức |
 | `CAI_DEV_SEED` | `npm run dev:all` chỉ tạo org trống `org-new` (Spec 178) |
-| `CAI_FLEET_DB_MCP_SHARED_TOKEN` | Template mẫu dùng MCP đội xe đã xóa (Spec 178) |
 | `VITE_CAI_POLL_INTERVAL_MS` | hằng số trong apps/web/src/api/runtimeConfig.ts |
 | `VITE_CAI_POLL_MAX_ATTEMPTS` | hằng số trong apps/web/src/api/runtimeConfig.ts |
 | `VITE_CAI_STREAM_RECONNECT_BASE_MS` | hằng số trong apps/web/src/api/runtimeConfig.ts |
