@@ -1,0 +1,31 @@
+# Preview miễn phí Render/Vercel: Google MCP chạy cùng container với API/worker trên loopback.
+# Chỉ giữ connector mà Template starter cần; các connector marketing cần service riêng và không thuộc preview $0 này.
+connectors:
+  - connector_id: google-workspace
+    name: Google Workspace
+    description: Google Drive, Docs, Sheets và Calendar qua tài khoản Google của tổ chức hoặc từng người.
+    url: http://127.0.0.1:8766/mcp
+    internal: true
+    auth_ref: env:CAI_GOOGLE_MCP_SHARED_TOKEN
+    org_oauth: true
+    user_oauth: true
+    default_account_mode: personal
+    risk_tier: RX
+    allow_write: true
+    preview_tool: sheets_preview_write
+    max_output_chars: 30000
+    timeout_seconds: 60
+    resource_scope: {kind: folders, header: X-Cai-Allowed-Folders, required: false}
+    picker: true
+
+  - connector_id: google-personal
+    name: Google Workspace cá nhân (cũ)
+    description: Mục tương thích cho Template version cũ dùng tool personal_*.
+    url: http://127.0.0.1:8766/mcp
+    internal: true
+    auth_ref: env:CAI_GOOGLE_MCP_SHARED_TOKEN
+    user_oauth: true
+    listed: false
+    risk_tier: RX
+    allow_write: true
+    picker: true
