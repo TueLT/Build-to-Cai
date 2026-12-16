@@ -1,0 +1,12 @@
+# ID thư mục Drive thật giữ ngoài repo trong `.env`; không đưa ID hoặc dữ liệu công ty vào Git.
+# Bảng biến ↔ thư mục xem tại docs/showcases/gsm.md. Chế độ fake dùng file slot fixture riêng trong test.
+drive_root: env:GSM_DRIVE_ROOT
+quy_dinh_chung: env:GSM_DRIVE_QUY_DINH_CHUNG
+doi_xe: env:GSM_DRIVE_DOI_XE
+ky_thuat: env:GSM_DRIVE_KY_THUAT
+tram_sac: env:GSM_DRIVE_TRAM_SAC
+dieu_phoi: env:GSM_DRIVE_DIEU_PHOI
+canh_bao: env:GSM_DRIVE_CANH_BAO
+ke_hoach: env:GSM_DRIVE_KE_HOACH
+phuong_an: env:GSM_DRIVE_PHUONG_AN
+bao_cao: env:GSM_DRIVE_BAO_CAO

@@ -189,6 +189,40 @@ def test_two_spaces_from_one_template_each_with_own_slot_agents_and_routines(two
     assert agents.status_code == 200 and ANALYST in {item["agent_id"] for item in agents.json()["items"]}
 
 
+def test_dev_personas_show_roles_from_spaces_in_the_root_login_group(two_spaces, engine):
+    client, root_org, spaces = two_spaces
+    response = client.get("/api/v1/auth/dev-personas")
+    assert response.status_code == 200
+    groups = {item["org_id"]: item for item in response.json()["items"]}
+
+    # Spec 087: chỉ org gốc là một nhóm đăng nhập; role của space vẫn phải hiện để người dùng không bị ghi sai là
+    # "Chưa có role" trước khi đăng nhập và chuyển vào space.
+    assert root_org in groups
+    assert all(space["org_id"] not in groups for space in spaces)
+    people = {item["principal_id"]: item for item in groups[root_org]["people"]}
+    with engine.connect() as conn:
+        reviewer_title = next(role.title for role in load_template(
+            conn, root_org, current_pin(conn, root_org).version
+        ).roles if role.role_id == "reviewer")
+        space_labels = {}
+        for space in spaces:
+            space_id = space["org_id"]
+            name = conn.execute(select(orgs.c.name).where(orgs.c.org_id == space_id)).scalar_one()
+            role_title = next(role.title for role in load_template(
+                conn, space_id, current_pin(conn, space_id).version
+            ).roles if role.role_id == "ops-manager")
+            space_labels[space_id] = f"{name} · {role_title}"
+    expected_a = {
+        space_labels[space["org_id"]]
+        for space in spaces
+    }
+    assert set(people[TEACHER_A]["roles"]) == expected_a
+    assert people[TEACHER_B]["roles"][0] == reviewer_title
+    assert set(people[TEACHER_B]["roles"][1:]) == {
+        space_labels[spaces[1]["org_id"]]
+    }
+
+
 def test_missing_slot_is_422_and_writes_nothing(root, engine):
     client, org = root
     response = client.post(V1, headers=h(ADMIN, org), json={
@@ -416,7 +450,8 @@ def unused_definition(tmp_path: Path):
         (directory / name).write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
     # Byte của skill (kho blob của org sở hữu) đi theo định nghĩa không dùng.
     (directory / "skills" / "ticket-triage" / "scripts").mkdir()
-    (directory / "skills" / "ticket-triage" / "scripts" / "dem.py").write_text("print('dem ticket')\n", encoding="utf-8")
+    (directory / "skills" / "ticket-triage" / "scripts" / "dem.py").write_text(
+        "print('dem ticket')\n", encoding="utf-8", newline="\n")
     return directory
 
 

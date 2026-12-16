@@ -148,7 +148,9 @@ def test_local_dev_machine_creates_one_private_key_file_and_reuses_it(tmp_path):
     path = tmp_path / "nested" / "envelope.key"
     env = {"CAI_ENV": "local", "CAI_LOCAL_ENVELOPE_KEY_FILE": str(path)}
     first = envelope_from_env(env)
-    assert path.stat().st_mode & 0o777 == 0o600 and len(base64.b64decode(path.read_text())) == 32
+    if os.name != "nt":
+        assert path.stat().st_mode & 0o777 == 0o600
+    assert len(base64.b64decode(path.read_text())) == 32
     sealed = first.seal(SECRET, org_id="org-a", purpose="p")
     assert envelope_from_env(env).open(sealed, org_id="org-a", purpose="p") == SECRET  # tiến trình khác, cùng file
     assert list(path.parent.iterdir()) == [path]  # không sót file tạm

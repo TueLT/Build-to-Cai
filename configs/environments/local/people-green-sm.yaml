@@ -1,0 +1,29 @@
+# Người demo tổng hợp cho showcase GSM. Không chứa người hoặc dữ liệu công ty thật.
+people:
+  - principal_id: user-fleet-director
+    display_name: Tổng giám đốc vận hành
+    org_id: org-green-sm
+    role_ids: []
+    reports_to: null
+    availability: available
+
+  - principal_id: user-fleet-manager
+    display_name: Quản lý phụ trách đội xe
+    org_id: org-green-sm
+    role_ids: []
+    reports_to: user-fleet-director
+    availability: available
+
+  - principal_id: user-fleet-workshop
+    display_name: Trưởng xưởng kỹ thuật
+    org_id: org-green-sm
+    role_ids: []
+    reports_to: user-fleet-director
+    availability: available
+
+  - principal_id: user-fleet-admin
+    display_name: Quản trị showcase Green SM
+    org_id: org-green-sm
+    role_ids: [org-admin]
+    reports_to: null
+    availability: available

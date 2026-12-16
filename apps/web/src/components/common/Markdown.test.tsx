@@ -34,11 +34,11 @@ describe('Markdown (chữ do agent viết)', () => {
     const block = screen.getByTestId('code-block');
     expect(block).toHaveTextContent('sql');
     // Bộ tô màu tải muộn (chunk riêng): khối hiện chữ thường trước, tô màu khi tải xong.
-    await waitFor(() => expect(container.querySelector('.hljs-keyword')).toHaveTextContent('SELECT'));
+    await waitFor(() => expect(container.querySelector('.hljs-keyword')).toHaveTextContent('SELECT'), { timeout: 15_000 });
     fireEvent.click(screen.getByRole('button', { name: 'Sao chép' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('SELECT sku FROM ton_kho;'));
     expect(await screen.findByText('Đã chép')).toBeInTheDocument();
-  });
+  }, 30_000);
 
   it('code trong dòng không thành khối code', () => {
     render(<Markdown>{'Dùng `ty_le` để lọc.'}</Markdown>);

@@ -205,6 +205,7 @@ def test_send_maps_push_service_answers(outcome, expected):
 
 def test_default_opener_does_not_follow_redirects():
     hits: list[str] = []
+    serving = threading.Event()
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
@@ -217,15 +218,22 @@ def test_default_opener_does_not_follow_redirects():
         def log_message(self, *_):
             pass
 
-    server = HTTPServer(("127.0.0.1", 0), Handler)
+    class ReadyHTTPServer(HTTPServer):
+        def service_actions(self):
+            serving.set()
+
+    server = ReadyHTTPServer(("127.0.0.1", 0), Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
+        assert serving.wait(15), "HTTP server thử nghiệm chưa sẵn sàng"
         _, p256dh, auth = _device()
         result = push.send(_settings(), endpoint=f"http://127.0.0.1:{server.server_port}/push/1", p256dh=p256dh,
                            auth=auth, payload=b"{}", urgency="normal")
     finally:
         server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
     assert result == push.PushResult("failed", "http_307")
     assert hits == ["/push/1"]
 

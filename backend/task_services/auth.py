@@ -226,9 +226,10 @@ def resolve_session(engine, token: str) -> ResolvedSession | None:
 
 def dev_personas(engine) -> list[dict[str, Any]]:
     """Người mẫu cho màn đăng nhập (chỉ gọi khi dev identity bật): người (kind `user`, active) của mỗi org gốc active,
-    nhóm theo org, kèm tên Template và tên role theo version hiện hành; org chưa có Template bị bỏ qua. Space không
-    liệt kê riêng: thành viên space luôn là thành viên org gốc (Spec 087 Q2) và chọn space bằng bộ chuyển org sau khi
-    đăng nhập."""
+    nhóm theo org, kèm tên Template và tên role theo version hiện hành. Role ở space được ghi ``Tên space · Tên role``
+    để người chỉ giữ role trong space không bị hiển thị sai là "Chưa có role". Org chưa có Template bị bỏ qua. Space
+    không liệt kê thành nhóm riêng: thành viên space luôn là thành viên org gốc (Spec 087 Q2) và chọn space bằng bộ
+    chuyển org sau khi đăng nhập."""
     from template.repository import load_template
 
     out: list[dict[str, Any]] = []
@@ -260,8 +261,31 @@ def dev_personas(engine) -> list[dict[str, Any]]:
             for principal_id, role_id in conn.execute(
                     select(role_memberships.c.principal_id, role_memberships.c.role_id)
                     .where(role_memberships.c.org_id == org_id, role_memberships.c.template_version == version)
-                    .order_by(role_memberships.c.role_id)):
+                    .order_by(role_memberships.c.principal_id, role_memberships.c.role_id)):
                 roles.setdefault(principal_id, []).append(titles.get(role_id, role_id))
+
+            # Spec 087: người đăng nhập được liệt kê đúng một lần dưới org gốc, nhưng role nghiệp vụ thường chỉ nằm ở
+            # space. Giữ rõ scope trong nhãn thay vì làm người xem tưởng role của space là role ở org gốc.
+            root_people = {row.principal_id for row in people}
+            spaces = conn.execute(
+                select(orgs.c.org_id, orgs.c.name, template_current.c.version)
+                .join(template_current, template_current.c.org_id == orgs.c.org_id)
+                .where(orgs.c.parent_org_id == org_id, orgs.c.status == "active")
+                .order_by(orgs.c.name, orgs.c.org_id)
+            ).all()
+            for space_id, space_name, space_version in spaces:
+                space_template = load_template(conn, space_id, space_version)
+                space_titles = {role.role_id: role.title for role in space_template.roles}
+                for principal_id, role_id in conn.execute(
+                        select(role_memberships.c.principal_id, role_memberships.c.role_id)
+                        .where(role_memberships.c.org_id == space_id,
+                               role_memberships.c.template_version == space_version,
+                               role_memberships.c.principal_id.in_(root_people))
+                        .order_by(role_memberships.c.principal_id, role_memberships.c.role_id)):
+                    label = f"{space_name or space_id} · {space_titles.get(role_id, role_id)}"
+                    person_roles = roles.setdefault(principal_id, [])
+                    if label not in person_roles:
+                        person_roles.append(label)
             out.append({"org_id": org_id, "org_name": org_name or org_id, "template_name": template.name,
                         "people": [{"principal_id": row.principal_id, "display_name": row.display_name or row.principal_id,
                                     "roles": roles.get(row.principal_id, [])} for row in people]})

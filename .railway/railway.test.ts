@@ -167,6 +167,6 @@ test("api và worker không đặt biến đã bỏ hay thông số tinh chỉnh
   for (const name of ["api", "worker"]) {
     const variables = Object.keys(byName.get(name)?.variables ?? {});
     assert.deepEqual(variables.filter((key) => removed.includes(key) || tuning.includes(key)), [], name);
-    for (const required of ["CAI_ENV", "CAI_DATABASE_URL", "OPENAI_API_KEY"]) assert.ok(variables.includes(required), `${name}: ${required}`);
+    for (const required of ["CAI_ENV", "CAI_DATABASE_URL", "OPENROUTER_API_KEY"]) assert.ok(variables.includes(required), `${name}: ${required}`);
   }
 });

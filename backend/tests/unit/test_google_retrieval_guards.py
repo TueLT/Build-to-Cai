@@ -1,11 +1,12 @@
 """Validation embedding và truy vấn pgvector theo (org, corpus); không gọi Google/OpenAI/DB thật."""
 
+import json
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 
-from knowledge.embedding import EmbeddingConfig, EmbeddingError, OpenAIEmbedder
+from knowledge.embedding import EmbeddingConfig, EmbeddingError, OpenAIEmbedder, embedding_client, load_embedding_config
 from knowledge.indexed import IndexNotReady, PgCorpusIndex
 
 CONFIG = EmbeddingConfig(model="test", dimension=2, version="v1")
@@ -26,6 +27,34 @@ def test_embedding_response_must_cover_every_chunk():
 def test_embedding_rejects_invalid_vector(vector):
     with pytest.raises(EmbeddingError):
         OpenAIEmbedder(_client([vector]), CONFIG).embed(["one"])
+
+
+def test_embedding_endpoint_uses_catalog_key_env_without_exposing_the_key(tmp_path):
+    (tmp_path / "models.json").write_text(json.dumps({
+        "models": {},
+        "endpoints": {"gateway": {"base_url": "https://gateway.test/v1", "api_key_env": "GATEWAY_KEY"}},
+        "embeddings": {"provider": "openai_compatible", "endpoint": "gateway", "model": "vendor/embed",
+                       "dimension": 1536, "embedding_config_version": "gateway-v1"},
+    }), encoding="utf-8")
+    config = load_embedding_config(tmp_path)
+    made = []
+    client = embedding_client(config, {"GATEWAY_KEY": "test-only-not-sent"},
+                              factory=lambda **options: made.append(options) or object())
+    assert client is not None
+    assert (config.provider, config.endpoint, config.api_key_env) == (
+        "openai_compatible", "gateway", "GATEWAY_KEY")
+    assert made == [{"api_key": "test-only-not-sent", "base_url": "https://gateway.test/v1"}]
+
+
+def test_embedding_endpoint_requires_its_declared_key(tmp_path):
+    (tmp_path / "models.json").write_text(json.dumps({
+        "models": {}, "endpoints": {"gateway": {"base_url": "https://gateway.test/v1",
+                                                    "api_key_env": "GATEWAY_KEY"}},
+        "embeddings": {"provider": "openai_compatible", "endpoint": "gateway", "model": "vendor/embed",
+                       "dimension": 1536, "embedding_config_version": "gateway-v1"},
+    }), encoding="utf-8")
+    with pytest.raises(EmbeddingError, match="GATEWAY_KEY"):
+        embedding_client(load_embedding_config(tmp_path), {})
 
 
 def _engine(current, rows=()):

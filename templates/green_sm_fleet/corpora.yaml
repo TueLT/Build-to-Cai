@@ -1,0 +1,69 @@
+# Spec 180: corpus tổng hợp dùng chung cho local/demo. Số liệu động vẫn đi qua fleet-db, không qua RAG.
+corpora:
+  - corpus_id: gsm-quy-dinh-chung
+    description: Quy định chung — định nghĩa trạng thái xe, KPI và ca vận hành
+    source:
+      connector: workspace_drive
+      params: {server_ref: "directory:google-workspace", folder_id: "slot:quy_dinh_chung", file_types: [document]}
+    strategy: outline
+    max_tokens: 12000
+    readers: [quan-ly-doi-xe, truong-xuong, giam-doc-van-hanh, org-admin]
+
+  - corpus_id: gsm-doi-xe
+    description: Đội xe — quy định pháp lý phương tiện, hồ sơ, khóa pháp lý và hạn đăng kiểm
+    source:
+      connector: workspace_drive
+      params: {server_ref: "directory:google-workspace", folder_id: "slot:doi_xe", recursive: true, file_types: [document]}
+    strategy: indexed
+    top_k: 5
+    min_similarity: 0.3
+    readers: [quan-ly-doi-xe, truong-xuong, giam-doc-van-hanh, org-admin]
+
+  - corpus_id: gsm-ky-thuat
+    description: Kỹ thuật - Bảo dưỡng — khai thác, bảo dưỡng, giao nhận, sửa chữa và phụ tùng
+    source:
+      connector: workspace_drive
+      params: {server_ref: "directory:google-workspace", folder_id: "slot:ky_thuat", file_types: [document]}
+    strategy: indexed
+    top_k: 5
+    min_similarity: 0.3
+    readers: [quan-ly-doi-xe, truong-xuong, giam-doc-van-hanh, org-admin]
+
+  - corpus_id: gsm-tram-sac
+    description: Trạm sạc — mạng lưới, trạng thái cổng, phiên sạc, chỉ số và tắc nghẽn
+    source:
+      connector: workspace_drive
+      params: {server_ref: "directory:google-workspace", folder_id: "slot:tram_sac", file_types: [document]}
+    strategy: indexed
+    top_k: 5
+    min_similarity: 0.3
+    readers: [quan-ly-doi-xe, giam-doc-van-hanh, org-admin]
+
+  - corpus_id: gsm-dieu-phoi
+    description: Điều phối — cung cầu, kế hoạch phân bổ, hệ số nhu cầu và điều chuyển xe
+    source:
+      connector: workspace_drive
+      params: {server_ref: "directory:google-workspace", folder_id: "slot:dieu_phoi", file_types: [document]}
+    strategy: indexed
+    top_k: 5
+    min_similarity: 0.3
+    readers: [quan-ly-doi-xe, giam-doc-van-hanh, org-admin]
+
+  - corpus_id: gsm-canh-bao
+    description: Cảnh báo vận hành — chính sách cảnh báo đầu ca
+    source:
+      connector: workspace_drive
+      params: {server_ref: "directory:google-workspace", folder_id: "slot:canh_bao", file_types: [document]}
+    strategy: full_context
+    max_tokens: 4000
+    readers: [quan-ly-doi-xe, giam-doc-van-hanh, org-admin]
+
+  - corpus_id: gsm-ke-hoach
+    description: Kế hoạch - Phương án — phân tích nguyên nhân và lập phương án
+    source:
+      connector: workspace_drive
+      params: {server_ref: "directory:google-workspace", folder_id: "slot:ke_hoach", file_types: [document]}
+    strategy: indexed
+    top_k: 5
+    min_similarity: 0.3
+    readers: [quan-ly-doi-xe, giam-doc-van-hanh, org-admin]

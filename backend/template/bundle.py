@@ -115,11 +115,36 @@ def _is_junk(name: str) -> bool:
     return name.startswith(_JUNK_PREFIXES) or PurePosixPath(name).name in _JUNK_NAMES
 
 
+def _raw_zip_has_backslash(data: bytes) -> bool:
+    """Kiểm tên gốc trong central directory trước khi `zipfile` chuẩn hoá `\\` trên Windows."""
+    eocd = data.rfind(b"PK\x05\x06")
+    if eocd < 0 or eocd + 22 > len(data):
+        return False
+    size = int.from_bytes(data[eocd + 12:eocd + 16], "little")
+    offset = int.from_bytes(data[eocd + 16:eocd + 20], "little")
+    end, cursor = offset + size, offset
+    if end > len(data):
+        return False
+    while cursor < end:
+        if data[cursor:cursor + 4] != b"PK\x01\x02" or cursor + 46 > end:
+            return False
+        name_size = int.from_bytes(data[cursor + 28:cursor + 30], "little")
+        extra_size = int.from_bytes(data[cursor + 30:cursor + 32], "little")
+        comment_size = int.from_bytes(data[cursor + 32:cursor + 34], "little")
+        name = data[cursor + 46:cursor + 46 + name_size]
+        if b"\\" in name:
+            return True
+        cursor += 46 + name_size + extra_size + comment_size
+    return False
+
+
 def read_zip(data: bytes, *, max_bytes: int | None = None) -> dict[str, bytes]:
     """Giải nén an toàn trong bộ nhớ (ADR 030 §4): path → byte (bỏ thư mục và file rác của hệ điều hành)."""
     limit = max_bytes or max_bundle_bytes()
     if len(data) > limit:
         raise BundleError("bundle_too_large", f"Gói vượt {limit // 1_000_000} MB.", 413)
+    if _raw_zip_has_backslash(data):
+        raise BundleError("bundle_invalid", "Đường dẫn trong gói không được chứa dấu \\.")
     try:
         archive = zipfile.ZipFile(io.BytesIO(data))
     except (zipfile.BadZipFile, ValueError) as exc:

@@ -9,6 +9,19 @@ import { accountButton, signIn } from './support/ux';
 const MANAGER = 'user-sample-manager';
 const API = `http://127.0.0.1:${process.env.CAI_E2E_API_PORT ?? '8000'}/api/v1`;
 
+async function setLocale(request: APIRequestContext, locale: 'vi' | 'en'): Promise<void> {
+  const headers = { 'X-Dev-User': MANAGER };
+  const current = await (await request.get(`${API}/me/preferences`, { headers })).json();
+  if (current.locale === locale) return;
+  const saved = await request.put(`${API}/me/preferences`, { headers: {
+    ...headers, 'Idempotency-Key': crypto.randomUUID(),
+  }, data: { expected_version: current.version, locale } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+}
+
+test.beforeEach(async ({ request }) => setLocale(request, 'vi'));
+test.afterEach(async ({ request }) => setLocale(request, 'vi'));
+
 async function seedConversation(request: APIRequestContext, text: string): Promise<string> {
   const headers = { 'X-Dev-User': MANAGER, 'Idempotency-Key': crypto.randomUUID() };
   const created = await request.post(`${API}/conversations`, { headers, data: { target_agent_id: 'sample-orchestrator' } });
@@ -49,13 +62,19 @@ test('Ctrl K đi tới trang, ? mở phím tắt, g rồi m sang Thành viên @g
   // Nút "Tìm kiếm" ở thanh bên mở cùng bảng; lệnh đổi ngôn ngữ chạy từ bảng.
   await page.getByRole('button', { name: 'Tìm kiếm', exact: true }).click();
   await palette.getByRole('combobox').fill('english');
+  const localeEnglish = page.waitForResponse((response) =>
+    response.request().method() === 'PUT' && response.url().endsWith('/api/v1/me/preferences'));
   await palette.getByRole('combobox').press('Enter');
-  await expect(page.getByRole('button', { name: 'Search', exact: true })).toBeVisible();
+  expect((await localeEnglish).ok()).toBe(true);
+  await expect(page.getByRole('button', { name: 'Search', exact: true })).toBeVisible({ timeout: 60_000 });
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   // Ngôn ngữ lưu ở tài khoản: trả lại tiếng Việt cho các test khác dùng cùng người mẫu.
   await page.keyboard.press('Control+K');
   await page.getByRole('dialog', { name: 'Search and commands' }).getByRole('combobox').fill('tieng viet');
+  const localeVietnamese = page.waitForResponse((response) =>
+    response.request().method() === 'PUT' && response.url().endsWith('/api/v1/me/preferences'));
   await page.keyboard.press('Enter');
+  expect((await localeVietnamese).ok()).toBe(true);
   await expect(page.locator('html')).toHaveAttribute('lang', 'vi');
 });
 

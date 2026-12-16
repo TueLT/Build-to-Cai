@@ -103,7 +103,8 @@ def test_local_directory_lists_the_repo_servers(monkeypatch):
     monkeypatch.setenv("CAI_MCP_DIRECTORY_FILE", "configs/environments/local/mcp-directory.yaml")
     directory = load_directory()
     assert [(e.connector_id, e.origin) for e in directory.connectors] == [
-        ("servicedesk", "http://127.0.0.1:8765"), ("google-workspace", "http://127.0.0.1:8766"),
+        ("servicedesk", "http://127.0.0.1:8765"), ("fleet-db", "http://127.0.0.1:8768"),
+        ("google-workspace", "http://127.0.0.1:8766"),
         ("google-personal", "http://127.0.0.1:8766"), ("meta-pages", "http://127.0.0.1:8770"),
         ("meta-ads", "http://127.0.0.1:8770"), ("web", "http://127.0.0.1:8773"),
         ("tiktok-content", "http://127.0.0.1:8771"), ("tiktok-ads", "http://127.0.0.1:8771"),
@@ -118,6 +119,9 @@ def test_local_directory_lists_the_repo_servers(monkeypatch):
     assert (personal.user_oauth, personal.auth_ref, personal.listed) == (True, "env:CAI_GOOGLE_MCP_SHARED_TOKEN", False)
     assert personal.account_modes == ("personal",)
     assert directory.get("servicedesk").org_oauth is False
+    fleet = directory.get("fleet-db")
+    assert (fleet.auth_ref, fleet.risk_tier, fleet.timeout_seconds) == (
+        "env:CAI_LOCAL_DATA_MCP_SHARED_TOKEN", "R", 60)
     # Spec 132: một server Meta, hai mục tách bằng tool_prefixes; tool ghi luôn qua người duyệt.
     pages, ads = directory.get("meta-pages"), directory.get("meta-ads")
     assert (pages.tool_prefixes, pages.human_approval, pages.org_oauth) == (

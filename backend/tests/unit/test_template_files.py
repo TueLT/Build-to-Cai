@@ -38,7 +38,7 @@ def _code(edits, tree) -> str:
 
 def test_tree_is_exactly_the_export_plus_people(definition, tree, tmp_path: Path):
     export_definition_dir(definition, tmp_path)
-    exported = {str(path.relative_to(tmp_path)): path.read_text(encoding="utf-8")
+    exported = {path.relative_to(tmp_path).as_posix(): path.read_text(encoding="utf-8")
                 for path in tmp_path.rglob("*") if path.is_file()}
     texts = {path: item.text for path, item in tree.items() if path != PEOPLE_FILE}
     assert texts == exported

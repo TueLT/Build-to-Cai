@@ -124,7 +124,7 @@ from task_services.task_context import PgTaskContext, task_messages_limit
 from task_services.template_changes import TemplateChangeToolPort
 from integrations.source_registry import TemplateSources
 from knowledge import legacy
-from knowledge.embedding import OpenAIEmbedder, load_embedding_config
+from knowledge.embedding import OpenAIEmbedder, embedding_client, load_embedding_config
 from knowledge.retrieval import RetrievalPipeline, openai_reranker
 from memory.model import MemorySettings
 from memory.port import memory_tool_port
@@ -981,14 +981,18 @@ def tree_limits(settings: RunnerSettings, snapshot: RuntimeSnapshot) -> TreeLimi
 
 def provider_router(settings: RunnerSettings, provider_client: Any, tracer: AnyTracer = NOOP_TRACER,
                     env: Mapping[str, str] | None = None, meter: Meter | None = None) -> ProviderRouter | None:
-    """Router provider của worker (Spec 120): OpenAI (bắt buộc với model thật: embedding và sandbox hosted dùng OpenAI),
-    Anthropic khi có `ANTHROPIC_API_KEY`, endpoint tương thích theo khối `endpoints` của catalog (khóa theo
-    `api_key_env`). Model scripted (không có client) → None."""
-    if provider_client is None:
-        return None
+    """Router provider của worker (Spec 120): OpenAI/Anthropic khi có khóa và endpoint tương thích theo catalog.
+
+    Worker chỉ có endpoint tương thích (ví dụ OpenRouter) vẫn có router; model scripted hoặc deployment không có bất kỳ
+    provider khả dụng nào mới trả None.
+    """
     env = os.environ if env is None else env
     anthropic_key = env.get("ANTHROPIC_API_KEY")
     endpoints = AgentRegistry(Path(settings.config_dir) / "models.json").endpoints()
+    has_compatible = any(endpoint.api_key_env is None or bool(env.get(endpoint.api_key_env))
+                         for endpoint in endpoints.values())
+    if provider_client is None and not anthropic_key and not has_compatible:
+        return None
     return ProviderRouter(openai=provider_client, anthropic=anthropic_client(anthropic_key) if anthropic_key else None,
                           endpoints=endpoints, env=env, compatible_factory=compatible_client, key_factory=byok_client,
                           wrap=tracer.wrap_openai, meter=meter)
@@ -1032,11 +1036,12 @@ def usage_ledger(engine, settings: RunnerSettings, services: PlatformServices) -
     return UsageLedger(engine, load_prices(str(settings.config_dir)), notify=UsageAlerts(services))
 
 
-def metered(client: Any, ledger: UsageLedger | None, purpose: Purpose | None = None) -> Any:
-    """Client OpenAI của worker (khóa deployment) có đo usage; None giữ None (model scripted)."""
+def metered(client: Any, ledger: UsageLedger | None, purpose: Purpose | None = None,
+            provider: str = "openai") -> Any:
+    """Client lời gọi phụ của worker (khóa deployment) có đo usage; None giữ None (model scripted)."""
     if client is None or ledger is None:
         return client
-    return MeteredClient(client, ledger, provider="openai", billing="platform", purpose=purpose)
+    return MeteredClient(client, ledger, provider=provider, billing="platform", purpose=purpose)
 
 
 def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTracer = NOOP_TRACER) -> Worker:
@@ -1053,17 +1058,25 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
             raise ConfigurationError("model scripted chỉ dùng được khi CAI_ENV=test và có CAI_MODEL_SCRIPT")
         script = load_model_script(settings.model_script)
         client = None
+        embedding_config = None
+        provider_client = None
     else:
         script = None
-        client = OpenAI(api_key=_required("OPENAI_API_KEY"))
+        embedding_config = load_embedding_config(settings.config_dir)
+        client = embedding_client(embedding_config)
+        openai_key = (os.environ.get("OPENAI_API_KEY") or "").strip()
+        provider_client = model_client(openai_key, factory=OpenAI) if openai_key else None
     # Spec 122: mọi lời gọi provider của worker đo usage và chi phí vào sổ; cổng hạn mức chặn việc mới cả với model
     # scripted (không có lời gọi nào để đo).
     ledger = usage_ledger(engine, settings, services)
-    embedder = unavailable_embedder if client is None else make_embedder(settings, metered(client, ledger, "embedding"))
+    auxiliary_provider = embedding_config.provider if embedding_config is not None else "openai"
+    embedder = unavailable_embedder if client is None else make_embedder(
+        settings, metered(client, ledger, "embedding", auxiliary_provider))
     # Spec 051: model port, sandbox, rerank, bộ duyệt và bộ tóm tắt dùng client `max_retries=0` (tự thử lại, mọi lần thử
     # hiện trong trace) có event hook ghi header rate limit; embedding giữ client thường.
-    provider_client = model_client(_required("OPENAI_API_KEY"), factory=OpenAI) if client is not None else None
     router = provider_router(settings, provider_client, tracer, meter=ledger)
+    if settings.model_provider != "scripted" and router is None:
+        raise MissingSetting("Chưa cấu hình provider model khả dụng trong configs/models.json và môi trường")
     # Spec 121: khóa riêng của org, giải mã khi cần (khóa chủ KMS/local chỉ đọc khi có org đặt khóa).
     keyring = ProviderKeyring(engine, envelope_from_env, ttl=provider_key_cache_seconds())
     retry = settings.provider_retry or provider_retry_settings()
@@ -1073,8 +1086,8 @@ def build_worker(engine, checkpointer, settings: RunnerSettings, tracer: AnyTrac
     # Responses API của worker đặt chỗ ở đây (R-05). Embedding không qua bucket: OpenAI giới hạn TPM theo từng model, model
     # embedding có hạn mức riêng, không chung trần với model agent.
     rate_limiter = PgModelRateLimiter(engine, limits=retry.tpm_limits)
-    retrieval = retrieval_pipeline(settings.retrieval or retrieval_settings(), metered(provider_client, ledger, "rerank"),
-                                   tracer, rate_limiter)
+    retrieval = retrieval_pipeline(settings.retrieval or retrieval_settings(),
+                                   metered(client, ledger, "rerank", auxiliary_provider), tracer, rate_limiter)
     effect = PgEffectPort(engine, gates=PolicyEffectGates(engine, policies=policies),
                           tool_calls=tracer.wrap_effect_call(tool_effect_caller(engine, guard, services)))
     sandbox_config = settings.sandbox or sandbox_settings()

@@ -4,8 +4,11 @@ Agent không có tool `knowledge_*`, run không nạp corpus (`full_context`, `o
 `/corpora`, worker không tự nạp. Template version cũ còn `corpora.yaml` vẫn nạp được nhưng runtime bỏ qua. Code và bảng
 `knowledge_*` giữ để tham khảo.
 
-`WIRED` chỉ test legacy bật lại (`monkeypatch.setattr(legacy, "WIRED", True)`), như test Telegram tự gắn router; không biến
-môi trường nào bật được. Người đọc cờ tra `legacy.WIRED` lúc gọi (không chép giá trị lúc import).
+`WIRED` mặc định tắt. Spec 180 cho deployment local/test/demo chủ động bật lại bằng
+`CAI_LEGACY_KNOWLEDGE_ENABLED=true` để chạy fixture/showcase tổng hợp; production bị từ chối. Test vẫn có thể
+`monkeypatch.setattr(legacy, "WIRED", True)`. Người đọc cờ tra `legacy.WIRED` lúc gọi (không chép giá trị lúc import).
 """
 
-WIRED = False
+from runtime_config import legacy_knowledge_enabled
+
+WIRED = legacy_knowledge_enabled()

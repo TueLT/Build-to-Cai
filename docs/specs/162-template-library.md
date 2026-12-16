@@ -97,8 +97,9 @@ Quyết định dưới sự chấp thuận chung của owner ngày 21/10/2026.
    ít nhất một agent đang bật và agent đang bật nào cũng có `starters` hoặc skill; trang chi tiết hiện `starters` của agent
    ("Việc đầu tiên nên thử") và ghi việc tự chạy "Bắt đầu tắt". E2E `library.spec.ts` (`@goal:H2 @ns:TP-4`).
 8. **Nhóm cố định** để lọc: `general`, `marketing`, `sales`, `operations`, `support`; chuỗi vi/en ở FE.
-9. **Môi trường test** thêm thư mục danh mục qua `CAI_TEMPLATE_CATALOG_DIRS` (danh sách đường dẫn, cách nhau bằng `:`), chỉ đọc
-   khi `CAI_ENV=test`; fixture `backend/tests/fixtures/catalog/` có một Template `signup: true` thứ hai để J1 thử bộ chọn.
+9. **Môi trường test** thêm thư mục danh mục qua `CAI_TEMPLATE_CATALOG_DIRS` (danh sách đường dẫn, dùng `:` trên
+   Linux/macOS và `;` trên Windows), chỉ đọc khi `CAI_ENV=test`; fixture `backend/tests/fixtures/catalog/` có một
+   Template `signup: true` thứ hai để J1 thử bộ chọn.
 
 ## Thiết kế
 

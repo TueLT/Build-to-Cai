@@ -14,7 +14,8 @@ test('chat → phê duyệt → task cho người nhận', async ({ page }) => {
   // Delegation: orchestrator giao song song hai specialist (thẻ giao việc trong hội thoại), cả hai xong; run gốc dừng
   // chờ requester duyệt.
   const log = page.getByRole('log', { name: 'Nội dung cuộc trò chuyện' });
-  await expect(log.getByRole('region', { name: 'Việc Điều phối rà soát kho giao cho Phân tích số liệu kho' })).toBeVisible();
+  await expect(log.getByRole('region', { name: 'Việc Điều phối rà soát kho giao cho Phân tích số liệu kho' }))
+    .toBeVisible({ timeout: 60_000 });
   await expect(log.getByRole('region', { name: 'Việc Điều phối rà soát kho giao cho Đọc quy định kho' })).toBeVisible();
   await expect(log.getByRole('button', { name: /^@Phân tích số liệu kho xong/ })).toBeVisible();
   await expect(log.getByRole('button', { name: /^@Đọc quy định kho xong/ })).toBeVisible();

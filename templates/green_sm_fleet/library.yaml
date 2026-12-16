@@ -1,0 +1,12 @@
+# Thẻ của Template trong thư viện (Spec 162). Mẫu: dữ liệu đội xe là dữ liệu demo, cần connector fleet-db và Google của
+# deployment demo; không dùng khi tự đăng ký org.
+title:
+  vi: Quản lý đội xe (mẫu Green SM)
+  en: Fleet management (Green SM sample)
+summary:
+  vi: Năm agent chuyên môn phân tích tình trạng xe, hạ tầng sạc và nhu cầu khu vực trên dữ liệu demo; đề xuất chờ quản lý duyệt.
+  en: Five specialist agents analyse vehicle status, charging and regional demand on demo data; proposals wait for a manager.
+category: operations
+publisher: cAI
+sample: true
+order: 50

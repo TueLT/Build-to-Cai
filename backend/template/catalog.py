@@ -1,8 +1,8 @@
 """Danh mục Template của deployment (Spec 162): thư mục Template có `library.yaml` trong `templates/`.
 
 - Danh mục là dữ liệu chung của deployment, đọc từ file, giống nhau cho mọi org; không có bảng DB (dữ liệu dùng chung không
-  vào bảng theo org, quy tắc RLS của bước 3). `CAI_TEMPLATE_CATALOG_DIRS` (đường dẫn cách nhau bằng `:`) thêm thư mục danh
-  mục, chỉ khi `CAI_ENV=test` (fixture cho test và E2E).
+  vào bảng theo org, quy tắc RLS của bước 3). `CAI_TEMPLATE_CATALOG_DIRS` (đường dẫn cách nhau theo quy ước hệ điều hành)
+  thêm thư mục danh mục, chỉ khi `CAI_ENV=test` (fixture cho test và E2E).
 - `library.yaml` mô tả thẻ của mục (tên, câu tóm tắt vi/en, nhóm, có dùng khi tự đăng ký không). Loader Template bỏ qua file
   này nên metadata không vào nội dung định nghĩa.
 - Đọc để hiển thị không gọi mạng (`load_definition_dir(check=False)`); thêm vào org hay seed lúc đăng ký đọc lại đầy đủ
@@ -88,7 +88,8 @@ def catalog_dirs() -> list[Path]:
     roots = [TEMPLATES_ROOT]
     extra = os.environ.get(CATALOG_DIRS_ENV, "")
     if extra and os.environ.get("CAI_ENV") == "test":
-        roots += [Path(item) for item in extra.split(":") if item]
+        # Dùng path separator của hệ điều hành để không tách nhầm ký tự ổ đĩa `C:` trên Windows.
+        roots += [Path(item) for item in extra.split(os.pathsep) if item]
     return roots
 
 

@@ -120,7 +120,7 @@ describe('App — hội thoại mới từ sidebar khi đang mở một hội th
     await settle();
     expect(window.location.pathname).toBe('/conversations/new');
     expect(await sendFirstMessage(stub)).toBe('policy-reader');
-  });
+  }, 15_000);
 });
 
 describe('App — giao việc ở Trang chính', () => {

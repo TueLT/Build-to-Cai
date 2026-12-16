@@ -21,7 +21,7 @@ from typing import Any
 
 from harness.runtime.types import KnowledgeQuery
 from knowledge.corpora import CorpusNotFound, current_corpus
-from knowledge.embedding import EmbeddingError, OpenAIEmbedder, load_embedding_config
+from knowledge.embedding import EmbeddingError, OpenAIEmbedder, embedding_api_key, embedding_client, load_embedding_config
 from knowledge.indexed import PgCorpusIndex
 from knowledge.retrieval import RetrievalPipeline, openai_reranker, rrf_fuse
 from knowledge.router import KnowledgeRouter
@@ -152,14 +152,11 @@ def main(argv: list[str] | None = None) -> None:
         embedding = load_embedding_config(config_dir)
     except (ConfigurationError, EmbeddingError) as error:
         raise SystemExit(f"Cấu hình sai: {error}") from None
-    api_key = os.environ.get("OPENAI_API_KEY", "").strip()
     client = None
     if args.mode != "fts":
-        if not api_key:
-            raise SystemExit("Chưa đặt OPENAI_API_KEY (cần để embed câu hỏi); dùng --mode fts để chỉ tìm từ khóa")
-        from openai import OpenAI
-
-        client = OpenAI(api_key=api_key)
+        if embedding_api_key(embedding) is None:
+            raise SystemExit(f"Chưa đặt {embedding.api_key_env} (cần để embed câu hỏi); dùng --mode fts để chỉ tìm từ khóa")
+        client = embedding_client(embedding)
     embedder = None if client is None else OpenAIEmbedder(client, embedding)
     settings = mode_settings(base, args.mode)
     reranker = None if client is None else openai_reranker(client, settings)

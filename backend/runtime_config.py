@@ -52,6 +52,7 @@ ENVIRONMENT_ENV = "CAI_ENV"
 ENVIRONMENTS = ("local", "test", "demo", "production")
 # Môi trường được bật nhận diện tạm (demo login).
 DEMO_FEATURE_ENVIRONMENTS = frozenset({"local", "test", "demo"})
+LEGACY_KNOWLEDGE_ENABLED_ENV = "CAI_LEGACY_KNOWLEDGE_ENABLED"
 
 
 def deployment_environment() -> str:
@@ -63,6 +64,16 @@ def deployment_environment() -> str:
     if value not in ENVIRONMENTS:
         raise ConfigurationError(f"{ENVIRONMENT_ENV} phải là một trong: {', '.join(ENVIRONMENTS)}")
     return value
+
+
+def legacy_knowledge_enabled() -> bool:
+    """Opt-in kho tri thức cũ cho fixture/showcase tổng hợp; production giữ quyết định Spec 176."""
+    if not _flag(LEGACY_KNOWLEDGE_ENABLED_ENV):
+        return False
+    if deployment_environment() not in DEMO_FEATURE_ENVIRONMENTS:
+        raise ConfigurationError(
+            f"{LEGACY_KNOWLEDGE_ENABLED_ENV}=true chỉ dùng ở CAI_ENV local/test/demo")
+    return True
 
 
 # Spec 167 §4: bộ duyệt giả cho model scripted (E2E, local) — duyệt theo quy tắc Tự cho phép đã khớp phạm vi, không phán
@@ -624,7 +635,7 @@ RERANK_TIMEOUT_CEILING = 120
 # Thang điểm rerank 0..3 (0 = không liên quan, 3 = trả lời trực tiếp); passage dưới ngưỡng bị bỏ sau rerank.
 RERANK_MAX_SCORE = 3
 DEFAULT_RERANK_MIN_SCORE = 1
-_MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+_MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$")
 # Spec 053: đọc section corpus `outline`. Mặc định theo spec (6), trần cứng đề xuất, chưa chốt.
 OUTLINE_MAX_SECTIONS_ENV = "CAI_OUTLINE_MAX_SECTIONS_PER_CALL"
 DEFAULT_OUTLINE_MAX_SECTIONS = 6
@@ -666,7 +677,7 @@ def retrieval_settings() -> RetrievalSettings:
     enabled = _flag(RERANK_ENABLED_ENV) if raw_enabled else deployment_environment() != "test"
     model = os.environ.get(RERANK_MODEL_ENV, DEFAULT_RERANK_MODEL).strip() or DEFAULT_RERANK_MODEL
     if not _MODEL_NAME.match(model):
-        raise ConfigurationError(f"{RERANK_MODEL_ENV} phải là tên model hợp lệ (chữ, số, . _ : -)")
+        raise ConfigurationError(f"{RERANK_MODEL_ENV} phải là tên model hợp lệ (chữ, số, . _ : / -)")
     min_score = _non_negative_int(RERANK_MIN_SCORE_ENV, DEFAULT_RERANK_MIN_SCORE)
     if min_score > RERANK_MAX_SCORE:
         raise ConfigurationError(f"{RERANK_MIN_SCORE_ENV} phải trong 0..{RERANK_MAX_SCORE}")

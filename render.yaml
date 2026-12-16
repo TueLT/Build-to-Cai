@@ -1,0 +1,79 @@
+databases:
+  - name: cai-preview-db
+    plan: free
+    region: singapore
+    postgresMajorVersion: "17"
+    databaseName: cai
+    user: cai_render
+
+services:
+  - type: web
+    name: cai-preview-api
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile.backend
+    dockerContext: .
+    dockerCommand: python /app/tools/fleet_db/render_preview.py
+    healthCheckPath: /api/health/ready
+    envVars:
+      - key: CAI_RENDER_DATABASE_URL
+        fromDatabase:
+          name: cai-preview-db
+          property: connectionString
+      - key: CAI_DB_APP_PASSWORD
+        generateValue: true
+      - key: CAI_ENV
+        value: demo
+      - key: CAI_DEV_IDENTITY
+        value: "1"
+      - key: CAI_SIGNUP_DAILY_LIMIT
+        value: "0"
+      - key: CAI_DEPLOYMENT_NAME
+        value: render-preview
+      - key: CAI_LOG_FORMAT
+        value: json
+      - key: CAI_OTEL_ENABLED
+        value: "false"
+      - key: CAI_DATA_KEY_PROVIDER
+        value: env
+      - key: CAI_LOCAL_ENVELOPE_KEY
+        generateValue: true
+      - key: CAI_SESSION_SECRET
+        generateValue: true
+      - key: CAI_DATA_DIR
+        value: /tmp/cai-data
+      - key: CAI_BLOB_STORE
+        value: local
+      - key: CAI_SANDBOX_BACKEND
+        # The GSM Template binds sandbox_run. Render validates that binding at
+        # seed time; actual nested Docker execution remains unavailable on the
+        # free preview service and metric-specific Fleet tools are used instead.
+        value: docker
+      - key: CAI_EMAIL_BACKEND
+        value: disabled
+      - key: CAI_MCP_DIRECTORY_FILE
+        value: /app/configs/environments/render/mcp-directory.yaml
+      - key: CAI_GOOGLE_MCP_AUTH
+        # Bản GSM công khai dùng tài liệu Google mẫu. Google Sign-In của cAI dùng cấu hình riêng.
+        value: fake
+      - key: CAI_GOOGLE_MCP_SHARED_TOKEN
+        generateValue: true
+      - key: CAI_LOCAL_DATA_MCP_SHARED_TOKEN
+        generateValue: true
+      - key: CAI_CONNECTOR_STATE_KEY
+        generateValue: true
+      - key: CAI_GOOGLE_MCP_STORE_KEY
+        generateValue: true
+      - key: CAI_PUBLIC_APP_ORIGIN
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: CAI_GOOGLE_SIGNIN_CLIENT_ID
+        sync: false
+      - key: CAI_GOOGLE_SIGNIN_CLIENT_SECRET
+        sync: false
+      - key: CAI_GOOGLE_MCP_CLIENT_ID
+        sync: false
+      - key: CAI_GOOGLE_MCP_CLIENT_SECRET
+        sync: false

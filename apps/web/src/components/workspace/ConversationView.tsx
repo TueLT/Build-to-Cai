@@ -927,11 +927,14 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   }, [stickToBottomSoon, isEmpty]);
   const targetMascotColor = agentMascotColor(targetAgentId);
   /* Spec 140 §1 (D1, D2; ON-4, ON-8): hội thoại riêng còn trống thì agent tự giới thiệu (việc nó làm, từ Template) và gợi ý
-     việc đầu tiên (`starters` của Template, rồi skill đang bind). Bấm gợi ý chỉ điền ô nhập để người dùng sửa trước khi gửi. */
+     việc đầu tiên (`starters` của Template, rồi skill đang bind). Phòng luôn giữ gợi ý của lead agent để người dùng có thể tái
+     sử dụng và tự điền @lead để câu hỏi tạo request thay vì chỉ thành tin giữa người. Bấm gợi ý chỉ điền ô nhập. */
   const targetAgent = directory.agents.find((agent) => agent.agent_id === targetAgentId);
-  const suggestions = isEmpty && !isRoom ? agentSuggestions(targetAgent) : [];
+  const suggestionAgentId = isRoom ? (room?.lead_agent_id ?? conversation?.target_agent_id ?? targetAgentId) : targetAgentId;
+  const suggestionAgent = directory.agents.find((agent) => agent.agent_id === suggestionAgentId);
+  const suggestions = isEmpty || isRoom ? agentSuggestions(suggestionAgent) : [];
   const applySuggestion = (text: string) => {
-    composerRef.current?.setText(text);
+    composerRef.current?.setText(isRoom ? `@${refDisplay(suggestionAgentId).label} ${text}` : text);
     composerRef.current?.focus();
   };
   const investigateGate = inputWait?.wait_reason === 'input' && (inputWait.wait_id ?? '').endsWith(':investigate');
@@ -1910,23 +1913,20 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
         onStop={runningRequest || retryingRequest ? () => pauseNow.current() : undefined}
         stopping={pausing}
       />
-      {/* Màn trống: vùng đệm dưới khung soạn cao bằng vùng lời chào nên khung soạn nằm giữa màn hình; gợi ý (nếu có) là
-          một hàng chip nhỏ ngay dưới khung soạn. */}
-      {isEmpty && (
-        <div className="min-h-0 flex-1 bg-[var(--background)]">
-          {suggestions.length > 0 && (
-            <div role="group" aria-label={t('conversation.suggestionsLabel')}
-              className="chat-column flex flex-wrap justify-center gap-2 px-5 pt-1">
-              {suggestions.map((item) => (
-                <button key={item.key} type="button" title={item.hint} onClick={() => applySuggestion(item.text)}
-                  className="max-w-full truncate rounded-full border border-[var(--border)] bg-[var(--background)] px-3 py-1 text-xs text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]">
-                  {item.label}
-                </button>
-              ))}
-            </div>
-          )}
+      {/* Gợi ý nằm ngay dưới khung soạn; trong phòng chúng luôn hiện để có thể dùng lại. */}
+      {suggestions.length > 0 && (
+        <div role="group" aria-label={t('conversation.suggestionsLabel')}
+          className="chat-column flex flex-wrap justify-center gap-2 bg-[var(--background)] px-5 pt-1">
+          {suggestions.map((item) => (
+            <button key={item.key} type="button" title={item.hint} onClick={() => applySuggestion(item.text)}
+              className="max-w-full truncate rounded-full border border-[var(--border)] bg-[var(--background)] px-3 py-1 text-xs text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]">
+              {item.label}
+            </button>
+          ))}
         </div>
       )}
+      {/* Màn trống: vùng đệm dưới khung soạn cao bằng vùng lời chào nên khung soạn nằm giữa màn hình. */}
+      {isEmpty && <div className="min-h-0 flex-1 bg-[var(--background)]" />}
     </div>
     <ConversationRightPane pane={rightPane} onChangePane={setRightPane}
       conversationId={conversation?.conversation_id ?? null} runs={runs}

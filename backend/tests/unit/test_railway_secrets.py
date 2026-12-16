@@ -103,7 +103,8 @@ def test_main_prints_names_never_values(monkeypatch, capsys):
 def test_repo_secrets_file_is_valid_and_every_owner_is_redeployed():
     spec = load_spec()
     assert set(spec) <= set(REDEPLOY_ORDER)
-    assert spec["api"]["OPENAI_API_KEY"]["provide"] == "required"
+    assert spec["api"]["OPENROUTER_API_KEY"]["provide"] == "required"
+    assert spec["api"]["OPENAI_API_KEY"]["provide"] == "optional"
     assert all(railway_secrets.is_data_key(name) for name in ("CAI_GOOGLE_MCP_STORE_KEY", "CAI_LOCAL_ENVELOPE_KEY"))
 
 

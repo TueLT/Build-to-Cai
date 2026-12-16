@@ -1,0 +1,17 @@
+<!-- Mẫu đã duyệt "chỉ số + xu hướng" (Xu hướng sẵn sàng): một dòng chỉ số, rồi đường theo thời gian (chuỗi đầu là chính).
+     Chép nguyên (bỏ chú thích này), chỉ đổi nhãn và bind theo JSON thật của tool; gọi artifact_render với
+     data: [{"key": "dashboard", "source_id": "<nguồn mcp:fleet_get_dashboard:… của chính bạn>"}], title "Xu hướng sẵn sàng".
+     Xu hướng 7 ngày theo giờ snapshot có ở fleet_get_dashboard (xu_huong); cả dashboard thì dùng thẻ dashboard-doi-xe (skill
+     building-dashboards). Chuỗi theo khu vực: k-series dùng name-bind (tên) và bind (mảng số) của từng phần tử khu_vuc. -->
+<k-stats>
+  <k-stat label="Sáng nay" bind="dashboard.moc.ty_le_san_sang" unit="%" decimals="1"
+    compare="dashboard.so_sanh.ty_le_san_sang" compare-label="hôm qua" better="up"></k-stat>
+</k-stats>
+<k-section title="Lúc 06:00">
+  <k-trend labels="dashboard.xu_huong.ngay" unit="%" decimals="1">
+    <k-series name="Toàn đội" bind="dashboard.xu_huong.toan_doi"></k-series>
+    <k-series name-bind="dashboard.xu_huong.khu_vuc.0.id" bind="dashboard.xu_huong.khu_vuc.0.values"></k-series>
+    <k-series name-bind="dashboard.xu_huong.khu_vuc.1.id" bind="dashboard.xu_huong.khu_vuc.1.values"></k-series>
+    <k-series name-bind="dashboard.xu_huong.khu_vuc.2.id" bind="dashboard.xu_huong.khu_vuc.2.values"></k-series>
+  </k-trend>
+</k-section>
