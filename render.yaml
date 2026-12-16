@@ -44,7 +44,10 @@ services:
       - key: CAI_BLOB_STORE
         value: local
       - key: CAI_SANDBOX_BACKEND
-        value: "off"
+        # The GSM Template binds sandbox_run. Render validates that binding at
+        # seed time; actual nested Docker execution remains unavailable on the
+        # free preview service and metric-specific Fleet tools are used instead.
+        value: docker
       - key: CAI_EMAIL_BACKEND
         value: disabled
       - key: CAI_MCP_DIRECTORY_FILE
