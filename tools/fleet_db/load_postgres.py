@@ -596,7 +596,12 @@ def ensure_logins(admin: psycopg.Connection, database: str) -> dict[str, tuple[s
         password = secrets.token_urlsafe(24)
         exists = admin.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (login,)).fetchone()
         verb = "ALTER" if exists else "CREATE"
-        admin.execute(sql.SQL(verb + " ROLE {} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD {}").format(
+        # Managed PostgreSQL owners (for example Render) may create and rotate
+        # ordinary roles but cannot mention the SUPERUSER attribute at all.
+        # New roles are NOSUPERUSER by default, and an existing Fleet login is
+        # already constrained by this bootstrap, so keep only the attributes
+        # the database owner is allowed to manage.
+        admin.execute(sql.SQL(verb + " ROLE {} LOGIN NOCREATEDB NOCREATEROLE PASSWORD {}").format(
             sql.Identifier(login), sql.Literal(password)))
         admin.execute(sql.SQL("GRANT {} TO {}").format(sql.Identifier(group), sql.Identifier(login)))
         admin.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(sql.Identifier(database),
