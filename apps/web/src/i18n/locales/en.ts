@@ -4371,6 +4371,8 @@ export const en: Translations = {
     storyTitleAccent: 'One team.',
     storyDescription: 'Connect with colleagues, share ideas, and bring your work across the finish line.',
     demoAccount: 'Choose a sample person to test',
+    demoGoogleRequired: 'Requires an authorized Google account',
+    demoGoogleEnter: 'Continue with Google',
     demoPlaceholder: 'Choose a person…',
     demoEnter: 'Continue as sample person',
     noRole: 'No role yet',

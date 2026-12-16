@@ -4397,6 +4397,8 @@ export const vi = {
     storyTitleAccent: 'Cùng một đội ngũ.',
     storyDescription: 'Kết nối đồng nghiệp, trao đổi ý tưởng và cùng đưa công việc về đích.',
     demoAccount: 'Chọn người dùng mẫu',
+    demoGoogleRequired: 'Cần tài khoản Google đã được cấp quyền',
+    demoGoogleEnter: 'Tiếp tục bằng Google',
     demoPlaceholder: 'Chọn người dùng mẫu',
     demoEnter: 'Vào bằng người mẫu',
     noRole: 'Chưa có role',

@@ -2,7 +2,7 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { ArrowRight, CircleAlert } from 'lucide';
 import { useTranslation } from 'react-i18next';
 import { CaiWorkspaceLogo } from '../common/CaiWorkspaceLogo';
-import { Dropdown } from '../common/Dropdown';
+import { Dropdown, type DropdownOption } from '../common/Dropdown';
 import { GoogleLogo } from '../common/GoogleLogo';
 import { MorphIcon } from '../common/MorphIcon';
 import {
@@ -26,6 +26,7 @@ import './LoginView.css';
  */
 
 const CONFIG_FALLBACK: AuthConfigView = { google_enabled: false, dev_identity_enabled: true };
+const GOOGLE_PERSONA_OPTION = ':google-sign-in:';
 
 interface LoginViewProps {
   onSuccess: (principalId: PersonaId) => void;
@@ -127,7 +128,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
       {initials}
     </span>
   );
-  const demoOptions = dbPersonas
+  const demoOptions: DropdownOption<PersonaId>[] = dbPersonas
     ? dbPersonas.flatMap((org) => {
       // Dòng tiêu đề nhỏ của nhóm: tên ngắn của Template/org.
       const group = shortOrgLabel(org.template_name ?? org.org_name);
@@ -147,6 +148,18 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
     : [...new Set(Object.values(DEV_PERSONAS).map(persona => persona.org))].flatMap(org => Object.values(DEV_PERSONAS)
       .filter(persona => persona.org === org && !isSystemPrincipal(persona.id))
       .map(persona => ({ value: persona.id, label: persona.full, icon: avatar(persona.initials) })));
+  // Đây là lối vào OAuth được cấu hình lúc build, không phải principal mẫu hoặc quyền đăng nhập mới.
+  const googlePersonaLabel = import.meta.env.VITE_CAI_GOOGLE_PERSONA_LABEL?.trim();
+  if (googlePersonaLabel && config?.google_enabled) {
+    const org = dbPersonas?.length === 1 ? dbPersonas[0] : undefined;
+    demoOptions.unshift({
+      value: GOOGLE_PERSONA_OPTION,
+      label: googlePersonaLabel,
+      sublabel: t('auth.demoGoogleRequired'),
+      icon: avatar(initialsOf(googlePersonaLabel)),
+      group: org ? shortOrgLabel(org.template_name ?? org.org_name) : undefined,
+    });
+  }
 
   return (
     <main className="login-shell login-signin" onPointerMove={moveGlow} onPointerDown={bloomAtPointer}>
@@ -243,15 +256,20 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
             onChange={setDemoAccount}
             placeholder={t('auth.demoPlaceholder', 'Chọn một tài khoản…')}
           />
-          <button
+          {demoAccount === GOOGLE_PERSONA_OPTION && config.google_enabled ? (
+            <a className="login-signin-submit" href={googleSignInUrl(next)}>
+              <span>{t('auth.demoGoogleEnter')}</span>
+              <MorphIcon icon={ArrowRight} size={18} className="login-signin-arrow" aria-hidden="true" />
+            </a>
+          ) : <button
             type="button"
             className="login-signin-submit"
-            disabled={!demoAccount}
-            onClick={() => { if (demoAccount) onSuccess(demoAccount); }}
+            disabled={!demoAccount || demoAccount === GOOGLE_PERSONA_OPTION}
+            onClick={() => { if (demoAccount && demoAccount !== GOOGLE_PERSONA_OPTION) onSuccess(demoAccount); }}
           >
             <span>{t('auth.demoEnter', 'Vào bằng tài khoản demo')}</span>
             <MorphIcon icon={ArrowRight} size={18} className="login-signin-arrow" aria-hidden="true" />
-          </button>
+          </button>}
         </div>
         )}
       </section>
