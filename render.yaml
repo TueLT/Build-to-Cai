@@ -27,6 +27,8 @@ services:
         value: demo
       - key: CAI_DEV_IDENTITY
         value: "1"
+      - key: CAI_SIGNUP_DAILY_LIMIT
+        value: "0"
       - key: CAI_DEPLOYMENT_NAME
         value: render-preview
       - key: CAI_LOG_FORMAT

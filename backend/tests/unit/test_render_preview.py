@@ -106,6 +106,7 @@ def test_render_blueprint_keeps_free_preview_to_one_web_service():
     env = {item["key"]: item.get("value") for item in service["envVars"]}
     assert env["CAI_ENV"] == "demo"
     assert env["CAI_DEV_IDENTITY"] == "1"
+    assert env["CAI_SIGNUP_DAILY_LIMIT"] == "0"
     assert env["CAI_GOOGLE_MCP_AUTH"] == "fake"
     assert env["CAI_SANDBOX_BACKEND"] == "docker"
     assert "CAI_LOCAL_DATA_MCP_SHARED_TOKEN" in env

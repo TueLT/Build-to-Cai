@@ -51,6 +51,7 @@ def configure_gsm_environment(environ: MutableMapping[str, str] | None = None) -
     admin = make_url(target["CAI_ADMIN_DATABASE_URL"])
     fleet_admin = admin.set(drivername="postgresql", database="postgres")
     target.setdefault("CAI_FLEET_DB_ADMIN_URL", fleet_admin.render_as_string(hide_password=False))
+    target["CAI_SIGNUP_DAILY_LIMIT"] = "0"
     target.setdefault("CAI_FLEET_DB_CREDENTIALS_FILE", FLEET_CREDENTIALS)
     target.setdefault("CAI_FLEET_DB_SQLITE_FILE", "/tmp/cai-data/fleet-db/green_sm_fleet_mock.sqlite")
     target.setdefault("CAI_FLEET_DB_REFERENCE_DIR", "/tmp/cai-data/fleet-db/reference")
