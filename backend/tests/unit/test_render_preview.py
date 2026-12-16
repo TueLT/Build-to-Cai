@@ -1,9 +1,14 @@
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
+from fastapi import Depends, FastAPI
+from fastapi.testclient import TestClient
 from sqlalchemy.engine import make_url
 
+from api import auth, dev_identity, render_preview
+from api.errors import ApiError, api_error_handler
 from api.render_preview import is_google_oauth_path
 from scripts.render_preview import PreviewConfigurationError, configure_environment, process_commands
 
@@ -54,6 +59,43 @@ def test_oauth_proxy_only_exposes_google_callback_paths():
     assert not is_google_oauth_path("/api/v1/auth/google/callback")
 
 
+def test_preview_filters_sample_accounts_and_rejects_non_allowlisted_headers(monkeypatch):
+    from api.deps import get_services
+
+    api = FastAPI()
+    api.add_exception_handler(ApiError, api_error_handler)
+    api.include_router(auth.router)
+    api.dependency_overrides[get_services] = lambda: SimpleNamespace(engine=object())
+
+    @api.get("/sample-check")
+    def sample_check(caller: str = Depends(dev_identity.verified_user_id)):
+        return {"caller": caller}
+
+    monkeypatch.setattr(render_preview, "create_api", lambda: api)
+    monkeypatch.setenv("CAI_DEV_IDENTITY", "1")
+    monkeypatch.setattr(dev_identity, "_bind_member_org", lambda user: None)
+    monkeypatch.setattr(auth, "dev_personas", lambda engine: [
+        {"org_id": "demo", "org_name": "Demo", "people": [
+            {"principal_id": "demo-member", "display_name": "Demo member", "roles": []},
+            {"principal_id": "demo-admin", "display_name": "Demo admin", "roles": ["Admin"]},
+        ]},
+        {"org_id": "private", "org_name": "Private", "people": [
+            {"principal_id": "other-member", "display_name": "Other member", "roles": []},
+        ]},
+    ])
+    client = TestClient(render_preview.create_app(allowed_dev_users=frozenset({"demo-member"})))
+    personas = client.get("/api/v1/auth/dev-personas").json()["items"]
+    assert [org["org_id"] for org in personas] == ["demo"]
+    assert [person["principal_id"] for person in personas[0]["people"]] == ["demo-member"]
+    assert client.get("/sample-check", headers={"X-Dev-User": "demo-member"}).json() == {"caller": "demo-member"}
+    assert client.get("/sample-check", headers={"X-Dev-User": "demo-admin"}).status_code == 401
+    assert client.get("/sample-check", headers={"X-Dev-User": "other-member"}).status_code == 401
+
+    # Việc giới hạn người mẫu không đổi quyền của phiên Google đã xác thực.
+    monkeypatch.setattr(dev_identity, "_session_principal", lambda request: "demo-admin")
+    assert client.get("/sample-check").json() == {"caller": "demo-admin"}
+
+
 def test_render_blueprint_keeps_free_preview_to_one_web_service():
     blueprint = yaml.safe_load((ROOT / "render.yaml").read_text(encoding="utf-8"))
     assert [(item["name"], item["plan"]) for item in blueprint["databases"]] == [("cai-preview-db", "free")]
@@ -64,5 +106,6 @@ def test_render_blueprint_keeps_free_preview_to_one_web_service():
     env = {item["key"]: item.get("value") for item in service["envVars"]}
     assert env["CAI_ENV"] == "demo"
     assert env["CAI_DEV_IDENTITY"] == "1"
+    assert env["CAI_GOOGLE_MCP_AUTH"] == "fake"
     assert env["CAI_SANDBOX_BACKEND"] == "docker"
     assert "CAI_LOCAL_DATA_MCP_SHARED_TOKEN" in env

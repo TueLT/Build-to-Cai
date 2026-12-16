@@ -27,7 +27,7 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 
 from api.client_ip import device_of
 from api.deps import get_services
-from api.dev_identity import dev_identity_enabled, verified_user_id
+from api.dev_identity import dev_identity_enabled, dev_persona_allowlist, verified_user_id
 from api.errors import ApiError, rate_limited
 from api.schemas.auth import (
     AuthConfigView, AuthMembershipsView, AuthMeView, CreateSignupOrgCommand, DevPersonasView, LogoutReceipt,
@@ -81,12 +81,20 @@ def get_auth_config() -> AuthConfigView:
 
 
 @router.get("/dev-personas", response_model=DevPersonasView, responses={404: {"model": ErrorBody}})
-def get_dev_personas(services: Services) -> DevPersonasView:
+def get_dev_personas(request: Request, services: Services) -> DevPersonasView:
     """Công khai, chỉ khi dev identity bật (local/test/demo): người mẫu của mỗi org gốc kèm tên Template và role ở org
     gốc/space, cho bộ chọn người mẫu ở màn đăng nhập. Tắt → 404 `dev_identity_disabled` (không lộ ai tồn tại)."""
     if not dev_identity_enabled():
         raise ApiError(404, "dev_identity_disabled", "Đăng nhập bằng người mẫu đang tắt.")
-    return DevPersonasView.model_validate({"items": dev_personas(services.engine)})
+    items = dev_personas(services.engine)
+    allowed = dev_persona_allowlist(request)
+    if allowed is not None:
+        items = [
+            {**org, "people": people}
+            for org in items
+            if (people := [person for person in org["people"] if person["principal_id"] in allowed])
+        ]
+    return DevPersonasView.model_validate({"items": items})
 
 
 @router.get("/me", response_model=AuthMeView, responses=ERRORS)

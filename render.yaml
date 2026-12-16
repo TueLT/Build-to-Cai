@@ -53,7 +53,8 @@ services:
       - key: CAI_MCP_DIRECTORY_FILE
         value: /app/configs/environments/render/mcp-directory.yaml
       - key: CAI_GOOGLE_MCP_AUTH
-        value: oauth
+        # Bản GSM công khai dùng tài liệu Google mẫu. Google Sign-In của cAI dùng cấu hình riêng.
+        value: fake
       - key: CAI_GOOGLE_MCP_SHARED_TOKEN
         generateValue: true
       - key: CAI_LOCAL_DATA_MCP_SHARED_TOKEN

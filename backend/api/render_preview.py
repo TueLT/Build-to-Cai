@@ -41,5 +41,7 @@ class GoogleOAuthProxy:
         await Response(upstream.content, status_code=upstream.status_code, headers=response_headers)(scope, receive, send)
 
 
-def create_app() -> ASGIApp:
-    return GoogleOAuthProxy(create_api())
+def create_app(*, allowed_dev_users: frozenset[str] | None = None) -> ASGIApp:
+    app = create_api()
+    app.state.dev_persona_allowlist = allowed_dev_users
+    return GoogleOAuthProxy(app)

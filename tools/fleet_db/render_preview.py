@@ -35,6 +35,14 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 FLEET_MCP_PORT = 8768
 FLEET_CREDENTIALS = "/tmp/cai-data/fleet-db/credentials.env"
+PUBLIC_OPERATORS = frozenset({"user-fleet-director", "user-fleet-manager", "user-fleet-workshop"})
+
+
+def create_api():
+    from api.render_preview import create_app
+
+    # Giữ giới hạn cả khi Render được gọi trực tiếp hoặc Vercel đổi chế độ bảo vệ.
+    return create_app(allowed_dev_users=PUBLIC_OPERATORS)
 
 
 def configure_gsm_environment(environ: MutableMapping[str, str] | None = None) -> None:
@@ -83,7 +91,9 @@ def run_free_instance() -> int:
     from tools.mcp_fleet_db import server as fleet_mcp
     from tools.mcp_google import server as google_mcp
 
-    google_mode = google_mcp.resolve_mode()
+    # Người mẫu công khai không được chạy connector bằng tài khoản Google thật.
+    # Đăng nhập Google của cAI là một luồng độc lập và vẫn dùng OAuth thật.
+    google_mode = "fake"
     google_mcp.check_runtime(fake=google_mode == "fake")
     google = google_mcp.GoogleServer(
         google_mcp.workspace_from_env(google_mode, port=GOOGLE_MCP_PORT),
@@ -107,7 +117,7 @@ def run_free_instance() -> int:
         worker = subprocess.Popen(platform_process_commands()[1])
         port = int(os.environ.get("PORT", "10000"))
         api = uvicorn.Server(uvicorn.Config(
-            "api.render_preview:create_app",
+            create_api,
             factory=True,
             host="0.0.0.0",
             port=port,
