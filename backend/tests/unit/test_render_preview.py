@@ -25,7 +25,9 @@ def test_configure_environment_separates_admin_and_rls_app_roles():
     assert env["CAI_ALLOWED_ORIGINS"] == "https://cai-preview.vercel.app"
     assert env["CAI_GOOGLE_SIGNIN_REDIRECT_URI"].endswith("/api/v1/auth/google/callback")
     assert env["CAI_GOOGLE_MCP_REDIRECT_URI"].endswith("/oauth/callback")
-    assert env["CAI_CONNECTOR_VAULT_DSN"] == env["CAI_ADMIN_DATABASE_URL"]
+    assert env["CAI_CONNECTOR_VAULT_DSN"].startswith("postgresql://owner:owner-secret@")
+    assert "+psycopg" not in env["CAI_CONNECTOR_VAULT_DSN"]
+    assert env["CAI_CONNECTOR_LEDGER_DSN"] == env["CAI_CONNECTOR_VAULT_DSN"]
     assert len(env["CAI_CONNECTOR_STATE_KEY"]) == 44
     assert len(env["CAI_GOOGLE_MCP_STORE_KEY"]) == 44
 

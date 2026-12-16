@@ -20,7 +20,7 @@ from urllib.parse import urlsplit
 
 from sqlalchemy.engine import make_url
 
-from persistence.db import normalize_url
+from persistence.db import libpq_url, normalize_url
 
 APP_ROLE = "cai_app"
 GOOGLE_MCP_PORT = 8766
@@ -71,8 +71,9 @@ def configure_environment(environ: MutableMapping[str, str] | None = None) -> No
         target[name] = _fernet_key(_required(target, name))
     # Token connector sống trong PostgreSQL vì filesystem của Render free mất khi sleep/redeploy.
     target.setdefault("CAI_CONNECTOR_VAULT", "postgres")
-    target.setdefault("CAI_CONNECTOR_LEDGER_DSN", target["CAI_ADMIN_DATABASE_URL"])
-    target.setdefault("CAI_CONNECTOR_VAULT_DSN", target["CAI_ADMIN_DATABASE_URL"])
+    connector_dsn = libpq_url(target["CAI_ADMIN_DATABASE_URL"])
+    target.setdefault("CAI_CONNECTOR_LEDGER_DSN", connector_dsn)
+    target.setdefault("CAI_CONNECTOR_VAULT_DSN", connector_dsn)
     target.setdefault("CAI_COMPUTER_RELAY_URL", "http://127.0.0.1:8000")
 
 
