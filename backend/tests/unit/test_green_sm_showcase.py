@@ -36,6 +36,18 @@ def test_showcase_is_a_catalog_sample_and_has_current_models():
     }
 
 
+def test_coordinator_has_clickable_showcase_questions():
+    coordinator = _yaml(FLEET_TEMPLATE / "agents" / "gsm-quan-ly-doi-xe.yaml")
+    starters = coordinator["starters"]
+    assert len(starters) == 4
+    assert all(1 <= len(question) <= 200 for question in starters)
+    assert "A02–A04" in starters[0] and "Trưởng xưởng" in starters[0] and "chờ trả lời" in starters[0]
+    assert "file Excel" in starters[2] and "lưu file" in starters[2]
+    assert "bản nháp ticket" in starters[3] and "chờ tôi xác nhận" in starters[3]
+    assert "filing-tickets" in coordinator["skills"]
+    assert {"creating-docx", "creating-xlsx", "creating-pptx", "filling-document-templates"} <= set(coordinator["skills"])
+
+
 def test_showcase_uses_current_drive_contract_and_domain_stays_in_template():
     definition = load_definition_dir(FLEET_TEMPLATE, check=False)
     corpora = {item["corpus_id"]: item for item in definition.content["corpora"]}

@@ -16,7 +16,13 @@ tools: [plan_update, knowledge_search, knowledge_read, sandbox_run, files_list, 
         calendar_create_event, calendar_update_event, calendar_delete_event]
 corpora: [gsm-quy-dinh-chung, gsm-ke-hoach]
 skills: [planning-work, analyzing-kpi-root-causes, scheduling-maintenance, reading-fleet-data, analyzing-data,
-         managing-conversation-files, building-dashboards, rendering-artifacts]
+         managing-conversation-files, building-dashboards, filing-tickets,
+         creating-docx, creating-xlsx, creating-pptx, filling-document-templates]
+starters:
+  - Kiểm tra đội xe chưa sẵn sàng tại mốc mới nhất, phối hợp A02–A04, hỏi Trưởng xưởng về năng lực nhận xe trong ca và chờ trả lời rồi mới chốt phương án.
+  - Xác minh tỷ lệ sẵn sàng hiện tại và mốc trước, phân rã nguyên nhân thay đổi rồi đề xuất việc cần làm trước ca tiếp theo.
+  - Xuất kết quả kiểm tra đội xe vừa rồi thành file Excel gồm Tổng quan, Xe chưa sẵn sàng, Nhu cầu ca tiếp theo và Khuyến nghị; lưu file để tôi tải xuống.
+  - Báo admin rằng câu trả lời vừa rồi dùng sai mốc dữ liệu; tạo bản nháp ticket kèm câu hỏi, câu trả lời và tool đã chạy, chờ tôi xác nhận rồi mới gửi.
 effects: [task_assign]
 # Spec 039: thư mục Drive agent được đọc (tool RX) và được ghi (tool ghi Sheet, chạy sau khi duyệt) — tool khai một lần
 # trong tools.yaml.

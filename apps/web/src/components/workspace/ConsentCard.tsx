@@ -17,7 +17,7 @@ import { isOAuthReturnMessage, openConnectWindow } from './connectWindow';
  * - Chọn Chỉ lần này (mặc định; dùng cho lượt nhắn tới của bạn trong hội thoại này), Luôn cho phép <agent>, Luôn cho phép
  *   mọi agent. Chưa có tài khoản dùng được → **Kết nối và cho phép**: ghi đồng ý rồi mở cửa sổ đăng nhập.
  * - Xong → "Đã cho phép" kèm **Làm tiếp** (gửi agent một câu nhờ làm tiếp, không tự chạy lại). Bỏ qua → "Đã bỏ qua",
- *   không lưu gì.
+ *   không lưu consent và gửi agent một lượt mới yêu cầu tiếp tục mà không dùng tài khoản đó.
  * - Đã trả lời (đồng ý `always` cho agent hoặc mọi agent, hay đồng ý một lần trong hội thoại tạo sau lời gọi bị chặn) →
  *   không vẽ, kể cả sau khi tải lại trang.
  */
@@ -182,6 +182,14 @@ function ConsentCard({ item, devUser, conversationId, answered, onGranted, onCon
     }
   };
 
+  const skip = () => {
+    setSkipped(true);
+    if (onContinue && !continued) {
+      setContinued(true);
+      onContinue(t('connections.consent.skipPrompt', { agent, name }));
+    }
+  };
+
   const title = done ? t('connections.consent.doneTitle', { agent, name })
     : skipped ? t('connections.consent.skippedTitle', { agent, name })
       : t('connections.consent.title', { agent, name });
@@ -237,7 +245,7 @@ function ConsentCard({ item, devUser, conversationId, answered, onGranted, onCon
                 </button>
                 {!granted && (
                   <button type="button" className="btn small ghost" disabled={phase !== 'idle'}
-                    onClick={() => setSkipped(true)}>
+                    onClick={skip}>
                     {t('connections.consent.skip')}
                   </button>
                 )}

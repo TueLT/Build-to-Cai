@@ -2636,6 +2636,7 @@ export const vi = {
       doneAgent: 'Tới khi bạn thu hồi ở Cài đặt › Kết nối.',
       doneAll: 'Mọi agent, tới khi bạn thu hồi ở Cài đặt › Kết nối.',
       continuePrompt: 'Mình đã cho phép {{agent}} dùng {{name}}, làm tiếp việc vừa rồi nhé.',
+      skipPrompt: 'Mình không cho phép {{agent}} dùng tài khoản {{name}} trong việc này. Hãy tiếp tục việc vừa rồi mà không dùng tài khoản đó, không yêu cầu lại quyền này trong lượt này và nêu rõ phần nào không thể xác minh.',
       agentFallback: 'agent',
       settingsTitle: 'Agent được dùng tài khoản của bạn',
       settingsHelp: 'Agent chỉ dùng tài khoản riêng của bạn khi bạn cho phép, và chỉ trong việc do bạn yêu cầu. Thu hồi thì agent hỏi lại lần sau.',
