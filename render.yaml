@@ -14,7 +14,7 @@ services:
     region: singapore
     dockerfilePath: ./Dockerfile.backend
     dockerContext: .
-    dockerCommand: python -m scripts.render_preview
+    dockerCommand: python /app/tools/fleet_db/render_preview.py
     healthCheckPath: /api/health/ready
     envVars:
       - key: CAI_RENDER_DATABASE_URL
@@ -24,7 +24,9 @@ services:
       - key: CAI_DB_APP_PASSWORD
         generateValue: true
       - key: CAI_ENV
-        value: production
+        value: demo
+      - key: CAI_DEV_IDENTITY
+        value: "1"
       - key: CAI_DEPLOYMENT_NAME
         value: render-preview
       - key: CAI_LOG_FORMAT
@@ -50,6 +52,8 @@ services:
       - key: CAI_GOOGLE_MCP_AUTH
         value: oauth
       - key: CAI_GOOGLE_MCP_SHARED_TOKEN
+        generateValue: true
+      - key: CAI_LOCAL_DATA_MCP_SHARED_TOKEN
         generateValue: true
       - key: CAI_CONNECTOR_STATE_KEY
         generateValue: true

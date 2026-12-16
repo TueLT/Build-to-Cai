@@ -1,6 +1,23 @@
-# Preview miễn phí Render/Vercel: Google MCP chạy cùng container với API/worker trên loopback.
-# Chỉ giữ connector mà Template starter cần; các connector marketing cần service riêng và không thuộc preview $0 này.
+# Preview miễn phí Render/Vercel: Google MCP và Fleet MCP chạy cùng container với API/worker trên loopback.
+# Chỉ giữ connector cần cho showcase GSM; các connector marketing cần service riêng và không thuộc preview $0 này.
 connectors:
+  - connector_id: fleet-db
+    name: Dữ liệu đội xe mẫu
+    description: >-
+      Connector chỉ đọc cho Template showcase Green SM Fleet Intelligence. Dữ liệu hoàn toàn tổng hợp,
+      được bootstrap trong Render Postgres khi container khởi động.
+    url: http://127.0.0.1:8768/mcp
+    internal: true
+    auth_ref: env:CAI_LOCAL_DATA_MCP_SHARED_TOKEN
+    risk_tier: R
+    timeout_seconds: 60
+    max_output_chars: 20000
+    reuse_tools: [fleet_describe_vehicles, fleet_export_vehicles, fleet_describe_charging, fleet_export_charging,
+                  fleet_describe_demand, fleet_export_demand, fleet_describe_kpi, fleet_export_kpi,
+                  fleet_get_readiness, fleet_list_unready_vehicles, fleet_get_station_metrics,
+                  fleet_get_demand_fulfillment, fleet_get_dashboard]
+    reuse_cover_args: {columns: columns, filters: filters, limit: limit}
+
   - connector_id: google-workspace
     name: Google Workspace
     description: Google Drive, Docs, Sheets và Calendar qua tài khoản Google của tổ chức hoặc từng người.

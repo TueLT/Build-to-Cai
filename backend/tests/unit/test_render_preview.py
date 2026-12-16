@@ -57,5 +57,9 @@ def test_render_blueprint_keeps_free_preview_to_one_web_service():
     assert [(item["name"], item["plan"]) for item in blueprint["databases"]] == [("cai-preview-db", "free")]
     assert [(item["name"], item["plan"]) for item in blueprint["services"]] == [("cai-preview-api", "free")]
     service = blueprint["services"][0]
-    assert service["dockerCommand"] == "python -m scripts.render_preview"
+    assert service["dockerCommand"] == "python /app/tools/fleet_db/render_preview.py"
     assert service["healthCheckPath"] == "/api/health/ready"
+    env = {item["key"]: item.get("value") for item in service["envVars"]}
+    assert env["CAI_ENV"] == "demo"
+    assert env["CAI_DEV_IDENTITY"] == "1"
+    assert "CAI_LOCAL_DATA_MCP_SHARED_TOKEN" in env

@@ -1,13 +1,22 @@
 """Contract tĩnh của Template GSM showcase đã port lên platform hiện tại."""
 
 import json
+import importlib.util
 from pathlib import Path
 
 import yaml
+from sqlalchemy.engine import make_url
 
 from template.catalog import load_entry
 from template.loader import load_definition_dir
 from tests.fleet_support import FLEET_TEMPLATE, REPO
+
+_RENDER_SPEC = importlib.util.spec_from_file_location(
+    "gsm_render_preview", REPO / "tools/fleet_db/render_preview.py"
+)
+assert _RENDER_SPEC is not None and _RENDER_SPEC.loader is not None
+_RENDER_PREVIEW = importlib.util.module_from_spec(_RENDER_SPEC)
+_RENDER_SPEC.loader.exec_module(_RENDER_PREVIEW)
 
 
 def _yaml(path: Path):
@@ -97,3 +106,28 @@ def test_showcase_has_real_drive_slots_and_complete_offline_fallback():
     assert set(fake.values()) <= ids
     for folder_id in set(fake.values()) - {fake["drive_root"]}:
         assert any(folder_id in (item.get("parents") or []) for item in fixture["files"])
+
+
+def test_render_preview_bootstraps_fleet_and_gsm_showcase():
+    directory = _yaml(REPO / "configs/environments/render/mcp-directory.yaml")
+    connectors = {item["connector_id"] for item in directory["connectors"]}
+    assert {"fleet-db", "google-workspace"} <= connectors
+
+    env = {"CAI_ADMIN_DATABASE_URL": "postgresql+psycopg://owner:secret@db.internal:5432/cai"}
+    _RENDER_PREVIEW.configure_gsm_environment(env)
+    assert make_url(env["CAI_FLEET_DB_ADMIN_URL"]).database == "postgres"
+    assert env["CAI_FLEET_DB_CREDENTIALS_FILE"] == _RENDER_PREVIEW.FLEET_CREDENTIALS
+
+    fleet = [" ".join(command) for command in _RENDER_PREVIEW.fleet_bootstrap_commands()]
+    assert any("load_postgres.py setup" in command and "--slice-from 2026-09-21" in command for command in fleet)
+    assert any("shift_dates.py --yes" in command for command in fleet)
+    gsm = [" ".join(command) for command in _RENDER_PREVIEW.gsm_seed_commands()]
+    assert any("template.cli create-org" in command and "people-green-sm.yaml" in command for command in gsm)
+    assert any("template.cli seed" in command and "green_sm_fleet" in command for command in gsm)
+    assert any("scripts.open_spaces" in command and "spaces-green-sm.yaml" in command for command in gsm)
+
+    commands = _RENDER_PREVIEW.process_commands({"PORT": "12345"})
+    assert any("mcp_google/server.py" in " ".join(command) for command in commands)
+    assert any("mcp_fleet_db/server.py" in " ".join(command) for command in commands)
+    assert any("harness.coordination.runner" in command for command in commands)
+    assert any("12345" in command for command in commands)

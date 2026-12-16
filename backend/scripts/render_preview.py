@@ -11,10 +11,11 @@ import os
 import base64
 import hashlib
 import signal
+import socket
 import subprocess
 import sys
 import time
-from collections.abc import Mapping, MutableMapping, Sequence
+from collections.abc import Callable, Mapping, MutableMapping, Sequence
 from urllib.parse import urlsplit
 
 from sqlalchemy.engine import make_url
@@ -94,8 +95,41 @@ def process_commands(environ: Mapping[str, str] | None = None) -> list[list[str]
     ]
 
 
-def run_processes(commands: Sequence[Sequence[str]]) -> int:
-    children = [subprocess.Popen(command) for command in commands]
+def run_checked(commands: Sequence[Sequence[str]]) -> None:
+    for command in commands:
+        subprocess.run(command, check=True)
+
+
+def wait_for_ports(children: Sequence[subprocess.Popen], ports: Sequence[int], timeout: float = 90.0) -> None:
+    """Wait for bootstrap processes to listen; fail when one exits early or the ports time out."""
+    waiting = set(ports)
+    deadline = time.monotonic() + timeout
+    while waiting:
+        for child in children:
+            code = child.poll()
+            if code is not None:
+                raise RuntimeError(f"Connector preview exited early with code {code}")
+        for port in tuple(waiting):
+            try:
+                with socket.create_connection(("127.0.0.1", port), timeout=0.25):
+                    waiting.remove(port)
+            except OSError:
+                pass
+        if waiting and time.monotonic() >= deadline:
+            raise RuntimeError(f"Preview connectors did not become ready on ports {sorted(waiting)}")
+        time.sleep(0.1)
+
+
+def run_processes(
+    commands: Sequence[Sequence[str]],
+    *,
+    bootstrap_processes: int = 0,
+    bootstrap_ports: Sequence[int] = (),
+    after_bootstrap: Callable[[], None] | None = None,
+) -> int:
+    """Supervise preview processes, optionally starting an initial group to bootstrap the deployment."""
+    first = bootstrap_processes or len(commands)
+    children = [subprocess.Popen(command) for command in commands[:first]]
     stopping = False
 
     def stop(_signum=None, _frame=None) -> None:
@@ -110,6 +144,11 @@ def run_processes(commands: Sequence[Sequence[str]]) -> int:
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     try:
+        if bootstrap_processes:
+            wait_for_ports(children, bootstrap_ports)
+            if after_bootstrap is not None:
+                after_bootstrap()
+            children.extend(subprocess.Popen(command) for command in commands[first:])
         while True:
             for child in children:
                 code = child.poll()
