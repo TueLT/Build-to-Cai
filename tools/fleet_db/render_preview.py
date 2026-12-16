@@ -51,7 +51,7 @@ def configure_gsm_environment(environ: MutableMapping[str, str] | None = None) -
 def fleet_bootstrap_commands() -> list[list[str]]:
     """Build the synthetic Fleet slice and move its scenario clock to today."""
     return [
-        [sys.executable, str(REPO_ROOT / "tools/fleet_db/load_postgres.py"), "setup",
+        [sys.executable, str(REPO_ROOT / "tools/fleet_db/load_postgres.py"), "prepare",
          "--slice-from", "2026-09-21", "--slice-to", "2026-10-14", "--yes"],
         [sys.executable, str(REPO_ROOT / "tools/fleet_db/shift_dates.py"), "--yes"],
     ]

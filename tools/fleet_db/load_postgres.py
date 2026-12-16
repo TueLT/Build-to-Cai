@@ -685,6 +685,42 @@ def cmd_setup(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_prepare(args: argparse.Namespace) -> int:
+    """Reuse a complete managed-Postgres dataset and rotate ephemeral login credentials.
+
+    Render free stops the web process while its managed PostgreSQL database persists. Rebuilding the
+    whole Fleet slice on every wake makes OAuth callbacks sit on Render's waking page for minutes.
+    A completed load has ``sim.dataset_info`` with a digest; incomplete or generator-stale databases
+    still fall back to the normal destructive setup path.
+    """
+    name = db_name()
+    base = admin_url()
+    reusable = False
+    row = None
+    with connect(base, autocommit=True) as admin:
+        exists = database_exists(admin, name)
+    if exists:
+        try:
+            with connect(with_database(base, name)) as conn:
+                row = conn.execute(
+                    "SELECT kind, generator_sha256, digest FROM sim.dataset_info WHERE id"
+                ).fetchone()
+            reusable = bool(row and row[1] == generator_sha256() and row[2])
+        except psycopg.Error:
+            reusable = False
+    if not reusable:
+        print(f"[fleet-db] {name} chưa có dataset hoàn chỉnh cùng generator; dựng lại preview")
+        return cmd_setup(args)
+
+    with connect(base, autocommit=True) as admin:
+        drop_legacy_logins(admin)
+        logins = ensure_logins(admin, name)
+    path = credentials_path()
+    write_credentials(path, base, name, logins)
+    print(f"[fleet-db] tái dùng dataset {name} ({row[0]}); đã cấp lại {len(logins)} login vào {path}")
+    return 0
+
+
 def compare_expected(digest: dict[str, Any]) -> list[str]:
     """Chỗ khác giữa digest vừa tính và `expected_dataset.json` (rỗng = khớp)."""
     if not EXPECTED_FILE.is_file():
@@ -878,6 +914,11 @@ def main(argv: list[str] | None = None) -> int:
     setup.add_argument("--slice-to", type=_day, help="chỉ nạp các ngày tới ngày này (YYYY-MM-DD)")
     setup.add_argument("--drop-sqlite", action="store_true",
                        help="xóa SQLite bộ đủ sau khi nạp (verify dùng kết quả kiểm tra SQLite ghi lúc setup)")
+    prepare = commands.add_parser("prepare", help="tái dùng dataset hoàn chỉnh hoặc setup lại; dành cho preview managed DB")
+    prepare.add_argument("--yes", action="store_true", help="không hỏi xác nhận khi cần dựng lại database")
+    prepare.add_argument("--slice-from", type=_day, help="ngày đầu của slice khi cần dựng lại")
+    prepare.add_argument("--slice-to", type=_day, help="ngày cuối của slice khi cần dựng lại")
+    prepare.add_argument("--drop-sqlite", action="store_true", help="xóa SQLite bộ đủ sau khi nạp")
     verify = commands.add_parser("verify", help="kiểm tra SQLite của team AI, smoke test 002, digest, thử quyền, "
                                                 "trạng thái đồng hồ")
     verify.add_argument("--write-expected", action="store_true",
@@ -886,7 +927,7 @@ def main(argv: list[str] | None = None) -> int:
     reset.add_argument("--yes", action="store_true", help="không hỏi xác nhận")
     args = parser.parse_args(argv)
     try:
-        return {"setup": cmd_setup, "verify": cmd_verify, "reset": cmd_reset}[args.command](args)
+        return {"setup": cmd_setup, "prepare": cmd_prepare, "verify": cmd_verify, "reset": cmd_reset}[args.command](args)
     except FleetDbError as error:
         print(f"[fleet-db] LỖI: {error}", file=sys.stderr)
         return 1

@@ -119,7 +119,7 @@ def test_render_preview_bootstraps_fleet_and_gsm_showcase():
     assert env["CAI_FLEET_DB_CREDENTIALS_FILE"] == _RENDER_PREVIEW.FLEET_CREDENTIALS
 
     fleet = [" ".join(command) for command in _RENDER_PREVIEW.fleet_bootstrap_commands()]
-    assert any("load_postgres.py setup" in command and "--slice-from 2026-09-21" in command for command in fleet)
+    assert any("load_postgres.py prepare" in command and "--slice-from 2026-09-21" in command for command in fleet)
     assert any("shift_dates.py --yes" in command for command in fleet)
     gsm = [" ".join(command) for command in _RENDER_PREVIEW.gsm_seed_commands()]
     assert any("template.cli create-org" in command and "people-green-sm.yaml" in command for command in gsm)
