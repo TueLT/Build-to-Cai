@@ -32,6 +32,7 @@ def byok(root, monkeypatch):
     monkeypatch.setenv("CAI_LOCAL_ENVELOPE_KEY", base64.b64encode(os.urandom(32)).decode())
     monkeypatch.delenv("CAI_KMS_KEY_ID", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     checked: list[tuple[str, str]] = []
 
     def validator(provider, api_key):
@@ -59,7 +60,7 @@ def test_only_the_root_admin_manages_keys_and_the_key_is_never_returned(byok, en
 
     before = items(client.get(URL, headers=h(ADMIN, org)))
     assert (before["anthropic"]["status"], before["anthropic"]["platform_key"]) == ("not_configured", False)
-    assert (before["openai"]["status"], before["openai"]["platform_key"]) == ("not_configured", True)
+    assert (before["openai"]["status"], before["openai"]["platform_key"]) == ("not_configured", False)
 
     saved = client.put(f"{URL}/anthropic", headers=h(ADMIN, org), json={"api_key": f"  {GOOD}\n"})
     view = items(saved)["anthropic"]
@@ -173,14 +174,18 @@ def test_model_pickers_mark_models_the_org_cannot_call(byok, engine):
                    "local": {"provider": "openai_compatible", "endpoint": "local"}}
         endpoints = {"local": {"base_url": "http://local", "api_key_env": "CAI_FIXTURE_LOCAL_KEY"}}
         assert service.unavailable_models(conn, org, catalog, endpoints, env={}) == {
-            "claude": "provider_not_configured", "local": "provider_not_configured"}
+            "claude": "provider_not_configured", "luna": "provider_not_configured",
+            "local": "provider_not_configured"}
         assert service.unavailable_models(conn, org, catalog, endpoints,
-                                          env={"ANTHROPIC_API_KEY": "x", "CAI_FIXTURE_LOCAL_KEY": "y"}) == {}
+                                          env={"ANTHROPIC_API_KEY": "x", "OPENAI_API_KEY": "x",
+                                               "CAI_FIXTURE_LOCAL_KEY": "y"}) == {}
     items(client.put(f"{URL}/anthropic", headers=h(ADMIN, org), json={"api_key": GOOD}))
     with engine.connect() as conn:
-        assert service.unavailable_models(conn, org, catalog, endpoints, env={}) == {"local": "provider_not_configured"}
+        assert service.unavailable_models(conn, org, catalog, endpoints, env={}) == {
+            "luna": "provider_not_configured", "local": "provider_not_configured"}
     with engine.begin() as conn:
         conn.execute(org_provider_keys.update().where(org_provider_keys.c.org_id == org).values(status="invalid"))
     with engine.connect() as conn:
         assert service.unavailable_models(conn, org, catalog, endpoints, env={"ANTHROPIC_API_KEY": "x"}) == {
-            "claude": "provider_key_invalid", "local": "provider_not_configured"}
+            "claude": "provider_key_invalid", "luna": "provider_not_configured",
+            "local": "provider_not_configured"}

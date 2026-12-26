@@ -42,6 +42,10 @@ export default defineConfig(({ mode }) => {
       setupFiles: ['./src/test/setup.ts'],
       include: ['src/**/*.test.{ts,tsx}'],
       restoreMocks: true,
+      // Full suite còn chạy cùng PostgreSQL/Docker trên laptop của owner; 5 giây mặc định
+      // làm test UI đúng bị timeout hàng loạt khi máy có I/O nền. Timeout của từng
+      // waitFor/assertion vẫn giữ nguyên để lỗi hành vi không bị che khuất.
+      testTimeout: 15_000,
     },
   };
 });

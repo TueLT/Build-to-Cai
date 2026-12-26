@@ -12,7 +12,6 @@
   thư mục…) không phải lỗi HTTP: trả `ok: false` + mã, trạng thái giữ nguyên. Audit `corpus.refreshed`.
 """
 
-import os
 from collections.abc import Callable
 from typing import Any
 
@@ -34,26 +33,29 @@ EmbedderFactory = Callable[[], Any]
 
 
 def embedder_from_env(engine=None) -> EmbedderFactory | None:
-    """Embedder cho corpus `indexed` (lazy, cùng cấu hình pin với ingest); không có `OPENAI_API_KEY` → None. Có `engine`
-    thì lời gọi embedding ghi vào sổ usage (Spec 122; org do `ingest_documents` đặt)."""
-    if not os.environ.get("OPENAI_API_KEY", "").strip():
+    """Embedder cho corpus `indexed` theo endpoint pin trong catalog; thiếu khóa endpoint → None.
+
+    Có `engine` thì lời gọi embedding ghi vào sổ usage (Spec 122; org do `ingest_documents` đặt).
+    """
+    from knowledge.embedding import embedding_api_key, embedding_client, load_embedding_config
+    from task_services.agent_configuration import config_directory
+
+    config = load_embedding_config(config_directory())
+    if embedding_api_key(config) is None:
         return None
 
     def factory():
-        from openai import OpenAI
+        from knowledge.embedding import OpenAIEmbedder
 
-        from knowledge.embedding import OpenAIEmbedder, load_embedding_config
-        from task_services.agent_configuration import config_directory
-
-        client = OpenAI(api_key=os.environ["OPENAI_API_KEY"])
+        client = embedding_client(config)
         if engine is not None:
             from harness.runtime.metering import MeteredClient
             from harness.runtime.pricing import load_prices
             from persistence.usage_ledger import UsageLedger
 
             ledger = UsageLedger(engine, load_prices(str(config_directory())))
-            client = MeteredClient(client, ledger, provider="openai", purpose="embedding")
-        return OpenAIEmbedder(client, load_embedding_config(config_directory()))
+            client = MeteredClient(client, ledger, provider=config.provider, purpose="embedding")
+        return OpenAIEmbedder(client, config)
 
     return factory
 

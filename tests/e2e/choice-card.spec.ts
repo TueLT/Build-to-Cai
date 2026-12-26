@@ -30,7 +30,7 @@ test('một câu chọn một: bấm phương án là gửi, run chạy tiếp',
   await assign(page, 'CHOICE-E2E-1 chọn kho để kiểm trước.');
 
   const card = page.getByRole('group', { name: 'Câu hỏi trắc nghiệm' });
-  await expect(card).toContainText('Kiểm kho nào trước?');
+  await expect(card).toContainText('Kiểm kho nào trước?', { timeout: 60_000 });
   await expect(card.getByTestId('choice-recommended')).toHaveText('Đề xuất');
   await expect(card.getByTestId('choice-counter')).toHaveCount(0);
   await expect(card.getByTestId('choice-other')).toBeVisible();

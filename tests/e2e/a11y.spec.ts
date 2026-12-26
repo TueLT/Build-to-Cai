@@ -61,7 +61,15 @@ test('hộp thoại góp ý và tab Góp ý của quản trị', { tag: ['@goal:
   await signOut(page);
   await signIn(page, 'user-sample-admin');
   await page.goto('/admin');
-  await page.getByRole('tab', { name: 'Góp ý' }).click();
+  const feedbackTab = page.getByRole('tab', { name: 'Góp ý' });
+  const retry = page.getByRole('button', { name: 'Thử lại' });
+  await expect(feedbackTab.or(retry)).toBeVisible({ timeout: 30_000 });
+  if (await retry.isVisible()) {
+    // Vite dev server trên Windows đôi lúc lỗi tải chunk động; ErrorBoundary của sản phẩm phải phục hồi được bằng "Thử lại".
+    await retry.click();
+  }
+  await expect(feedbackTab).toBeVisible({ timeout: 30_000 });
+  await feedbackTab.click();
   expect({ tab: 'feedback', violations: await seriousViolations(page) }).toEqual({ tab: 'feedback', violations: [] });
 });
 

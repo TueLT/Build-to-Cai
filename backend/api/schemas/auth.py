@@ -50,7 +50,7 @@ class AuthMembershipsView(ContractModel):
 
 
 class DevPersonaView(ContractModel):
-    """Một người mẫu: principal, tên hiển thị, tên các role theo Template hiện hành của org."""
+    """Một người mẫu: principal, tên hiển thị, role ở org gốc và ``Tên space · Tên role`` cho role trong space."""
 
     principal_id: OpaqueId
     display_name: str

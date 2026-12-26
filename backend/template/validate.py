@@ -10,6 +10,7 @@ from collections.abc import Callable, Iterable
 from pydantic import ValidationError
 
 from agents.tool_catalog import RETIRED_TOOL_IDS
+from knowledge import legacy
 from domain.canonical import content_digest
 from domain.payload_schema import schema_issues
 from governance.auth.actions import ACTION_REGISTRY, ResourceType
@@ -658,16 +659,16 @@ def template_warnings(template: Template) -> list[Issue]:
     """
     issues: list[Issue] = []
     retired = "kho tri thức đã ngừng (Spec 176): runtime bỏ qua; dùng bản đồ tài liệu (skill trỏ thư mục Drive)"
-    if template.corpora:
+    if template.corpora and not legacy.WIRED:
         issues.append(Issue(CORPORA_FILE, "corpora", retired))
     for i, binding in enumerate(template.tools):
-        if binding.tool_id in RETIRED_TOOL_IDS:
+        if binding.tool_id in RETIRED_TOOL_IDS and not legacy.WIRED:
             issues.append(Issue(TOOLS_FILE, field_path(("tools", i, "tool_id")), f"tool '{binding.tool_id}': {retired}"))
     for agent in template.agents:
-        if agent.corpora:
+        if agent.corpora and not legacy.WIRED:
             issues.append(Issue(agent_file(agent.member_id), "corpora", retired))
         for j, tool in enumerate(agent.tools):
-            if tool in RETIRED_TOOL_IDS:
+            if tool in RETIRED_TOOL_IDS and not legacy.WIRED:
                 issues.append(Issue(agent_file(agent.member_id), f"tools[{j}]", f"tool '{tool}': {retired}"))
     for i, effect in enumerate(template.effects):
         if effect.kind == "tool":

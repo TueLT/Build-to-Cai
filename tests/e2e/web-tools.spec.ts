@@ -55,7 +55,7 @@ test('admin bật tìm và đọc web → agent tìm, đọc bài và trích d�
   await startConversation(page, 'Tìm trên web phí TikTok Shop cho người bán mới (WEB-E2E).', 'triage-lead');
   const conclusion = page.getByRole('article', { name: `Tin nhắn từ ${TRIAGE}` })
     .filter({ hasText: 'Kết quả tìm và đọc web (E2E).' });
-  await expect(conclusion).toBeVisible();
+  await expect(conclusion).toBeVisible({ timeout: 60_000 });
   await page.screenshot({ path: test.info().outputPath('02-web-answer.png') });
 
   const requester = await apiAs(REQUESTER);

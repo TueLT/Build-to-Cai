@@ -1,6 +1,6 @@
 """Đường dẫn Template và people file chỉ dùng cho test.
 
-`templates/` của repo chỉ chứa Template thật (`starter`). Các Template mẫu `_sample`, `_sample_b`,
+`templates/` của repo chứa Template thật (`starter`) và showcase domain. Các Template fixture `_sample`, `_sample_b`,
 `_sample_debate`, `_sample_files`, `_sample_sandbox` là fixture của test platform (cô lập hai org, tool MCP fixture,
 tranh luận, file đính kèm, sandbox…) và nằm ở `backend/tests/fixtures/templates/`; người tổng hợp của chúng ở
 `backend/tests/fixtures/people/people.yaml`. Không chứa người thật.

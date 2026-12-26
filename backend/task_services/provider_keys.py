@@ -39,8 +39,9 @@ CHECKS_PER_HOUR = 10
 MIN_KEY_LENGTH = 20
 MAX_KEY_LENGTH = 512
 PROVIDER_LABELS = {"openai": "OpenAI", "anthropic": "Anthropic"}
-# Khóa deployment của từng provider (env của API và worker); OpenAI luôn có vì worker bắt buộc khóa này.
 DEPLOYMENT_KEY_ENV = {"openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}
+# Provider trực tiếp chỉ khả dụng khi key tương ứng thực sự có trong environment; deployment có thể chỉ dùng
+# endpoint OpenAI-compatible như OpenRouter.
 CHECK_EVENTS = ("org.provider_key.saved", "org.provider_key.rejected")
 
 
@@ -80,7 +81,7 @@ def _digest(values: Mapping[str, Any]) -> str:
 
 def deployment_key_available(provider: str, env: Mapping[str, str] | None = None) -> bool:
     env = os.environ if env is None else env
-    return provider == "openai" or bool(str(env.get(DEPLOYMENT_KEY_ENV.get(provider, ""), "")).strip())
+    return bool(str(env.get(DEPLOYMENT_KEY_ENV.get(provider, ""), "")).strip())
 
 
 def unavailable_models(conn: Connection, org_id: str, models: Mapping[str, Mapping[str, Any]],

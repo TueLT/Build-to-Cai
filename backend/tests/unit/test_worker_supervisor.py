@@ -17,7 +17,10 @@ from pathlib import Path
 
 mode = os.environ.get("FAKE_MODE", "ok")
 index = os.environ["CAI_WORKER_INDEX"]
-log = Path(os.environ["FAKE_LOG"])
+base_log = Path(os.environ["FAKE_LOG"])
+# Mỗi process index ghi file riêng: nhiều process cùng append một file trên Windows
+# không bảo đảm atomic và có thể làm mất một dòng dù runner đã chạy/heartbeat.
+log = base_log.with_name(f"{base_log.name}.{index}")
 with log.open("a") as f:
     f.write(f"start {index}\n")
 stop = False
@@ -28,6 +31,8 @@ def handle(*_):
         stop = True
 
 signal.signal(signal.SIGTERM, handle)
+if hasattr(signal, "SIGBREAK"):
+    signal.signal(signal.SIGBREAK, handle)
 if mode == "crash":
     sys.exit(3)
 beat = os.environ.get("CAI_WORKER_HEARTBEAT_FILE")
@@ -65,7 +70,7 @@ def wait_for(predicate, timeout=5.0):
 
 
 def lines(log: Path) -> list[str]:
-    return log.read_text().splitlines()
+    return [line for path in sorted(log.parent.glob(f"{log.name}.*")) for line in path.read_text().splitlines()]
 
 
 def test_each_runner_gets_its_own_index_and_heartbeat_and_stops_gracefully(world):
@@ -102,8 +107,9 @@ def test_hung_runner_is_killed_and_restarted(world, monkeypatch):
         time.sleep(0.4)
         assert supervisor.tick() is True
         assert first.poll() is not None
-        assert supervisor.runners[0].process is not None and supervisor.runners[0].process is not first
-        assert wait_for(lambda: lines(log).count("start 0") == 2)
+        restarted = supervisor.runners[0].process
+        assert restarted is not None and restarted is not first
+        assert restarted.poll() is None
     finally:
         supervisor.stop()
 

@@ -1,0 +1,67 @@
+{
+  "note": "Số dòng + checksum của bộ dữ liệu đủ do fleet:db:setup sinh; verify so với file này.",
+  "generator_sha256": "fc217cd9a9e93e3e3a31249ed03b928dd54c8edabb5e8c5557252618eb95a98c",
+  "digest": "b958420fad74be5409628db5601c2138bac150ffcf228ad53fc1ed441dc1475f",
+  "tables": {
+    "derived.kpi_snapshot": {
+      "rows": 175665,
+      "checksum": "101296537694062193534645"
+    },
+    "derived.maintenance_due": {
+      "rows": 42,
+      "checksum": "21595701733001206186"
+    },
+    "derived.summary_cung_cau_ngay": {
+      "rows": 17568,
+      "checksum": "10162971335889397454600"
+    },
+    "derived.summary_tram_theo_gio": {
+      "rows": 93696,
+      "checksum": "53968308704769935230719"
+    },
+    "planning.charging_capacity": {
+      "rows": 17664,
+      "checksum": "10168478196255571811585"
+    },
+    "raw.bien_ban_giao_nhan": {
+      "rows": 14,
+      "checksum": "9344596067631941844"
+    },
+    "raw.cong_sac_status_log": {
+      "rows": 18,
+      "checksum": "6744181007222706039"
+    },
+    "raw.ke_hoach_phan_bo": {
+      "rows": 36,
+      "checksum": "20092348097639836255"
+    },
+    "raw.lenh_sua_chua": {
+      "rows": 28135,
+      "checksum": "16248119867684895685526"
+    },
+    "raw.nhu_cau_theo_gio": {
+      "rows": 140544,
+      "checksum": "80829488246029605802301"
+    },
+    "raw.phien_sac": {
+      "rows": 97244,
+      "checksum": "56178544893954066676430"
+    },
+    "raw.tai_xe_san_sang": {
+      "rows": 17568,
+      "checksum": "10094647031937683957763"
+    },
+    "raw.ton_kho_phu_tung": {
+      "rows": 2104,
+      "checksum": "1205700004058983385525"
+    },
+    "raw.vehicle_live_snapshot": {
+      "rows": 4684800,
+      "checksum": "2700883291792210560298970"
+    },
+    "raw.vehicle_status_log": {
+      "rows": 1264308,
+      "checksum": "728916438924389305196808"
+    }
+  }
+}

@@ -1,0 +1,39 @@
+# Việc có tác động tới người (spec v3 §3.2: effect → role thay cho send_alert/resolve_recipients). Mọi effect cần duyệt
+# trước (platform). Cảnh báo không cần duyệt là spec sau.
+# Tool ghi (Sheet, Calendar) không khai ở đây: agent liệt kê tool trong `tools` là đề xuất được (effect ngầm, Spec 091 §2);
+# đối số, thư mục ghi, diff và `attendee_field` khai ở tools.yaml / agent.
+# Đường duyệt (Spec 091 §3): effect gửi người khác requester (giao việc cho trưởng xưởng) luôn chờ requester duyệt; gửi
+# chính requester (cảnh báo A05 tới quản lý giám sát routine) thì bộ duyệt tự động xét được ở chế độ Tự động.
+effects:
+  - effect_type: fleet_send_alert
+    recipient_role: quan-ly-doi-xe
+    description: A05 gửi cảnh báo KPI đầu ca (quy tắc cảnh báo đánh giá trong sandbox trên kpi_snapshot) tới quản lý phụ trách đội xe
+    payload_schema:
+      type: object
+      required: [title, summary, kpi_snapshot_ts, muc_do]
+      additionalProperties: false
+      properties:
+        title: {type: string, minLength: 1, maxLength: 200}
+        summary: {type: string, minLength: 1, maxLength: 4000}
+        kpi_snapshot_ts: {type: string, minLength: 1, maxLength: 40}
+        muc_do: {type: string, enum: [thong_tin, canh_bao, khan]}
+        rule_ids: {type: string, maxLength: 200}
+        pham_vi: {type: string, maxLength: 400}
+
+  - effect_type: task_assign
+    recipient_role: truong-xuong
+    # Spec 085: trưởng xưởng báo xong (hoặc không làm được) → A01 có lượt mới trong hội thoại gốc để kiểm lại và báo.
+    wake_agent_on_result: true
+    description: >-
+      A01 giao cho trưởng xưởng các việc về xe sửa chữa/chờ phụ tùng/chờ bàn giao/lịch xưởng khi requester yêu cầu giao
+      việc; duyệt = tạo đúng các việc này cho trưởng xưởng
+    payload_schema:
+      type: object
+      required: [title, summary, viec_can_lam]
+      additionalProperties: false
+      properties:
+        title: {type: string, minLength: 1, maxLength: 200}
+        summary: {type: string, minLength: 1, maxLength: 1000}
+        viec_can_lam: {type: string, minLength: 1, maxLength: 2000}
+        han: {type: string, maxLength: 100}
+        xe: {type: string, maxLength: 1000}

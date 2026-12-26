@@ -10627,7 +10627,7 @@
       },
       "DevPersonaView": {
         "additionalProperties": false,
-        "description": "Một người mẫu: principal, tên hiển thị, tên các role theo Template hiện hành của org.",
+        "description": "Một người mẫu: principal, tên hiển thị, role ở org gốc và ``Tên space · Tên role`` cho role trong space.",
         "properties": {
           "display_name": {
             "title": "Display Name",
@@ -34605,7 +34605,7 @@
     },
     "/api/v1/auth/dev-personas": {
       "get": {
-        "description": "Công khai, chỉ khi dev identity bật (local/test/demo): người mẫu của mỗi org gốc kèm tên Template và role, cho bộ\nchọn người mẫu ở màn đăng nhập. Tắt → 404 `dev_identity_disabled` (không lộ ai tồn tại).",
+        "description": "Công khai, chỉ khi dev identity bật (local/test/demo): người mẫu của mỗi org gốc kèm tên Template và role ở org\ngốc/space, cho bộ chọn người mẫu ở màn đăng nhập. Tắt → 404 `dev_identity_disabled` (không lộ ai tồn tại).",
         "operationId": "get_dev_personas",
         "responses": {
           "200": {

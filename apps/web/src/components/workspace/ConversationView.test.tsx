@@ -1139,6 +1139,41 @@ describe('ConversationView — cuộn và khung soạn', () => {
     expect(onSendMessage).not.toHaveBeenCalled();
   });
 
+  it('phòng trống: gợi ý của lead agent điền cả @lead để gửi thành yêu cầu', () => {
+    const onSendMessage = vi.fn();
+    const starter = 'Kiểm tra đội xe chưa sẵn sàng';
+    const agents = [{ ...AGENTS[0], starters: [starter] }, AGENTS[1]];
+    const roomConversation = { conversation_id: 'conv-1', target_agent_id: AGENT,
+      created_at: '2026-09-25T00:00:00Z', title: null, version: 1, kind: 'room', room_id: 'phong-mau' } as Props['conversation'];
+    const room = { room_id: 'phong-mau', name: 'Phòng mẫu', lead_agent_id: AGENT, agent_ids: ['stock-analyst'],
+      conversation_id: 'conv-1', members: [] } as unknown as Props['room'];
+    render(<WithDirectory value={directoryValue({ agents })}><ConversationView {...props({ conversation: roomConversation,
+      room, agentOptions: agents, onSendMessage })} /></WithDirectory>);
+
+    const group = screen.getByRole('group', { name: 'Gợi ý để bắt đầu' });
+    fireEvent.click(within(group).getByRole('button', { name: starter }));
+    const input = screen.getByRole('combobox', { name: 'Nhắn #Phòng mẫu — gõ @ để giao việc cho agent' }) as HTMLTextAreaElement;
+    expect(input.value).toBe(`@Điều phối mẫu ${starter}`);
+    expect(onSendMessage).not.toHaveBeenCalled();
+
+    fireEvent.submit(input.closest('form')!);
+    expect(onSendMessage).toHaveBeenCalledWith(`@Điều phối mẫu ${starter}`, [`agent:${AGENT}`]);
+  });
+
+  it('phòng đã có tin: vẫn giữ gợi ý của lead agent để dùng lại', () => {
+    const starter = 'Kiểm tra đội xe chưa sẵn sàng';
+    const agents = [{ ...AGENTS[0], starters: [starter] }, AGENTS[1]];
+    const roomConversation = { conversation_id: 'conv-1', target_agent_id: AGENT,
+      created_at: '2026-09-25T00:00:00Z', title: null, version: 1, kind: 'room', room_id: 'phong-mau' } as Props['conversation'];
+    const room = { room_id: 'phong-mau', name: 'Phòng mẫu', lead_agent_id: AGENT, agent_ids: ['stock-analyst'],
+      conversation_id: 'conv-1', members: [] } as unknown as Props['room'];
+    render(<WithDirectory value={directoryValue({ agents })}><ConversationView {...props({ conversation: roomConversation,
+      room, agentOptions: agents, history: [USER_MESSAGE] })} /></WithDirectory>);
+
+    expect(within(screen.getByRole('group', { name: 'Gợi ý để bắt đầu' }))
+      .getByRole('button', { name: starter })).toBeInTheDocument();
+  });
+
   it('đang mở hội thoại có sẵn (deep link): khung chờ dạng hàng tin, không hiện màn trống', () => {
     const { update } = view({ opening: true });
     expect(screen.getByTestId('conversation-loading')).toHaveTextContent('Đang tải cuộc trò chuyện…');

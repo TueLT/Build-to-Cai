@@ -1,0 +1,10 @@
+parent: org-green-sm
+actor: user-fleet-admin
+spaces:
+  - name: Ban Quản lý đội xe
+    template_id: green_sm_fleet
+    slots: slots-green-sm.yaml
+    members:
+      - {member_id: user-fleet-director, role_ids: [giam-doc-van-hanh]}
+      - {member_id: user-fleet-manager, role_ids: [quan-ly-doi-xe]}
+      - {member_id: user-fleet-workshop, role_ids: [truong-xuong]}

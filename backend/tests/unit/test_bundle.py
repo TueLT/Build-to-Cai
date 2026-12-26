@@ -21,10 +21,20 @@ NOW = datetime(2026, 10, 21, 8, 0, tzinfo=UTC)
 
 def raw_zip(entries: list[tuple[str | zipfile.ZipInfo, bytes]], compression=zipfile.ZIP_DEFLATED) -> bytes:
     buffer = io.BytesIO()
+    raw_backslashes: list[tuple[bytes, bytes]] = []
     with zipfile.ZipFile(buffer, "w", compression=compression) as archive:
         for name, content in entries:
+            if isinstance(name, str) and "\\" in name:
+                # `ZipInfo` tự đổi `\\` thành `/` trên Windows. Ghi tên an toàn rồi
+                # phục hồi byte gốc để test đúng một file zip thực sự độc hại.
+                safe = name.replace("\\", "/")
+                raw_backslashes.append((safe.encode(), name.encode()))
+                name = safe
             archive.writestr(name, content)
-    return buffer.getvalue()
+    data = buffer.getvalue()
+    for safe, raw in raw_backslashes:
+        data = data.replace(safe, raw)
+    return data
 
 
 def code_of(call) -> str:

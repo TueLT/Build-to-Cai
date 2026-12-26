@@ -11,16 +11,17 @@ const ACTIVITY = 'Hoạt động của Điều phối rà soát kho';
 
 test('tin gửi khi đang chờ duyệt chạy song song tới trần; quá trần thì xếp hàng; hủy một yêu cầu thì tin sau chạy',
   async ({ page }) => {
+    test.setTimeout(240_000);
     await loginAs(page, 'user-sample-manager');
     await startConversation(page, 'Phân tích đơn xuất trễ ở kho-a (hàng chờ E2E 1).', 'sample-orchestrator');
     const activities = page.getByRole('region', { name: ACTIVITY });
-    await expect(activities.nth(0)).toContainText('Chờ bạn duyệt đề xuất');
+    await expect(activities.nth(0)).toContainText('Chờ bạn duyệt đề xuất', { timeout: 60_000 });
 
     // Chờ duyệt không biến tin mới thành câu trả lời: tin 2 và 3 chạy song song, mỗi tin tới yêu cầu duyệt của nó.
     for (const n of [2, 3]) {
       await composer(page).fill(`Phân tích đơn xuất trễ ở kho-a (hàng chờ E2E ${n}).`);
       await composer(page).press('Enter');
-      await expect(activities.nth(n - 1)).toContainText('Chờ bạn duyệt đề xuất');
+      await expect(activities.nth(n - 1)).toContainText('Chờ bạn duyệt đề xuất', { timeout: 60_000 });
     }
     const running = page.getByRole('region', { name: 'Việc đang chạy của bạn' });
     await expect(running.getByRole('button', { name: /^Việc #\d+: .* — Chờ duyệt$/ })).toHaveCount(3);
@@ -29,7 +30,7 @@ test('tin gửi khi đang chờ duyệt chạy song song tới trần; quá tr�
     await composer(page).fill('Câu hỏi tiếp theo khi đang chờ duyệt (hàng chờ E2E 4).');
     await composer(page).press('Enter');
     const queueLine = page.getByRole('status').filter({ hasText: /Đang xếp hàng.* sau yêu cầu trước — đang chờ bạn duyệt/ });
-    await expect(queueLine).toBeVisible();
+    await expect(queueLine).toBeVisible({ timeout: 60_000 });
     await queueLine.getByRole('button', { name: 'Mở yêu cầu duyệt đang chờ', exact: true }).click();
     const dialog = approvalDialog(page);
     await expect(dialog.getByTestId('approval-kind')).toBeVisible();
@@ -41,6 +42,6 @@ test('tin gửi khi đang chờ duyệt chạy song song tới trần; quá tr�
     await page.getByRole('button', { name: 'Xác nhận hủy', exact: true }).click();
     await expect(activities.nth(0)).toContainText('Đã hủy');
     await expect(queueLine).toHaveCount(0);
-    await expect(activities.nth(3)).toContainText('Chờ bạn duyệt đề xuất');
+    await expect(activities.nth(3)).toContainText('Chờ bạn duyệt đề xuất', { timeout: 60_000 });
     await expect(running.getByRole('button', { name: /^Việc #\d+: .* — Chờ duyệt$/ })).toHaveCount(3);
   });

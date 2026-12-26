@@ -119,7 +119,7 @@ describe('ConsentCards — thẻ "Cho phép" (Spec 164 §3)', () => {
     expect(screen.getByText('Mọi agent, tới khi bạn thu hồi ở Cài đặt › Kết nối.')).toBeTruthy();
   });
 
-  it('đã trả lời từ trước thì không vẽ; Bỏ qua thu thẻ lại, không gọi API ghi', async () => {
+  it('đã trả lời từ trước thì không vẽ; Bỏ qua không ghi consent và gửi agent tiếp tục không dùng tài khoản', async () => {
     const fetchStub = stubFetch((url) => {
       if (url.includes('/connectors/my/consents')) {
         return jsonResponse({ items: [], once: [consent({ scope: 'once', conversation_id: CONVERSATION, created_at: T1 })] });
@@ -130,14 +130,19 @@ describe('ConsentCards — thẻ "Cho phép" (Spec 164 §3)', () => {
       return undefined;
     });
     const later = { ...NEED, agent_id: 'writer', agent_name: 'Người viết' };
+    const onContinue = vi.fn();
     render(<ConnectCards items={[step('1', NEED), step('2', later)]} devUser={ME} requester={ME}
-      conversationId={CONVERSATION} />);
+      conversationId={CONVERSATION} onContinue={onContinue} />);
     await screen.findByRole('region', { name: 'Cho phép Người viết dùng tài khoản Sổ ghi chú của bạn?' }, SLOW);
     expect(screen.getAllByTestId('consent-card')).toHaveLength(1); // thẻ của Trợ lý tra cứu đã trả lời
     fireEvent.click(screen.getByRole('button', { name: 'Bỏ qua' }));
     await screen.findByRole('region', { name: 'Đã bỏ qua: Người viết không dùng tài khoản Sổ ghi chú của bạn' }, SLOW);
     expect(screen.queryByRole('button')).toBeNull();
     expect(fetchStub.calls.filter((call) => call.method === 'POST')).toHaveLength(0);
+    expect(onContinue).toHaveBeenCalledTimes(1);
+    expect(onContinue).toHaveBeenCalledWith(
+      'Mình không cho phép Người viết dùng tài khoản Sổ ghi chú trong việc này. Hãy tiếp tục việc vừa rồi mà không dùng tài khoản đó, không yêu cầu lại quyền này trong lượt này và nêu rõ phần nào không thể xác minh.',
+    );
   });
 });
 

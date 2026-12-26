@@ -117,7 +117,9 @@ Gateway chỉ kiểm đồng ý cho binding `directory:<id>` (có `connector_id`
   phép mọi agent. Nút **Cho phép** và **Bỏ qua**.
 - Chưa có tài khoản dùng được → nút là **Kết nối và cho phép**: ghi đồng ý rồi mở cửa sổ đăng nhập như thẻ Kết nối.
 - Xong → "Đã cho phép" kèm **Làm tiếp** (như Spec 137 §7: gửi agent một câu nhờ làm tiếp, không tự chạy lại).
-- Bỏ qua → thẻ thu lại "Đã bỏ qua"; không lưu gì (agent đã tiếp tục không dùng tài khoản đó).
+- Bỏ qua → thẻ thu lại "Đã bỏ qua", không lưu consent và gửi một lượt mới cho agent đang trả lời: tiếp tục việc vừa rồi
+  mà không dùng tài khoản đó, không gọi lại connector trong lượt này và nêu rõ phần không thể xác minh. Nếu thẻ nằm ở
+  dòng hoạt động không có agent để gửi tiếp thì chỉ thu thẻ như cũ.
 
 ### §4 Cài đặt › Kết nối
 
@@ -189,7 +191,8 @@ Quyết định dưới sự chấp thuận chung của owner ngày 21/10/2026.
 2. Chỉ lần này → lượt kế tiếp do người đó gửi chạy được (kể cả agent con là chính agent đã được phép), lượt sau nữa thì hỏi
    lại; routine không dùng được.
 3. Luôn cho phép agent này / mọi agent → các lượt sau không hỏi; agent khác (khi chỉ cho agent này) vẫn hỏi.
-4. Chưa kết nối → "Kết nối và cho phép" ghi đồng ý rồi kết nối; "Làm tiếp" chạy tool bằng tài khoản vừa kết nối.
+4. Chưa kết nối → "Kết nối và cho phép" ghi đồng ý rồi kết nối; "Làm tiếp" chạy tool bằng tài khoản vừa kết nối. "Bỏ qua"
+   không ghi consent và tạo lượt tiếp tục không dùng tài khoản đó khi thẻ gắn với câu trả lời của agent.
 5. Cài đặt › Kết nối liệt kê đồng ý "luôn", thu hồi một và tất cả; sau khi thu hồi agent hỏi lại.
 6. Người khác duyệt việc ghi bằng tài khoản riêng của người hỏi → 403 lý do `actor_not_approver` (luật có sẵn, test mới).
 7. Người khác không đọc, tạo hay xóa được đồng ý của một người (404/403); admin không tạo hộ.
@@ -204,7 +207,8 @@ Quyết định dưới sự chấp thuận chung của owner ngày 21/10/2026.
   hỏi lại, quy tắc nhận `once` (lượt của routine, người khác, lượt trước khi cho phép, hội thoại/agent khác, hết hạn).
   `test_meeting_flow.py`: người khác duyệt việc ghi bằng lịch riêng → 403. Test của luồng trước spec này seed đồng ý
   `always` qua `tests/db_support.py: personal_accounts_allowed`.
-- Web: `ConsentCard.test.tsx` (thẻ, Kết nối và cho phép, đã trả lời thì không vẽ, Bỏ qua, phần Cài đặt › Kết nối).
+- Web: `ConsentCard.test.tsx` (thẻ, Kết nối và cho phép, đã trả lời thì không vẽ, Bỏ qua tiếp tục không dùng tài khoản,
+  phần Cài đặt › Kết nối).
 - E2E: `tests/e2e/consent-card.spec.ts` (`@goal:H2 @ns:AG-13`); `tests/e2e/connect-card.spec.ts` cho phép trước qua API
   (thẻ Kết nối giữ nguyên) và thu hồi ở cuối.
 

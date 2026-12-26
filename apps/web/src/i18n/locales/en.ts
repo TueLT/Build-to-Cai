@@ -2622,6 +2622,7 @@ export const en: Translations = {
       doneAgent: 'Until you revoke it in Settings › Connections.',
       doneAll: 'Every agent, until you revoke it in Settings › Connections.',
       continuePrompt: 'I allowed {{agent}} to use {{name}}, please continue where you left off.',
+      skipPrompt: 'I do not allow {{agent}} to use my {{name}} account for this work. Continue where you left off without that account, do not ask for this permission again in this turn, and state anything you cannot verify.',
       agentFallback: 'the agent',
       settingsTitle: 'Agents that may use your accounts',
       settingsHelp: 'Agents use your own accounts only when you allow it, and only for work you ask for. Revoke and the agent asks again next time.',

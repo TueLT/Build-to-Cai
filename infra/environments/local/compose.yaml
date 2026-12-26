@@ -5,6 +5,7 @@ name: cai-local
 services:
   postgres:
     image: pgvector/pgvector:0.8.7-pg17-bookworm
+    command: ["postgres", "-c", "max_locks_per_transaction=256"]
     environment:
       POSTGRES_USER: cai
       POSTGRES_PASSWORD: cai-local-only

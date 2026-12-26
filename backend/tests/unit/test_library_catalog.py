@@ -26,13 +26,14 @@ def copy_entry(tmp_path: Path, name: str = "content_team") -> Path:
     return target
 
 
-def test_deployment_catalog_is_clean_and_only_has_starter(monkeypatch):
-    """Spec 178: thư viện của deployment chỉ còn Template khởi đầu."""
+def test_deployment_catalog_has_starter_and_gsm_showcase(monkeypatch):
+    """Spec 179: starter vẫn là mặc định; GSM trở lại dưới dạng sample showcase."""
     monkeypatch.delenv(catalog.CATALOG_DIRS_ENV, raising=False)
     assert catalog.catalog_issues() == {}
     entries = {entry.entry_id: entry for entry in catalog.load_catalog()}
-    assert set(entries) == {"starter"}
+    assert set(entries) == {"starter", "green_sm_fleet"}
     assert entries["starter"].meta.signup and not entries["starter"].meta.sample
+    assert entries["green_sm_fleet"].meta.sample and not entries["green_sm_fleet"].meta.signup
 
 
 def test_catalog_dirs_env_only_counts_in_test(monkeypatch):

@@ -14,7 +14,12 @@ UNREADABLE = "Không đọc được chữ trong tài liệu này (quá nặng h
 
 
 def _limit_self(cpu_seconds: int) -> None:
-    import resource
+    # `resource` chỉ có trên POSIX. Trên Windows process cha vẫn áp trần thời gian;
+    # không được để worker chết trước khi trả JSON chỉ vì thiếu module này.
+    try:
+        import resource
+    except ModuleNotFoundError:
+        return
 
     for limit, value in ((resource.RLIMIT_AS, MEMORY_BYTES), (resource.RLIMIT_CPU, cpu_seconds)):
         try:

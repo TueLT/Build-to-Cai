@@ -17,6 +17,23 @@ connectors:
     # Template fixture test `_sample_b` (backend/tests/fixtures) bind tool ghi `update_ticket_status` (effect cần con người duyệt) của fixture này.
     allow_write: true
 
+  - connector_id: fleet-db
+    name: Dữ liệu đội xe mẫu
+    description: >-
+      Connector chỉ đọc cho Template showcase Green SM Fleet Intelligence
+      (tools/mcp_fleet_db, `npm run mcp:fleet-db`). Dữ liệu hoàn toàn tổng hợp,
+      được tạo trong PostgreSQL local bằng `npm run fleet:db:setup`.
+    url: http://127.0.0.1:8768/mcp
+    auth_ref: env:CAI_LOCAL_DATA_MCP_SHARED_TOKEN
+    risk_tier: R
+    timeout_seconds: 60
+    max_output_chars: 20000
+    reuse_tools: [fleet_describe_vehicles, fleet_export_vehicles, fleet_describe_charging, fleet_export_charging,
+                  fleet_describe_demand, fleet_export_demand, fleet_describe_kpi, fleet_export_kpi,
+                  fleet_get_readiness, fleet_list_unready_vehicles, fleet_get_station_metrics,
+                  fleet_get_demand_fulfillment, fleet_get_dashboard]
+    reuse_cover_args: {columns: columns, filters: filters, limit: limit}
+
   - connector_id: google-workspace
     name: Google Workspace
     description: >-

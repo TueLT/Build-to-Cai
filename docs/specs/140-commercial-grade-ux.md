@@ -75,15 +75,16 @@ hộp việc cần duyệt, trợ giúp và góp ý, và các check tự động
 
 - **Giới thiệu của agent.** Hội thoại trống với một agent giữ khung hiện có (mascot vẫy tay, câu chào có tên agent) và
   thêm một dòng "Việc tôi làm: {mô tả}" (mô tả của agent trong Template; thiếu thì không có dòng này), cùng tối đa 4 gợi ý
-  dạng nút dưới ô nhập. Bấm gợi ý điền vào ô nhập (không gửi ngay) để người dùng sửa trước khi gửi. Phòng nhiều agent
-  không có giới thiệu và gợi ý.
+  dạng nút dưới ô nhập. Phòng không có phần giới thiệu nhưng luôn giữ gợi ý của lead agent để dùng lại; khi bấm, ô nhập có thêm
+  `@lead` để gửi thành yêu cầu thay vì tin giữa người. Bấm gợi ý chỉ điền vào ô nhập (không gửi ngay) để người dùng sửa
+  trước khi gửi.
 - **Nguồn gợi ý** theo thứ tự: `starters` (danh sách chuỗi, tối đa 6, mỗi chuỗi 1–200 ký tự sau khi bỏ khoảng trắng hai
   đầu, không trùng) khai trong agent của Template; không có thì skill đang bind của agent (nhãn là tên skill, mô tả là
   tooltip, bấm thì điền `/{skill_id} ` để người dùng gõ tiếp yêu cầu); không có gì thì không hiện gợi ý. Không có thẻ gợi
   ý chung viết cứng trong core (thẻ chung cũ đã bỏ 14/10). API: `starters` và `skills` (id, tên, mô tả của skill đang
   bind) nằm trong `GET /agents` (`AgentSummary`), vì người dùng thường không có quyền `agent.read` để đọc
   `/agents/{id}/configuration`; template loader validate `starters`. Template `starter` khai 4 gợi ý cho Admin assistant;
-  GSM chưa khai (chữ skill/tool của GSM còn tạm, rule 17).
+  Template `green_sm_fleet` khai 4 gợi ý cho A01 để mở luồng kiểm tra đội xe, xuất Excel và báo lỗi bằng ticket.
 - **"Bắt đầu với cAI" trên Trang chính** (thẻ hệ thống đầu Trang chính, dưới lời chào, không phải widget kéo thả):
   - Trái, "Gặp đội của bạn" (ON-2, ON-3): các agent người dùng chạy được (tối đa 4, còn lại gom một dòng), mascot, tên,
     mô tả, nút "Bắt đầu" mở hội thoại mới với agent đó. Agent có `starters` đứng trước, rồi agent có skill, để bước

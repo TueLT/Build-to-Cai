@@ -130,8 +130,10 @@ _add(
 )
 _add(
     "Model",
-    OPENAI_API_KEY=_deployment("khóa API OpenAI của platform (model mặc định, embedding, sandbox hosted)",
-                               required=True, secret=True),
+    OPENROUTER_API_KEY=_deployment("khóa API OpenRouter của endpoint model/embedding mặc định", required=True,
+                                   secret=True),
+    OPENAI_API_KEY=_deployment("khóa API OpenAI trực tiếp; cần khi dùng model OpenAI trực tiếp hoặc sandbox hosted",
+                               secret=True),
     ANTHROPIC_API_KEY=_deployment("khóa API Anthropic; trống = bỏ model Claude khỏi chuỗi dự phòng", secret=True),
     CAI_MODEL_TPM_LIMITS=_deployment("trần token/phút theo model `model=tokens[,…]` theo hạn mức của tài khoản provider"),
 )
@@ -143,6 +145,7 @@ _add(
     CAI_TIKTOK_MCP_SHARED_TOKEN=_deployment("bearer chia sẻ với server TikTok", secret=True),
     CAI_GOOGLE_MARKETING_MCP_SHARED_TOKEN=_deployment("bearer chia sẻ với server Google marketing", secret=True),
     CAI_WEB_MCP_SHARED_TOKEN=_deployment("bearer chia sẻ với server tìm và đọc web", secret=True),
+    CAI_LOCAL_DATA_MCP_SHARED_TOKEN=_deployment("bearer chia sẻ với connector dữ liệu cục bộ chỉ đọc", secret=True),
     CAI_BRAVE_SEARCH_API_KEY=_deployment("khóa Brave Search API của server web (`npm run dev:all` chuyển cho server)",
                                          secret=True),
 )
@@ -360,7 +363,7 @@ _add(
     CAI_GOOGLE_SIGNIN_FAKE_URL=_test("Google giả cho đăng nhập (E2E)"),
     CAI_COMPUTER_ALLOW_LOOPBACK=_test("trình duyệt của agent vào được loopback (chỉ local/test)"),
     CAI_PEOPLE_FILE=_test("people file của `npm run template:seed`"),
-    CAI_TEMPLATE_CATALOG_DIRS=_test("thư mục Template thêm vào thư viện (chỉ CAI_ENV=test), phân cách bằng `:`"),
+    CAI_TEMPLATE_CATALOG_DIRS=_test("thư mục Template thêm vào thư viện (chỉ CAI_ENV=test), phân cách theo hệ điều hành"),
     MCP_SERVICEDESK_URL=_test("URL fixture MCP server của Template fixture `_sample_b`"),
     CAI_E2E_API_PORT=_test("cổng API của stack E2E/eval"),
     CAI_E2E_COMPUTER_SITE_PORT=_test("cổng site fixture của máy tính"),
@@ -395,6 +398,8 @@ _add(
     CAI_API_BASE_URL=_legacy("Telegram gateway"),
     CAI_WEB_BASE_URL=_legacy("Telegram gateway"),
     CAI_IDENTITY_LINK_CODE_TTL_SECONDS=_legacy("liên kết tài khoản Telegram"),
+    CAI_LEGACY_KNOWLEDGE_ENABLED=_legacy(
+        "true = bật lại runtime corpus cũ cho fixture/showcase tổng hợp; chỉ local/test/demo (Spec 180)"),
     CAI_RETRIEVAL_MODE=_legacy("kho tri thức (Spec 176)"),
     CAI_RETRIEVAL_CANDIDATES=_legacy("kho tri thức"),
     CAI_RETRIEVAL_RRF_K=_legacy("kho tri thức"),
@@ -423,7 +428,6 @@ REMOVED: dict[str, str] = {
     "CAI_APPROVAL_TTL_HOURS": f"{ORG_SETTINGS} (Hạn duyệt)",
     "CAI_ORG_ID": "worker luôn phục vụ mọi tổ chức",
     "CAI_DEV_SEED": "`npm run dev:all` chỉ tạo org trống `org-new` (Spec 178)",
-    "CAI_FLEET_DB_MCP_SHARED_TOKEN": "Template mẫu dùng MCP đội xe đã xóa (Spec 178)",
     "VITE_CAI_POLL_INTERVAL_MS": _WEB_CONSTANT,
     "VITE_CAI_POLL_MAX_ATTEMPTS": _WEB_CONSTANT,
     "VITE_CAI_STREAM_RECONNECT_BASE_MS": _WEB_CONSTANT,

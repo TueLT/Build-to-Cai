@@ -2,7 +2,7 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { ArrowRight, CircleAlert } from 'lucide';
 import { useTranslation } from 'react-i18next';
 import { CaiWorkspaceLogo } from '../common/CaiWorkspaceLogo';
-import { Dropdown } from '../common/Dropdown';
+import { Dropdown, type DropdownOption } from '../common/Dropdown';
 import { GoogleLogo } from '../common/GoogleLogo';
 import { MorphIcon } from '../common/MorphIcon';
 import {
@@ -114,6 +114,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
     const controller = new AbortController();
     getDevPersonas(controller.signal)
       .then((page) => {
+        if (controller.signal.aborted) return;
         registerPersonas(page.items.flatMap((org) => org.people.map((person) => (
           { id: person.principal_id, name: person.display_name, org: org.org_id }))));
         setDbPersonas(page.items);
@@ -127,7 +128,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
       {initials}
     </span>
   );
-  const demoOptions = dbPersonas
+  const demoOptions: DropdownOption<PersonaId>[] = dbPersonas
     ? dbPersonas.flatMap((org) => {
       // Dòng tiêu đề nhỏ của nhóm: tên ngắn của Template/org.
       const group = shortOrgLabel(org.template_name ?? org.org_name);
@@ -147,7 +148,6 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
     : [...new Set(Object.values(DEV_PERSONAS).map(persona => persona.org))].flatMap(org => Object.values(DEV_PERSONAS)
       .filter(persona => persona.org === org && !isSystemPrincipal(persona.id))
       .map(persona => ({ value: persona.id, label: persona.full, icon: avatar(persona.initials) })));
-
   return (
     <main className="login-shell login-signin" onPointerMove={moveGlow} onPointerDown={bloomAtPointer}>
       <SakuraBackground />
@@ -195,7 +195,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
           <p className="login-signin-intro">{t('auth.intro')}</p>
         </header>
 
-        {signInError && (
+        {config?.google_enabled && signInError && (
           <div role="alert" data-testid="signin-error" className="login-signin-error">
             <MorphIcon icon={CircleAlert} size={17} aria-hidden="true" />
             <p>{signInError === 'google_not_linked' ? t('auth.googleNotLinked')

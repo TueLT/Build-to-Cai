@@ -70,13 +70,65 @@
       "context_window_tokens": 1000000,
       "max_input_tokens": 872000,
       "note": "Claude Haiku 5.5: model nhanh, rẻ cho việc phân loại/trích xuất. Spec 120 (21/10/2026, quyết theo phê duyệt thường trực của owner 21/10): trang model của Anthropic (platform.claude.com/docs/en/about-claude/models, tra 21/10/2026): cửa sổ 1M (input + max_tokens), output tối đa 128K: max_input_tokens = 1M − 128K."
+    },
+    "model-openrouter-coordinator": {
+      "provider": "openai_compatible",
+      "endpoint": "openrouter",
+      "model": "openai/gpt-5.6-luna",
+      "context_window_tokens": 1050000,
+      "max_input_tokens": 922000,
+      "fallbacks": ["model-openrouter-claude-sonnet"],
+      "note": "Model coordinator cho deployment/showcase dùng OpenRouter."
+    },
+    "model-openrouter-specialist": {
+      "provider": "openai_compatible",
+      "endpoint": "openrouter",
+      "model": "openai/gpt-5.6-luna",
+      "context_window_tokens": 1050000,
+      "max_input_tokens": 922000,
+      "fallbacks": ["model-openrouter-claude-sonnet"],
+      "note": "Model specialist cho deployment/showcase dùng OpenRouter."
+    },
+    "model-openrouter-admin-assistant": {
+      "provider": "openai_compatible",
+      "endpoint": "openrouter",
+      "model": "openai/gpt-5.6-terra",
+      "context_window_tokens": 1050000,
+      "max_input_tokens": 922000,
+      "fallbacks": ["model-openrouter-claude-opus"],
+      "note": "Trợ lý quản trị của showcase dùng OpenRouter."
+    },
+    "model-openrouter-claude-opus": {
+      "provider": "openai_compatible",
+      "endpoint": "openrouter",
+      "model": "anthropic/claude-opus-5.5",
+      "context_window_tokens": 1000000,
+      "max_input_tokens": 872000,
+      "note": "Fallback Claude Opus qua OpenRouter."
+    },
+    "model-openrouter-claude-sonnet": {
+      "provider": "openai_compatible",
+      "endpoint": "openrouter",
+      "model": "anthropic/claude-sonnet-5.5",
+      "context_window_tokens": 1000000,
+      "max_input_tokens": 872000,
+      "note": "Fallback Claude Sonnet qua OpenRouter."
     }
   },
-  "endpoints": {},
+  "endpoints": {
+    "openrouter": {
+      "base_url": "https://openrouter.ai/api/v1",
+      "api": "chat_completions",
+      "api_key_env": "OPENROUTER_API_KEY",
+      "note": "Gateway model của deployment; key chỉ nằm trong environment/secret manager."
+    }
+  },
   "embeddings": {
-    "model": "text-embedding-3-small",
+    "provider": "openai_compatible",
+    "endpoint": "openrouter",
+    "model": "openai/text-embedding-3-small",
     "dimension": 1536,
-    "embedding_config_version": "t06-de-xuat-2026-09-21",
-    "note": "ĐỀ XUẤT T06 (ADR 008 §6) — CHƯA được Project Lead chốt. Đổi model/dimension phải reindex toàn bộ corpus, tạo index_generation mới và sửa cột embedding vector(1536) trong migration 0010 kèm configs này."
+    "embedding_config_version": "openrouter-openai-text-embedding-3-small-2026-12-02",
+    "note": "OpenRouter định tuyến text-embedding-3-small, 1536 chiều. Đổi endpoint/model/dimension phải reindex toàn bộ corpus và tạo index_generation mới."
   }
 }

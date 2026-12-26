@@ -43,6 +43,11 @@ def dev_identity_enabled() -> bool:
     return os.environ.get(DEV_IDENTITY_ENV) == "1"
 
 
+def dev_persona_allowlist(request: Request) -> frozenset[str] | None:
+    """Giới hạn danh tính mẫu do entrypoint deployment đặt. None giữ hành vi local/test."""
+    return getattr(request.app.state, "dev_persona_allowlist", None)
+
+
 def assert_dev_identity_is_safe() -> None:
     """Chặn khởi động nếu bật nhận diện tạm ngoài môi trường local/test/demo.
 
@@ -122,6 +127,9 @@ def verified_user_id(
         raise unauthorized("Chưa đăng nhập.")
     if not x_dev_user:
         raise ApiError(401, "unauthenticated", f"Chưa đăng nhập (thiếu phiên hoặc header {DEV_USER_HEADER}).")
+    allowed = dev_persona_allowlist(request)
+    if allowed is not None and x_dev_user not in allowed:
+        raise unauthorized("Người dùng mẫu này không có quyền vào bản demo.")
     request.state.auth_method = "dev"
     _bind_member_org(x_dev_user)
     _limit_writes(request, x_dev_user)
