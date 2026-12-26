@@ -265,6 +265,7 @@ export function holdOtherReads(until: Promise<unknown>): void {
 
 interface RequestOptions extends CallOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  headers?: Record<string, string>;
   body?: unknown;
   query?: Record<string, string | number | undefined>;
   /** Request vẫn đi khi trang đang đóng/ẩn (báo hết hiện diện, Spec 168 §2). */
@@ -302,6 +303,7 @@ async function request<T>(path: string, options: RequestOptions): Promise<T> {
   const headers: Record<string, string> = {
     Accept: 'application/json',
     ...identityHeaders(options.devUser, options.org),
+    ...options.headers,
   };
   if (method !== 'GET') {
     headers['Content-Type'] = 'application/json';
@@ -1517,8 +1519,10 @@ export const getAuthConfig = (signal?: AbortSignal) => request<AuthConfigView>('
 
 export type DevPersonaOrg = Schemas['DevPersonaOrgView'];
 /** Người mẫu theo org gốc (lấy từ DB) cho màn đăng nhập; chỉ có khi dev identity bật, tắt thì 404. */
-export const getDevPersonas = (signal?: AbortSignal) =>
-  request<Schemas['DevPersonasView']>('/auth/dev-personas', { devUser: '', signal });
+export const getDevPersonas = (signal?: AbortSignal, demoAccess?: string) =>
+  request<Schemas['DevPersonasView']>('/auth/dev-personas', {
+    devUser: '', signal, headers: demoAccess ? { 'X-CAI-Demo-Access': demoAccess } : undefined,
+  });
 
 /**
  * Phiên hiện hành theo cookie (không gửi `X-Dev-User` để người mẫu không bị nhận nhầm là phiên). Chấp nhận cả tên

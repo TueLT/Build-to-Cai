@@ -59,7 +59,7 @@ def test_oauth_proxy_only_exposes_google_callback_paths():
     assert not is_google_oauth_path("/api/v1/auth/google/callback")
 
 
-def test_preview_filters_sample_accounts_and_rejects_non_allowlisted_headers(monkeypatch):
+def test_preview_filters_sample_accounts_and_gates_demo_admin(monkeypatch):
     from api.deps import get_services
 
     api = FastAPI()
@@ -83,13 +83,34 @@ def test_preview_filters_sample_accounts_and_rejects_non_allowlisted_headers(mon
             {"principal_id": "other-member", "display_name": "Other member", "roles": []},
         ]},
     ])
-    client = TestClient(render_preview.create_app(allowed_dev_users=frozenset({"demo-member"})))
-    personas = client.get("/api/v1/auth/dev-personas").json()["items"]
+    token = "private-test-link-token-with-sufficient-length"
+    app = render_preview.create_app(
+        allowed_dev_users=frozenset({"demo-member"}),
+        gated_dev_users=frozenset({"demo-admin"}),
+        demo_access_token=token,
+    )
+    client = TestClient(app, base_url="https://demo.example.com")
+    picker = "/api/v1/auth/dev-personas"
+    admin = {"X-Dev-User": "demo-admin"}
+    invalid_link = client.get(picker, headers={render_preview.DEMO_ACCESS_HEADER: "wrong-link"})
+    assert "set-cookie" not in invalid_link.headers
+    personas = invalid_link.json()["items"]
     assert [org["org_id"] for org in personas] == ["demo"]
     assert [person["principal_id"] for person in personas[0]["people"]] == ["demo-member"]
     assert client.get("/sample-check", headers={"X-Dev-User": "demo-member"}).json() == {"caller": "demo-member"}
-    assert client.get("/sample-check", headers={"X-Dev-User": "demo-admin"}).status_code == 401
+    assert client.get("/sample-check", headers={**admin, render_preview.DEMO_ACCESS_HEADER: token}).status_code == 401
+
+    opened = client.get(picker, headers={render_preview.DEMO_ACCESS_HEADER: token})
+    assert opened.headers["cache-control"] == "no-store"
+    assert client.cookies.get(render_preview.DEMO_ACCESS_COOKIE) != token
+    assert "HttpOnly" in opened.headers["set-cookie"] and "Secure" in opened.headers["set-cookie"]
+    people = opened.json()["items"][0]["people"]
+    assert [person["principal_id"] for person in people] == ["demo-member", "demo-admin"]
+    assert client.get(picker).json()["items"][0]["people"] == people
+    assert client.get("/sample-check", headers=admin).json() == {"caller": "demo-admin"}
     assert client.get("/sample-check", headers={"X-Dev-User": "other-member"}).status_code == 401
+    client.cookies.clear()
+    assert client.get("/sample-check", headers=admin).status_code == 401
 
     # Việc giới hạn người mẫu không đổi quyền của phiên Google đã xác thực.
     monkeypatch.setattr(dev_identity, "_session_principal", lambda request: "demo-admin")
@@ -110,3 +131,4 @@ def test_render_blueprint_keeps_free_preview_to_one_web_service():
     assert env["CAI_GOOGLE_MCP_AUTH"] == "fake"
     assert env["CAI_SANDBOX_BACKEND"] == "docker"
     assert "CAI_LOCAL_DATA_MCP_SHARED_TOKEN" in env
+    assert {"key": "CAI_GSM_DEMO_ACCESS_TOKEN", "generateValue": True} in service["envVars"]

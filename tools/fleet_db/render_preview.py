@@ -36,13 +36,17 @@ if str(REPO_ROOT) not in sys.path:
 FLEET_MCP_PORT = 8768
 FLEET_CREDENTIALS = "/tmp/cai-data/fleet-db/credentials.env"
 PUBLIC_OPERATORS = frozenset({"user-fleet-director", "user-fleet-manager", "user-fleet-workshop"})
+DEMO_ACCESS_TOKEN_ENV = "CAI_GSM_DEMO_ACCESS_TOKEN"
 
 
 def create_api():
     from api.render_preview import create_app
 
-    # Giữ giới hạn cả khi Render được gọi trực tiếp hoặc Vercel đổi chế độ bảo vệ.
-    return create_app(allowed_dev_users=PUBLIC_OPERATORS)
+    return create_app(
+        allowed_dev_users=PUBLIC_OPERATORS,
+        gated_dev_users=frozenset({"user-fleet-admin"}),
+        demo_access_token=os.environ.get(DEMO_ACCESS_TOKEN_ENV, "").strip(),
+    )
 
 
 def configure_gsm_environment(environ: MutableMapping[str, str] | None = None) -> None:

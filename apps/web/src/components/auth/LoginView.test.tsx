@@ -106,34 +106,30 @@ describe('LoginView', () => {
     expect(google.compareDocumentPosition(sample) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('mục quản trị trong bộ chọn chuyển qua Google và giữ đăng nhập mẫu cho vai trò vận hành', async () => {
-    vi.stubEnv('VITE_CAI_GOOGLE_PERSONA_LABEL', 'Quản trị demo');
+  it('link demo riêng mở quản trị viên trong bộ chọn và dùng cùng nút vào bằng người mẫu', async () => {
+    const originalUrl = window.location.href;
+    window.history.replaceState({}, '', '/login#demo-access=showcase-test-key');
     try {
-      stubFetch((url) => {
+      const stub = stubFetch((url) => {
         if (url.endsWith('/api/v1/auth/config')) return jsonResponse({ google_enabled: true, dev_identity_enabled: true });
         if (!url.endsWith('/api/v1/auth/dev-personas')) return undefined;
         return jsonResponse({ items: [{ org_id: 'org-demo', org_name: 'Demo', people: [
+          { principal_id: 'user-demo-admin', display_name: 'Quản trị demo', roles: ['Quản trị tổ chức'] },
           { principal_id: 'user-demo-operator', display_name: 'Vận hành demo', roles: [] },
         ] }] });
       });
       const onSuccess = vi.fn();
-      const next = '/workspace';
-      render(<LoginView onSuccess={onSuccess} next={next} />);
-      const picker = await screen.findByRole('button', { name: 'Chọn người dùng mẫu' });
-      fireEvent.click(picker);
+      render(<LoginView onSuccess={onSuccess} />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Chọn người dùng mẫu' }));
       const admin = await screen.findByRole('option', { name: /Quản trị demo/ });
-      expect(admin).toHaveTextContent('Cần tài khoản Google đã được cấp quyền');
+      expect(admin).toHaveTextContent('Quản trị tổ chức');
       fireEvent.click(admin);
-      expect(screen.getByRole('link', { name: 'Tiếp tục bằng Google' })).toHaveAttribute('href',
-        `/api/v1/auth/google/start?${new URLSearchParams({ next })}`);
-      expect(screen.queryByRole('button', { name: 'Vào bằng người mẫu' })).not.toBeInTheDocument();
-      expect(onSuccess).not.toHaveBeenCalled();
-      fireEvent.click(picker);
-      fireEvent.click(await screen.findByRole('option', { name: /Vận hành demo/ }));
       fireEvent.click(screen.getByRole('button', { name: 'Vào bằng người mẫu' }));
-      expect(onSuccess).toHaveBeenCalledWith('user-demo-operator');
+      expect(onSuccess).toHaveBeenCalledWith('user-demo-admin');
+      expect(stub.callsTo('/auth/dev-personas')[0].headers['X-CAI-Demo-Access']).toBe('showcase-test-key');
+      expect(window.location.hash).toBe('');
     } finally {
-      vi.unstubAllEnvs();
+      window.history.replaceState({}, '', originalUrl);
     }
   });
 
