@@ -52,7 +52,7 @@ slice Fleet tổng hợp trong database `fleet_mock`; sau đó khởi động ha
 
 3. Deploy. `vercel.ts` chạy `npm ci`, `npm run build`, publish `apps/web/dist`, rồi proxy `/api/*` và `/oauth/*` sang
    Render kèm khóa máy chủ. Render chỉ mở health check trực tiếp và kiểm tra cookie demo cho API, kể cả khi request qua URL deploy cũ.
-4. Chia sẻ link `https://<project>.vercel.app/login#demo=<CAI_PREVIEW_ACCESS_CODE>` cho người xem. Kiểm tra link mở thẳng
+4. Chia sẻ link `https://<project>.vercel.app/demo/<CAI_PREVIEW_ACCESS_CODE>` cho người xem. Kiểm tra link mở thẳng
    trang đăng nhập cAI với bộ chọn người mẫu. Sau đó tắt **Vercel Authentication** trong
    **Settings → Deployment Protection**. Nếu cần rollback Render về bản trước khi có mã demo, bật lại Vercel Authentication trước.
 5. Trong Google Cloud Console, thêm:

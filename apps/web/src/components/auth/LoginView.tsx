@@ -31,6 +31,7 @@ interface LoginViewProps {
   onSuccess: (principalId: PersonaId) => void;
   /** Đích sau đăng nhập Google (đường dẫn nội bộ đã lọc ở App). */
   next?: string;
+  demoAccessCode?: string;
 }
 
 interface BlossomBurst {
@@ -52,7 +53,7 @@ function readDemoInvite(): string | null {
 
 async function loadLoginConfig(demoInvite: string | null, signal: AbortSignal): Promise<AuthConfigView> {
   if (demoInvite) {
-    // Fragment chỉ có ở trình duyệt. Máy chủ nhận mã qua POST và trả cookie demo.
+    // Đổi mã của link lấy cookie trước khi yêu cầu danh sách người mẫu.
     const response = await fetch('/api/preview-access', {
       method: 'POST', headers: { Accept: 'application/json' }, body: new URLSearchParams({ code: demoInvite }), signal,
     });
@@ -88,7 +89,7 @@ function SakuraBackground() {
   );
 }
 
-export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/workspace' }) => {
+export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/workspace', demoAccessCode }) => {
   const { t } = useTranslation();
   const [blossomBursts, setBlossomBursts] = useState<BlossomBurst[]>([]);
   const nextBurstId = useRef(0);
@@ -113,7 +114,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
   };
   const [config, setConfig] = useState<AuthConfigView | null>(null);
   const [signInError] = useState(readSignInError);
-  const [demoInvite] = useState(readDemoInvite);
+  const [legacyInvite] = useState(readDemoInvite);
+  const demoInvite = demoAccessCode ?? legacyInvite;
   useEffect(() => {
     const controller = new AbortController();
     loadLoginConfig(demoInvite, controller.signal)

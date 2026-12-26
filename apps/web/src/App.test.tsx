@@ -244,6 +244,30 @@ describe('App — route /login', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Vào bằng người mẫu' }));
   }
 
+  it('mở trang chọn người mẫu từ đường dẫn /demo/ ngay cả khi link không có fragment', async () => {
+    window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+    window.history.replaceState({}, '', '/demo/shared-demo-link');
+    let unlocked = false;
+    const stub = stubFetch((url, init) => {
+      if (url === '/api/preview-access') {
+        expect(init?.body).toEqual(new URLSearchParams({ code: 'shared-demo-link' }));
+        unlocked = true;
+        return new Response(null, { status: 204 });
+      }
+      if (url === '/api/v1/auth/config') {
+        return jsonResponse({ google_enabled: false, dev_identity_enabled: true, preview_access_required: !unlocked });
+      }
+      if (url === '/api/v1/auth/dev-personas' && unlocked) return jsonResponse({ items: [] });
+      return undefined;
+    });
+    render(<App />);
+
+    expect(await screen.findByRole('button', { name: 'Chọn người dùng mẫu' })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/demo/shared-demo-link');
+    expect(window.location.hash).toBe('');
+    expect(stub.callsTo('/api/preview-access')).toHaveLength(1);
+  });
+
   it('chưa đăng nhập: chuyển sang /login giữ trang đang mở trong next, đăng nhập xong quay lại', async () => {
     window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
     stubApi();

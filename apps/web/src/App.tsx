@@ -178,6 +178,7 @@ function ConnectionsRedirect() {
 }
 
 const LOGIN_PATH = '/login';
+const DEMO_LOGIN_PATH = '/demo/:accessCode';
 /** Tạo tổ chức cho tài khoản Google chưa thuộc org nào (Spec 098); không cần phiên, theo cookie `cai_signup`. */
 const SIGNUP_PATH = '/signup';
 /** Nhận lời mời vào tổ chức (Spec 114); công khai, token ở phần `#` của link. */
@@ -203,6 +204,11 @@ function RedirectToLogin({ keepNext }: { keepNext: boolean }) {
   // Mở `/` hoặc trang chủ thì về /login trơn: đăng nhập xong mặc định đã vào workspace.
   const query = keepNext && next !== '/' && next !== WORKSPACE_PATH ? `?${new URLSearchParams({ next })}` : '';
   return <Navigate to={`${LOGIN_PATH}${query}`} replace />;
+}
+
+function DemoLoginRoute({ onSuccess }: { onSuccess: (principalId: PersonaId) => void }) {
+  const { accessCode } = useParams();
+  return <LoginView onSuccess={onSuccess} demoAccessCode={accessCode} />;
 }
 
 export default function App() {
@@ -305,6 +311,9 @@ function AppRoutes() {
           ? <LoginView onSuccess={handleSelectUser} next={safeNextPath(location.search)} />
           : <Navigate to={safeNextPath(location.search)} replace />}
       />
+      <Route path={DEMO_LOGIN_PATH} element={principal === null
+        ? <DemoLoginRoute onSuccess={handleSelectUser} />
+        : <Navigate to={WORKSPACE_PATH} replace />} />
       <Route path={SIGNUP_PATH} element={<SignupView />} />
       <Route path={INVITE_PATH} element={<React.Suspense fallback={null}><InviteView /></React.Suspense>} />
       <Route

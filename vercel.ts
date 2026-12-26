@@ -32,6 +32,7 @@ export default {
     routes: [
       { src: '/assets/(.*)', headers: cacheHeaders, continue: true },
       { src: '/(.*)', headers: securityHeaders, continue: true },
+      { src: '/demo/(.*)', headers: { 'Referrer-Policy': 'no-referrer' }, continue: true },
       { src: '/api/(.*)', dest: `${apiOrigin}/api/$1`, transforms: [proxyHeader] },
       { src: '/oauth/(.*)', dest: `${apiOrigin}/oauth/$1`, transforms: [proxyHeader] },
       { handle: 'filesystem' },

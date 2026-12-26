@@ -4399,7 +4399,7 @@ export const vi = {
     demoAccount: 'Chọn người dùng mẫu',
     demoPlaceholder: 'Chọn người dùng mẫu',
     demoEnter: 'Vào bằng người mẫu',
-    demoLinkRequired: 'Mở link trải nghiệm do người chia sẻ gửi để chọn người mẫu.',
+    demoLinkRequired: 'Mở link trải nghiệm có đường dẫn /demo/ để chọn người mẫu.',
     demoLinkFailed: 'Chưa mở được bản demo. Hãy thử lại hoặc xin link trải nghiệm mới.',
     noRole: 'Chưa có role',
     logout: 'Đăng xuất',

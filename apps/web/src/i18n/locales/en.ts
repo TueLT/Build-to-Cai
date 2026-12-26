@@ -4373,7 +4373,7 @@ export const en: Translations = {
     demoAccount: 'Choose a sample person to test',
     demoPlaceholder: 'Choose a person…',
     demoEnter: 'Continue as sample person',
-    demoLinkRequired: 'Open the shared demo link to choose a sample account.',
+    demoLinkRequired: 'Open the shared /demo/ link to choose a sample account.',
     demoLinkFailed: 'Could not open the demo. Try again or ask for a new demo link.',
     noRole: 'No role yet',
     logout: 'Sign out',
