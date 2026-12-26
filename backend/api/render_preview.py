@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
-from hmac import compare_digest
+from hmac import compare_digest, digest
+from time import time
+from urllib.parse import parse_qs
 
 import httpx
-from starlette.responses import Response
+from starlette.requests import HTTPConnection, Request
+from starlette.responses import HTMLResponse, RedirectResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from api.main import create_app as create_api
@@ -13,6 +16,10 @@ from api.main import create_app as create_api
 UPSTREAM = "http://127.0.0.1:8766"
 PREVIEW_PROXY_HEADER = b"x-cai-preview-proxy-key"
 RENDER_HEALTH_PATHS = frozenset({"/api/health", "/api/health/ready"})
+ACCESS_PATH = "/api/preview-access"
+ACCESS_COOKIE = "__Host-cai_preview"
+ACCESS_TTL_SECONDS = 86_400
+ACCESS_HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 HOP_BY_HOP = {"connection", "content-length", "keep-alive", "proxy-authenticate", "proxy-authorization", "te",
               "trailers", "transfer-encoding", "upgrade"}
 
@@ -67,8 +74,104 @@ class PreviewOriginGate:
         await self.app(scope, receive, send)
 
 
-def create_app(*, allowed_dev_users: frozenset[str] | None = None, proxy_key: str | None = None) -> ASGIApp:
+def access_form(message: str = "", status: int = 200) -> HTMLResponse:
+    return HTMLResponse(f"""<!doctype html>
+<html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vào bản demo cAI</title>
+<style>
+  body {{ margin: 0; min-height: 100svh; display: grid; place-items: center; background: #f5f7fa;
+          color: #172239; font: 16px system-ui, sans-serif; }}
+  main {{ box-sizing: border-box; width: min(26rem, calc(100% - 2rem)); padding: 2rem; background: white;
+          border: 1px solid #dfe5ed; border-radius: 1rem; }}
+  h1 {{ margin: 0 0 1.5rem; font-size: 1.5rem; }}
+  label, input, button {{ display: block; }}
+  input, button {{ box-sizing: border-box; width: 100%; margin-top: .5rem; padding: .75rem;
+                   border: 1px solid #79869a; border-radius: .5rem; font: inherit; }}
+  button {{ margin-top: 1rem; border-color: #174da8; background: #174da8; color: white; cursor: pointer; }}
+  p {{ margin: 0; color: #9d241d; }}
+</style>
+<main><h1>Vào bản demo cAI</h1>
+<form action="{ACCESS_PATH}" method="post">
+  <label for="code">Mã truy cập demo</label>
+  <input id="code" name="code" type="password" required maxlength="128" autocomplete="current-password">
+  {message}
+  <button type="submit">Tiếp tục</button>
+</form></main></html>""", status_code=status, headers={
+        **ACCESS_HEADERS,
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
+    })
+
+
+class PreviewAccessGate:
+    """Protect the demo API even through an older Vercel deployment."""
+
+    def __init__(self, app: ASGIApp, *, code: str, origin: str, proxy_key: str) -> None:
+        self.app = app
+        self.code = code.encode("utf-8")
+        self.origin = origin
+        self.session_key = digest(proxy_key.encode("utf-8"), b"cai-preview-access:" + self.code, "sha256")
+
+    def _signature(self, expiry: str) -> str:
+        return digest(self.session_key, expiry.encode("ascii"), "sha256").hex()
+
+    def _authorized(self, scope: Scope) -> bool:
+        cookie = HTTPConnection(scope).cookies.get(ACCESS_COOKIE, "")
+        expiry, _, signature = cookie.partition(".")
+        return (len(expiry) == 10 and expiry.isascii() and expiry.isdecimal()
+                and int(expiry) > time() and signature.isascii()
+                and compare_digest(signature, self._signature(expiry)))
+
+    async def _unlock(self, request: Request) -> Response:
+        if request.headers.get("origin") != self.origin:
+            return Response(status_code=403, headers=ACCESS_HEADERS)
+        body = bytearray()
+        async for chunk in request.stream():
+            body.extend(chunk)
+            if len(body) > 512:
+                return Response(status_code=413, headers=ACCESS_HEADERS)
+        try:
+            codes = parse_qs(body.decode("ascii"), max_num_fields=1).get("code", [])
+        except ValueError:
+            codes = []
+        if len(codes) != 1 or not compare_digest(codes[0].strip().encode("utf-8"), self.code):
+            return access_form('<p role="alert">Mã truy cập chưa đúng.</p>', status=401)
+
+        expiry = str(int(time()) + ACCESS_TTL_SECONDS)
+        response = RedirectResponse("/login", status_code=303, headers=ACCESS_HEADERS)
+        response.set_cookie(ACCESS_COOKIE, f"{expiry}.{self._signature(expiry)}", max_age=ACCESS_TTL_SECONDS,
+                            secure=True, httponly=True, samesite="lax")
+        return response
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        kind, path, method = scope["type"], scope.get("path"), scope.get("method")
+        if kind == "http" and path == ACCESS_PATH:
+            if method == "GET":
+                response = access_form()
+            elif method == "POST":
+                response = await self._unlock(Request(scope, receive))
+            else:
+                response = Response(status_code=405, headers={**ACCESS_HEADERS, "Allow": "GET, POST"})
+            await response(scope, receive, send)
+            return
+        if kind == "http" and not (path in RENDER_HEALTH_PATHS and method in {"GET", "HEAD"}):
+            if not self._authorized(scope):
+                response = Response(status_code=401, headers=ACCESS_HEADERS)
+                response.delete_cookie(ACCESS_COOKIE, secure=True, httponly=True, samesite="lax")
+                await response(scope, receive, send)
+                return
+        if kind == "websocket" and not self._authorized(scope):
+            await send({"type": "websocket.close", "code": 1008})
+            return
+        await self.app(scope, receive, send)
+
+
+def create_app(*, allowed_dev_users: frozenset[str] | None = None, proxy_key: str | None = None,
+               access_code: str | None = None, access_origin: str | None = None) -> ASGIApp:
     app = create_api()
     app.state.dev_persona_allowlist = allowed_dev_users
-    oauth_proxy = GoogleOAuthProxy(app)
-    return PreviewOriginGate(oauth_proxy, proxy_key) if proxy_key else oauth_proxy
+    guarded_api: ASGIApp = GoogleOAuthProxy(app)
+    if access_code:
+        if not proxy_key or not access_origin:
+            raise ValueError("Preview access needs a proxy key and public origin")
+        guarded_api = PreviewAccessGate(guarded_api, code=access_code, origin=access_origin, proxy_key=proxy_key)
+    return PreviewOriginGate(guarded_api, proxy_key) if proxy_key else guarded_api

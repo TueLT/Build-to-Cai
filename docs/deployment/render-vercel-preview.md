@@ -30,6 +30,7 @@ Topology production đã duyệt vẫn là AWS; topology host nhỏ đầy đủ
 3. Khi Render hỏi biến `sync: false`, nhập:
    - `CAI_PUBLIC_APP_ORIGIN`: origin Vercel đã chọn;
    - `CAI_PREVIEW_PROXY_KEY`: khóa ngẫu nhiên dài, dùng cùng giá trị trên Render và Vercel;
+   - `CAI_PREVIEW_ACCESS_CODE`: mã truy cập demo ngẫu nhiên, ít nhất 20 ký tự, chỉ lưu trên Render;
    - `OPENROUTER_API_KEY`;
    - OAuth client đăng nhập: `CAI_GOOGLE_SIGNIN_CLIENT_ID`, `CAI_GOOGLE_SIGNIN_CLIENT_SECRET`;
    - OAuth client connector riêng: `CAI_GOOGLE_MCP_CLIENT_ID`, `CAI_GOOGLE_MCP_CLIENT_SECRET`.
@@ -47,12 +48,13 @@ slice Fleet tổng hợp trong database `fleet_mock`; sau đó khởi động ha
    ```text
    CAI_RENDER_API_ORIGIN=https://<service>.onrender.com
    CAI_PREVIEW_PROXY_KEY=<cùng khóa với Render>
+   CAI_PREVIEW_ACCESS_ENABLED=1
    ```
 
-3. Bật **Settings → Deployment Protection → Vercel Authentication → All Deployments** trước khi dùng người mẫu. Preview
-   chạy `CAI_ENV=demo` + `CAI_DEV_IDENTITY=1`, nên không được để public không có access gate.
-4. Deploy. `vercel.ts` chạy `npm ci`, `npm run build`, publish `apps/web/dist`, rồi proxy `/api/*` và `/oauth/*` sang
-   Render kèm khóa máy chủ. Render chỉ mở health check trực tiếp để kiểm tra readiness. Không cache API.
+3. Deploy. `vercel.ts` chạy `npm ci`, `npm run build`, publish `apps/web/dist`, rồi proxy `/api/*` và `/oauth/*` sang
+   Render kèm khóa máy chủ. Render chỉ mở health check trực tiếp và kiểm tra cookie demo cho API, kể cả khi request qua URL deploy cũ.
+4. Kiểm tra `/login` hiện ô nhập mã và chỉ vào được cAI bằng mã đúng. Sau đó tắt **Vercel Authentication** trong
+   **Settings → Deployment Protection**. Nếu cần rollback Render về bản trước khi có mã demo, bật lại Vercel Authentication trước.
 5. Trong Google Cloud Console, thêm:
    - client đăng nhập: `https://<project>.vercel.app/api/v1/auth/google/callback`;
    - client connector: `https://<project>.vercel.app/oauth/callback`;
@@ -63,7 +65,7 @@ URL preview riêng của từng PR không nằm trong allowlist origin; dùng de
 
 ## Quay lịch hẹn với Google Calendar thật
 
-Bật **Vercel Authentication → All Deployments** cho project trước khi quay. Trên Render, đặt
+Trên Render, đặt
 `CAI_GOOGLE_MCP_AUTH=oauth`, điền `CAI_GSM_PREVIEW_MANAGER_EMAIL` và tùy chọn
 `CAI_GSM_PREVIEW_WORKSHOP_EMAIL` bằng email của các tài khoản Google demo đã được cấp quyền dùng app.
 Backend tắt đăng nhập người mẫu ở chế độ này. Tài khoản demo đăng nhập bằng Google và tự kết nối
@@ -81,7 +83,7 @@ GET https://<service>.onrender.com/api/health/ready
 GET https://<project>.vercel.app/api/health/ready
 ```
 
-Sau đó mở deployment bằng tài khoản Vercel có quyền, chọn **Quản lý phụ trách đội xe**, mở space **Ban Quản lý đội xe**
+Sau đó mở deployment, nhập mã truy cập demo, chọn **Quản lý phụ trách đội xe**, mở space **Ban Quản lý đội xe**
 và xác nhận A01 xử lý một câu hỏi Fleet. `GET /api/v1/auth/dev-personas` phải trả các principal `user-fleet-*`; cold start
 đầu tiên có thể chậm vì phải dựng slice Fleet trước khi health check chuyển xanh.
 

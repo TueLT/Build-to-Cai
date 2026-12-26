@@ -47,7 +47,9 @@ def create_api():
     from api.render_preview import create_app
 
     key = os.environ.get("CAI_PREVIEW_PROXY_KEY", "").strip() or None
-    return create_app(allowed_dev_users=PUBLIC_SHOWCASE_USERS, proxy_key=key)
+    code = os.environ.get("CAI_PREVIEW_ACCESS_CODE", "").strip() or None
+    origin = os.environ.get("CAI_PUBLIC_APP_ORIGIN", "").strip().rstrip("/") or None
+    return create_app(allowed_dev_users=PUBLIC_SHOWCASE_USERS, proxy_key=key, access_code=code, access_origin=origin)
 
 
 def configure_gsm_environment(environ: MutableMapping[str, str] | None = None) -> None:
@@ -61,6 +63,10 @@ def configure_gsm_environment(environ: MutableMapping[str, str] | None = None) -
     if google_mode not in {"fake", "oauth"}:
         raise PreviewConfigurationError("CAI_GOOGLE_MCP_AUTH phải là fake hoặc oauth cho preview GSM")
     target["CAI_GOOGLE_MCP_AUTH"] = google_mode
+    if not target.get("CAI_PREVIEW_PROXY_KEY", "").strip():
+        raise PreviewConfigurationError("Preview GSM cần CAI_PREVIEW_PROXY_KEY từ Vercel")
+    if len(target.get("CAI_PREVIEW_ACCESS_CODE", "").strip()) < 20:
+        raise PreviewConfigurationError("Preview GSM cần CAI_PREVIEW_ACCESS_CODE ngẫu nhiên, ít nhất 20 ký tự")
     if google_mode == "oauth":
         # Render cũng có URL công khai riêng, nên phải xác thực tại API ngoài lớp bảo vệ Vercel.
         target["CAI_DEV_IDENTITY"] = "0"
@@ -74,9 +80,7 @@ def configure_gsm_environment(environ: MutableMapping[str, str] | None = None) -
             if not target.get(name, "").strip():
                 raise PreviewConfigurationError(f"Chưa đặt {name} cho preview GSM dùng Google OAuth")
     else:
-        # Bản showcase công khai chỉ đăng nhập bằng người mẫu.
-        if not target.get("CAI_PREVIEW_PROXY_KEY", "").strip():
-            raise PreviewConfigurationError("Đăng nhập bằng người mẫu cần CAI_PREVIEW_PROXY_KEY từ Vercel")
+        # Bản showcase dùng lịch mô phỏng chỉ đăng nhập bằng người mẫu.
         target.pop("CAI_GOOGLE_SIGNIN_CLIENT_ID", None)
         target.pop("CAI_GOOGLE_SIGNIN_CLIENT_SECRET", None)
     target.setdefault("CAI_FLEET_DB_CREDENTIALS_FILE", FLEET_CREDENTIALS)

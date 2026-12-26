@@ -96,6 +96,41 @@ def test_preview_filters_sample_accounts_and_rejects_non_allowlisted_headers(mon
     assert client.get("/sample-check").json() == {"caller": "demo-admin"}
 
 
+def test_preview_access_code_is_required_even_for_requests_from_the_vercel_proxy(monkeypatch):
+    api = FastAPI()
+
+    @api.get("/api/health/ready")
+    @api.get("/api/v1/auth/dev-personas")
+    def ready():
+        return {"ok": True}
+
+    monkeypatch.setattr(render_preview, "create_api", lambda: api)
+    origin = "https://demo.example.test"
+    code = "test-preview-access-code"
+    proxy_key = "test-proxy-key"
+    proxy_headers = {"x-cai-preview-proxy-key": proxy_key}
+    form_headers = {**proxy_headers, "Origin": origin}
+    app = render_preview.create_app(proxy_key=proxy_key, access_code=code, access_origin=origin)
+    with TestClient(app, base_url=origin) as client:
+        assert client.get("/api/health/ready").status_code == 200
+        assert client.get("/api/preview-access").status_code == 403
+        assert client.get("/api/v1/auth/dev-personas", headers=proxy_headers).status_code == 401
+        assert client.get("/oauth/callback", headers=proxy_headers).status_code == 401
+        assert code not in client.get("/api/preview-access", headers=proxy_headers).text
+        assert client.post("/api/preview-access", data={"code": code}, headers=proxy_headers).status_code == 403
+        assert client.post("/api/preview-access", data={"code": "wrong"}, headers=form_headers).status_code == 401
+
+        response = client.post("/api/preview-access", data={"code": code}, headers=form_headers, follow_redirects=False)
+        assert response.status_code == 303
+        assert response.headers["location"] == "/login"
+        assert all(flag in response.headers["set-cookie"].lower() for flag in ("secure", "httponly", "samesite=lax"))
+        assert client.get("/api/v1/auth/dev-personas", headers=proxy_headers).status_code == 200
+        assert client.get("/api/v1/auth/dev-personas").status_code == 403
+
+        monkeypatch.setattr(render_preview, "time", lambda: 9_999_999_999)
+        assert client.get("/api/v1/auth/dev-personas", headers=proxy_headers).status_code == 401
+
+
 def test_render_blueprint_keeps_free_preview_to_one_web_service():
     blueprint = yaml.safe_load((ROOT / "render.yaml").read_text(encoding="utf-8"))
     assert [(item["name"], item["plan"]) for item in blueprint["databases"]] == [("cai-preview-db", "free")]

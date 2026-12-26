@@ -130,6 +130,7 @@ def test_render_preview_bootstraps_fleet_and_gsm_showcase():
     env = {
         "CAI_ADMIN_DATABASE_URL": "postgresql+psycopg://owner:secret@db.internal:5432/cai",
         "CAI_PREVIEW_PROXY_KEY": "test-proxy-key",
+        "CAI_PREVIEW_ACCESS_CODE": "test-preview-access-code",
         "CAI_GOOGLE_SIGNIN_CLIENT_ID": "previous-preview-client",
         "CAI_GOOGLE_SIGNIN_CLIENT_SECRET": "previous-preview-secret",
     }
@@ -157,7 +158,7 @@ def test_render_preview_bootstraps_fleet_and_gsm_showcase():
 def test_render_preview_allows_all_four_gsm_personas(monkeypatch):
     from api import render_preview
 
-    monkeypatch.setattr(render_preview, "create_app", lambda *, allowed_dev_users, proxy_key: allowed_dev_users)
+    monkeypatch.setattr(render_preview, "create_app", lambda *, allowed_dev_users, **kwargs: allowed_dev_users)
     assert _RENDER_PREVIEW.create_api() == {
         "user-fleet-admin", "user-fleet-director", "user-fleet-manager", "user-fleet-workshop",
     }
@@ -167,6 +168,8 @@ def test_real_calendar_preview_requires_google_signin_and_disables_sample_access
     env = {
         "CAI_ADMIN_DATABASE_URL": "postgresql+psycopg://owner:secret@db.internal:5432/cai",
         "CAI_GOOGLE_MCP_AUTH": "oauth",
+        "CAI_PREVIEW_PROXY_KEY": "test-proxy-key",
+        "CAI_PREVIEW_ACCESS_CODE": "test-preview-access-code",
         "CAI_DEV_IDENTITY": "1",
         "CAI_GOOGLE_SIGNIN_CLIENT_ID": "signin-client",
         "CAI_GOOGLE_SIGNIN_CLIENT_SECRET": "signin-secret",
@@ -193,8 +196,12 @@ def test_calendar_preview_rejects_an_unsupported_google_mode():
 
 
 def test_render_preview_requires_origin_gate_in_sample_mode():
+    env = {"CAI_ADMIN_DATABASE_URL": "postgresql://owner@db.internal/cai"}
     with pytest.raises(_RENDER_PREVIEW.PreviewConfigurationError, match="CAI_PREVIEW_PROXY_KEY"):
-        _RENDER_PREVIEW.configure_gsm_environment({"CAI_ADMIN_DATABASE_URL": "postgresql://owner@db.internal/cai"})
+        _RENDER_PREVIEW.configure_gsm_environment(env)
+    env["CAI_PREVIEW_PROXY_KEY"] = "test-proxy-key"
+    with pytest.raises(_RENDER_PREVIEW.PreviewConfigurationError, match="CAI_PREVIEW_ACCESS_CODE"):
+        _RENDER_PREVIEW.configure_gsm_environment(env)
 
 
 def test_render_origin_gate_allows_health_and_forwarded_requests():
