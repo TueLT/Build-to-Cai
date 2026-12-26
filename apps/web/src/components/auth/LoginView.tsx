@@ -112,12 +112,9 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
   useEffect(() => {
     if (!config?.dev_identity_enabled) return undefined;
     const controller = new AbortController();
-    const demoAccess = new URLSearchParams(window.location.hash.slice(1)).get('demo-access');
-    getDevPersonas(controller.signal, demoAccess ?? undefined)
+    getDevPersonas(controller.signal)
       .then((page) => {
         if (controller.signal.aborted) return;
-        // Link mang mã trong fragment. Sau khi API tải danh sách, xóa mã khỏi URL đang mở.
-        if (demoAccess) window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
         registerPersonas(page.items.flatMap((org) => org.people.map((person) => (
           { id: person.principal_id, name: person.display_name, org: org.org_id }))));
         setDbPersonas(page.items);
@@ -198,7 +195,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
           <p className="login-signin-intro">{t('auth.intro')}</p>
         </header>
 
-        {signInError && (
+        {config?.google_enabled && signInError && (
           <div role="alert" data-testid="signin-error" className="login-signin-error">
             <MorphIcon icon={CircleAlert} size={17} aria-hidden="true" />
             <p>{signInError === 'google_not_linked' ? t('auth.googleNotLinked')

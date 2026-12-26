@@ -113,10 +113,16 @@ def test_render_preview_bootstraps_fleet_and_gsm_showcase():
     connectors = {item["connector_id"] for item in directory["connectors"]}
     assert {"fleet-db", "google-workspace"} <= connectors
 
-    env = {"CAI_ADMIN_DATABASE_URL": "postgresql+psycopg://owner:secret@db.internal:5432/cai"}
+    env = {
+        "CAI_ADMIN_DATABASE_URL": "postgresql+psycopg://owner:secret@db.internal:5432/cai",
+        "CAI_GOOGLE_SIGNIN_CLIENT_ID": "previous-preview-client",
+        "CAI_GOOGLE_SIGNIN_CLIENT_SECRET": "previous-preview-secret",
+    }
     _RENDER_PREVIEW.configure_gsm_environment(env)
     assert make_url(env["CAI_FLEET_DB_ADMIN_URL"]).database == "postgres"
     assert env["CAI_FLEET_DB_CREDENTIALS_FILE"] == _RENDER_PREVIEW.FLEET_CREDENTIALS
+    assert "CAI_GOOGLE_SIGNIN_CLIENT_ID" not in env
+    assert "CAI_GOOGLE_SIGNIN_CLIENT_SECRET" not in env
 
     fleet = [" ".join(command) for command in _RENDER_PREVIEW.fleet_bootstrap_commands()]
     assert any("load_postgres.py prepare" in command and "--slice-from 2026-09-21" in command for command in fleet)
@@ -131,3 +137,12 @@ def test_render_preview_bootstraps_fleet_and_gsm_showcase():
     assert any("mcp_fleet_db/server.py" in " ".join(command) for command in commands)
     assert any("harness.coordination.runner" in command for command in commands)
     assert any("12345" in command for command in commands)
+
+
+def test_render_preview_allows_all_four_gsm_personas(monkeypatch):
+    from api import render_preview
+
+    monkeypatch.setattr(render_preview, "create_app", lambda *, allowed_dev_users: allowed_dev_users)
+    assert _RENDER_PREVIEW.create_api() == {
+        "user-fleet-admin", "user-fleet-director", "user-fleet-manager", "user-fleet-workshop",
+    }

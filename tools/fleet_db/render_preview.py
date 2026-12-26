@@ -35,18 +35,13 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 FLEET_MCP_PORT = 8768
 FLEET_CREDENTIALS = "/tmp/cai-data/fleet-db/credentials.env"
-PUBLIC_OPERATORS = frozenset({"user-fleet-director", "user-fleet-manager", "user-fleet-workshop"})
-DEMO_ACCESS_TOKEN_ENV = "CAI_GSM_DEMO_ACCESS_TOKEN"
+PUBLIC_SHOWCASE_USERS = frozenset({"user-fleet-admin", "user-fleet-director", "user-fleet-manager", "user-fleet-workshop"})
 
 
 def create_api():
     from api.render_preview import create_app
 
-    return create_app(
-        allowed_dev_users=PUBLIC_OPERATORS,
-        gated_dev_users=frozenset({"user-fleet-admin"}),
-        demo_access_token=os.environ.get(DEMO_ACCESS_TOKEN_ENV, "").strip(),
-    )
+    return create_app(allowed_dev_users=PUBLIC_SHOWCASE_USERS)
 
 
 def configure_gsm_environment(environ: MutableMapping[str, str] | None = None) -> None:
@@ -56,6 +51,9 @@ def configure_gsm_environment(environ: MutableMapping[str, str] | None = None) -
     fleet_admin = admin.set(drivername="postgresql", database="postgres")
     target.setdefault("CAI_FLEET_DB_ADMIN_URL", fleet_admin.render_as_string(hide_password=False))
     target["CAI_SIGNUP_DAILY_LIMIT"] = "0"
+    # Bản showcase công khai chỉ đăng nhập bằng bốn người mẫu, kể cả khi service cũ còn OAuth client.
+    target.pop("CAI_GOOGLE_SIGNIN_CLIENT_ID", None)
+    target.pop("CAI_GOOGLE_SIGNIN_CLIENT_SECRET", None)
     target.setdefault("CAI_FLEET_DB_CREDENTIALS_FILE", FLEET_CREDENTIALS)
     target.setdefault("CAI_FLEET_DB_SQLITE_FILE", "/tmp/cai-data/fleet-db/green_sm_fleet_mock.sqlite")
     target.setdefault("CAI_FLEET_DB_REFERENCE_DIR", "/tmp/cai-data/fleet-db/reference")
@@ -96,8 +94,7 @@ def run_free_instance() -> int:
     from tools.mcp_fleet_db import server as fleet_mcp
     from tools.mcp_google import server as google_mcp
 
-    # Người mẫu công khai không được chạy connector bằng tài khoản Google thật.
-    # Đăng nhập Google của cAI là một luồng độc lập và vẫn dùng OAuth thật.
+    # Connector Google của bản showcase dùng fixture mẫu.
     google_mode = "fake"
     google_mcp.check_runtime(fake=google_mode == "fake")
     google = google_mcp.GoogleServer(

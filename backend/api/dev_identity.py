@@ -45,7 +45,7 @@ def dev_identity_enabled() -> bool:
 
 def dev_persona_allowlist(request: Request) -> frozenset[str] | None:
     """Giới hạn danh tính mẫu do entrypoint deployment đặt. None giữ hành vi local/test."""
-    return getattr(request.state, "dev_persona_allowlist", getattr(request.app.state, "dev_persona_allowlist", None))
+    return getattr(request.app.state, "dev_persona_allowlist", None)
 
 
 def assert_dev_identity_is_safe() -> None:

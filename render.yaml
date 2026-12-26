@@ -27,8 +27,6 @@ services:
         value: demo
       - key: CAI_DEV_IDENTITY
         value: "1"
-      - key: CAI_GSM_DEMO_ACCESS_TOKEN
-        generateValue: true
       - key: CAI_SIGNUP_DAILY_LIMIT
         value: "0"
       - key: CAI_DEPLOYMENT_NAME
@@ -57,7 +55,7 @@ services:
       - key: CAI_MCP_DIRECTORY_FILE
         value: /app/configs/environments/render/mcp-directory.yaml
       - key: CAI_GOOGLE_MCP_AUTH
-        # Bản GSM công khai dùng tài liệu Google mẫu. Google Sign-In của cAI dùng cấu hình riêng.
+        # Bản GSM công khai dùng tài liệu Google mẫu.
         value: fake
       - key: CAI_GOOGLE_MCP_SHARED_TOKEN
         generateValue: true
@@ -70,10 +68,6 @@ services:
       - key: CAI_PUBLIC_APP_ORIGIN
         sync: false
       - key: OPENROUTER_API_KEY
-        sync: false
-      - key: CAI_GOOGLE_SIGNIN_CLIENT_ID
-        sync: false
-      - key: CAI_GOOGLE_SIGNIN_CLIENT_SECRET
         sync: false
       - key: CAI_GOOGLE_MCP_CLIENT_ID
         sync: false

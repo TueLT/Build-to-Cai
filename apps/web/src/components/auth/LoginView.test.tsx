@@ -106,31 +106,23 @@ describe('LoginView', () => {
     expect(google.compareDocumentPosition(sample) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('link demo riêng mở quản trị viên trong bộ chọn và dùng cùng nút vào bằng người mẫu', async () => {
-    const originalUrl = window.location.href;
-    window.history.replaceState({}, '', '/login#demo-access=showcase-test-key');
-    try {
-      const stub = stubFetch((url) => {
-        if (url.endsWith('/api/v1/auth/config')) return jsonResponse({ google_enabled: true, dev_identity_enabled: true });
-        if (!url.endsWith('/api/v1/auth/dev-personas')) return undefined;
-        return jsonResponse({ items: [{ org_id: 'org-demo', org_name: 'Demo', people: [
-          { principal_id: 'user-demo-admin', display_name: 'Quản trị demo', roles: ['Quản trị tổ chức'] },
-          { principal_id: 'user-demo-operator', display_name: 'Vận hành demo', roles: [] },
-        ] }] });
-      });
-      const onSuccess = vi.fn();
-      render(<LoginView onSuccess={onSuccess} />);
-      fireEvent.click(await screen.findByRole('button', { name: 'Chọn người dùng mẫu' }));
-      const admin = await screen.findByRole('option', { name: /Quản trị demo/ });
-      expect(admin).toHaveTextContent('Quản trị tổ chức');
-      fireEvent.click(admin);
-      fireEvent.click(screen.getByRole('button', { name: 'Vào bằng người mẫu' }));
-      expect(onSuccess).toHaveBeenCalledWith('user-demo-admin');
-      expect(stub.callsTo('/auth/dev-personas')[0].headers['X-CAI-Demo-Access']).toBe('showcase-test-key');
-      expect(window.location.hash).toBe('');
-    } finally {
-      window.history.replaceState({}, '', originalUrl);
-    }
+  it('quản trị viên trong bộ chọn ở trang đăng nhập dùng cùng nút vào bằng người mẫu', async () => {
+    stubFetch((url) => {
+      if (url.endsWith('/api/v1/auth/config')) return jsonResponse({ google_enabled: false, dev_identity_enabled: true });
+      if (!url.endsWith('/api/v1/auth/dev-personas')) return undefined;
+      return jsonResponse({ items: [{ org_id: 'org-demo', org_name: 'Demo', people: [
+        { principal_id: 'user-demo-admin', display_name: 'Quản trị demo', roles: ['Quản trị tổ chức'] },
+        { principal_id: 'user-demo-operator', display_name: 'Vận hành demo', roles: [] },
+      ] }] });
+    });
+    const onSuccess = vi.fn();
+    render(<LoginView onSuccess={onSuccess} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Chọn người dùng mẫu' }));
+    const admin = await screen.findByRole('option', { name: /Quản trị demo/ });
+    expect(admin).toHaveTextContent('Quản trị tổ chức');
+    fireEvent.click(admin);
+    fireEvent.click(screen.getByRole('button', { name: 'Vào bằng người mẫu' }));
+    expect(onSuccess).toHaveBeenCalledWith('user-demo-admin');
   });
 
   it('dev identity tắt (production): chỉ còn nút Google, không có bộ chọn người mẫu', async () => {
@@ -148,6 +140,14 @@ describe('LoginView', () => {
     render(<LoginView onSuccess={vi.fn()} />);
     expect(await screen.findByTestId('signin-error')).toHaveTextContent(
       'Tài khoản Google này chưa được cấp quyền vào cAI. Nhờ quản trị viên thêm email của bạn ở trang Thành viên.');
+  });
+
+  it('Google đã tắt thì ẩn lỗi Google từ URL đăng nhập cũ', async () => {
+    window.history.pushState({}, '', '/login?error=google_not_linked');
+    stubConfig({ google_enabled: false, dev_identity_enabled: true });
+    render(<LoginView onSuccess={vi.fn()} />);
+    await screen.findByRole('button', { name: 'Chọn người dùng mẫu' });
+    expect(screen.queryByTestId('signin-error')).not.toBeInTheDocument();
   });
 
   it('?error=signup_expired: màn tạo tổ chức hết hạn (Spec 098), đăng nhập Google lại', async () => {
