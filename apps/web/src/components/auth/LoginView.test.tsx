@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { LoginView } from './LoginView';
 import { DEV_PERSONAS } from '../../api/identities';
 import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
@@ -13,28 +13,55 @@ function stubConfig(config: { google_enabled: boolean; dev_identity_enabled: boo
 }
 
 describe('LoginView', () => {
-  it('hiện trang đăng nhập cAI trước và chỉ hỏi mã khi bấm vào bằng người mẫu', async () => {
+  it('mở link trải nghiệm, chọn người mẫu và vào mà không nhập mã', async () => {
+    window.history.replaceState({}, '', '/login?next=%2Fworkspace#demo=shared-demo-link');
+    const principalId = 'user-shared-demo-manager';
+    onTestFinished(() => { delete DEV_PERSONAS[principalId]; });
+    let accessGranted = false;
     const stub = stubFetch((url, init) => {
       if (url.endsWith('/api/v1/auth/config')) {
-        return jsonResponse({ google_enabled: false, dev_identity_enabled: true, preview_access_required: true });
+        return jsonResponse({ google_enabled: false, dev_identity_enabled: true, preview_access_required: !accessGranted });
       }
       if (url === '/api/preview-access' && init?.method === 'POST') {
-        expect(init.body).toEqual(new URLSearchParams({ code: 'wrong' }));
-        return errorResponse(401, 'invalid_preview_code', 'Mã truy cập chưa đúng.');
+        expect(init.body).toEqual(new URLSearchParams({ code: 'shared-demo-link' }));
+        accessGranted = true;
+        return new Response(null, { status: 204 });
+      }
+      if (url.endsWith('/api/v1/auth/dev-personas') && accessGranted) {
+        return jsonResponse({ items: [{ org_id: 'org-demo', org_name: 'Demo', people: [
+          { principal_id: principalId, display_name: 'Quản lý đội xe', roles: [] },
+        ] }] });
+      }
+      return undefined;
+    });
+    const onSuccess = vi.fn();
+    render(<LoginView onSuccess={onSuccess} />);
+    const enter = await screen.findByRole('button', { name: 'Vào bằng người mẫu' });
+    expect(screen.getByRole('heading', { name: 'Đăng nhập' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Mã truy cập demo')).not.toBeInTheDocument();
+    expect(window.location.hash).toBe('');
+    expect(window.location.search).toBe('?next=%2Fworkspace');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Chọn người dùng mẫu' }));
+    fireEvent.click(await screen.findByRole('option', { name: /Quản lý đội xe/ }));
+    fireEvent.click(enter);
+    expect(onSuccess).toHaveBeenCalledWith(principalId);
+    expect(stub.calls.map((call) => call.url)).toEqual([
+      '/api/preview-access', '/api/v1/auth/config', '/api/v1/auth/dev-personas',
+    ]);
+  });
+
+  it('không tải người mẫu khi chưa có link trải nghiệm hợp lệ', async () => {
+    const stub = stubFetch((url) => {
+      if (url.endsWith('/api/v1/auth/config')) {
+        return jsonResponse({ google_enabled: false, dev_identity_enabled: true, preview_access_required: true });
       }
       return undefined;
     });
     render(<LoginView onSuccess={vi.fn()} />);
-    const enter = await screen.findByRole('button', { name: 'Vào bằng người mẫu' });
-    expect(screen.getByRole('heading', { name: 'Đăng nhập' })).toBeInTheDocument();
-    expect(screen.queryByLabelText('Mã truy cập demo')).not.toBeInTheDocument();
+    expect(await screen.findByRole('status')).toHaveTextContent('Mở link trải nghiệm');
+    expect(screen.queryByRole('button', { name: 'Vào bằng người mẫu' })).not.toBeInTheDocument();
     expect(stub.callsTo('/auth/dev-personas')).toHaveLength(0);
-
-    fireEvent.click(enter);
-    fireEvent.change(screen.getByLabelText('Mã truy cập demo'), { target: { value: 'wrong' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Mã truy cập chưa đúng.');
-    expect(screen.getByRole('heading', { name: 'Đăng nhập' })).toBeInTheDocument();
   });
 
   it('liệt kê người mẫu của people file theo org, gồm tài khoản không role; Google tắt thì không có nút Google', async () => {

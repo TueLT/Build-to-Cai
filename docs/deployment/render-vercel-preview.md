@@ -52,7 +52,8 @@ slice Fleet tổng hợp trong database `fleet_mock`; sau đó khởi động ha
 
 3. Deploy. `vercel.ts` chạy `npm ci`, `npm run build`, publish `apps/web/dist`, rồi proxy `/api/*` và `/oauth/*` sang
    Render kèm khóa máy chủ. Render chỉ mở health check trực tiếp và kiểm tra cookie demo cho API, kể cả khi request qua URL deploy cũ.
-4. Kiểm tra `/login` hiện trang đăng nhập cAI. Bấm **Vào bằng người mẫu** để nhập mã, rồi chọn người mẫu. Sau đó tắt **Vercel Authentication** trong
+4. Chia sẻ link `https://<project>.vercel.app/login#demo=<CAI_PREVIEW_ACCESS_CODE>` cho người xem. Kiểm tra link mở thẳng
+   trang đăng nhập cAI với bộ chọn người mẫu. Sau đó tắt **Vercel Authentication** trong
    **Settings → Deployment Protection**. Nếu cần rollback Render về bản trước khi có mã demo, bật lại Vercel Authentication trước.
 5. Trong Google Cloud Console, thêm:
    - client đăng nhập: `https://<project>.vercel.app/api/v1/auth/google/callback`;
@@ -82,8 +83,8 @@ GET https://<service>.onrender.com/api/health/ready
 GET https://<project>.vercel.app/api/health/ready
 ```
 
-Sau đó mở deployment, bấm **Vào bằng người mẫu**, nhập mã truy cập demo, chọn **Quản lý phụ trách đội xe**, mở space **Ban Quản lý đội xe**
-và xác nhận A01 xử lý một câu hỏi Fleet. `GET /api/v1/auth/dev-personas` phải trả các principal `user-fleet-*`; cold start
+Sau đó mở link trải nghiệm, chọn **Quản lý phụ trách đội xe**, bấm **Vào bằng người mẫu** và mở space **Ban Quản lý đội xe**
+để xác nhận A01 xử lý một câu hỏi Fleet. `GET /api/v1/auth/dev-personas` phải trả các principal `user-fleet-*`; cold start
 đầu tiên có thể chậm vì phải dựng slice Fleet trước khi health check chuyển xanh.
 
 ## Điều kiện để gọi là production-ready

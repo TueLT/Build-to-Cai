@@ -45,50 +45,23 @@ function readSignInError(): string | null {
   return new URLSearchParams(window.location.search).get('error');
 }
 
-function PreviewAccessForm({ canUseSample }: { canUseSample: boolean }) {
-  const { t } = useTranslation();
-  const inputId = useId();
-  const [shown, setShown] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<'demoCodeInvalid' | 'demoCodeFailed' | null>(null);
+function readDemoInvite(): string | null {
+  if (typeof window === 'undefined') return null;
+  return new URLSearchParams(window.location.hash.slice(1)).get('demo');
+}
 
-  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const code = String(new FormData(event.currentTarget).get('code') ?? '');
-    setError(null);
-    setPending(true);
-    try {
-      const response = await fetch('/api/preview-access', {
-        method: 'POST', headers: { Accept: 'application/json' }, body: new URLSearchParams({ code }),
-      });
-      if (response.status === 204) {
-        window.location.reload();
-        return;
-      }
-      setError(response.status === 401 ? 'demoCodeInvalid' : 'demoCodeFailed');
-    } catch {
-      setError('demoCodeFailed');
+async function loadLoginConfig(demoInvite: string | null, signal: AbortSignal): Promise<AuthConfigView> {
+  if (demoInvite) {
+    // Fragment chỉ có ở trình duyệt. Máy chủ nhận mã qua POST và trả cookie demo.
+    const response = await fetch('/api/preview-access', {
+      method: 'POST', headers: { Accept: 'application/json' }, body: new URLSearchParams({ code: demoInvite }), signal,
+    });
+    if (response.status === 204 && !signal.aborted && readDemoInvite() === demoInvite) {
+      const { pathname, search } = window.location;
+      window.history.replaceState(window.history.state, '', `${pathname}${search}`);
     }
-    setPending(false);
-  };
-
-  if (!shown) {
-    return (
-      <button type="button" className="login-signin-submit" onClick={() => setShown(true)}>
-        <span>{t(canUseSample ? 'auth.demoEnter' : 'auth.demoCode')}</span>
-        <MorphIcon icon={ArrowRight} size={18} className="login-signin-arrow" aria-hidden="true" />
-      </button>
-    );
   }
-  return (
-    <form onSubmit={(event) => { void submit(event); }}>
-      <label htmlFor={inputId} className="login-signin-label">{t('auth.demoCode')}</label>
-      <input id={inputId} className="login-signin-code" name="code" type="password" autoFocus required maxLength={128}
-        autoComplete="current-password" aria-invalid={error === 'demoCodeInvalid'} />
-      {error && <p role="alert" className="login-signin-code-error">{t(`auth.${error}`)}</p>}
-      <button type="submit" className="login-signin-submit" disabled={pending}>{t('auth.demoCodeContinue')}</button>
-    </form>
-  );
+  return getAuthConfig(signal);
 }
 
 /** Cánh hoa trang trí: chuyển động bằng CSS, không bắt chuột hay đi vào accessibility tree. */
@@ -140,16 +113,21 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
   };
   const [config, setConfig] = useState<AuthConfigView | null>(null);
   const [signInError] = useState(readSignInError);
+  const [demoInvite] = useState(readDemoInvite);
   useEffect(() => {
     const controller = new AbortController();
-    getAuthConfig(controller.signal)
+    loadLoginConfig(demoInvite, controller.signal)
       .then((value) => setConfig({
         google_enabled: Boolean(value.google_enabled), dev_identity_enabled: Boolean(value.dev_identity_enabled),
         preview_access_required: value.preview_access_required === true,
       }))
-      .catch(() => { if (!controller.signal.aborted) setConfig(CONFIG_FALLBACK); });
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setConfig(demoInvite ? { ...CONFIG_FALLBACK, preview_access_required: true } : CONFIG_FALLBACK);
+        }
+      });
     return () => controller.abort();
-  }, []);
+  }, [demoInvite]);
   const demoAccountId = useId();
   const titleId = useId();
 
@@ -192,7 +170,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
       });
     })
     // Dự phòng: nhóm theo org của danh sách chép tay.
-    : [...new Set(Object.values(DEV_PERSONAS).map(persona => persona.org))].flatMap(org => Object.values(DEV_PERSONAS)
+    : demoInvite ? [] : [...new Set(Object.values(DEV_PERSONAS).map(persona => persona.org))].flatMap(org => Object.values(DEV_PERSONAS)
       .filter(persona => persona.org === org && !isSystemPrincipal(persona.id))
       .map(persona => ({ value: persona.id, label: persona.full, icon: avatar(persona.initials) })));
   return (
@@ -251,7 +229,9 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
           </div>
         )}
 
-        {config?.preview_access_required && <PreviewAccessForm canUseSample={config.dev_identity_enabled} />}
+        {config?.preview_access_required && (
+          <p role="status" className="login-signin-status">{t(demoInvite ? 'auth.demoLinkFailed' : 'auth.demoLinkRequired')}</p>
+        )}
 
         {config?.google_enabled && !config.preview_access_required && (
           <a className="google-signin" href={googleSignInUrl(next)}>
