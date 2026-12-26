@@ -11,6 +11,8 @@ from sqlalchemy.engine import make_url
 
 from template.catalog import load_entry
 from template.loader import load_definition_dir
+from template.model import Skill
+from template.validate import DEFAULT_AGENT_SKILLS_MAX_TOKENS, estimate_tokens
 from tests.fleet_support import FLEET_TEMPLATE, REPO
 
 _RENDER_SPEC = importlib.util.spec_from_file_location(
@@ -45,6 +47,15 @@ def test_showcase_is_a_catalog_sample_and_has_current_models():
     assert {agents[name]["model_ref"] for name in agents if name not in {"gsm-quan-ly-doi-xe", "gsm-admin-assistant"}} == {
         "model-openrouter-specialist"
     }
+
+
+def test_showcase_agent_skills_fit_the_default_token_limit():
+    definition = load_definition_dir(FLEET_TEMPLATE, check=False)
+    skills = [Skill.model_validate(item) for item in definition.content["skills"]]
+    skill_tokens = {skill.skill_id: estimate_tokens(skill.prompt_text) for skill in skills}
+    for agent in definition.content["agents"]:
+        total = sum(skill_tokens[skill_id] for skill_id in agent.get("skills", []))
+        assert total <= DEFAULT_AGENT_SKILLS_MAX_TOKENS, (agent["member_id"], total)
 
 
 def test_coordinator_has_clickable_showcase_questions():
