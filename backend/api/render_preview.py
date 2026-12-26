@@ -8,9 +8,10 @@ from urllib.parse import parse_qs
 
 import httpx
 from starlette.requests import HTTPConnection, Request
-from starlette.responses import HTMLResponse, RedirectResponse, Response
+from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from api.auth import get_auth_config
 from api.main import create_app as create_api
 
 UPSTREAM = "http://127.0.0.1:8766"
@@ -137,7 +138,10 @@ class PreviewAccessGate:
             return access_form('<p role="alert">Mã truy cập chưa đúng.</p>', status=401)
 
         expiry = str(int(time()) + ACCESS_TTL_SECONDS)
-        response = RedirectResponse("/login", status_code=303, headers=ACCESS_HEADERS)
+        if request.headers.get("accept") == "application/json":
+            response = Response(status_code=204, headers=ACCESS_HEADERS)
+        else:
+            response = RedirectResponse("/login", status_code=303, headers=ACCESS_HEADERS)
         response.set_cookie(ACCESS_COOKIE, f"{expiry}.{self._signature(expiry)}", max_age=ACCESS_TTL_SECONDS,
                             secure=True, httponly=True, samesite="lax")
         return response
@@ -155,7 +159,12 @@ class PreviewAccessGate:
             return
         if kind == "http" and not (path in RENDER_HEALTH_PATHS and method in {"GET", "HEAD"}):
             if not self._authorized(scope):
-                response = Response(status_code=401, headers=ACCESS_HEADERS)
+                if path == "/api/v1/auth/config" and method == "GET":
+                    config = get_auth_config().model_dump() | {"preview_access_required": True}
+                    response = JSONResponse(config, headers=ACCESS_HEADERS)
+                else:
+                    response = JSONResponse({"code": "preview_access_required", "message": "Cần mã truy cập demo."},
+                                            status_code=401, headers=ACCESS_HEADERS)
                 response.delete_cookie(ACCESS_COOKIE, secure=True, httponly=True, samesite="lax")
                 await response(scope, receive, send)
                 return

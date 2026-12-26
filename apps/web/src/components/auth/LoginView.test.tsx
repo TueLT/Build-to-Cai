@@ -13,6 +13,30 @@ function stubConfig(config: { google_enabled: boolean; dev_identity_enabled: boo
 }
 
 describe('LoginView', () => {
+  it('hiện trang đăng nhập cAI trước và chỉ hỏi mã khi bấm vào bằng người mẫu', async () => {
+    const stub = stubFetch((url, init) => {
+      if (url.endsWith('/api/v1/auth/config')) {
+        return jsonResponse({ google_enabled: false, dev_identity_enabled: true, preview_access_required: true });
+      }
+      if (url === '/api/preview-access' && init?.method === 'POST') {
+        expect(init.body).toEqual(new URLSearchParams({ code: 'wrong' }));
+        return errorResponse(401, 'invalid_preview_code', 'Mã truy cập chưa đúng.');
+      }
+      return undefined;
+    });
+    render(<LoginView onSuccess={vi.fn()} />);
+    const enter = await screen.findByRole('button', { name: 'Vào bằng người mẫu' });
+    expect(screen.getByRole('heading', { name: 'Đăng nhập' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Mã truy cập demo')).not.toBeInTheDocument();
+    expect(stub.callsTo('/auth/dev-personas')).toHaveLength(0);
+
+    fireEvent.click(enter);
+    fireEvent.change(screen.getByLabelText('Mã truy cập demo'), { target: { value: 'wrong' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Mã truy cập chưa đúng.');
+    expect(screen.getByRole('heading', { name: 'Đăng nhập' })).toBeInTheDocument();
+  });
+
   it('liệt kê người mẫu của people file theo org, gồm tài khoản không role; Google tắt thì không có nút Google', async () => {
     const stub = stubConfig({ google_enabled: false, dev_identity_enabled: true });
     render(<LoginView onSuccess={vi.fn()} />);

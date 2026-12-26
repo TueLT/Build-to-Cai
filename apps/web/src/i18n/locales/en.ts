@@ -4373,6 +4373,10 @@ export const en: Translations = {
     demoAccount: 'Choose a sample person to test',
     demoPlaceholder: 'Choose a person…',
     demoEnter: 'Continue as sample person',
+    demoCode: 'Demo access code',
+    demoCodeContinue: 'Continue',
+    demoCodeInvalid: 'The access code is incorrect.',
+    demoCodeFailed: 'Could not verify the access code. Try again.',
     noRole: 'No role yet',
     logout: 'Sign out',
     // Spec 057: Google sign-in alongside sample people.

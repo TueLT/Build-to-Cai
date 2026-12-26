@@ -45,6 +45,52 @@ function readSignInError(): string | null {
   return new URLSearchParams(window.location.search).get('error');
 }
 
+function PreviewAccessForm({ canUseSample }: { canUseSample: boolean }) {
+  const { t } = useTranslation();
+  const inputId = useId();
+  const [shown, setShown] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<'demoCodeInvalid' | 'demoCodeFailed' | null>(null);
+
+  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const code = String(new FormData(event.currentTarget).get('code') ?? '');
+    setError(null);
+    setPending(true);
+    try {
+      const response = await fetch('/api/preview-access', {
+        method: 'POST', headers: { Accept: 'application/json' }, body: new URLSearchParams({ code }),
+      });
+      if (response.status === 204) {
+        window.location.reload();
+        return;
+      }
+      setError(response.status === 401 ? 'demoCodeInvalid' : 'demoCodeFailed');
+    } catch {
+      setError('demoCodeFailed');
+    }
+    setPending(false);
+  };
+
+  if (!shown) {
+    return (
+      <button type="button" className="login-signin-submit" onClick={() => setShown(true)}>
+        <span>{t(canUseSample ? 'auth.demoEnter' : 'auth.demoCode')}</span>
+        <MorphIcon icon={ArrowRight} size={18} className="login-signin-arrow" aria-hidden="true" />
+      </button>
+    );
+  }
+  return (
+    <form onSubmit={(event) => { void submit(event); }}>
+      <label htmlFor={inputId} className="login-signin-label">{t('auth.demoCode')}</label>
+      <input id={inputId} className="login-signin-code" name="code" type="password" autoFocus required maxLength={128}
+        autoComplete="current-password" aria-invalid={error === 'demoCodeInvalid'} />
+      {error && <p role="alert" className="login-signin-code-error">{t(`auth.${error}`)}</p>}
+      <button type="submit" className="login-signin-submit" disabled={pending}>{t('auth.demoCodeContinue')}</button>
+    </form>
+  );
+}
+
 /** Cánh hoa trang trí: chuyển động bằng CSS, không bắt chuột hay đi vào accessibility tree. */
 function SakuraBackground() {
   return (
@@ -99,6 +145,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
     getAuthConfig(controller.signal)
       .then((value) => setConfig({
         google_enabled: Boolean(value.google_enabled), dev_identity_enabled: Boolean(value.dev_identity_enabled),
+        preview_access_required: value.preview_access_required === true,
       }))
       .catch(() => { if (!controller.signal.aborted) setConfig(CONFIG_FALLBACK); });
     return () => controller.abort();
@@ -110,7 +157,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
   // Người mẫu từ DB; null = chưa tải hoặc backend chưa có route (dùng danh sách chép tay).
   const [dbPersonas, setDbPersonas] = useState<DevPersonaOrg[] | null>(null);
   useEffect(() => {
-    if (!config?.dev_identity_enabled) return undefined;
+    if (!config?.dev_identity_enabled || config.preview_access_required) return undefined;
     const controller = new AbortController();
     getDevPersonas(controller.signal)
       .then((page) => {
@@ -121,7 +168,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
       })
       .catch(() => { /* backend cũ hoặc lỗi mạng: giữ danh sách chép tay */ });
     return () => controller.abort();
-  }, [config?.dev_identity_enabled]);
+  }, [config?.dev_identity_enabled, config?.preview_access_required]);
 
   const avatar = (initials: string) => (
     <span className="flex h-6 w-6 flex-none items-center justify-center rounded-full bg-[var(--info-soft)] text-xs font-semibold text-[var(--info)]">
@@ -204,18 +251,20 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
           </div>
         )}
 
-        {config?.google_enabled && (
+        {config?.preview_access_required && <PreviewAccessForm canUseSample={config.dev_identity_enabled} />}
+
+        {config?.google_enabled && !config.preview_access_required && (
           <a className="google-signin" href={googleSignInUrl(next)}>
             <GoogleLogo />
             <span>{t('auth.google')}</span>
           </a>
         )}
 
-        {config && !config.google_enabled && !config.dev_identity_enabled && (
+        {config && !config.preview_access_required && !config.google_enabled && !config.dev_identity_enabled && (
           <p role="status" className="login-signin-status">{t('auth.noMethod')}</p>
         )}
 
-        {config?.google_enabled && config.dev_identity_enabled && (
+        {config?.google_enabled && config.dev_identity_enabled && !config.preview_access_required && (
           <div className="login-signin-divider">
             <span aria-hidden="true" />
             <span>{t('auth.orSample')}</span>
@@ -223,7 +272,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
           </div>
         )}
 
-        {config?.dev_identity_enabled && (
+        {config?.dev_identity_enabled && !config.preview_access_required && (
         <div className="login-signin-demo">
           <label htmlFor={demoAccountId} className="login-signin-label">
             {t('auth.demoAccount', 'Chọn tài khoản demo để test')}

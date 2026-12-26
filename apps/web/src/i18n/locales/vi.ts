@@ -4399,6 +4399,10 @@ export const vi = {
     demoAccount: 'Chọn người dùng mẫu',
     demoPlaceholder: 'Chọn người dùng mẫu',
     demoEnter: 'Vào bằng người mẫu',
+    demoCode: 'Mã truy cập demo',
+    demoCodeContinue: 'Tiếp tục',
+    demoCodeInvalid: 'Mã truy cập chưa đúng.',
+    demoCodeFailed: 'Chưa xác nhận được mã. Bạn thử lại nhé.',
     noRole: 'Chưa có role',
     logout: 'Đăng xuất',
     // Spec 057: đăng nhập bằng Google song song người mẫu.

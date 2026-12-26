@@ -7,10 +7,6 @@ if (!rawApiOrigin && process.env.VERCEL) {
 const apiOrigin = (rawApiOrigin || 'http://127.0.0.1:8000').replace(/\/+$/, '');
 const proxyKeyEnv = 'CAI_PREVIEW_PROXY_KEY';
 const guardedPreview = Boolean(process.env[proxyKeyEnv]?.trim());
-const passcodePreview = process.env.CAI_PREVIEW_ACCESS_ENABLED === '1';
-if (passcodePreview && !guardedPreview) {
-  throw new Error('CAI_PREVIEW_ACCESS_ENABLED cần CAI_PREVIEW_PROXY_KEY');
-}
 const securityHeaders = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'SAMEORIGIN',
@@ -39,13 +35,6 @@ export default {
       { src: '/api/(.*)', dest: `${apiOrigin}/api/$1`, transforms: [proxyHeader] },
       { src: '/oauth/(.*)', dest: `${apiOrigin}/oauth/$1`, transforms: [proxyHeader] },
       { handle: 'filesystem' },
-      ...(passcodePreview ? [{
-        src: '/(.*)',
-        methods: ['GET'],
-        missing: [{ type: 'cookie', key: '__Host-cai_preview' }],
-        dest: `${apiOrigin}/api/preview-access`,
-        transforms: [proxyHeader],
-      }] : []),
       { src: '/(.*)', dest: '/index.html' },
     ],
   } : {

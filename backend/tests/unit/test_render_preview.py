@@ -114,7 +114,10 @@ def test_preview_access_code_is_required_even_for_requests_from_the_vercel_proxy
     with TestClient(app, base_url=origin) as client:
         assert client.get("/api/health/ready").status_code == 200
         assert client.get("/api/preview-access").status_code == 403
-        assert client.get("/api/v1/auth/dev-personas", headers=proxy_headers).status_code == 401
+        config = client.get("/api/v1/auth/config", headers=proxy_headers)
+        assert config.status_code == 200 and config.json()["preview_access_required"] is True
+        denied = client.get("/api/v1/auth/dev-personas", headers=proxy_headers)
+        assert denied.status_code == 401 and denied.json()["code"] == "preview_access_required"
         assert client.get("/oauth/callback", headers=proxy_headers).status_code == 401
         assert code not in client.get("/api/preview-access", headers=proxy_headers).text
         assert client.post("/api/preview-access", data={"code": code}, headers=proxy_headers).status_code == 403
@@ -126,6 +129,9 @@ def test_preview_access_code_is_required_even_for_requests_from_the_vercel_proxy
         assert all(flag in response.headers["set-cookie"].lower() for flag in ("secure", "httponly", "samesite=lax"))
         assert client.get("/api/v1/auth/dev-personas", headers=proxy_headers).status_code == 200
         assert client.get("/api/v1/auth/dev-personas").status_code == 403
+        accepted = client.post("/api/preview-access", data={"code": code},
+                               headers=form_headers | {"Accept": "application/json"})
+        assert accepted.status_code == 204 and render_preview.ACCESS_COOKIE in accepted.cookies
 
         monkeypatch.setattr(render_preview, "time", lambda: 9_999_999_999)
         assert client.get("/api/v1/auth/dev-personas", headers=proxy_headers).status_code == 401
