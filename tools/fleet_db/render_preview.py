@@ -46,7 +46,8 @@ CALENDAR_DEMO_PEOPLE = (
 def create_api():
     from api.render_preview import create_app
 
-    return create_app(allowed_dev_users=PUBLIC_SHOWCASE_USERS)
+    key = os.environ.get("CAI_PREVIEW_PROXY_KEY", "").strip() or None
+    return create_app(allowed_dev_users=PUBLIC_SHOWCASE_USERS, proxy_key=key)
 
 
 def configure_gsm_environment(environ: MutableMapping[str, str] | None = None) -> None:
@@ -74,6 +75,8 @@ def configure_gsm_environment(environ: MutableMapping[str, str] | None = None) -
                 raise PreviewConfigurationError(f"Chưa đặt {name} cho preview GSM dùng Google OAuth")
     else:
         # Bản showcase công khai chỉ đăng nhập bằng người mẫu.
+        if not target.get("CAI_PREVIEW_PROXY_KEY", "").strip():
+            raise PreviewConfigurationError("Đăng nhập bằng người mẫu cần CAI_PREVIEW_PROXY_KEY từ Vercel")
         target.pop("CAI_GOOGLE_SIGNIN_CLIENT_ID", None)
         target.pop("CAI_GOOGLE_SIGNIN_CLIENT_SECRET", None)
     target.setdefault("CAI_FLEET_DB_CREDENTIALS_FILE", FLEET_CREDENTIALS)

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from hmac import compare_digest
+
 import httpx
 from starlette.responses import Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -9,6 +11,8 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from api.main import create_app as create_api
 
 UPSTREAM = "http://127.0.0.1:8766"
+PREVIEW_PROXY_HEADER = b"x-cai-preview-proxy-key"
+RENDER_HEALTH_PATHS = frozenset({"/api/health", "/api/health/ready"})
 HOP_BY_HOP = {"connection", "content-length", "keep-alive", "proxy-authenticate", "proxy-authorization", "te",
               "trailers", "transfer-encoding", "upgrade"}
 
@@ -32,7 +36,7 @@ class GoogleOAuthProxy:
             if not message.get("more_body", False):
                 break
         headers = {key.decode("latin1"): value.decode("latin1") for key, value in scope.get("headers", [])
-                   if key.decode("latin1").lower() not in HOP_BY_HOP | {"host"}}
+                   if key.decode("latin1").lower() not in HOP_BY_HOP | {"host", PREVIEW_PROXY_HEADER.decode("ascii")}}
         query = scope.get("query_string", b"").decode("latin1")
         url = f"{UPSTREAM}{scope['path']}" + (f"?{query}" if query else "")
         async with httpx.AsyncClient(timeout=30, follow_redirects=False) as client:
@@ -41,7 +45,30 @@ class GoogleOAuthProxy:
         await Response(upstream.content, status_code=upstream.status_code, headers=response_headers)(scope, receive, send)
 
 
-def create_app(*, allowed_dev_users: frozenset[str] | None = None) -> ASGIApp:
+class PreviewOriginGate:
+    def __init__(self, app: ASGIApp, proxy_key: str) -> None:
+        self.app = app
+        self.proxy_key = proxy_key.encode("utf-8")
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] in {"http", "websocket"}:
+            health_check = (
+                scope["type"] == "http"
+                and scope.get("method") in {"GET", "HEAD"}
+                and scope.get("path") in RENDER_HEALTH_PATHS
+            )
+            keys = [value for name, value in scope.get("headers", []) if name.lower() == PREVIEW_PROXY_HEADER]
+            if not health_check and (len(keys) != 1 or not compare_digest(keys[0], self.proxy_key)):
+                if scope["type"] == "websocket":
+                    await send({"type": "websocket.close", "code": 1008})
+                else:
+                    await Response(status_code=403)(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
+def create_app(*, allowed_dev_users: frozenset[str] | None = None, proxy_key: str | None = None) -> ASGIApp:
     app = create_api()
     app.state.dev_persona_allowlist = allowed_dev_users
-    return GoogleOAuthProxy(app)
+    oauth_proxy = GoogleOAuthProxy(app)
+    return PreviewOriginGate(oauth_proxy, proxy_key) if proxy_key else oauth_proxy

@@ -6,6 +6,7 @@ from pathlib import Path
 
 import yaml
 import pytest
+from starlette.testclient import TestClient
 from sqlalchemy.engine import make_url
 
 from template.catalog import load_entry
@@ -117,6 +118,7 @@ def test_render_preview_bootstraps_fleet_and_gsm_showcase():
 
     env = {
         "CAI_ADMIN_DATABASE_URL": "postgresql+psycopg://owner:secret@db.internal:5432/cai",
+        "CAI_PREVIEW_PROXY_KEY": "test-proxy-key",
         "CAI_GOOGLE_SIGNIN_CLIENT_ID": "previous-preview-client",
         "CAI_GOOGLE_SIGNIN_CLIENT_SECRET": "previous-preview-secret",
     }
@@ -144,7 +146,7 @@ def test_render_preview_bootstraps_fleet_and_gsm_showcase():
 def test_render_preview_allows_all_four_gsm_personas(monkeypatch):
     from api import render_preview
 
-    monkeypatch.setattr(render_preview, "create_app", lambda *, allowed_dev_users: allowed_dev_users)
+    monkeypatch.setattr(render_preview, "create_app", lambda *, allowed_dev_users, proxy_key: allowed_dev_users)
     assert _RENDER_PREVIEW.create_api() == {
         "user-fleet-admin", "user-fleet-director", "user-fleet-manager", "user-fleet-workshop",
     }
@@ -177,3 +179,25 @@ def test_calendar_preview_rejects_an_unsupported_google_mode():
     }
     with pytest.raises(_RENDER_PREVIEW.PreviewConfigurationError, match="fake hoặc oauth"):
         _RENDER_PREVIEW.configure_gsm_environment(env)
+
+
+def test_render_preview_requires_origin_gate_in_sample_mode():
+    with pytest.raises(_RENDER_PREVIEW.PreviewConfigurationError, match="CAI_PREVIEW_PROXY_KEY"):
+        _RENDER_PREVIEW.configure_gsm_environment({"CAI_ADMIN_DATABASE_URL": "postgresql://owner@db.internal/cai"})
+
+
+def test_render_origin_gate_allows_health_and_forwarded_requests():
+    from api.render_preview import PreviewOriginGate
+    from starlette.applications import Starlette
+    from starlette.responses import PlainTextResponse
+    from starlette.routing import Route
+
+    async def app(request):
+        return PlainTextResponse("ok")
+
+    with TestClient(PreviewOriginGate(Starlette(routes=[Route("/{path:path}", app)]), "test-proxy-key")) as client:
+        assert client.get("/api/health/ready").status_code == 200
+        assert client.get("/api/v1/auth/dev-personas").status_code == 403
+        assert client.get("/api/v1/auth/dev-personas", headers={"x-cai-preview-proxy-key": "wrong"}).status_code == 403
+        assert client.get("/api/v1/auth/dev-personas", headers={"x-cai-preview-proxy-key": "test-proxy-key"}).status_code == 200
+        assert client.get("/oauth/callback").status_code == 403

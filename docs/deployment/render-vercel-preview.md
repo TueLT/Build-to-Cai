@@ -29,6 +29,7 @@ Topology production đã duyệt vẫn là AWS; topology host nhỏ đầy đủ
    Chọn branch `feat/restore-gsm-showcase` khi dựng showcase từ branch này.
 3. Khi Render hỏi biến `sync: false`, nhập:
    - `CAI_PUBLIC_APP_ORIGIN`: origin Vercel đã chọn;
+   - `CAI_PREVIEW_PROXY_KEY`: khóa ngẫu nhiên dài, dùng cùng giá trị trên Render và Vercel;
    - `OPENROUTER_API_KEY`;
    - OAuth client đăng nhập: `CAI_GOOGLE_SIGNIN_CLIENT_ID`, `CAI_GOOGLE_SIGNIN_CLIENT_SECRET`;
    - OAuth client connector riêng: `CAI_GOOGLE_MCP_CLIENT_ID`, `CAI_GOOGLE_MCP_CLIENT_SECRET`.
@@ -45,12 +46,13 @@ slice Fleet tổng hợp trong database `fleet_mock`; sau đó khởi động ha
 
    ```text
    CAI_RENDER_API_ORIGIN=https://<service>.onrender.com
+   CAI_PREVIEW_PROXY_KEY=<cùng khóa với Render>
    ```
 
 3. Bật **Settings → Deployment Protection → Vercel Authentication → All Deployments** trước khi dùng người mẫu. Preview
    chạy `CAI_ENV=demo` + `CAI_DEV_IDENTITY=1`, nên không được để public không có access gate.
 4. Deploy. `vercel.ts` chạy `npm ci`, `npm run build`, publish `apps/web/dist`, rồi proxy `/api/*` và `/oauth/*` sang
-   Render. Không cache API.
+   Render kèm khóa máy chủ. Render chỉ mở health check trực tiếp để kiểm tra readiness. Không cache API.
 5. Trong Google Cloud Console, thêm:
    - client đăng nhập: `https://<project>.vercel.app/api/v1/auth/google/callback`;
    - client connector: `https://<project>.vercel.app/oauth/callback`;
