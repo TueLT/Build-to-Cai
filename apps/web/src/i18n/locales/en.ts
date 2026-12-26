@@ -4373,8 +4373,7 @@ export const en: Translations = {
     demoAccount: 'Choose a sample person to test',
     demoPlaceholder: 'Choose a person…',
     demoEnter: 'Continue as sample person',
-    demoLinkRequired: 'Open the shared /demo/ link to choose a sample account.',
-    demoLinkFailed: 'Could not open the demo. Try again or ask for a new demo link.',
+    previewRestricted: 'Access to this preview is restricted.',
     noRole: 'No role yet',
     logout: 'Sign out',
     // Spec 057: Google sign-in alongside sample people.

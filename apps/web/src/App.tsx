@@ -206,11 +206,6 @@ function RedirectToLogin({ keepNext }: { keepNext: boolean }) {
   return <Navigate to={`${LOGIN_PATH}${query}`} replace />;
 }
 
-function DemoLoginRoute({ onSuccess }: { onSuccess: (principalId: PersonaId) => void }) {
-  const { accessCode } = useParams();
-  return <LoginView onSuccess={onSuccess} demoAccessCode={accessCode} />;
-}
-
 export default function App() {
   return (
     <BrowserRouter>
@@ -311,9 +306,7 @@ function AppRoutes() {
           ? <LoginView onSuccess={handleSelectUser} next={safeNextPath(location.search)} />
           : <Navigate to={safeNextPath(location.search)} replace />}
       />
-      <Route path={DEMO_LOGIN_PATH} element={principal === null
-        ? <DemoLoginRoute onSuccess={handleSelectUser} />
-        : <Navigate to={WORKSPACE_PATH} replace />} />
+      <Route path={DEMO_LOGIN_PATH} element={<Navigate to={LOGIN_PATH} replace />} />
       <Route path={SIGNUP_PATH} element={<SignupView />} />
       <Route path={INVITE_PATH} element={<React.Suspense fallback={null}><InviteView /></React.Suspense>} />
       <Route

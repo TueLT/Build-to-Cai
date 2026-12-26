@@ -37,6 +37,7 @@ if str(REPO_ROOT) not in sys.path:
 FLEET_MCP_PORT = 8768
 FLEET_CREDENTIALS = "/tmp/cai-data/fleet-db/credentials.env"
 PUBLIC_SHOWCASE_USERS = frozenset({"user-fleet-admin", "user-fleet-director", "user-fleet-manager", "user-fleet-workshop"})
+GUEST_SHOWCASE_USERS = PUBLIC_SHOWCASE_USERS - {"user-fleet-admin"}
 CALENDAR_DEMO_PEOPLE = (
     ("user-fleet-manager", "CAI_GSM_PREVIEW_MANAGER_EMAIL"),
     ("user-fleet-workshop", "CAI_GSM_PREVIEW_WORKSHOP_EMAIL"),
@@ -49,7 +50,9 @@ def create_api():
     key = os.environ.get("CAI_PREVIEW_PROXY_KEY", "").strip() or None
     code = os.environ.get("CAI_PREVIEW_ACCESS_CODE", "").strip() or None
     origin = os.environ.get("CAI_PUBLIC_APP_ORIGIN", "").strip().rstrip("/") or None
-    return create_app(allowed_dev_users=PUBLIC_SHOWCASE_USERS, proxy_key=key, access_code=code, access_origin=origin)
+    guests = GUEST_SHOWCASE_USERS if os.environ.get("CAI_PREVIEW_PUBLIC_DEMO") == "1" else frozenset()
+    return create_app(allowed_dev_users=PUBLIC_SHOWCASE_USERS, proxy_key=key, access_code=code, access_origin=origin,
+                      guest_users=guests)
 
 
 def configure_gsm_environment(environ: MutableMapping[str, str] | None = None) -> None:
@@ -70,6 +73,7 @@ def configure_gsm_environment(environ: MutableMapping[str, str] | None = None) -
     if google_mode == "oauth":
         # Render cũng có URL công khai riêng, nên phải xác thực tại API ngoài lớp bảo vệ Vercel.
         target["CAI_DEV_IDENTITY"] = "0"
+        target["CAI_PREVIEW_PUBLIC_DEMO"] = "0"
         for name in (
             "CAI_GOOGLE_SIGNIN_CLIENT_ID",
             "CAI_GOOGLE_SIGNIN_CLIENT_SECRET",
@@ -83,6 +87,8 @@ def configure_gsm_environment(environ: MutableMapping[str, str] | None = None) -
         # Bản showcase dùng lịch mô phỏng chỉ đăng nhập bằng người mẫu.
         target.pop("CAI_GOOGLE_SIGNIN_CLIENT_ID", None)
         target.pop("CAI_GOOGLE_SIGNIN_CLIENT_SECRET", None)
+        if target.get("CAI_PREVIEW_PUBLIC_DEMO") == "1":
+            target["CAI_EMAIL_BACKEND"] = "disabled"
     target.setdefault("CAI_FLEET_DB_CREDENTIALS_FILE", FLEET_CREDENTIALS)
     target.setdefault("CAI_FLEET_DB_SQLITE_FILE", "/tmp/cai-data/fleet-db/green_sm_fleet_mock.sqlite")
     target.setdefault("CAI_FLEET_DB_REFERENCE_DIR", "/tmp/cai-data/fleet-db/reference")

@@ -45,7 +45,11 @@ def dev_identity_enabled() -> bool:
 
 def dev_persona_allowlist(request: Request) -> frozenset[str] | None:
     """Giới hạn danh tính mẫu do entrypoint deployment đặt. None giữ hành vi local/test."""
-    return getattr(request.app.state, "dev_persona_allowlist", None)
+    allowed = getattr(request.app.state, "dev_persona_allowlist", None)
+    guests = getattr(request.state, "preview_guest_users", None)
+    if guests is None:
+        return allowed
+    return guests if allowed is None else guests & allowed
 
 
 def assert_dev_identity_is_safe() -> None:
@@ -67,6 +71,8 @@ def _session_principal(request: Request) -> str | None:
     """Principal của cookie phiên hợp lệ; không có cookie → None mà không chạm DB."""
     from task_services.auth import SESSION_COOKIE, resolve_session
 
+    if getattr(request.state, "preview_guest_users", None) is not None:
+        return None
     token = request.cookies.get(SESSION_COOKIE)
     if not token:
         return None

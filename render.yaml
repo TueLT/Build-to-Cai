@@ -71,6 +71,8 @@ services:
         sync: false
       - key: CAI_PREVIEW_ACCESS_CODE
         sync: false
+      - key: CAI_PREVIEW_PUBLIC_DEMO
+        value: "0"
       - key: OPENROUTER_API_KEY
         sync: false
       - key: CAI_GOOGLE_MCP_CLIENT_ID

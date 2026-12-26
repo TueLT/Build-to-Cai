@@ -28,6 +28,7 @@ from mailer.backends import EmailBackend, EmailError, OutgoingEmail, backend_fro
 from mailer.templates import normalize_locale, render
 from persistence.schema import email_outbox, google_identities, principals, user_preferences
 from persistence.tenancy import system_entry
+from runtime_config import public_preview_demo_enabled
 
 logger = logging.getLogger("cai.email")
 
@@ -69,6 +70,8 @@ def enqueue_email(conn, *, org_id: str, to_address: str, template: str, locale: 
 
 def recipient(conn, org_id: str, principal_id: str) -> tuple[str, str] | None:
     """(địa chỉ, ngôn ngữ) của một người đang hoạt động trong org; None khi người đó không có email."""
+    if public_preview_demo_enabled():
+        return None
     row = conn.execute(
         select(google_identities.c.email, user_preferences.c.locale)
         .select_from(google_identities.join(principals, and_(

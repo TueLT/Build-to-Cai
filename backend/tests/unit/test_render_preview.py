@@ -137,6 +137,49 @@ def test_preview_access_code_is_required_even_for_requests_from_the_vercel_proxy
         assert client.get("/api/v1/auth/dev-personas", headers=proxy_headers).status_code == 401
 
 
+def test_public_preview_login_starts_a_session_scoped_to_guest_personas(monkeypatch):
+    from api.deps import get_services
+
+    api = FastAPI()
+    api.add_exception_handler(ApiError, api_error_handler)
+    api.include_router(auth.router)
+    api.dependency_overrides[get_services] = lambda: SimpleNamespace(engine=object())
+
+    @api.get("/api/v1/sample-check")
+    def sample_check(caller: str = Depends(dev_identity.verified_user_id)):
+        return {"caller": caller}
+
+    monkeypatch.setattr(render_preview, "create_api", lambda: api)
+    monkeypatch.setenv("CAI_DEV_IDENTITY", "1")
+    monkeypatch.setattr(dev_identity, "_bind_member_org", lambda user: None)
+    monkeypatch.setattr(auth, "dev_personas", lambda engine: [{
+        "org_id": "demo", "org_name": "Demo", "people": [
+            {"principal_id": user, "display_name": user, "roles": []} for user in ("demo-guest", "demo-admin")
+        ],
+    }])
+    origin, code = "https://demo.example.test", "test-preview-operator-code"
+    proxy = {"x-cai-preview-proxy-key": "test-proxy-key"}
+    app = render_preview.create_app(allowed_dev_users=frozenset({"demo-guest", "demo-admin"}),
+                                    guest_users=frozenset({"demo-guest"}), proxy_key="test-proxy-key",
+                                    access_origin=origin, access_code=code)
+    with TestClient(app, base_url=origin) as client:
+        assert client.get("/api/v1/auth/dev-personas", headers=proxy).status_code == 401
+        config = client.get("/api/v1/auth/config", headers=proxy)
+        assert config.json()["preview_access_required"] is False
+        assert config.json()["preview_guest_enabled"] is True
+        assert render_preview.GUEST_COOKIE in config.cookies and render_preview.ACCESS_COOKIE not in config.cookies
+        personas = client.get("/api/v1/auth/dev-personas", headers=proxy).json()["items"][0]["people"]
+        assert [person["principal_id"] for person in personas] == ["demo-guest"]
+        assert client.get("/api/v1/sample-check", headers=proxy | {"X-Dev-User": "demo-guest"}).status_code == 200
+        assert client.get("/api/v1/sample-check", headers=proxy | {"X-Dev-User": "demo-admin"}).status_code == 401
+        assert client.get("/api/v1/sample-check", headers={"X-Dev-User": "demo-guest"}).status_code == 403
+        assert client.get("/oauth/callback", headers=proxy).status_code == 401
+
+        assert client.post("/api/preview-access", data={"code": code},
+                           headers=proxy | {"Origin": origin, "Accept": "application/json"}).status_code == 204
+        assert client.get("/api/v1/sample-check", headers=proxy | {"X-Dev-User": "demo-admin"}).status_code == 200
+
+
 def test_render_blueprint_keeps_free_preview_to_one_web_service():
     blueprint = yaml.safe_load((ROOT / "render.yaml").read_text(encoding="utf-8"))
     assert [(item["name"], item["plan"]) for item in blueprint["databases"]] == [("cai-preview-db", "free")]

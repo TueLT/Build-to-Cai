@@ -32,6 +32,7 @@ secret, tích hợp nào bật). `.env.example` liệt kê đúng các biến �
 |---|---|---|---|---|
 | `CAI_ENV` | có |  |  | local \| test \| demo \| production; không có mặc định |
 | `CAI_DEV_IDENTITY` |  |  |  | 1 = đăng nhập bằng người mẫu (X-Dev-User), chỉ local/test/demo |
+| `CAI_PREVIEW_PUBLIC_DEMO` |  |  |  | 1 = preview công khai chỉ dùng người mẫu và địa chỉ Google tổng hợp, chỉ demo |
 | `CAI_DEPLOYMENT_NAME` |  |  |  | tên deployment trong log, metric và span (vd staging, production) |
 | `CAI_LOG_FORMAT` |  |  |  | `json` = log JSON có trace_id, che secret; trống = log chữ |
 | `CAI_LOG_LEVEL` |  |  | INFO | mức log của process |

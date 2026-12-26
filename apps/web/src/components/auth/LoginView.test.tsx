@@ -13,21 +13,15 @@ function stubConfig(config: { google_enabled: boolean; dev_identity_enabled: boo
 }
 
 describe('LoginView', () => {
-  it('mở link trải nghiệm, chọn người mẫu và vào mà không nhập mã', async () => {
-    window.history.replaceState({}, '', '/login?next=%2Fworkspace#demo=shared-demo-link');
+  it('mở /login, chọn người mẫu và vào mà không nhập mã', async () => {
+    window.history.replaceState({}, '', '/login?next=%2Fworkspace');
     const principalId = 'user-shared-demo-manager';
     onTestFinished(() => { delete DEV_PERSONAS[principalId]; });
-    let accessGranted = false;
-    const stub = stubFetch((url, init) => {
+    const stub = stubFetch((url) => {
       if (url.endsWith('/api/v1/auth/config')) {
-        return jsonResponse({ google_enabled: false, dev_identity_enabled: true, preview_access_required: !accessGranted });
+        return jsonResponse({ google_enabled: false, dev_identity_enabled: true, preview_guest_enabled: true });
       }
-      if (url === '/api/preview-access' && init?.method === 'POST') {
-        expect(init.body).toEqual(new URLSearchParams({ code: 'shared-demo-link' }));
-        accessGranted = true;
-        return new Response(null, { status: 204 });
-      }
-      if (url.endsWith('/api/v1/auth/dev-personas') && accessGranted) {
+      if (url.endsWith('/api/v1/auth/dev-personas')) {
         return jsonResponse({ items: [{ org_id: 'org-demo', org_name: 'Demo', people: [
           { principal_id: principalId, display_name: 'Quản lý đội xe', roles: [] },
         ] }] });
@@ -47,11 +41,11 @@ describe('LoginView', () => {
     fireEvent.click(enter);
     expect(onSuccess).toHaveBeenCalledWith(principalId);
     expect(stub.calls.map((call) => call.url)).toEqual([
-      '/api/preview-access', '/api/v1/auth/config', '/api/v1/auth/dev-personas',
+      '/api/v1/auth/config', '/api/v1/auth/dev-personas',
     ]);
   });
 
-  it('không tải người mẫu khi chưa có link trải nghiệm hợp lệ', async () => {
+  it('không tải người mẫu khi deployment giới hạn truy cập', async () => {
     const stub = stubFetch((url) => {
       if (url.endsWith('/api/v1/auth/config')) {
         return jsonResponse({ google_enabled: false, dev_identity_enabled: true, preview_access_required: true });
@@ -59,7 +53,7 @@ describe('LoginView', () => {
       return undefined;
     });
     render(<LoginView onSuccess={vi.fn()} />);
-    expect(await screen.findByRole('status')).toHaveTextContent('Mở link trải nghiệm');
+    expect(await screen.findByRole('status')).toHaveTextContent('Bản này đang giới hạn quyền truy cập.');
     expect(screen.queryByRole('button', { name: 'Vào bằng người mẫu' })).not.toBeInTheDocument();
     expect(stub.callsTo('/auth/dev-personas')).toHaveLength(0);
   });

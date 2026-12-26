@@ -19,6 +19,8 @@ PREVIEW_PROXY_HEADER = b"x-cai-preview-proxy-key"
 RENDER_HEALTH_PATHS = frozenset({"/api/health", "/api/health/ready"})
 ACCESS_PATH = "/api/preview-access"
 ACCESS_COOKIE = "__Host-cai_preview"
+GUEST_COOKIE = "__Host-cai_demo_guest"
+AUTH_CONFIG_PATH = "/api/v1/auth/config"
 ACCESS_TTL_SECONDS = 86_400
 ACCESS_HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 HOP_BY_HOP = {"connection", "content-length", "keep-alive", "proxy-authenticate", "proxy-authorization", "te",
@@ -106,21 +108,29 @@ def access_form(message: str = "", status: int = 200) -> HTMLResponse:
 class PreviewAccessGate:
     """Protect the demo API even through an older Vercel deployment."""
 
-    def __init__(self, app: ASGIApp, *, code: str, origin: str, proxy_key: str) -> None:
+    def __init__(self, app: ASGIApp, *, code: str, origin: str, proxy_key: str,
+                 guest_users: frozenset[str] = frozenset()) -> None:
         self.app = app
         self.code = code.encode("utf-8")
         self.origin = origin
         self.session_key = digest(proxy_key.encode("utf-8"), b"cai-preview-access:" + self.code, "sha256")
+        self.guest_users = guest_users
 
-    def _signature(self, expiry: str) -> str:
-        return digest(self.session_key, expiry.encode("ascii"), "sha256").hex()
+    def _signature(self, expiry: str, cookie_name: str) -> str:
+        message = expiry if cookie_name == ACCESS_COOKIE else f"guest:{expiry}"
+        return digest(self.session_key, message.encode("ascii"), "sha256").hex()
 
-    def _authorized(self, scope: Scope) -> bool:
-        cookie = HTTPConnection(scope).cookies.get(ACCESS_COOKIE, "")
+    def _authorized(self, scope: Scope, cookie_name: str = ACCESS_COOKIE) -> bool:
+        cookie = HTTPConnection(scope).cookies.get(cookie_name, "")
         expiry, _, signature = cookie.partition(".")
         return (len(expiry) == 10 and expiry.isascii() and expiry.isdecimal()
                 and int(expiry) > time() and signature.isascii()
-                and compare_digest(signature, self._signature(expiry)))
+                and compare_digest(signature, self._signature(expiry, cookie_name)))
+
+    def _set_session(self, response: Response, cookie_name: str) -> None:
+        expiry = str(int(time()) + ACCESS_TTL_SECONDS)
+        response.set_cookie(cookie_name, f"{expiry}.{self._signature(expiry, cookie_name)}", max_age=ACCESS_TTL_SECONDS,
+                            secure=True, httponly=True, samesite="lax")
 
     async def _unlock(self, request: Request) -> Response:
         if request.headers.get("origin") != self.origin:
@@ -137,13 +147,11 @@ class PreviewAccessGate:
         if len(codes) != 1 or not compare_digest(codes[0].strip().encode("utf-8"), self.code):
             return access_form('<p role="alert">Mã truy cập chưa đúng.</p>', status=401)
 
-        expiry = str(int(time()) + ACCESS_TTL_SECONDS)
         if request.headers.get("accept") == "application/json":
             response = Response(status_code=204, headers=ACCESS_HEADERS)
         else:
             response = RedirectResponse("/login", status_code=303, headers=ACCESS_HEADERS)
-        response.set_cookie(ACCESS_COOKIE, f"{expiry}.{self._signature(expiry)}", max_age=ACCESS_TTL_SECONDS,
-                            secure=True, httponly=True, samesite="lax")
+        self._set_session(response, ACCESS_COOKIE)
         return response
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -159,9 +167,18 @@ class PreviewAccessGate:
             return
         if kind == "http" and not (path in RENDER_HEALTH_PATHS and method in {"GET", "HEAD"}):
             if not self._authorized(scope):
-                if path == "/api/v1/auth/config" and method == "GET":
-                    config = get_auth_config().model_dump() | {"preview_access_required": True}
+                if path == AUTH_CONFIG_PATH and method == "GET":
+                    config = get_auth_config().model_dump() | {
+                        "preview_access_required": not self.guest_users, "preview_guest_enabled": bool(self.guest_users),
+                    }
                     response = JSONResponse(config, headers=ACCESS_HEADERS)
+                    if self.guest_users:
+                        self._set_session(response, GUEST_COOKIE)
+                elif (self.guest_users and path is not None and path.startswith("/api/v1/")
+                      and self._authorized(scope, GUEST_COOKIE)):
+                    scope.setdefault("state", {})["preview_guest_users"] = self.guest_users
+                    await self.app(scope, receive, send)
+                    return
                 else:
                     response = JSONResponse({"code": "preview_access_required", "message": "Cần mã truy cập demo."},
                                             status_code=401, headers=ACCESS_HEADERS)
@@ -175,12 +192,14 @@ class PreviewAccessGate:
 
 
 def create_app(*, allowed_dev_users: frozenset[str] | None = None, proxy_key: str | None = None,
-               access_code: str | None = None, access_origin: str | None = None) -> ASGIApp:
+               access_code: str | None = None, access_origin: str | None = None,
+               guest_users: frozenset[str] = frozenset()) -> ASGIApp:
     app = create_api()
     app.state.dev_persona_allowlist = allowed_dev_users
     guarded_api: ASGIApp = GoogleOAuthProxy(app)
-    if access_code:
-        if not proxy_key or not access_origin:
-            raise ValueError("Preview access needs a proxy key and public origin")
-        guarded_api = PreviewAccessGate(guarded_api, code=access_code, origin=access_origin, proxy_key=proxy_key)
+    if access_code or guest_users:
+        if not proxy_key or not access_origin or not access_code:
+            raise ValueError("Preview access needs a proxy key, access code and public origin")
+        guarded_api = PreviewAccessGate(guarded_api, code=access_code, origin=access_origin, proxy_key=proxy_key,
+                                        guest_users=guest_users)
     return PreviewOriginGate(guarded_api, proxy_key) if proxy_key else guarded_api

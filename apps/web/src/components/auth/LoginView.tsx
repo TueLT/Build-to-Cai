@@ -31,7 +31,6 @@ interface LoginViewProps {
   onSuccess: (principalId: PersonaId) => void;
   /** Đích sau đăng nhập Google (đường dẫn nội bộ đã lọc ở App). */
   next?: string;
-  demoAccessCode?: string;
 }
 
 interface BlossomBurst {
@@ -44,25 +43,6 @@ interface BlossomBurst {
 function readSignInError(): string | null {
   if (typeof window === 'undefined') return null;
   return new URLSearchParams(window.location.search).get('error');
-}
-
-function readDemoInvite(): string | null {
-  if (typeof window === 'undefined') return null;
-  return new URLSearchParams(window.location.hash.slice(1)).get('demo');
-}
-
-async function loadLoginConfig(demoInvite: string | null, signal: AbortSignal): Promise<AuthConfigView> {
-  if (demoInvite) {
-    // Đổi mã của link lấy cookie trước khi yêu cầu danh sách người mẫu.
-    const response = await fetch('/api/preview-access', {
-      method: 'POST', headers: { Accept: 'application/json' }, body: new URLSearchParams({ code: demoInvite }), signal,
-    });
-    if (response.status === 204 && !signal.aborted && readDemoInvite() === demoInvite) {
-      const { pathname, search } = window.location;
-      window.history.replaceState(window.history.state, '', `${pathname}${search}`);
-    }
-  }
-  return getAuthConfig(signal);
 }
 
 /** Cánh hoa trang trí: chuyển động bằng CSS, không bắt chuột hay đi vào accessibility tree. */
@@ -89,7 +69,7 @@ function SakuraBackground() {
   );
 }
 
-export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/workspace', demoAccessCode }) => {
+export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/workspace' }) => {
   const { t } = useTranslation();
   const [blossomBursts, setBlossomBursts] = useState<BlossomBurst[]>([]);
   const nextBurstId = useRef(0);
@@ -114,22 +94,21 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
   };
   const [config, setConfig] = useState<AuthConfigView | null>(null);
   const [signInError] = useState(readSignInError);
-  const [legacyInvite] = useState(readDemoInvite);
-  const demoInvite = demoAccessCode ?? legacyInvite;
   useEffect(() => {
+    const { pathname, search, hash } = window.location;
+    if (new URLSearchParams(hash.slice(1)).has('demo')) {
+      window.history.replaceState(window.history.state, '', `${pathname}${search}`);
+    }
     const controller = new AbortController();
-    loadLoginConfig(demoInvite, controller.signal)
+    getAuthConfig(controller.signal)
       .then((value) => setConfig({
         google_enabled: Boolean(value.google_enabled), dev_identity_enabled: Boolean(value.dev_identity_enabled),
         preview_access_required: value.preview_access_required === true,
+        preview_guest_enabled: value.preview_guest_enabled === true,
       }))
-      .catch(() => {
-        if (!controller.signal.aborted) {
-          setConfig(demoInvite ? { ...CONFIG_FALLBACK, preview_access_required: true } : CONFIG_FALLBACK);
-        }
-      });
+      .catch(() => { if (!controller.signal.aborted) setConfig(CONFIG_FALLBACK); });
     return () => controller.abort();
-  }, [demoInvite]);
+  }, []);
   const demoAccountId = useId();
   const titleId = useId();
 
@@ -172,7 +151,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
       });
     })
     // Dự phòng: nhóm theo org của danh sách chép tay.
-    : demoInvite ? [] : [...new Set(Object.values(DEV_PERSONAS).map(persona => persona.org))].flatMap(org => Object.values(DEV_PERSONAS)
+    : config?.preview_guest_enabled ? [] : [...new Set(Object.values(DEV_PERSONAS).map(persona => persona.org))].flatMap(org => Object.values(DEV_PERSONAS)
       .filter(persona => persona.org === org && !isSystemPrincipal(persona.id))
       .map(persona => ({ value: persona.id, label: persona.full, icon: avatar(persona.initials) })));
   return (
@@ -232,7 +211,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
         )}
 
         {config?.preview_access_required && (
-          <p role="status" className="login-signin-status">{t(demoInvite ? 'auth.demoLinkFailed' : 'auth.demoLinkRequired')}</p>
+          <p role="status" className="login-signin-status">{t('auth.previewRestricted')}</p>
         )}
 
         {config?.google_enabled && !config.preview_access_required && (
