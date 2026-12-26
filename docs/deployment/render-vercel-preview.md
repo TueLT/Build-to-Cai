@@ -59,6 +59,18 @@ slice Fleet tổng hợp trong database `fleet_mock`; sau đó khởi động ha
 Nếu đổi domain Vercel, sửa `CAI_PUBLIC_APP_ORIGIN` ở Render, các URI Google OAuth và redeploy cả hai bên.
 URL preview riêng của từng PR không nằm trong allowlist origin; dùng deployment Production của project cho luồng đăng nhập và mutation.
 
+## Quay lịch hẹn với Google Calendar thật
+
+Bật **Vercel Authentication → All Deployments** cho project trước khi quay. Trên Render, đặt
+`CAI_GOOGLE_MCP_AUTH=oauth`, điền `CAI_GSM_PREVIEW_MANAGER_EMAIL` và tùy chọn
+`CAI_GSM_PREVIEW_WORKSHOP_EMAIL` bằng email của các tài khoản Google demo đã được cấp quyền dùng app.
+Backend tắt đăng nhập người mẫu ở chế độ này. Tài khoản demo đăng nhập bằng Google và tự kết nối
+Google Workspace trong **Cài đặt → Kết nối**. Tài khoản tổ chức cấp quyền ghi Calendar, kiểm tra
+nội dung thẻ duyệt rồi duyệt để Google tạo lịch và link Meet.
+
+Để mở lại bản showcase dùng dữ liệu mẫu, ngắt các tài khoản Calendar demo trước rồi đặt
+`CAI_GOOGLE_MCP_AUTH=fake` và deploy lại backend.
+
 ## Smoke check
 
 ```text

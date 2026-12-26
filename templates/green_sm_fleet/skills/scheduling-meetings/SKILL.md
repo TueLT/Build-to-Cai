@@ -2,7 +2,7 @@
 skill_id: scheduling-meetings
 name: Scheduling meetings (Google Calendar)
 description: >-
-  Dùng khi đặt/dời/hủy lịch họp cho requester: đọc TRƯỚC khi gọi calendar_find_free_slots, calendar_list_events hoặc đề xuất effect calendar_*_event. Giờ thật không theo sim_now, ai mời được, cách đề xuất khung giờ và tạo sự kiện, xử lý lỗi.
+  Đọc trước khi tìm giờ, đặt, dời hoặc hủy cuộc họp trên Google Calendar của requester. Dùng giờ thật và kiểm người được mời.
 required_tools: [calendar_find_free_slots, calendar_list_events]
 ---
 # Đặt lịch họp

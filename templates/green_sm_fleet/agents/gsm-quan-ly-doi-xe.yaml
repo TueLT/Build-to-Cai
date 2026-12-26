@@ -15,7 +15,7 @@ tools: [plan_update, knowledge_search, knowledge_read, sandbox_run, files_list, 
         sheets_update_cells, sheets_append_rows, sheets_insert_rows, sheets_delete_rows, sheets_format_cells, sheets_set_note,
         calendar_create_event, calendar_update_event, calendar_delete_event]
 corpora: [gsm-quy-dinh-chung, gsm-ke-hoach]
-skills: [planning-work, analyzing-kpi-root-causes, scheduling-maintenance, reading-fleet-data, analyzing-data,
+skills: [planning-work, analyzing-kpi-root-causes, scheduling-maintenance, scheduling-meetings, reading-fleet-data, analyzing-data,
          managing-conversation-files, building-dashboards, filing-tickets,
          creating-docx, creating-xlsx, creating-pptx, filling-document-templates]
 starters:

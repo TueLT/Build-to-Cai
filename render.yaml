@@ -73,3 +73,7 @@ services:
         sync: false
       - key: CAI_GOOGLE_MCP_CLIENT_SECRET
         sync: false
+      - key: CAI_GSM_PREVIEW_MANAGER_EMAIL
+        sync: false
+      - key: CAI_GSM_PREVIEW_WORKSHOP_EMAIL
+        sync: false

@@ -5,6 +5,7 @@ import importlib.util
 from pathlib import Path
 
 import yaml
+import pytest
 from sqlalchemy.engine import make_url
 
 from template.catalog import load_entry
@@ -54,6 +55,7 @@ def test_coordinator_has_clickable_showcase_questions():
     assert "file Excel" in starters[2] and "lưu file" in starters[2]
     assert "bản nháp ticket" in starters[3] and "chờ tôi xác nhận" in starters[3]
     assert "filing-tickets" in coordinator["skills"]
+    assert "scheduling-meetings" in coordinator["skills"]
     assert {"creating-docx", "creating-xlsx", "creating-pptx", "filling-document-templates"} <= set(coordinator["skills"])
 
 
@@ -146,3 +148,32 @@ def test_render_preview_allows_all_four_gsm_personas(monkeypatch):
     assert _RENDER_PREVIEW.create_api() == {
         "user-fleet-admin", "user-fleet-director", "user-fleet-manager", "user-fleet-workshop",
     }
+
+
+def test_real_calendar_preview_requires_google_signin_and_disables_sample_access():
+    env = {
+        "CAI_ADMIN_DATABASE_URL": "postgresql+psycopg://owner:secret@db.internal:5432/cai",
+        "CAI_GOOGLE_MCP_AUTH": "oauth",
+        "CAI_DEV_IDENTITY": "1",
+        "CAI_GOOGLE_SIGNIN_CLIENT_ID": "signin-client",
+        "CAI_GOOGLE_SIGNIN_CLIENT_SECRET": "signin-secret",
+        "CAI_GOOGLE_MCP_CLIENT_ID": "calendar-client",
+        "CAI_GOOGLE_MCP_CLIENT_SECRET": "calendar-secret",
+    }
+    with pytest.raises(_RENDER_PREVIEW.PreviewConfigurationError, match="CAI_GSM_PREVIEW_MANAGER_EMAIL"):
+        _RENDER_PREVIEW.configure_gsm_environment(env)
+
+    env["CAI_GSM_PREVIEW_MANAGER_EMAIL"] = "manager@example.test"
+    _RENDER_PREVIEW.configure_gsm_environment(env)
+    assert env["CAI_GOOGLE_MCP_AUTH"] == "oauth"
+    assert env["CAI_DEV_IDENTITY"] == "0"
+    assert env["CAI_GOOGLE_SIGNIN_CLIENT_ID"] == "signin-client"
+
+
+def test_calendar_preview_rejects_an_unsupported_google_mode():
+    env = {
+        "CAI_ADMIN_DATABASE_URL": "postgresql+psycopg://owner:secret@db.internal:5432/cai",
+        "CAI_GOOGLE_MCP_AUTH": "service_account",
+    }
+    with pytest.raises(_RENDER_PREVIEW.PreviewConfigurationError, match="fake hoặc oauth"):
+        _RENDER_PREVIEW.configure_gsm_environment(env)

@@ -15,6 +15,7 @@ from collections.abc import Mapping, MutableMapping
 from pathlib import Path
 
 import uvicorn
+from sqlalchemy import create_engine, select
 from sqlalchemy.engine import make_url
 
 from scripts.render_preview import (
@@ -36,6 +37,10 @@ if str(REPO_ROOT) not in sys.path:
 FLEET_MCP_PORT = 8768
 FLEET_CREDENTIALS = "/tmp/cai-data/fleet-db/credentials.env"
 PUBLIC_SHOWCASE_USERS = frozenset({"user-fleet-admin", "user-fleet-director", "user-fleet-manager", "user-fleet-workshop"})
+CALENDAR_DEMO_PEOPLE = (
+    ("user-fleet-manager", "CAI_GSM_PREVIEW_MANAGER_EMAIL"),
+    ("user-fleet-workshop", "CAI_GSM_PREVIEW_WORKSHOP_EMAIL"),
+)
 
 
 def create_api():
@@ -51,9 +56,26 @@ def configure_gsm_environment(environ: MutableMapping[str, str] | None = None) -
     fleet_admin = admin.set(drivername="postgresql", database="postgres")
     target.setdefault("CAI_FLEET_DB_ADMIN_URL", fleet_admin.render_as_string(hide_password=False))
     target["CAI_SIGNUP_DAILY_LIMIT"] = "0"
-    # Bản showcase công khai chỉ đăng nhập bằng bốn người mẫu, kể cả khi service cũ còn OAuth client.
-    target.pop("CAI_GOOGLE_SIGNIN_CLIENT_ID", None)
-    target.pop("CAI_GOOGLE_SIGNIN_CLIENT_SECRET", None)
+    google_mode = target.get("CAI_GOOGLE_MCP_AUTH", "fake").strip().lower()
+    if google_mode not in {"fake", "oauth"}:
+        raise PreviewConfigurationError("CAI_GOOGLE_MCP_AUTH phải là fake hoặc oauth cho preview GSM")
+    target["CAI_GOOGLE_MCP_AUTH"] = google_mode
+    if google_mode == "oauth":
+        # Render cũng có URL công khai riêng, nên phải xác thực tại API ngoài lớp bảo vệ Vercel.
+        target["CAI_DEV_IDENTITY"] = "0"
+        for name in (
+            "CAI_GOOGLE_SIGNIN_CLIENT_ID",
+            "CAI_GOOGLE_SIGNIN_CLIENT_SECRET",
+            "CAI_GOOGLE_MCP_CLIENT_ID",
+            "CAI_GOOGLE_MCP_CLIENT_SECRET",
+            "CAI_GSM_PREVIEW_MANAGER_EMAIL",
+        ):
+            if not target.get(name, "").strip():
+                raise PreviewConfigurationError(f"Chưa đặt {name} cho preview GSM dùng Google OAuth")
+    else:
+        # Bản showcase công khai chỉ đăng nhập bằng người mẫu.
+        target.pop("CAI_GOOGLE_SIGNIN_CLIENT_ID", None)
+        target.pop("CAI_GOOGLE_SIGNIN_CLIENT_SECRET", None)
     target.setdefault("CAI_FLEET_DB_CREDENTIALS_FILE", FLEET_CREDENTIALS)
     target.setdefault("CAI_FLEET_DB_SQLITE_FILE", "/tmp/cai-data/fleet-db/green_sm_fleet_mock.sqlite")
     target.setdefault("CAI_FLEET_DB_REFERENCE_DIR", "/tmp/cai-data/fleet-db/reference")
@@ -82,6 +104,51 @@ def gsm_seed_commands() -> list[list[str]]:
     ]
 
 
+def seed_calendar_demo_identities(environ: Mapping[str, str] | None = None) -> None:
+    """Gắn Gmail demo ở org gốc trước khi API chỉ cho đăng nhập Google."""
+    from pydantic import ValidationError
+
+    from api.schemas.views import SetGoogleIdentityCommand
+    from persistence.google_identities import normalize_email
+    from persistence.schema import google_identities
+    from template.org_create import link_google_identity
+
+    source = os.environ if environ is None else environ
+    if source["CAI_GOOGLE_MCP_AUTH"] != "oauth":
+        return
+    org_id = "org-green-sm"
+    engine = create_engine(source["CAI_ADMIN_DATABASE_URL"], hide_parameters=True)
+    try:
+        with engine.begin() as conn:
+            for principal, setting in CALENDAR_DEMO_PEOPLE:
+                address = source.get(setting, "").strip()
+                if not address:
+                    continue
+                try:
+                    email = normalize_email(SetGoogleIdentityCommand(email=address).email)
+                except ValidationError:
+                    raise PreviewConfigurationError(f"{setting} phải là một địa chỉ email hợp lệ") from None
+                current = conn.execute(
+                    select(google_identities.c.email).where(
+                        google_identities.c.org_id == org_id,
+                        google_identities.c.principal_id == principal,
+                    )
+                ).scalar_one_or_none()
+                if current is None:
+                    existing_principal = conn.execute(
+                        select(google_identities.c.principal_id).where(google_identities.c.email == email)
+                    ).scalar_one_or_none()
+                    if existing_principal is not None:
+                        raise PreviewConfigurationError(f"{setting} đã được liên kết cho một vai khác")
+                    link_google_identity(
+                        conn, org_id=org_id, principal_id=principal, email=email, actor="user-fleet-admin"
+                    )
+                elif current != email:
+                    raise PreviewConfigurationError(f"{setting} khác email Google đã liên kết cho vai demo")
+    finally:
+        engine.dispose()
+
+
 def process_commands(environ: Mapping[str, str] | None = None) -> list[list[str]]:
     platform = platform_process_commands(environ)
     fleet = [sys.executable, "/app/tools/mcp_fleet_db/server.py", "--host", "127.0.0.1", "--port",
@@ -94,8 +161,7 @@ def run_free_instance() -> int:
     from tools.mcp_fleet_db import server as fleet_mcp
     from tools.mcp_google import server as google_mcp
 
-    # Connector Google của bản showcase dùng fixture mẫu.
-    google_mode = "fake"
+    google_mode = os.environ["CAI_GOOGLE_MCP_AUTH"]
     google_mcp.check_runtime(fake=google_mode == "fake")
     google = google_mcp.GoogleServer(
         google_mcp.workspace_from_env(google_mode, port=GOOGLE_MCP_PORT),
@@ -116,6 +182,7 @@ def run_free_instance() -> int:
     stopping = threading.Event()
     try:
         run_checked(gsm_seed_commands())
+        seed_calendar_demo_identities()
         worker = subprocess.Popen(platform_process_commands()[1])
         port = int(os.environ.get("PORT", "10000"))
         api = uvicorn.Server(uvicorn.Config(
