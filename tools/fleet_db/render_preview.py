@@ -37,7 +37,6 @@ if str(REPO_ROOT) not in sys.path:
 FLEET_MCP_PORT = 8768
 FLEET_CREDENTIALS = "/tmp/cai-data/fleet-db/credentials.env"
 PUBLIC_SHOWCASE_USERS = frozenset({"user-fleet-admin", "user-fleet-director", "user-fleet-manager", "user-fleet-workshop"})
-GUEST_SHOWCASE_USERS = PUBLIC_SHOWCASE_USERS - {"user-fleet-admin"}
 CALENDAR_DEMO_PEOPLE = (
     ("user-fleet-manager", "CAI_GSM_PREVIEW_MANAGER_EMAIL"),
     ("user-fleet-workshop", "CAI_GSM_PREVIEW_WORKSHOP_EMAIL"),
@@ -50,7 +49,7 @@ def create_api():
     key = os.environ.get("CAI_PREVIEW_PROXY_KEY", "").strip() or None
     code = os.environ.get("CAI_PREVIEW_ACCESS_CODE", "").strip() or None
     origin = os.environ.get("CAI_PUBLIC_APP_ORIGIN", "").strip().rstrip("/") or None
-    guests = GUEST_SHOWCASE_USERS if os.environ.get("CAI_PREVIEW_PUBLIC_DEMO") == "1" else frozenset()
+    guests = PUBLIC_SHOWCASE_USERS if os.environ.get("CAI_PREVIEW_PUBLIC_DEMO") == "1" else frozenset()
     return create_app(allowed_dev_users=PUBLIC_SHOWCASE_USERS, proxy_key=key, access_code=code, access_origin=origin,
                       guest_users=guests)
 

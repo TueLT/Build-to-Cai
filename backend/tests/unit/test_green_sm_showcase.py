@@ -158,10 +158,15 @@ def test_render_preview_bootstraps_fleet_and_gsm_showcase():
 def test_render_preview_allows_all_four_gsm_personas(monkeypatch):
     from api import render_preview
 
-    monkeypatch.setattr(render_preview, "create_app", lambda *, allowed_dev_users, **kwargs: allowed_dev_users)
-    assert _RENDER_PREVIEW.create_api() == {
+    all_users = {
         "user-fleet-admin", "user-fleet-director", "user-fleet-manager", "user-fleet-workshop",
     }
+    monkeypatch.setattr(render_preview, "create_app", lambda *, allowed_dev_users, guest_users, **kwargs:
+                        (allowed_dev_users, guest_users))
+    monkeypatch.delenv("CAI_PREVIEW_PUBLIC_DEMO", raising=False)
+    assert _RENDER_PREVIEW.create_api() == (all_users, frozenset())
+    monkeypatch.setenv("CAI_PREVIEW_PUBLIC_DEMO", "1")
+    assert _RENDER_PREVIEW.create_api() == (all_users, all_users)
 
 
 def test_real_calendar_preview_requires_google_signin_and_disables_sample_access():

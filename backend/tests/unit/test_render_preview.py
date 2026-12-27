@@ -174,6 +174,8 @@ def test_public_preview_login_starts_a_session_scoped_to_guest_personas(monkeypa
         assert client.get("/api/v1/sample-check", headers=proxy | {"X-Dev-User": "demo-admin"}).status_code == 401
         assert client.get("/api/v1/sample-check", headers={"X-Dev-User": "demo-guest"}).status_code == 403
         assert client.get("/oauth/callback", headers=proxy).status_code == 401
+        assert client.get("/api/v1/settings/provider-keys", headers=proxy).status_code == 403
+        assert client.get("/api/v1/admin/invites", headers=proxy).status_code == 403
 
         assert client.post("/api/preview-access", data={"code": code},
                            headers=proxy | {"Origin": origin, "Accept": "application/json"}).status_code == 204

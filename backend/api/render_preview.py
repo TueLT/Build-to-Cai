@@ -21,6 +21,10 @@ ACCESS_PATH = "/api/preview-access"
 ACCESS_COOKIE = "__Host-cai_preview"
 GUEST_COOKIE = "__Host-cai_demo_guest"
 AUTH_CONFIG_PATH = "/api/v1/auth/config"
+PRIVATE_PREVIEW_PATHS = (
+    "/api/v1/settings/provider-keys",
+    "/api/v1/admin/invites",
+)
 ACCESS_TTL_SECONDS = 86_400
 ACCESS_HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 HOP_BY_HOP = {"connection", "content-length", "keep-alive", "proxy-authenticate", "proxy-authorization", "te",
@@ -176,8 +180,17 @@ class PreviewAccessGate:
                         self._set_session(response, GUEST_COOKIE)
                 elif (self.guest_users and path is not None and path.startswith("/api/v1/")
                       and self._authorized(scope, GUEST_COOKIE)):
-                    scope.setdefault("state", {})["preview_guest_users"] = self.guest_users
-                    await self.app(scope, receive, send)
+                    private = path.endswith("/google-identity") or any(
+                        path == prefix or path.startswith(f"{prefix}/") for prefix in PRIVATE_PREVIEW_PATHS
+                    )
+                    if private:
+                        response = JSONResponse({"code": "preview_private_settings",
+                                                 "message": "Thiết lập này chỉ dành cho quản trị deployment."},
+                                                status_code=403, headers=ACCESS_HEADERS)
+                        await response(scope, receive, send)
+                    else:
+                        scope.setdefault("state", {})["preview_guest_users"] = self.guest_users
+                        await self.app(scope, receive, send)
                     return
                 else:
                     response = JSONResponse({"code": "preview_access_required", "message": "Cần mã truy cập demo."},
