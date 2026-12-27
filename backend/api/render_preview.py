@@ -24,6 +24,8 @@ AUTH_CONFIG_PATH = "/api/v1/auth/config"
 PRIVATE_PREVIEW_PATHS = (
     "/api/v1/settings/provider-keys",
     "/api/v1/admin/invites",
+    "/api/v1/org/exports",
+    "/api/v1/org/deletion",
 )
 ACCESS_TTL_SECONDS = 86_400
 ACCESS_HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}

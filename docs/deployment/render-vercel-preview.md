@@ -54,7 +54,7 @@ slice Fleet tổng hợp trong database `fleet_mock`; sau đó khởi động ha
    Render kèm khóa máy chủ. Render chỉ mở health check trực tiếp và kiểm tra cookie demo cho API, kể cả khi request qua URL deploy cũ.
 4. Để mở showcase cho khách, đặt `CAI_PREVIEW_PUBLIC_DEMO=1` trên Render cùng `CAI_GOOGLE_MCP_AUTH=fake`, rồi chia sẻ
    `https://<project>.vercel.app/login`. Kiểm tra trang tự cấp phiên khách và hiện đủ bốn người mẫu, gồm Quản trị showcase.
-   Khách có thể thử quản trị Template. Khóa provider, lời mời thật và liên kết Google riêng chỉ dành cho quản trị deployment.
+   Khách có thể thử quản trị Template. Khóa provider, lời mời, liên kết Google, xuất và xóa toàn bộ org chỉ dành cho quản trị deployment.
    Phiên khách chỉ nhận địa chỉ Google tổng hợp và không gửi email thật. Sau đó tắt **Vercel Authentication** trong
    **Settings → Deployment Protection**. Nếu cần rollback Render về bản trước khi có mã demo, bật lại Vercel Authentication trước.
 5. Trong Google Cloud Console, thêm:
