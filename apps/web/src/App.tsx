@@ -178,6 +178,7 @@ function ConnectionsRedirect() {
 }
 
 const LOGIN_PATH = '/login';
+const DEMO_LOGIN_PATH = '/demo/:accessCode';
 /** Tạo tổ chức cho tài khoản Google chưa thuộc org nào (Spec 098); không cần phiên, theo cookie `cai_signup`. */
 const SIGNUP_PATH = '/signup';
 /** Nhận lời mời vào tổ chức (Spec 114); công khai, token ở phần `#` của link. */
@@ -238,7 +239,14 @@ function AppRoutes() {
         }
       })
       // 401/404 (chưa có phiên, backend cũ chưa có route) hay lỗi mạng: dùng luồng người mẫu như trước.
-      .catch(() => { if (!controller.signal.aborted) setSessionAuth('dev'); })
+      .catch((cause: unknown) => {
+        if (controller.signal.aborted) return;
+        setSessionAuth('dev');
+        if (asApiError(cause).code === 'preview_access_required') {
+          clearSession();
+          setSession(null);
+        }
+      })
       .finally(() => { if (!controller.signal.aborted) setAuthChecked(true); });
     return () => controller.abort();
   }, []);
@@ -298,6 +306,7 @@ function AppRoutes() {
           ? <LoginView onSuccess={handleSelectUser} next={safeNextPath(location.search)} />
           : <Navigate to={safeNextPath(location.search)} replace />}
       />
+      <Route path={DEMO_LOGIN_PATH} element={<Navigate to={LOGIN_PATH} replace />} />
       <Route path={SIGNUP_PATH} element={<SignupView />} />
       <Route path={INVITE_PATH} element={<React.Suspense fallback={null}><InviteView /></React.Suspense>} />
       <Route

@@ -29,6 +29,8 @@ Topology production đã duyệt vẫn là AWS; topology host nhỏ đầy đủ
    Chọn branch `feat/restore-gsm-showcase` khi dựng showcase từ branch này.
 3. Khi Render hỏi biến `sync: false`, nhập:
    - `CAI_PUBLIC_APP_ORIGIN`: origin Vercel đã chọn;
+   - `CAI_PREVIEW_PROXY_KEY`: khóa ngẫu nhiên dài, dùng cùng giá trị trên Render và Vercel;
+   - `CAI_PREVIEW_ACCESS_CODE`: mã quản trị preview ngẫu nhiên, ít nhất 20 ký tự, chỉ lưu trên Render;
    - `OPENROUTER_API_KEY`;
    - OAuth client đăng nhập: `CAI_GOOGLE_SIGNIN_CLIENT_ID`, `CAI_GOOGLE_SIGNIN_CLIENT_SECRET`;
    - OAuth client connector riêng: `CAI_GOOGLE_MCP_CLIENT_ID`, `CAI_GOOGLE_MCP_CLIENT_SECRET`.
@@ -45,12 +47,16 @@ slice Fleet tổng hợp trong database `fleet_mock`; sau đó khởi động ha
 
    ```text
    CAI_RENDER_API_ORIGIN=https://<service>.onrender.com
+   CAI_PREVIEW_PROXY_KEY=<cùng khóa với Render>
    ```
 
-3. Bật **Settings → Deployment Protection → Vercel Authentication → All Deployments** trước khi dùng người mẫu. Preview
-   chạy `CAI_ENV=demo` + `CAI_DEV_IDENTITY=1`, nên không được để public không có access gate.
-4. Deploy. `vercel.ts` chạy `npm ci`, `npm run build`, publish `apps/web/dist`, rồi proxy `/api/*` và `/oauth/*` sang
-   Render. Không cache API.
+3. Deploy. `vercel.ts` chạy `npm ci`, `npm run build`, publish `apps/web/dist`, rồi proxy `/api/*` và `/oauth/*` sang
+   Render kèm khóa máy chủ. Render chỉ mở health check trực tiếp và kiểm tra cookie demo cho API, kể cả khi request qua URL deploy cũ.
+4. Để mở showcase cho khách, đặt `CAI_PREVIEW_PUBLIC_DEMO=1` trên Render cùng `CAI_GOOGLE_MCP_AUTH=fake`, rồi chia sẻ
+   `https://<project>.vercel.app/login`. Kiểm tra trang tự cấp phiên khách và hiện đủ bốn người mẫu, gồm Quản trị showcase.
+   Khách có thể thử quản trị Template. Khóa provider, lời mời, liên kết Google, xuất và xóa toàn bộ org chỉ dành cho quản trị deployment.
+   Phiên khách chỉ nhận địa chỉ Google tổng hợp và không gửi email thật. Sau đó tắt **Vercel Authentication** trong
+   **Settings → Deployment Protection**. Nếu cần rollback Render về bản trước khi có mã demo, bật lại Vercel Authentication trước.
 5. Trong Google Cloud Console, thêm:
    - client đăng nhập: `https://<project>.vercel.app/api/v1/auth/google/callback`;
    - client connector: `https://<project>.vercel.app/oauth/callback`;
@@ -58,6 +64,18 @@ slice Fleet tổng hợp trong database `fleet_mock`; sau đó khởi động ha
 
 Nếu đổi domain Vercel, sửa `CAI_PUBLIC_APP_ORIGIN` ở Render, các URI Google OAuth và redeploy cả hai bên.
 URL preview riêng của từng PR không nằm trong allowlist origin; dùng deployment Production của project cho luồng đăng nhập và mutation.
+
+## Quay lịch hẹn với Google Calendar thật
+
+Trên Render, đặt
+`CAI_GOOGLE_MCP_AUTH=oauth`, điền `CAI_GSM_PREVIEW_MANAGER_EMAIL` và tùy chọn
+`CAI_GSM_PREVIEW_WORKSHOP_EMAIL` bằng email của các tài khoản Google demo đã được cấp quyền dùng app.
+Backend tắt phiên khách và đăng nhập người mẫu ở chế độ này. Tài khoản demo đăng nhập bằng Google và tự kết nối
+Google Workspace trong **Cài đặt → Kết nối**. Tài khoản tổ chức cấp quyền ghi Calendar, kiểm tra
+nội dung thẻ duyệt rồi duyệt để Google tạo lịch và link Meet.
+
+Để mở lại bản showcase dùng dữ liệu mẫu, ngắt các tài khoản Calendar demo trước rồi đặt
+`CAI_GOOGLE_MCP_AUTH=fake` và deploy lại backend.
 
 ## Smoke check
 
@@ -67,8 +85,8 @@ GET https://<service>.onrender.com/api/health/ready
 GET https://<project>.vercel.app/api/health/ready
 ```
 
-Sau đó mở deployment bằng tài khoản Vercel có quyền, chọn **Quản lý phụ trách đội xe**, mở space **Ban Quản lý đội xe**
-và xác nhận A01 xử lý một câu hỏi Fleet. `GET /api/v1/auth/dev-personas` phải trả các principal `user-fleet-*`; cold start
+Sau đó mở link trải nghiệm, chọn **Quản lý phụ trách đội xe**, bấm **Vào bằng người mẫu** và mở space **Ban Quản lý đội xe**
+để xác nhận A01 xử lý một câu hỏi Fleet. `GET /api/v1/auth/dev-personas` phải trả các principal `user-fleet-*`; cold start
 đầu tiên có thể chậm vì phải dựng slice Fleet trước khi health check chuyển xanh.
 
 ## Điều kiện để gọi là production-ready

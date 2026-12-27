@@ -22,6 +22,10 @@ class ConfigurationError(RuntimeError):
     pass
 
 
+def public_preview_demo_enabled() -> bool:
+    return os.environ.get("CAI_ENV") == "demo" and os.environ.get("CAI_PREVIEW_PUBLIC_DEMO") == "1"
+
+
 def positive_number(name: str, *, integer: bool = False, default: str | None = None):
     """Số dương hữu hạn từ env; không truyền `default` thì lấy mặc định của registry (Spec 177 §2)."""
     raw = os.environ.get(name, default if default is not None else default_of(name))

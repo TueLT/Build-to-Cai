@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { LoginView } from './LoginView';
 import { DEV_PERSONAS } from '../../api/identities';
 import { errorResponse, jsonResponse, stubFetch } from '../../test/apiStub';
@@ -13,6 +13,51 @@ function stubConfig(config: { google_enabled: boolean; dev_identity_enabled: boo
 }
 
 describe('LoginView', () => {
+  it('mở /login, chọn người mẫu và vào mà không nhập mã', async () => {
+    window.history.replaceState({}, '', '/login?next=%2Fworkspace');
+    const principalId = 'user-shared-demo-manager';
+    onTestFinished(() => { delete DEV_PERSONAS[principalId]; });
+    const stub = stubFetch((url) => {
+      if (url.endsWith('/api/v1/auth/config')) {
+        return jsonResponse({ google_enabled: false, dev_identity_enabled: true, preview_guest_enabled: true });
+      }
+      if (url.endsWith('/api/v1/auth/dev-personas')) {
+        return jsonResponse({ items: [{ org_id: 'org-demo', org_name: 'Demo', people: [
+          { principal_id: principalId, display_name: 'Quản lý đội xe', roles: [] },
+        ] }] });
+      }
+      return undefined;
+    });
+    const onSuccess = vi.fn();
+    render(<LoginView onSuccess={onSuccess} />);
+    const enter = await screen.findByRole('button', { name: 'Vào bằng người mẫu' });
+    expect(screen.getByRole('heading', { name: 'Đăng nhập' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Mã truy cập demo')).not.toBeInTheDocument();
+    expect(window.location.hash).toBe('');
+    expect(window.location.search).toBe('?next=%2Fworkspace');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Chọn người dùng mẫu' }));
+    fireEvent.click(await screen.findByRole('option', { name: /Quản lý đội xe/ }));
+    fireEvent.click(enter);
+    expect(onSuccess).toHaveBeenCalledWith(principalId);
+    expect(stub.calls.map((call) => call.url)).toEqual([
+      '/api/v1/auth/config', '/api/v1/auth/dev-personas',
+    ]);
+  });
+
+  it('không tải người mẫu khi deployment giới hạn truy cập', async () => {
+    const stub = stubFetch((url) => {
+      if (url.endsWith('/api/v1/auth/config')) {
+        return jsonResponse({ google_enabled: false, dev_identity_enabled: true, preview_access_required: true });
+      }
+      return undefined;
+    });
+    render(<LoginView onSuccess={vi.fn()} />);
+    expect(await screen.findByRole('status')).toHaveTextContent('Bản này đang giới hạn quyền truy cập.');
+    expect(screen.queryByRole('button', { name: 'Vào bằng người mẫu' })).not.toBeInTheDocument();
+    expect(stub.callsTo('/auth/dev-personas')).toHaveLength(0);
+  });
+
   it('liệt kê người mẫu của people file theo org, gồm tài khoản không role; Google tắt thì không có nút Google', async () => {
     const stub = stubConfig({ google_enabled: false, dev_identity_enabled: true });
     render(<LoginView onSuccess={vi.fn()} />);

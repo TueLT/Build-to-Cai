@@ -8,13 +8,14 @@
 """
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 from sqlalchemy import Connection, func, select, update
 
 from persistence.orgs import root_org
 from persistence.schema import google_identities, principals, user_sessions
+from runtime_config import public_preview_demo_enabled
 
 
 @dataclass(frozen=True)
@@ -50,12 +51,19 @@ def _identity(row) -> GoogleIdentity:
                           linked_at=row.linked_at, version=row.version)
 
 
+def _demo_address(principal_id: str) -> str:
+    return f"{principal_id}@demo.example.test"
+
+
 def identities_of(conn: Connection, org_id: str, principal_ids: Iterable[str] | None = None) -> dict[str, GoogleIdentity]:
     """Tài khoản Google theo principal của org (None = mọi người); space đọc ở org gốc."""
     query = select(google_identities).where(google_identities.c.org_id == root_org(conn, org_id))
     if principal_ids is not None:
         query = query.where(google_identities.c.principal_id.in_(list(principal_ids)))
-    return {row.principal_id: _identity(row) for row in conn.execute(query)}
+    identities = {row.principal_id: _identity(row) for row in conn.execute(query)}
+    if public_preview_demo_enabled():
+        return {person: replace(identity, email=_demo_address(person), sub=None) for person, identity in identities.items()}
+    return identities
 
 
 def invitees(conn: Connection, org_id: str) -> dict[str, Invitee]:
@@ -67,8 +75,10 @@ def invitees(conn: Connection, org_id: str) -> dict[str, Invitee]:
         .where(google_identities.c.org_id == root_org(conn, org_id), principals.c.status == "active",
                principals.c.kind == "user")
     ).all()
-    return {row.email: Invitee(principal_id=row.principal_id, display_name=row.display_name, email=row.email)
-            for row in rows}
+    demo = public_preview_demo_enabled()
+    invitees = (Invitee(principal_id=row.principal_id, display_name=row.display_name,
+                        email=_demo_address(row.principal_id) if demo else row.email) for row in rows)
+    return {invitee.email: invitee for invitee in invitees}
 
 
 def by_sub(conn: Connection, sub: str) -> GoogleIdentity | None:

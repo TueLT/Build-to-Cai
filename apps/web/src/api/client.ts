@@ -1494,6 +1494,9 @@ export const setTicketStatus = (number: number, status: TicketStatus, options: C
 export interface AuthConfigView {
   google_enabled: boolean;
   dev_identity_enabled: boolean;
+  preview_access_required?: boolean;
+  /** Preview tự cấp phiên khách và chỉ liệt kê tài khoản mẫu mà khách được dùng. */
+  preview_guest_enabled?: boolean;
   /** Spec 140 §7: link trang trạng thái / trung tâm trợ giúp ngoài của deployment (null = chưa cấu hình). */
   status_page_url?: string | null;
   help_center_url?: string | null;

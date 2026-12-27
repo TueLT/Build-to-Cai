@@ -95,10 +95,16 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
   const [config, setConfig] = useState<AuthConfigView | null>(null);
   const [signInError] = useState(readSignInError);
   useEffect(() => {
+    const { pathname, search, hash } = window.location;
+    if (new URLSearchParams(hash.slice(1)).has('demo')) {
+      window.history.replaceState(window.history.state, '', `${pathname}${search}`);
+    }
     const controller = new AbortController();
     getAuthConfig(controller.signal)
       .then((value) => setConfig({
         google_enabled: Boolean(value.google_enabled), dev_identity_enabled: Boolean(value.dev_identity_enabled),
+        preview_access_required: value.preview_access_required === true,
+        preview_guest_enabled: value.preview_guest_enabled === true,
       }))
       .catch(() => { if (!controller.signal.aborted) setConfig(CONFIG_FALLBACK); });
     return () => controller.abort();
@@ -110,7 +116,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
   // Người mẫu từ DB; null = chưa tải hoặc backend chưa có route (dùng danh sách chép tay).
   const [dbPersonas, setDbPersonas] = useState<DevPersonaOrg[] | null>(null);
   useEffect(() => {
-    if (!config?.dev_identity_enabled) return undefined;
+    if (!config?.dev_identity_enabled || config.preview_access_required) return undefined;
     const controller = new AbortController();
     getDevPersonas(controller.signal)
       .then((page) => {
@@ -121,7 +127,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
       })
       .catch(() => { /* backend cũ hoặc lỗi mạng: giữ danh sách chép tay */ });
     return () => controller.abort();
-  }, [config?.dev_identity_enabled]);
+  }, [config?.dev_identity_enabled, config?.preview_access_required]);
 
   const avatar = (initials: string) => (
     <span className="flex h-6 w-6 flex-none items-center justify-center rounded-full bg-[var(--info-soft)] text-xs font-semibold text-[var(--info)]">
@@ -145,7 +151,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
       });
     })
     // Dự phòng: nhóm theo org của danh sách chép tay.
-    : [...new Set(Object.values(DEV_PERSONAS).map(persona => persona.org))].flatMap(org => Object.values(DEV_PERSONAS)
+    : config?.preview_guest_enabled ? [] : [...new Set(Object.values(DEV_PERSONAS).map(persona => persona.org))].flatMap(org => Object.values(DEV_PERSONAS)
       .filter(persona => persona.org === org && !isSystemPrincipal(persona.id))
       .map(persona => ({ value: persona.id, label: persona.full, icon: avatar(persona.initials) })));
   return (
@@ -204,18 +210,22 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
           </div>
         )}
 
-        {config?.google_enabled && (
+        {config?.preview_access_required && (
+          <p role="status" className="login-signin-status">{t('auth.previewRestricted')}</p>
+        )}
+
+        {config?.google_enabled && !config.preview_access_required && (
           <a className="google-signin" href={googleSignInUrl(next)}>
             <GoogleLogo />
             <span>{t('auth.google')}</span>
           </a>
         )}
 
-        {config && !config.google_enabled && !config.dev_identity_enabled && (
+        {config && !config.preview_access_required && !config.google_enabled && !config.dev_identity_enabled && (
           <p role="status" className="login-signin-status">{t('auth.noMethod')}</p>
         )}
 
-        {config?.google_enabled && config.dev_identity_enabled && (
+        {config?.google_enabled && config.dev_identity_enabled && !config.preview_access_required && (
           <div className="login-signin-divider">
             <span aria-hidden="true" />
             <span>{t('auth.orSample')}</span>
@@ -223,7 +233,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, next = '/worksp
           </div>
         )}
 
-        {config?.dev_identity_enabled && (
+        {config?.dev_identity_enabled && !config.preview_access_required && (
         <div className="login-signin-demo">
           <label htmlFor={demoAccountId} className="login-signin-label">
             {t('auth.demoAccount', 'Chọn tài khoản demo để test')}

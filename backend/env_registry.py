@@ -90,6 +90,7 @@ _add(
     "Môi trường",
     CAI_ENV=_deployment("local | test | demo | production; không có mặc định", required=True),
     CAI_DEV_IDENTITY=_deployment("1 = đăng nhập bằng người mẫu (X-Dev-User), chỉ local/test/demo"),
+    CAI_PREVIEW_PUBLIC_DEMO=_deployment("1 = preview công khai chỉ dùng người mẫu và địa chỉ Google tổng hợp, chỉ demo"),
     CAI_DEPLOYMENT_NAME=_deployment("tên deployment trong log, metric và span (vd staging, production)"),
     CAI_LOG_FORMAT=_deployment("`json` = log JSON có trace_id, che secret; trống = log chữ"),
     CAI_LOG_LEVEL=_deployment("mức log của process", default="INFO"),

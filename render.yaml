@@ -67,9 +67,19 @@ services:
         generateValue: true
       - key: CAI_PUBLIC_APP_ORIGIN
         sync: false
+      - key: CAI_PREVIEW_PROXY_KEY
+        sync: false
+      - key: CAI_PREVIEW_ACCESS_CODE
+        sync: false
+      - key: CAI_PREVIEW_PUBLIC_DEMO
+        value: "0"
       - key: OPENROUTER_API_KEY
         sync: false
       - key: CAI_GOOGLE_MCP_CLIENT_ID
         sync: false
       - key: CAI_GOOGLE_MCP_CLIENT_SECRET
+        sync: false
+      - key: CAI_GSM_PREVIEW_MANAGER_EMAIL
+        sync: false
+      - key: CAI_GSM_PREVIEW_WORKSHOP_EMAIL
         sync: false

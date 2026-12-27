@@ -5,10 +5,14 @@ import importlib.util
 from pathlib import Path
 
 import yaml
+import pytest
+from starlette.testclient import TestClient
 from sqlalchemy.engine import make_url
 
 from template.catalog import load_entry
 from template.loader import load_definition_dir
+from template.model import Skill
+from template.validate import DEFAULT_AGENT_SKILLS_MAX_TOKENS, estimate_tokens
 from tests.fleet_support import FLEET_TEMPLATE, REPO
 
 _RENDER_SPEC = importlib.util.spec_from_file_location(
@@ -45,6 +49,15 @@ def test_showcase_is_a_catalog_sample_and_has_current_models():
     }
 
 
+def test_showcase_agent_skills_fit_the_default_token_limit():
+    definition = load_definition_dir(FLEET_TEMPLATE, check=False)
+    skills = [Skill.model_validate(item) for item in definition.content["skills"]]
+    skill_tokens = {skill.skill_id: estimate_tokens(skill.prompt_text) for skill in skills}
+    for agent in definition.content["agents"]:
+        total = sum(skill_tokens[skill_id] for skill_id in agent.get("skills", []))
+        assert total <= DEFAULT_AGENT_SKILLS_MAX_TOKENS, (agent["member_id"], total)
+
+
 def test_coordinator_has_clickable_showcase_questions():
     coordinator = _yaml(FLEET_TEMPLATE / "agents" / "gsm-quan-ly-doi-xe.yaml")
     starters = coordinator["starters"]
@@ -54,6 +67,7 @@ def test_coordinator_has_clickable_showcase_questions():
     assert "file Excel" in starters[2] and "lưu file" in starters[2]
     assert "bản nháp ticket" in starters[3] and "chờ tôi xác nhận" in starters[3]
     assert "filing-tickets" in coordinator["skills"]
+    assert "scheduling-meetings" in coordinator["skills"]
     assert {"creating-docx", "creating-xlsx", "creating-pptx", "filling-document-templates"} <= set(coordinator["skills"])
 
 
@@ -115,6 +129,8 @@ def test_render_preview_bootstraps_fleet_and_gsm_showcase():
 
     env = {
         "CAI_ADMIN_DATABASE_URL": "postgresql+psycopg://owner:secret@db.internal:5432/cai",
+        "CAI_PREVIEW_PROXY_KEY": "test-proxy-key",
+        "CAI_PREVIEW_ACCESS_CODE": "test-preview-access-code",
         "CAI_GOOGLE_SIGNIN_CLIENT_ID": "previous-preview-client",
         "CAI_GOOGLE_SIGNIN_CLIENT_SECRET": "previous-preview-secret",
     }
@@ -142,7 +158,69 @@ def test_render_preview_bootstraps_fleet_and_gsm_showcase():
 def test_render_preview_allows_all_four_gsm_personas(monkeypatch):
     from api import render_preview
 
-    monkeypatch.setattr(render_preview, "create_app", lambda *, allowed_dev_users: allowed_dev_users)
-    assert _RENDER_PREVIEW.create_api() == {
+    all_users = {
         "user-fleet-admin", "user-fleet-director", "user-fleet-manager", "user-fleet-workshop",
     }
+    monkeypatch.setattr(render_preview, "create_app", lambda *, allowed_dev_users, guest_users, **kwargs:
+                        (allowed_dev_users, guest_users))
+    monkeypatch.delenv("CAI_PREVIEW_PUBLIC_DEMO", raising=False)
+    assert _RENDER_PREVIEW.create_api() == (all_users, frozenset())
+    monkeypatch.setenv("CAI_PREVIEW_PUBLIC_DEMO", "1")
+    assert _RENDER_PREVIEW.create_api() == (all_users, all_users)
+
+
+def test_real_calendar_preview_requires_google_signin_and_disables_sample_access():
+    env = {
+        "CAI_ADMIN_DATABASE_URL": "postgresql+psycopg://owner:secret@db.internal:5432/cai",
+        "CAI_GOOGLE_MCP_AUTH": "oauth",
+        "CAI_PREVIEW_PROXY_KEY": "test-proxy-key",
+        "CAI_PREVIEW_ACCESS_CODE": "test-preview-access-code",
+        "CAI_DEV_IDENTITY": "1",
+        "CAI_GOOGLE_SIGNIN_CLIENT_ID": "signin-client",
+        "CAI_GOOGLE_SIGNIN_CLIENT_SECRET": "signin-secret",
+        "CAI_GOOGLE_MCP_CLIENT_ID": "calendar-client",
+        "CAI_GOOGLE_MCP_CLIENT_SECRET": "calendar-secret",
+    }
+    with pytest.raises(_RENDER_PREVIEW.PreviewConfigurationError, match="CAI_GSM_PREVIEW_MANAGER_EMAIL"):
+        _RENDER_PREVIEW.configure_gsm_environment(env)
+
+    env["CAI_GSM_PREVIEW_MANAGER_EMAIL"] = "manager@example.test"
+    _RENDER_PREVIEW.configure_gsm_environment(env)
+    assert env["CAI_GOOGLE_MCP_AUTH"] == "oauth"
+    assert env["CAI_DEV_IDENTITY"] == "0"
+    assert env["CAI_GOOGLE_SIGNIN_CLIENT_ID"] == "signin-client"
+
+
+def test_calendar_preview_rejects_an_unsupported_google_mode():
+    env = {
+        "CAI_ADMIN_DATABASE_URL": "postgresql+psycopg://owner:secret@db.internal:5432/cai",
+        "CAI_GOOGLE_MCP_AUTH": "service_account",
+    }
+    with pytest.raises(_RENDER_PREVIEW.PreviewConfigurationError, match="fake hoặc oauth"):
+        _RENDER_PREVIEW.configure_gsm_environment(env)
+
+
+def test_render_preview_requires_origin_gate_in_sample_mode():
+    env = {"CAI_ADMIN_DATABASE_URL": "postgresql://owner@db.internal/cai"}
+    with pytest.raises(_RENDER_PREVIEW.PreviewConfigurationError, match="CAI_PREVIEW_PROXY_KEY"):
+        _RENDER_PREVIEW.configure_gsm_environment(env)
+    env["CAI_PREVIEW_PROXY_KEY"] = "test-proxy-key"
+    with pytest.raises(_RENDER_PREVIEW.PreviewConfigurationError, match="CAI_PREVIEW_ACCESS_CODE"):
+        _RENDER_PREVIEW.configure_gsm_environment(env)
+
+
+def test_render_origin_gate_allows_health_and_forwarded_requests():
+    from api.render_preview import PreviewOriginGate
+    from starlette.applications import Starlette
+    from starlette.responses import PlainTextResponse
+    from starlette.routing import Route
+
+    async def app(request):
+        return PlainTextResponse("ok")
+
+    with TestClient(PreviewOriginGate(Starlette(routes=[Route("/{path:path}", app)]), "test-proxy-key")) as client:
+        assert client.get("/api/health/ready").status_code == 200
+        assert client.get("/api/v1/auth/dev-personas").status_code == 403
+        assert client.get("/api/v1/auth/dev-personas", headers={"x-cai-preview-proxy-key": "wrong"}).status_code == 403
+        assert client.get("/api/v1/auth/dev-personas", headers={"x-cai-preview-proxy-key": "test-proxy-key"}).status_code == 200
+        assert client.get("/oauth/callback").status_code == 403

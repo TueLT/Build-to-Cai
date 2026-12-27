@@ -244,6 +244,18 @@ describe('App — route /login', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Vào bằng người mẫu' }));
   }
 
+  it('đưa link demo cũ về cùng trang đăng nhập', async () => {
+    window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+    window.history.replaceState({}, '', '/demo/shared-demo-link');
+    const stub = stubApi();
+    render(<App />);
+
+    expect(await screen.findByRole('button', { name: 'Chọn người dùng mẫu' })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/login');
+    expect(window.location.hash).toBe('');
+    expect(stub.callsTo('/api/preview-access')).toHaveLength(0);
+  });
+
   it('chưa đăng nhập: chuyển sang /login giữ trang đang mở trong next, đăng nhập xong quay lại', async () => {
     window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
     stubApi();
